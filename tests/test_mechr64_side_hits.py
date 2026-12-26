@@ -12,12 +12,12 @@ from tests.test_mechr63_decay_hits import CYCLONE, MAIN, MAIN_SKILL, RATES, TYPE
 
 
 def test_the_passives_decay_leaves_out_dreamers_wrath(monkeypatch):
-    """THE USER's build at rest (POE2T37131): the passive's Decay row counted Dreamer's Wrath, an Attack in the Herald's own
-    group, at PoB's 1.22 hits a second; it is pressed about once a fight, and the gem's reader leaves the group out."""
+    """A private build at rest (POE2T37131): the passive's Decay row counted Dreamer's Wrath, an Attack in the Herald's own
+    group, at PoB's nonstop rate; it is pressed about once a fight, and the gem's reader leaves the group out."""
     monkeypatch.setitem(TYPES, "Dreamer's Wrath", ("Attack",))
     herald = {"index": 2, "enabled": True, "gems": [{"name": models.HERALD_OF_CHAYULA, "level": 19}],
               "skills": [{"name": models.HERALD_OF_CHAYULA}, {"name": "Dreamer's Wrath"}]}
-    b = Build([MAIN, CYCLONE, herald], {**RATES, (2, 2, ()): _row("Dreamer's Wrath", 1.22)}, {"Cyclone": 0.25}, node=True)
+    b = Build([MAIN, CYCLONE, herald], {**RATES, (2, 2, ()): _row("Dreamer's Wrath", 1.2)}, {"Cyclone": 0.25}, node=True)
     _mods, notes, _added = new_nodes.new_nodes_model(b, MAIN_SKILL, {})
     want = 2.4 * models.decay_from_hits(models.HERALD_OF_CHAYULA, 1.0, 19)  # (the main 0.4, Cyclone and its Eruption 1 each)
     assert b.decay_sources == [(models.HERALD_OF_CHAYULA, pytest.approx(want), 1.0)]

@@ -1,5 +1,5 @@
 """REFBUILD1 row k: Sandblast's own damage is its Sand Disk's hits (one every 0.15 s while the disk is up), not one hit a
-use (mechr1.sandblast_disk_model; THE USER's 19 Dec build read 27 DPS before)."""
+use (mechr1.sandblast_disk_model; a private build read next to nothing before)."""
 from __future__ import annotations
 
 import pytest

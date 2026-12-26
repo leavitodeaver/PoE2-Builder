@@ -59,7 +59,7 @@ def granted_search(required=(), cap=None):
 
 
 def test_a_skill_the_ascendancy_grants_starts_pressed_too():
-    """(POE2T37395: the Archon was left out, 57,880 DPS)"""
+    """(POE2T37395: the Archon was left out)"""
     search = granted_search()
     assert GLORY not in search.press_candidates()
     assert search.start_presses(meters=True) == [GLORY] and chosen(search) == {GLORY: 0.25}

@@ -8959,7 +8959,7 @@ def sandblast_disk(build: Build, main: models.Skill | None, stats: dict | None =
             # (the player-time ledger's pay at the ASKED uses, as press_add reads it; press_add itself keeps a 0 forever
             # once the ledger grants the press nothing, since its model then reads no uses: the disk could never win
             # time. The asked uses: the search's chosen rate / once per its duration, conditions.skill_use_rate)
-            # (REFBUILD3, POE2T35541 / 35542 on THE USER's build, an UNDERCOUNT of ~4.2k: skill_use_rate applies the
+            # (REFBUILD3, POE2T35541 / 35542 on a private build, an UNDERCOUNT of some 4% of it: skill_use_rate applies the
             # ledger's GRANTED share (MECHR11 row 3, models.PressChoices.fits), so once the ledger granted the press 0 this
             # read 0 asked uses and the disk paid nothing: the self-keeping 0 this hook exists to avoid. A plain copy of
             # the choices drops the fits (PressChoices' note): the ASKED rate. And the disk comes from the uses that keep
@@ -9003,8 +9003,8 @@ def ready_entries_granted(build: Build, main: models.Skill | None, stats: dict) 
 # which, and needn't enter at all (letting go of the button enters nothing). Second source: SEARCHB48's 22 Dec 19:50 reading of
 # the same popup; poe2db's page not read.
 # (a) Most readers rated Gladiator's Prowess / Sand Scour / Bloodied Blade at the uses the search ASKS for (buried._uses), not
-#     the ones the time and charge ledger GRANTS (ready_entries_granted, the Tear's reader). THE USER's build asks 0.5 a second
-#     and gets 0.02 (one a Frenzy Charge), so Tear Through Reality read as 100% Readied and lost all of Momentum's 40% more:
+#     the ones the time and charge ledger GRANTS (ready_entries_granted, the Tear's reader). A private build asks 25 times
+#     what it gets (one a Frenzy Charge), so Tear Through Reality read as 100% Readied and lost all of Momentum's 40% more:
 #     x0.714, the 28% that pressing Prowess cost (SEARCHB49). For a main that GAINS from being Readied the same fault is an
 #     OVERCOUNT. Now all of them read entering_uses.
 # (b) Each entry was spent twice: on the main skill (its Readied share) and on a side Cyclone (mechr1.side_channel_stance) or a
@@ -12234,8 +12234,8 @@ class Assumptions:
             # (MECHC55, the manager 00:10 23 Nov: ONE reader) PoB's own BannerPlanted condition gates the line, so the
             # box's uptime (Conditions' bannerPlanted from _banner_share, weighed by the objective) counts it together
             # with the banner's damage. Before, its own _banner_share call here ran at another point of the search and
-            # read another share (the user's Oracle build, 22 Nov 21:51: 97% here, 14% in the box: an OVERCOUNT of
-            # +24.1% Attack Speed against the box's 14%).
+            # read another share (an Oracle build, 22 Nov 21:51: seven times the box's share here: an OVERCOUNT of
+            # Attack Speed against the box).
             from builder.search import r10_gemr1 as gemr3_el  # (R10 GEMR3: Enduring Legacy's less Aura Magnitudes)
             war_speed = WAR_BANNER_SPEED * gemr3_el.enduring_legacy_scale(build, WAR_BANNER)
             # (SQUIRE2, U150: an UNDERCOUNT) the bridge maps the stat on the Banner's own aura (installMinionBanners), so your
@@ -17572,7 +17572,7 @@ class Assumptions:
         build.trigger_rated = set(models.rates_by_name(self.mods or []))  # (MECHR63: decay_hits.child_rate, a round behind)
         chayula, chayula_notes = herald_of_chayula_gem(build, main, stats, forbidden, self.mods)  # (PBEXPORT8: the GEM's explosions)
         if rules10.on() and main is not None and main.name != models.HERALD_OF_CHAYULA:
-            # (MECHR63, an OVERCOUNT of 2,695 DPS on THE USER's build) PoB scores the Herald's Explosion set as a hit of your
+            # (MECHR63, an OVERCOUNT of some 2% on a private build) PoB scores the Herald's Explosion set as a hit of your
             # WEAPON at its attack rate (POE2T29507; models.herald_of_chayula_model's note), though its text says
             # "explosions of Chaos damage which are not based on your weapon". A loaded build with the Herald ticked in Full
             # DPS counted that beside the model's own explosions above. PoB's entry comes out; the model's stays

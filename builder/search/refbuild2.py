@@ -9,8 +9,8 @@ TearThroughRealityPlayer) has two stat sets:
   27491293). Second source: poe2db's Tear Through Reality page (read 19 Dec 2026) carries the same two sets and lines.
 
 PoB scores TTR on one chosen set at every use. On "Dash" it never counts the Tear. On "Tear" it counts a hit that the
-game says doesn't happen (SkillStatMap maps the stat to EnemyIgniteChance 100 only): on THE USER's build, real PoB
-probe POE2T35210, the Tear set reads TotalDPS 13,209 that isn't dealt. So:
+game says doesn't happen (SkillStatMap maps the stat to EnemyIgniteChance 100 only): on a private build, real PoB
+probe POE2T35210, the Tear set reads a TotalDPS as large as the Dash's that isn't dealt. So:
 - a Ready Stance use of TTR performs the Tear instead of the Dash (the description's reading; whether it ALSO dashes is
   UNVERIFIED: the Tear set keeps base_melee_dash_range, which may be a leftover; the lower reading, no Dash, is taken);
 - its damage is the Ignite only (PoB's Tear set IgniteDPS), at 100% Ignite chance (PoB's IgniteChancePerHit 100);

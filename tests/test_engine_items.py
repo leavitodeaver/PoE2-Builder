@@ -239,8 +239,8 @@ def test_a_loaded_build_never_reads_the_previous_builds_cached_skills(engine):
 
 def test_changing_a_groups_gems_keeps_the_chosen_stat_set(engine):
     """The skill part and stat set PoB calculates live on the gem; rewriting the group's gems (a
-    support swap, or undoing one) used to reset Glacial Lance from Explosion to Spear (1.02M to
-    613k on the user's run)."""
+    support swap, or undoing one) used to reset Glacial Lance from Explosion to Spear (x0.6 of its
+    DPS on a real run)."""
     ctx = context(main_skill="Glacial Lance")
     engine.call("newBuild")
     engine.call("setClass", className="Huntress", ascendancy="Amazon")

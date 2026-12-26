@@ -1272,7 +1272,7 @@
     The 1.0 Sand Disk set (overlay game-27491293 act_str.lua SandblastPlayer statset 2: base_skill_effect_duration
     10000, sand_disk_hit_frequency_ms 150, sand_disks_attach_to_source_object_instead; the Base set deals no damage)
     makes one disk a use that stays on you and hits every 0.15 s; PoB scores the set as one hit a use at the attack
-    rate, and the press counted that entry at the granted uses (THE USER's 19 Dec build: 27 DPS). mechr1.
+    rate, and the press counted that entry at the granted uses (next to nothing on a private build). mechr1.
     sandblast_disk_model: up = min(1, uses x PoB's Duration), hits = up / 0.15, disk DPS = hits x PoB's TotalDPS / Speed
     for the set, added = disk DPS - the entry x press scale. Before, only mechr1.sandblast_disks read the disk's hits,
     for Eroding Sands (checked: git grep sand_disk_hit_frequency / DISK_HIT_S / sandblast on builder / engine, 19 Dec).

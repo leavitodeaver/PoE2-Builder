@@ -1,7 +1,7 @@
 """SEARCHB44: a delivered build's play (press rates, boss distance ...) is carried in its PoB code's Notes and read back.
-Before: run1fixed's three delivered builds (93,988 / 93,916 / 93,390) settled to 77,626 / 78,402 / 76,833 from their codes
+Before: run1fixed's three delivered builds settled to some x0.82 of their DPS from their codes
 (SEARCHB42), as the code held neither Archon of Chayula's press rate nor the 2 m stance; with both put back seed 1 reads
-94,438.5, the finish's own in-memory re-settle to the digit (POE2T36731)."""
+the finish's own in-memory re-settle to the digit (POE2T36731)."""
 from __future__ import annotations
 
 import inspect

@@ -2950,7 +2950,7 @@ def sandblast_disks(uses: float, seconds: float = SANDBLAST_SECONDS) -> tuple[fl
 
 
 # --- Sandblast's own damage: its disk's hits, not one hit a use (REFBUILD1 row k, the manager 19 Dec 20:39; an UNDERCOUNT
-# before: THE USER's 19 Dec build read 27 DPS, THE USER: "sandblast is also pretty damaging") ------------------------------
+# before: next to nothing on a private build, THE USER: "sandblast is also pretty damaging") ------------------------------
 # PoB scores Sandblast's Sand Disk set as one hit a use at the skill's attack rate (its Full DPS entry: TotalDPS = the
 # disk's average damage a hit x Speed, the skill used nonstop), and the press model counts that entry at the uses the
 # player's time grants (press_scales; "once per its duration, to keep it up"). But a use makes ONE disk that stays on you

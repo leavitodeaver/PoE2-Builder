@@ -270,7 +270,7 @@ ON_DEATH = re.compile(r"\b(?:explode|combust|burst)\w*\b[^.]*\bon death\b|\bwhen
 # Sustain: PoB's DPS assumes you can keep paying a skill's cost. Regeneration, leech, on-hit
 # recovery and flasks (at the rate generated charges pay for in a boss fight, builder/search/
 # flasks.py) must cover at least this share of the per-second cost; below it the build is short of
-# a requirement-style floor. The bar sits under the user's own endgame builds (19%, 47% and 71% of
+# a requirement-style floor. The bar sits under real endgame builds (a fifth to two thirds of
 # their costs, without flasks) and above degenerate ones (0-4%).
 SUSTAIN_FLOOR = 0.10
 # The search's own per-second recovery fields, added to every result (Build.added_stats), never asked of PoB: flask
@@ -1339,9 +1339,9 @@ MAIN_DOT_TIME = os.environ.get("POE2_SEARCH_MAIN_DOT_TIME", "1") != "0"  # (MECH
 # because Objective.dps takes main_dps x busy off Full DPS again: the headline nets to the main's own share. The
 # by-source readers (inner.dps_sources, involvement.entry_rows: the share table and the named-main involvement floor)
 # applied the scale but never took the busy off, so the main's entries read x(1 + busy): Tear Through Reality x1.133 at
-# the press round and x1.507 after a finish pass on THE USER's build (real PoB POE2T35601: busy 0.1331 = press_busy;
-# Full 100,799 + rescaled -7,430 - 47,461 x 0.1331 + added 13,049 = the 99,953 headline; the main's entries Ignite
-# 39,592 + hits 7,869 = main_dps 47,461). Now each of the main's Full DPS entries (its own name, or its source: its
+# the press round and x1.507 after a finish pass on a private build (real PoB POE2T35601: busy 0.1331 = press_busy;
+# Full DPS + what is rescaled - main_dps x busy + what is added = the headline; the main's entries, Ignite and hits,
+# add up to main_dps). Now each of the main's Full DPS entries (its own name, or its source: its
 # ailments) shows its scaled DPS less its raw DPS x busy, as dps() counts it. Switch: POE2_SOURCES_BUSY_OFF=0.
 SOURCES_BUSY_OFF = os.environ.get("POE2_SOURCES_BUSY_OFF", "1") != "0"
 # (U222, an OVERCOUNT of up to x2, for a main counted more than once; an UNDERCOUNT for one a model cuts) What is taken off again is

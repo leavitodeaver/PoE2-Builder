@@ -1,4 +1,4 @@
-"""REFBUILD3 (POE2T35541 / 35542 on THE USER's build, an UNDERCOUNT of ~4.2k): assumptions.sandblast_disk's ledger pay
+"""REFBUILD3 (POE2T35541 / 35542 on a private build, an UNDERCOUNT of some 4% of it): assumptions.sandblast_disk's ledger pay
 reads the ASKED uses even after the player-time ledger granted the press 0 (MECHR11's fits dropped), and names the
 keep-up uses as the add's fed piece (models.LEDGER_FED_PIECES). Pure: a stub build."""
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ import pytest
 
 from builder.search import assumptions, mechr1, models
 
-DURATION = 22.836
+DURATION = 20.0
 
 
 class B(SimpleNamespace):

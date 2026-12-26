@@ -595,7 +595,7 @@ def sweep(search: Any, end: float, kinds: tuple[str, ...] | None = None) -> dict
 # net high damage, fill equipment slots with rares that aren't likely to be expensive, whatever you can do to shrink that
 # time down so the fine pass has more time to go over each choice". SEARCHB38's 900 s pair on run1: the full-trial coarse
 # pass took ~450 s (sweep ~85, tree ~30, gear 87-122, supports upgrade 31-60, ascendancy 19-48, flasks 21-87, jewels
-# 23-25, spirit 20-43), so the fine pass never ran (12,241 DPS vs 32,832 OFF).
+# 23-25, spirit 20-43), so the fine pass never ran (x0.4 of OFF's DPS).
 # So, with QUICK on, the coarse pass is a cheap FILL, not a search:
 #   supports  each open group: its legal supports (Gems._fill_options: offered, allowed, usable, affordable) pre-ranked
 #             from the game data with no PoB call (quick_prior: the group's skill-type keywords the support's text names,
@@ -800,7 +800,7 @@ def _spirit_choose(search: Any, order: list[str], open_: int, taken: set, banned
         over.add(bust)
 
 
-# (SEARCHB42 rows 1 and 2; SEARCHB41's POE2T35576, run1fixed seed 3, quick coarse ON 19,934 vs OFF 95,244) Two kinds
+# (SEARCHB42 rows 1 and 2; SEARCHB41's POE2T35576, run1fixed seed 3, quick coarse ON a fifth of OFF's DPS) Two kinds
 # of open sockets are the FINE pass's, and the quick fill leaves them to it:
 #  - the main's, once the fine pass's re-choice of the main has started (fine_supports' reopen: its coarse_parts row has
 #    a "reopen" entry). 35576's balanced line re-chose 3 of the main's 5 sockets by real trials before its supports step
@@ -1269,7 +1269,7 @@ def quick_refill_on() -> bool:
     """POE2_COARSE_QUICK_REFILL ("1": with the quick pass, refill runs after every fine-pass step as before; OFF by
     default). (SEARCHB40, run1fixed 900 s, perf-186r, POE2T35480-35497: with the quick pass on, refill ran after EVERY
     fine-pass step, from the probe round's first: it filled the main with tag picks before the fine supports step could
-    fill it by real trials (35496 delivered the quick main set, 27,888 vs OFF's 90,617); it has no add-back, so it filled
+    fill it by real trials (35496 delivered the quick main set, x0.3 of OFF's DPS); it has no add-back, so it filled
     Spirit metas past the limit (35495 delivered -55 unreserved Spirit); it records no coarse_parts row, so neither
     fine_supports' reopen nor prune_picks ever found its picks (no "reopen main" / "prune" line in 35487 / 35494-35496);
     and its ~30 extra supports in side groups halved the evaluations a second (14-15 against OFF's 27-35). The quick
@@ -1882,7 +1882,7 @@ def safety_net_notes(search: Any, final_open: list[dict] | None = None) -> list[
 
 
 # The fine pass re-chooses the main's quick picks (SEARCHB40) ---------------------------------------------------------
-# (SEARCHB40, POE2T35480 / 35481, run1fixed 900 s seed 1 on perf-186r: ON 30,997 vs OFF 130,770. ON delivered the quick
+# (SEARCHB40, POE2T35480 / 35481, run1fixed 900 s seed 1 on perf-186r: ON a quarter of OFF's DPS. ON delivered the quick
 # pass's tag-picked main set (Cooldown Recovery II, Blazing Critical, Supercritical, Biting Frost I, Charge Inhibitor)
 # unchanged; OFF's fine pass filled the empty main with real trials one socket at a time and found the fire set (Eternal
 # Flame II, Scouring Flame, Fire Attunement, Magnified Area II). With the main full, optimize_supports only swaps the
@@ -1970,7 +1970,7 @@ def fine_supports(search: Any, deadline: float, rounds: int = 12, allow_sweep: b
 
 # (SEARCHB40, POE2T35487 run1fixed seed 2 + probe POE2T35493 on its finalize input: the quick pass's five supports on
 # Cast on Charm Use (Direstrike I, Thornskin I, Cannibalism I, Cool Headed, Healing Runes) reserved 80 Spirit for no
-# Full DPS (97,077 with and without), and once Into the Breach's later quick fill reserved more, the build sat at -55
+# Full DPS (the same with and without), and once Into the Breach's later quick fill reserved more, the build sat at -55
 # unreserved Spirit, a game limit, score -12.29; without those five it read +3.21. The fine pass's supports step only
 # swaps and fills, never takes a support out, so the line carried it to the end (OFF never put them in). A quick pick is
 # provisional: while the build is over a game limit, each side group's quick picks still in place are taken out, one

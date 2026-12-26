@@ -158,8 +158,8 @@ def kind_filter(ctx: Any, skills: list[str], kinds: list[str]) -> list[str]:
     return kept or list(skills)
 
 
-# (SEARCHB31; BUILDTEST10 F28, THE USER's own bt47: Benevolence required, no main named, delivered a SPELL main beside it:
-# "the main can't cast" its weapon, 5,159 DPS all from the off hand's shrine) A REQUIRED martial main-hand weapon steers a
+# (SEARCHB31; BUILDTEST10 F28, a request like THE USER's, bt47: Benevolence required, no main named, delivered a SPELL main beside it:
+# "the main can't cast" its weapon, all its DPS from the off hand's shrine) A REQUIRED martial main-hand weapon steers a
 # free main to the attacks that use it: its lines ("with this weapon", Adds damage to Attacks, its ailments) pay off only
 # the attacks it is used with. Caster weapons (Wand, Sceptre, a Staff) and off-hand items don't narrow the list; nor a
 # request that asks for Spells, or a minion main (its own rule). All skills unchanged when none qualifies.

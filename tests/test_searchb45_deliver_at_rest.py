@@ -1,5 +1,5 @@
 """SEARCHB45 (the manager's ruling, 21 Dec 22:45): finalize settles the state it delivers to rest and delivers THAT reading,
-labelled, inside the hard end. run1fixed seed 1 went out at 93,988 and read 94,439 one settle later (POE2T36731)."""
+labelled, inside the hard end. run1fixed seed 1 went out 0.5% under what it read one settle later (POE2T36731)."""
 from __future__ import annotations
 
 import inspect
@@ -44,18 +44,18 @@ class Hard:
 
 
 def test_the_rested_reading_is_delivered_and_weighed_again():
-    s = Search(93_988.0, 94_438.6, 94_438.5, weigh=1.001)
+    s = Search(100_000.0, 100_500.1, 100_500.0, weigh=1.001)
     rest = inner.deliver_at_rest(s)
     assert rest["rested"] and rest["weighed"] and s.weighed == 1 and not s.restored
-    assert rest["from"] == 93_988.0 and rest["to"] == 94_438.5 * 1.001 and s.build.score == rest["to"] / 1000
+    assert rest["from"] == 100_000.0 and rest["to"] == 100_500.0 * 1.001 and s.build.score == rest["to"] / 1000
     entry = inner.rest_entry(rest, None)
-    assert entry["label"] == "Settled to rest at the end" and entry["value"].startswith("93,988 -> 94,5")
+    assert entry["label"] == "Settled to rest at the end" and entry["value"].startswith("100,000 -> 100,6")
     assert set(entry) == {"label", "value", "basis", "confidence"}
-    assert inner.rest_row(rest).startswith("settled to rest: DPS 93,988 -> 94,533 (2 settle(s), its part-time")
+    assert inner.rest_row(rest).startswith("settled to rest: DPS 100,000 -> 100,600 (2 settle(s), its part-time")
 
 
 def test_a_state_at_rest_costs_one_settle_and_no_label():
-    s = Search(107_116.139, 107_116.138)
+    s = Search(100_000.001, 100_000.0)
     rest = inner.deliver_at_rest(s)
     assert rest["rested"] and not rest["weighed"] and s.n == 1 and inner.rest_entry(rest, None) is None
     assert inner.rest_note("the finish did not settle: two states", rest) == "the finish did not settle: two states"
@@ -79,10 +79,10 @@ def test_nothing_runs_past_the_hard_end(monkeypatch):
 
 
 def test_the_finish_note_names_the_number_delivered():
-    s = Search(111_415.0, 129_555.0, 129_555.0)
+    s = Search(100_000.0, 120_000.0, 120_000.0)
     rest = inner.deliver_at_rest(s)
-    note = inner.rest_note("the finish did not settle: two states, the lower shown (DPS 111,415 shown)", rest)
-    assert note.endswith("settled to rest and reads 129,555 DPS, the number delivered")
+    note = inner.rest_note("the finish did not settle: two states, the lower shown (DPS 100,000 shown)", rest)
+    assert note.endswith("settled to rest and reads 120,000 DPS, the number delivered")
     assert inner.rest_entry(rest, note) is None  # (one label, not two)
 
 

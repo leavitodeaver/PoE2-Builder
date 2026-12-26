@@ -601,7 +601,7 @@ FILL_EMPTY_SOCKET_SECONDS = 20.0
 LIGHT_GEAR = os.environ.get("POE2_SEARCH_LIGHT_GEAR", "1") != "0"
 LIGHT_RARE_SECONDS = 8.0
 
-# (SEARCHB49; THE USER's Ice Shot request, POE2T37298: 173 DPS on a plain white bow, quiver, amulet, rings and belt, though the
+# (SEARCHB49; an Ice Shot request, POE2T37298: next to no DPS on a plain white bow, quiver, amulet, rings and belt, though the
 # bare gear step had 145 s) build_rare scores every base of the slot (a bow: 36), then every affix alone (24), then adds the
 # best affix again and again. With a few seconds a slot the clock ran out after the two rankings and before the first affix, so
 # it returned NOTHING and the slot stayed white; or it stopped at one or two lines (FRESH1's D103: 29 of 61 delivered rares).
@@ -1054,7 +1054,7 @@ def floors_first_on() -> bool:
 # (SEARCHB24; the manager's ruling 21:40 on THE USER's rule: "drop one mod in favor of another from another item ... there's
 # almost always a way to hit your requirements by shifting mods around") CLOSE THE GAP: when the build is short of its
 # request floors by a little (shortfall at most CLOSE_GAP_MAX, no game limit short: SEARCHB24's Desecrated runs ended
-# 0.013-0.021 short on ~1% Cold resistance at 118,902 / 144,820 DPS and delivered a weaker feasible task, 31,209 / 19,741),
+# 0.013-0.021 short on ~1% Cold resistance and delivered a feasible task of a quarter of their DPS or less),
 # each rare in a gear slot is rebuilt with one affix carrying each missing stat forced in (build_rare's `required`: the
 # best such affix, its lower tier if the money left needs it, then the rest by value), tried on the build for real, and
 # put back. The try that meets EVERY floor with the best score is kept: the mod swapped for the missing stat is the one

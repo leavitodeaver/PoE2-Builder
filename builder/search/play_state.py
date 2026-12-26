@@ -3,8 +3,8 @@
 The finish chooses play as well as a build: how often each side skill is pressed, how far from the boss it stands, whether
 it walks, lets a curse lapse, rolls on purpose and so on. PoB's XML holds none of it (enemyDistance at PoB's own default
 is exported as a Placeholder, which loads as unset), so the code of a delivered build, loaded again, was another play of
-the same gear: SEARCHB42's three run1fixed builds, delivered at 93,988 / 93,916 / 93,390 and at rest in memory at 94,439 /
-94,398 / 93,842, settled to 77,626 / 78,402 / 76,833 from their codes (Archon of Chayula's press rate and the 2 m stance
+the same gear: SEARCHB42's three run1fixed builds, at rest in memory 0.5% above what they were delivered at,
+settled to x0.82 of it from their codes (Archon of Chayula's press rate and the 2 m stance
 lost: scratch/searchb44/out/d35581.json, f6_*.json; POE2T36730-36734). A Continue run, a pasted tool code and any
 re-score started from that lower reading.
 
