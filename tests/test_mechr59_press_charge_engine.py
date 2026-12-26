@@ -57,7 +57,8 @@ def settled(engine, main: str, ascendancy: str | None, name: str, required: bool
 
 
 def allocated(search: Search) -> set[int]:
-    return {n["id"] for n in search.build.call("allocatedNodes")["nodes"]}
+    """Every passive the build holds, the ascendancy's too (the bridge's allocatedNodes leaves those out)."""
+    return {n["id"] for n in search.build.call("facts", fields=[])["passives"]}
 
 
 def dps(search: Search) -> float:
@@ -76,6 +77,7 @@ def test_a_skill_its_own_model_charges_reads_the_same_required_or_not(engine, ma
     seen, passives = {}, set()
     for required in (True, False):
         search = settled(engine, main, ascendancy, name, required, passives=passives)
+        assert allocated(search) - grants == passives or required, "the added build holds the required build's passives"
         passives = allocated(search) - grants
         own = press_charge.own(search.build, name)
         spent, how = assumptions.side_mana_spend(search.build)
