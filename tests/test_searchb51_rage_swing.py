@@ -1,5 +1,5 @@
-"""SEARCHB51: a Rage that climbs all fight and the fight's length set each other (conditions.RAGE_SWING's note; THE USER's build
-read 302,115 and 304,396 DPS in turn since TRAIN193): the settles come to rest where the two agree."""
+"""SEARCHB51: a Rage that climbs all fight and the fight's length set each other (conditions.RAGE_SWING's note; a build
+read two DPS numbers in turn since TRAIN193): the settles come to rest where the two agree."""
 import random
 from types import SimpleNamespace
 

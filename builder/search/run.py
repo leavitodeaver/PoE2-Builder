@@ -2145,7 +2145,7 @@ class Run:
     worse_note: str | None = None  # (SEARCHB49: `against_start`'s, the result's first line)
 
     def against_start(self, final: Any) -> dict:
-        """(SEARCHB49; THE USER's own build, POE2T37322: 125,028 DPS delivered for a build of 243,108, said only as "not compared")
+        """(SEARCHB49; THE USER's own build, POE2T37322: about half its damage delivered, said only as "not compared")
         The starting build has no finished score, but every search from a code reads that build once before it changes anything
         (`seed_start`). That reading stands against the result: where it ranks higher, the result's first line says so. What it says
         goes in the result's `floor` too."""

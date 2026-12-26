@@ -37,7 +37,7 @@ def engine():
             faulthandler.enable()
 
 
-def settled(engine, main: str, ascendancy: str | None, name: str, required: bool, mods: str = MANA) -> Search:
+def settled(engine, main: str, ascendancy: str | None, name: str, required: bool, mods: str = MANA, passives=frozenset()) -> Search:
     request = BuildRequest(main_skill=main, ascendancies=[ascendancy] if ascendancy else [],
                            **({} if ascendancy else {"level": 90}),
                            **({"require": Choices(skills=[name])} if required else {}))
@@ -45,6 +45,8 @@ def settled(engine, main: str, ascendancy: str | None, name: str, required: bool
     skeleton = enumerate_skeletons(Context(payload), [main])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    if missing := sorted(set(passives) - allocated(search)):
+        search.build.call("allocate", add=missing, remove=[], attribute=1, fields=[])
     if not any(x["name"] == name for g in search.build.groups() for x in g.get("gems") or []):
         search.build.call("addSkillGroup", text=f"{name} 20/0 1")
     search.build.call("setConfig", vars={"customMods": mods}, fields=[])
@@ -52,6 +54,11 @@ def settled(engine, main: str, ascendancy: str | None, name: str, required: bool
         if not search.settle():
             break
     return search
+
+
+def allocated(search: Search) -> set[int]:
+    """Every passive the build holds, the ascendancy's too (the bridge's allocatedNodes leaves those out)."""
+    return {n["id"] for n in search.build.call("facts", fields=[])["passives"]}
 
 
 def dps(search: Search) -> float:
@@ -64,9 +71,14 @@ def dps(search: Search) -> float:
     # requires them on a Stormweaver or a Titan is refused now)
     ("Spark", "Chronomancer", "Inevitable Agony"), ("Boneshatter", "Smith of Kitava", "Temper Weapon")])
 def test_a_skill_its_own_model_charges_reads_the_same_required_or_not(engine, main, ascendancy, name):
-    seen = {}
+    # (TRAIN195; MISSING11's U193) A required skill's passives are taken from the start, and the small one on the way gives damage of its own
+    # (Smith of Kitava's "20% increased Melee Damage"): the added build gets the same ones, without the one that grants the skill
+    grants = {n["id"] for n in GameData().tree["nodes"] if any(s.startswith("Grants Skill") for s in n.get("stats") or ())}
+    seen, passives = {}, set()
     for required in (True, False):
-        search = settled(engine, main, ascendancy, name, required)
+        search = settled(engine, main, ascendancy, name, required, passives=passives)
+        assert allocated(search) - grants == passives or required, "the added build holds the required build's passives"
+        passives = allocated(search) - grants
         own = press_charge.own(search.build, name)
         spent, how = assumptions.side_mana_spend(search.build)
         seen[required] = dps(search)

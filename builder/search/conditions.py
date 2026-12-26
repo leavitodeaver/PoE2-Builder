@@ -1955,8 +1955,9 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     """_charge_rate before the line's own "no more than once every N seconds" cap."""
     m = re.search(CHARGE_SOURCE.format(kind=kind), text, re.I)
     if m and (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:
-        # (MECHC54: POWER_SUPPORTS' note; MISSING13, U229: asked before the hit reader, which took 1.0's "On expending
-        # Combo with Supported Skills, you gain a Power Charge" for a Charge on every hit of the main skill)
+        # (MECHC54: POWER_SUPPORTS' note; MISSING13, U229, and TRAIN195: asked before the hit reader, which took 1.0's "On
+        # expending Combo with Supported Skills, you gain a Power Charge", its event in front and the gain at its end, for a
+        # Charge on every hit of the main skill)
         return power_support_rate(support, stats)
     if m and (m10_name := missing10.killer_of(text)):  # (MISSING10 U69: a Charge for each enemy the skill itself kills)
         if missing10.KILLERS[m10_name][0] != kind:
@@ -2184,7 +2185,14 @@ POWER_SUPPORT_TEXT = {
     "Supports Offering Skills. Supported Skills Sacrifice a portion of your life on use. While Offering spikes from "
     "Supported Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, "
     "Regenerate a percentage of your maximum Life and Mana per second based on the duration the Offering persisted.":
-        GUATELITZI}
+        GUATELITZI,
+    # (TRAIN195; an UNDERCOUNT under 1.0, as MECHR29's for the Endurance Charge supports: neither 1.0 text matched, so
+    # Guatelitzi's Ablation gave no charge and Ailith's Chimes was read as one per hit of the main skill) the live data's
+    # descriptions (game-27643583 sup_dex.lua / sup_int.lua; the second gem's 4000 ms is unchanged there)
+    "Supports Skills which can expend Combo. On expending Combo with Supported Skills, you gain a Power Charge": AILITH,
+    "Supports Offering Skills, causing them to Sacrifice a portion of your life. While Offering spikes from Supported "
+    "Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, you Regenerate a "
+    "percentage of your maximum Life and Mana per second based on the duration the Offering persisted.": GUATELITZI}
 
 
 def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
@@ -5562,12 +5570,12 @@ RAGE_REGEN_SHARE_KEY = "_rage_regen_share"
 RAGE_VAR = "multiplierRage"
 RAGE_EDGE_BAND = 0.5  # (a flip within half a Rage of the edge; 5f4e2f03ca's spans 0.05)
 RAGE_EDGE_TOL = 0.01
-# (SEARCHB51; the manager 25 Dec: THE USER's build read 302,115 and 304,396 in turn, settle after settle, since TRAIN193) THE
+# (SEARCHB51; the manager 25 Dec: a build read two DPS numbers 0.8% apart in turn, settle after settle, since TRAIN193) THE
 # RAGE SWING. Where Rage climbs for most of the fight (_rage_ramp), its average grows with the fight's length, and the fight's
 # length falls with the damage the Rage gives: more Rage, more damage, a shorter fight, less Rage. Each settle reads the Rage
 # from the fight of the settle before, so with strong "per Rage" lines the reading jumps past the point where the two agree by
-# as much as it was off (here 15.37 <-> 15.55 Rage: a gain of about -1), and never comes to rest. (It began with 5e5568835,
-# which rightly reads a weapon's "Grants 2 Rage on Hit"; this build's Rage climbs 1.28 a second to 30 in a 51 s fight.) The
+# as much as it was off (there by 0.18 Rage: a gain of about -1), and never comes to rest. (It began with 5e5568835,
+# which rightly reads a weapon's "Grants 2 Rage on Hit"; that build's Rage climbs to its cap for half the fight.) The
 # point between IS a fixed point here (a smooth reading, unlike the edge above), so once a settle takes back at least
 # RAGE_SWING_FROM of the last one's move, Conditions._rage_swing steps to where the last two readings say they meet (between
 # what PoB holds and the new reading, never outside them), and rests once a reading is within RAGE_SWING_REST of what PoB

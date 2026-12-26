@@ -4074,7 +4074,9 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             rate, speed, shots_how = shots
             period = mirage_period(rate, speed)
             up = min(1.0, duration / period)
-            spread = min(1.0, duration * rate / math.ceil(MIRAGE_COOLDOWN * rate - 1e-9))
+            # (at least one shot a Mirage: a rate settled down to nearly nothing, 1e-12 a second, rounded to 0 shots and the division ended
+            # the search; a Deadeye's Lightning Arrow, POE2T38625)
+            spread = min(1.0, duration * rate / max(1, math.ceil(MIRAGE_COOLDOWN * rate - 1e-9)))
             starved = 1.0 / rate > MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0)
             best = min(1.0, duration / MIRAGE_COOLDOWN)
             fed = MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0) + (free_time or 0.0)  # (MISSING3: by a free shot)

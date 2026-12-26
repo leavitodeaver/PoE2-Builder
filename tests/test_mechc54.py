@@ -73,14 +73,20 @@ def test_the_two_lineage_supports_gain_where_they_work(monkeypatch):
     import re
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Skills"
-    found = set()
-    for name, file in ((conditions.AILITH, "sup_dex.lua"), (conditions.GUATELITZI, "sup_int.lua")):
-        src = (root / file).read_text(encoding="utf-8")
-        block = src[src.index(f'name = "{name}"'):]
-        found.add(re.search(r'description = "([^"]*)"', block).group(1).strip())
-    assert found <= set(conditions.POWER_SUPPORT_TEXT)  # (MISSING13, U229: beside 1.0's two)
-    ailith, guat = (next(t for t in found if conditions.POWER_SUPPORT_TEXT[t] == name)
+    root = Path(__file__).resolve().parents[1]
+    # (TRAIN195) PoB's own data and the data the tool runs on: 1.0 reworded both, and neither text was matched
+    live = root / "data" / "pob-data-1_0"
+    found = {}
+    for folder in (root / "vendor" / "PathOfBuilding-PoE2" / "src", live / (live / "current.txt").read_text().strip()):
+        for name, file in ((conditions.AILITH, "sup_dex.lua"), (conditions.GUATELITZI, "sup_int.lua")):
+            src = (folder / "Data" / "Skills" / file).read_text(encoding="utf-8")
+            block = src[src.index(f'name = "{name}"'):]
+            found[re.search(r'description = "([^"]*)"', block).group(1).strip()] = name
+    assert found == conditions.POWER_SUPPORT_TEXT
+    # (each text reaches its own reader: no rule in front of it takes the line for a gain on hit)
+    for text, name in found.items():
+        assert name in conditions._charge_rate(text, "Power", STATS)[1], text
+    ailith, guat = (next(t for t, n in conditions.POWER_SUPPORT_TEXT.items() if n == name)
                     for name in (conditions.AILITH, conditions.GUATELITZI))
     assert conditions._charge_rate(ailith, "Power", STATS)[0] == 0  # not on the main skill
     assert conditions._charge_rate(guat, "Power", STATS)[0] == 0  # no Offering supported
