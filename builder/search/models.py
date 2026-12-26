@@ -23059,7 +23059,7 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
                         where: str = "", draws: bool = True,
                         copy: tuple[float, str] = (VOID_COPY_SECONDS, ""), name: str = VOID_ILLUSION,
                         row: str = VOID_ILLUSION, volatile: float = 0.0, extra: float = 0.0,
-                        beside: tuple = (), limit: int = 3, far: str = "", nearer: str = ""
+                        beside: tuple = (), limit: int = 3, far: str = "", nearer: str = "", still: float = 1.0
                         ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Void Illusion, or its twin Shadow Illusion (`name`; `row`: its explosion's Full DPS
     row) (see above): `blast` one explosion's damage (PoB's), `cooldown` the
@@ -23074,7 +23074,8 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     says "shades_made", the Shades your rolls create a second. (A67-616) `beside`: the other Shade skills the same rolls feed, each
     (blast, cooldown, copy seconds, Volatile Shades' blast): their Shades share the boss's uses and the Shade `limit` with these, and
     whether to roll on purpose is asked for all of them together. `far` (A67-617): why Volatile Shades' blast isn't in `volatile`; `nearer`: where
-    the explosion itself needs you nearer than the build stands."""
+    the explosion itself needs you nearer than the build stands. (A67-664) `still`: the share of the fight you can roll in (roll_time: a
+    roll ends a Sprint): copies, explosions and the DPS are that much of theirs; the note's "roll_worth" is the whole DPS."""
     from builder.search import missing6
 
     blast, cooldown = max(number(blast), 0.0), max(number(cooldown), 0.0)
@@ -23083,10 +23084,10 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     label = f"{name}: explosions when the boss destroys your dodge-roll copies*"
     out = {row: pob} if pob > 0 else {}  # (MECHB45's tally: this group's own entry off the name's total)
     took = f"PoB rates the explosion at a flat rate ({pob:,.1f} DPS in Full DPS), taken out. " if pob > 0 else ""
-    volatile, extra = max(number(volatile), 0.0), max(number(extra), 0.0)
+    volatile, extra, still = max(number(volatile), 0.0), max(number(extra), 0.0), min(max(number(still), 0.0), 1.0)
 
     def made(gap: float) -> float:
-        return 0.0 if gap <= 0 else 1 / max(gap, cooldown)
+        return 0.0 if gap <= 0 else still / max(gap, cooldown)
 
     if (blast <= 0 or use_every <= 0) and volatile <= 0:
         return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
@@ -23123,7 +23124,9 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
         rolled = worth(purpose)
         if sum(rolled) - p_lost > sum(worth(free_gap)):
             every, dps, busy, lost = purpose, rolled[0], p_busy, p_lost
-    gone, together = destroyed(every), (1 + extra) * len(kinds)
+    # (A67-664) whether and how often to roll is asked of the time you can roll in; what it gives is that share of the fight's
+    gone, together, whole = tuple(x * still for x in destroyed(every)), (1 + extra) * len(kinds), dps
+    dps, free, lost = dps * still, free * still, lost * still
     rolls = (f"the fight's own rolls ({'none' if fight_gap <= 0 else f'one every {fight_gap:.2f} s'}"
              + (f"; another model already has the build rolling every {DODGE_EVERY:g} s" if charged else "") + ")")
     basis = (took + f"The game: a copy each dodge roll, at most one per {cooldown:g} s (its cooldown), 1 Life, "
@@ -23141,8 +23144,10 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
              + f": {gone[0]:.3f} explosions a second at {blast:,.1f} each"
              + (f", and Volatile Shades' {volatile:,.1f} for each of {made(every) * (1 + extra):.3f} Shades a second that end "
                 "within its reach of the boss (LOW), one that runs out too (UNVERIFIED)" if volatile > 0 else f"; {far}" if far else "")
-             + (f"; Prospero's Due makes {extra:.2f} more a Shade, taken to explode like it (UNVERIFIED)" if extra > 0 else ""))
-    if dps <= 0:
+             + (f"; Prospero's Due makes {extra:.2f} more a Shade, taken to explode like it (UNVERIFIED)" if extra > 0 else "")
+             + (f"; a dodge roll ends the Sprint you deal your damage in, so only the {still:.0%} of the fight in which you don't sprint "
+                "at the boss counts" if still < 1 else ""))
+    if whole <= 0:
         why = (f"; rolling on purpose every {purpose:g} s would cost {main or 'the main skill'} more of its time than "
                "it gives: not counted" if fight_gap <= 0 and not charged else "")
         return 0.0, [], [{"label": f"{name}: not worth rolling for*", "value": "0 DPS", "confidence": "LOW",
@@ -23153,16 +23158,16 @@ def void_illusion_model(blast: float, cooldown: float, main_dps: float = 0.0, po
     roll_note = [{"label": f"Time spent dodge rolling ({main})", "value": f"{busy:.1%} less Attack and Cast Speed",
                   "basis": (f"the build rolls every {every:g} s for {name}'s copies (beyond the fight's own "
                             f"rolls), each roll {roll_seconds:.3g} s away from {main}"), "confidence": "theory"}] if mods else []
-    literal = (min(made(every), 1 / use_every) * blast if use_every > 0 else 0.0) + made(every) * (1 + extra) * volatile
+    literal = (min(made(every), still / use_every) * blast if use_every > 0 else 0.0) + made(every) * (1 + extra) * volatile
     return dps, mods, roll_note + [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": VOID_ILLUSION_ENTRY,
-        "entry_cut": out, "basis": basis, "shades_made": made(every),
+        "entry_cut": out, "basis": basis, "shades_made": made(every), "roll_worth": whole,
         "play": ((f"Dodge roll near the boss so it hits your copy (every {every:g} s): {dps:,.1f} DPS"
                   + (f", net of the extra rolls' time ({lost:,.1f})" if lost > 0 else ""))
                  + (f"; with only the fight's own rolls: {free:,.1f}" if busy > 0 else "")
-                 + (f"; if only a Shade the boss hits set off Volatile Shades: {worth(every, hits_alone=True)[0]:,.1f}" if volatile > 0 else
+                 + (f"; if only a Shade the boss hits set off Volatile Shades: {worth(every, hits_alone=True)[0] * still:,.1f}" if volatile > 0 else
                     f"; {far}" if far else "")
-                 + (f"; if one wide hit of the boss destroyed every Shade that stands (UNVERIFIED): {worth(every, wide=True)[0]:,.1f}"
+                 + (f"; if one wide hit of the boss destroyed every Shade that stands (UNVERIFIED): {worth(every, wide=True)[0] * still:,.1f}"
                     if draws and together > 1 else "")
                  + (f"; {nearer}" if nearer else "")
                  + f"; every roll's copy destroyed (the upper reading): {literal:,.1f}; never rolling, or the boss "
@@ -36367,6 +36372,15 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 #   shows it on 1.0.1): that bout lasts the whole fight (`pool`).
 # - A67-634 (LOW, an OVERCOUNT): the self damage is that of the skill's real level (PoB's gemLevel, "+N to Level" lines in it), as the
 #   swarm's own damage is; before, the level your character gives.
+# (TRAIN195, AUDIT112 25 Dec) Three OVERCOUNTS the search had begun to build for:
+# - A67-663: the boss stood 5 m away from a build that sprints through him (conditions.sprint_stance).
+# - A67-664: Shadow Illusion's dodge-roll copies counted at the whole fight's rolls, though a roll ends the Sprint: now only in the time
+#   you don't sprint at him (roll_time), and what they lose is part of the choice to sprint (`rolls`).
+# - A67-665: the swarm Hit him all through a bout, though our own numbers have you away from him, stepping out of red-flash attacks, and
+#   Frozen (`off`: Assumptions' share of the fight for each). No swarm Hit lands then, on him or on you, so a bout lasts that much longer;
+#   the time is in it, not on top. Light Stuns aren't in it ("damage you take from other sources while sprinting will not apply Heavy
+#   Stun or interrupt your sprinting", the skill's own text). That a step out ends no bout is taken (LOW: the 4 s until the stacks
+#   go are longer than a step; a roll ends the Sprint and you start it again).
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -36388,6 +36402,23 @@ def queens_procession_row_10(level: int) -> tuple[float, float, float]:
     return tuple(live_stats.value("QueensProcessionReservationPlayer", stat, was, level) for stat, was in zip(
         ("active_skill_minimum_physical_self_damage_to_take", "active_skill_maximum_physical_self_damage_to_take",
          "BaseMultiplier"), typed))
+
+
+def sprints(build) -> bool:
+    """(A67-663) whether the last pass had you sprint through your enemies for damage: Queen's Procession's bouts on a boss
+    (build.queens_procession_bout) or through map packs (build.map_sprint_hurt), or Gloomform's explosions alone (build.sprint_alone_dps)."""
+    bout, struck = getattr(build, "queens_procession_bout", None), getattr(build, "map_sprint_hurt", None)
+    return bool(bout and bout[1]) or bool(struck and struck[1] > 0) or number(getattr(build, "sprint_alone_dps", 0.0)) > 0
+
+
+def roll_time(build) -> float:
+    """(A67-664) The share of a boss fight you can dodge roll in: all of it but the time you sprint at him (a roll ends the Sprint)."""
+    bout = getattr(build, "queens_procession_bout", None)
+    if bout and bout[1]:
+        return min(max(1.0 - number(bout[4] if len(bout) > 4 else 0.0), 0.0), 1.0)
+    if number(getattr(build, "sprint_alone_dps", 0.0)) > 0:
+        return min(max(number(getattr(build, "off_boss", 0.0)), 0.0), 1.0)
+    return 1.0
 
 
 def queens_procession_uses(build, name, uses: float) -> float:
@@ -36423,12 +36454,13 @@ def queens_procession_level(character_level: int) -> int:
 
 def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
                             pob_row: dict | None = None, impales: float = 0.0, blast: tuple = (0.0, ()),
-                            pool: float = 0.0, sides: tuple = ()) -> list[dict]:
+                            pool: float = 0.0, sides: tuple = (), off: tuple = (0.0, ""), rolls: float = 0.0) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
     lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
     built it (the 1.0 overlay's skill, granted by the node): its scaled hit prices the 1.0 row (queens_procession_priced),
-    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`, `sides`: queens_procession_priced's."""
+    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`, `sides`, `off`, `rolls`:
+    queens_procession_priced's."""
     texts = [str(x).strip() for x in texts or ()]
     own = queens_procession_level(int(character_level or 1))
     bonus = sum(int(m.group(1)) for x in texts if (m := QP_LEVEL_LINE.match(x)))
@@ -36436,7 +36468,8 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
               for x in texts if (m := QP_CDR_LINE.match(x))) / 100
     if pob_row is not None and rules10.on():
         real = int(number(pob_row.get("gemLevel"))) or own + bonus  # (A67-634)
-        return queens_procession_priced(max(1, min(40, real)), character_level, stats, main_dps, pob_row, impales, blast, pool, sides)
+        return queens_procession_priced(max(1, min(40, real)), character_level, stats, main_dps, pob_row, impales, blast, pool, sides,
+                                        off, rolls)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -36570,7 +36603,7 @@ def sprint_loss(sides: Iterable[tuple], bout: float, cycle: float) -> tuple[floa
 
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
                              pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, ()), pool: float = 0.0,
-                             sides: tuple = ()) -> list[dict]:
+                             sides: tuple = (), off: tuple = (0.0, ""), rolls: float = 0.0) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -36587,7 +36620,9 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     on you set it off too: minion_died_alone's). (MISSING11, A67-623) `sides`: the side skills you press, ((their DPS, seconds from one
     press to the next, name), ...): sprint_loss. Where its hits on you leave nothing (self_hit_taken) one bout lasts the whole
     fight; its stacks grow over the boss's `pool` (0: the average on the way to 50, the lower reading). "swarm": what a map pack's
-    reading needs (missing6.sprint_on_packs)."""
+    reading needs (missing6.sprint_on_packs). (A67-665) `off`: (the share of the fight you are away from the boss or Frozen, how): no Hit of
+    the swarm then, on him or on you. (A67-664) `rolls`: the DPS your dodge-roll copies give a fight without a Sprint: lost while you
+    sprint at him, so part of the choice (their own row carries the loss). "at_boss": the share of the fight you sprint at him."""
     rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (character level {character_level}, "
                                    "your +levels in it)")
     row = rows[0]
@@ -36617,17 +36652,20 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
             mult = most - (most - (1 + QP_PER_STACK * (QP_MAX_STACKS - 1) / 2)) * QP_MAX_STACKS / hits
     blown = burst * (rate + others) if ticks > 0 else 0.0
     swarm = per_use * mult * rate + blown if ticks > 0 else 0.0
-    bout = held / rate if ticks > 0 else 0.0
+    away = min(max(number(off[0]), 0.0), 0.95)
+    bout = held / rate / (1 - away) if ticks > 0 else 0.0  # (A67-665: its hits, and the time you are off him between them)
     cycle = bout + (0.0 if endless else QP_LOSS_DELAY + QP_BAR_EMPTY)
     share = bout / cycle if cycle > 0 else 0.0
+    at_boss = share * (1 - away)
     impales = number(impales) if ticks > 0 else 0.0  # (MISSING3: below 0 where the main's own lost Extractions cost more)
     lost, lost_how = sprint_loss(sides, bout, math.inf if endless else cycle) if ticks > 0 else (0.0, "")
-    gain = share * (swarm - main_dps) - lost
-    played = ticks > 0 and gain + impales > 0
+    gain = at_boss * swarm - share * main_dps - lost
+    copies = at_boss * max(number(rolls), 0.0)
+    played = ticks > 0 and gain + impales - copies > 0
     added = gain if played else 0.0
-    row["bout"], row["sprint"] = (share * rate, played), share
+    row["bout"], row["sprint"], row["at_boss"] = (at_boss * rate, played), share, at_boss
     row["swarm"] = {"hit": per_use, "tick": 1 / rate, "ticks": math.inf if endless and ticks > 0 else ticks, "hurt": hurt}
-    row["hurt"] = (hurt * rate * share, rate * share) if played else (0.0, 0.0)
+    row["hurt"] = (hurt * rate * at_boss, rate * at_boss) if played else (0.0, 0.0)
     row["label"] = f"{QUEENS_PROCESSION}: the locust swarm while sprinting ({QP_QUEST})*"
     row["value"] = round(added + (impales if played else 0.0), 1)
     row["added"] = added
@@ -36645,9 +36683,14 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                     + ("the bout lasts the whole fight" if endless else
                        f"a cycle is the bout + {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s for the stacks and the bar to clear "
                        f"({share:.0%} sprinting)")
+                    + (f"; {off[1] or 'off the boss'}: {away:.1%} of the fight, in which no Hit of it lands, so it Hits him {at_boss:.0%} "
+                       "of the fight" if away > 0 else "")
                     + f"; the swarm's hits on you cost {hurt * rate:,.0f} Life a second while you sprint"
                     + (f"; the side skills you press stop too, {lost:,.0f} DPS less ({lost_how})" if lost > 0 else "")
-                    + (f": {added:+,.0f} DPS ({share:.0%} x ({swarm:,.0f} - {main_dps:,.0f})"
+                    + (f"; your dodge-roll copies give {copies:,.0f} DPS less, since a roll ends the Sprint (off their own row)"
+                       if copies > 0 else "")
+                    + (f": {added:+,.0f} DPS (" + (f"{share:.0%} x ({swarm:,.0f} - {main_dps:,.0f})" if away <= 0 else
+                                                   f"{at_boss:.0%} x {swarm:,.0f} - {share:.0%} x {main_dps:,.0f}")
                        + (f" - {lost:,.0f}" if lost > 0 else "") + ")" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
                     + (f"; its hits' Impales, Extracted by your Attacks, {'add' if played else 'would add'} {impales:,.0f} "

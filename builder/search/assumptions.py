@@ -8142,18 +8142,20 @@ def void_illusion(build: Build, stats: dict, main: models.Skill | None = None,
     from builder.search import missing6, packs
 
     total, mods, notes, paid = 0.0, [], [], charged
+    still = models.roll_time(build)  # (A67-664: no dodge roll while you sprint at the boss for your damage)
     build.sprint_blast = None  # (U153: _illusion sets it where Shadow Illusion is found)
     found = [one for name in models.ILLUSIONS if (one := _illusion(build, stats, main, name)) is not None]
     parts = [one["part"] for one in found if one["model"]["blast"] > 0 or one["part"]["second"] > 0]
     for one in found:  # (A67-616: the Shades of one roll, both skills', share the boss's uses and the Shade Limit)
         beside = tuple((o["model"]["blast"], o["model"]["cooldown"], o["model"]["copy"][0], o["model"]["volatile"])
                        for o in found if o is not one)
-        dps, more, said = models.void_illusion_model(**one["model"], charged=charged, beside=beside)
+        dps, more, said = models.void_illusion_model(**one["model"], charged=charged, beside=beside, still=still)
         total, mods, notes = total + dps, mods + more, notes + said
         charged = charged or bool(more)  # (one roll makes both copies: its time is paid once)
     # (MISSING6, U154 / U155) what one roll leaves, for the map pack's reading (missing6.shades_on_packs) and, on a boss, for the
     # charge model and Nightmare's Glory (missing6.shade_flow)
     made = [n.pop("shades_made") for n in notes if "shades_made" in n]
+    build.roll_worth = sum(n.pop("roll_worth") for n in notes if "roll_worth" in n)  # (what a Sprint costs: queens_procession_built)
     build.shade_parts = (parts, (stats.get("_dodge_roll") or {}).get("seconds", models.DODGE_ROLL_SECONDS), paid, total
                          ) if parts else None
     extra = missing6.additional_shades(build)[0] if parts else 0.0
@@ -13545,6 +13547,10 @@ class Assumptions:
             moves_how = f"{moves_how}; {rolled_how}"
         if moves > 0 and BOSS_TIME_CUTS:
             hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
+        # (A67-665) the same time off a Sprint through the boss, whose Hits no Speed line reaches: queens_procession_built, sprint_alone
+        build.off_boss = 1 - (1 - number(moves)) * (1 - number(frozen)) if BOSS_TIME_CUTS else 0.0
+        build.off_boss_how = " and ".join(x for x in (f"{moves:.1%} stepping out of his red-flash attacks" if moves > 0 else "",
+                                                      f"{number(frozen):.1%} Frozen" if number(frozen) > 0 else "") if x)
         skills_rate = boss_hits.red_flash_time_share(chill_seen, rate_reading="skills")[0]
         # (MECHD10 turn 2; RESEARCH77 R76-9) the build's Time Freeze pressed on cooldown stops the boss (bosses.act_stops,
         # through the conditions resolver: Build.time_freeze); each press takes its cast time off the main skill.
@@ -22265,10 +22271,11 @@ class Assumptions:
         from builder.search import boss_hits  # (MECHC6: how hard it hits, per damage type)
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         self.grant_mods = []  # (MECHB70: an unbuilt grant's added source, e.g. a pressed Dark Pact, A40-29)
+        self.build.sprint_alone_dps = 0.0  # (models.sprints: sprint_alone's, set below)
         grants = self.unbuilt_grants(skills, notes)
         if getattr(self.build, "sprint_blast", None):  # (MISSING6, U153: Gloomform's explosion without Queen's Procession)
             sprinted, sprint_notes = missing6.sprint_alone(self.build, texts)
-            grants = grants + sprint_notes
+            grants, self.build.sprint_alone_dps = grants + sprint_notes, sprinted
             if sprinted > 0:
                 self.grant_mods = self.grant_mods + [models.added_input("SprintExplosion", sprinted)]
         mods = mods + self.grant_mods
@@ -25772,14 +25779,20 @@ class Assumptions:
                                               impales=number(getattr(self.build, "queens_procession_impales", 0.0))
                                               if inflicts else 0.0, blast=missing6.sprint_blast(self.build),
                                               pool=missing6.sprint_pool(self.build),
-                                              sides=missing6.pressed_sides(self.build))
+                                              sides=missing6.pressed_sides(self.build),
+                                              off=(number(getattr(self.build, "off_boss", 0.0)),
+                                                   getattr(self.build, "off_boss_how", "")),
+                                              rolls=number(getattr(self.build, "roll_worth", 0.0)))
         added = number(rows[0].pop("added", 0.0)) if rows else 0.0
         bout, sprint = (rows[0].pop("bout", None), rows[0].pop("sprint", 0.0)) if rows else (None, 0.0)
+        at_boss = rows[0].pop("at_boss", 0.0) if rows else 0.0
         # (MISSING6, U153: on a map there is no boss to sprint through; missing6.sprint_on_packs plays the pack, a resolve behind)
         added, bout, hurt = missing6.keep_swarm(self.build, rows[0] if rows else {}, added, bout)
         self.build.sprint_hurt = hurt
         if bout:
-            self.build.queens_procession_bout = (*bout, inflicts, sprint)  # (assumptions.impale's next pass)
+            self.build.queens_procession_bout = (*bout, inflicts, sprint, at_boss)  # (assumptions.impale's next pass; models.roll_time)
+            if bout[1]:
+                rows = rows + missing6.boss_sets_it_off(self.build, at_boss)
         if added != 0:  # (below 0: the swarm hits for less than the main skill, its Impales more than pay it back)
             self.grant_mods = list(getattr(self, "grant_mods", []) or []) + [models.added_input("QueensProcession", added)]
         return rows

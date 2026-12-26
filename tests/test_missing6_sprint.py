@@ -214,13 +214,16 @@ def test_gloomform_alone_counts_where_nothing_trips_you(monkeypatch):
         return SimpleNamespace(call=lambda what, **more: dict(seen), objective=SimpleNamespace(goal=kw.pop("goal", Goal.BOSS)),
                                stats={"CombinedDPS": 1000.0, "TotalDPS": 1000.0}, sprint_blast=(5000.0, 3.0), **kw)
     line = ["Cannot be Heavy Stunned while Sprinting"]
+    # (TRAIN195: at the boss's damaging uses, not the faster pace the defence checks take, which read 0.5 here)
+    landed = 0.5 * bosses.defence_hit_every() / bosses.HIT_EVERY[bosses.DEFAULT]
+    monkeypatch.setattr(missing6, "sprint_blast", lambda b, real=missing6.sprint_blast: (5 * real(b)[0], real(b)[1]))  # (25,000 each)
     added, (note,) = missing6.sprint_alone(build(), line)
-    assert added == pytest.approx(0.5 * 5000.0 - 1000.0) and "0.50 landed boss hits" in note["basis"]
+    assert added == pytest.approx(landed * 25_000.0 - 1000.0) and f"{landed:.2f} landed boss hits" in note["basis"] and landed < 0.4
     ring = dict(self_damage=300.0, minion_died=(4.0, "how"), minion_died_alone=((2.0, math.inf, "the boss's hits"),))
-    assert missing6.sprint_alone(build(**ring), line)[0] == pytest.approx(2.5 * 5000.0 - 1000.0)
+    assert missing6.sprint_alone(build(**ring), line)[0] == pytest.approx((2.0 + landed) * 25_000.0 - 1000.0)
     # a build that falls over: Heartbound Loop's hits alone, as a row that counts 0
     none, (row,) = missing6.sprint_alone(build(**ring), [])
-    assert none == 0 and "UNVERIFIED" in row["basis"] and "10,000 DPS" in row["play"]
+    assert none == 0 and "UNVERIFIED" in row["basis"] and "50,000 DPS" in row["play"]
     assert missing6.sprint_alone(build(), []) == (0.0, [])
     assert missing6.sprint_alone(build(goal=Goal.MAPPING), line) == (0.0, [])
     assert missing6.sprint_alone(build(queens_swarm={"hit": 1.0}), line) == (0.0, [])  # (counted in its bouts)

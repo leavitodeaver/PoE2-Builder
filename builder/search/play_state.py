@@ -100,7 +100,10 @@ def read(search: Any) -> dict:
     "distance" (metres, None = the skill's natural range), always there."""
     build, conditions = search.build, search.conditions
     objective = build.objective
-    distance = getattr(conditions, "distance", None)
+    from builder.search.conditions import sprint_stance
+
+    # (A67-663: a build that sprints for damage stands in its enemies: its code says so, or the first settle of the loaded code reads 5 m)
+    distance = sprint_stance(build, getattr(conditions, "main_skill", "")) or getattr(conditions, "distance", None)
     out: dict = {"distance": float(distance[0]) if distance else None}
     press = {k: float(v) for k, v in models.press_choices(build, raw=True).items()}
     if press:

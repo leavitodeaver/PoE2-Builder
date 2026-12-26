@@ -2519,6 +2519,19 @@ def natural_distance(main_types: set[str], skill: str = "", reach: float | None 
     return nova_stand(metres, reach)
 
 
+def sprint_stance(build, main_skill: str = "") -> tuple[float, str] | None:
+    """(A67-663, AUDIT112 25 Dec: an OVERCOUNT) (metres, why) where you fight by sprinting through your enemies: Queen's Procession as the
+    main skill, and any build whose last pass sprints for damage (models.sprints). Its swarm Hits what stands within 3.5 m of you and
+    Gloomform's explosion within 3 m, so you circle through the boss; it was taken 5 m away ("a non-melee main skill"), where Longshot II
+    gave the swarm 15% more damage for nothing and the search picked it. None: no sprint, the distance is the player's choice as before.
+    Any longer distance the search had chosen comes back with the pass that stops sprinting; whether that would beat the sprint isn't
+    tried (LOW, an UNDERCOUNT where a main skill lives on its distance)."""
+    if (main_skill or "") != models.QUEENS_PROCESSION and not models.sprints(build):
+        return None
+    return MELEE_DISTANCE, ("you sprint in circles through your enemies (Queen's Procession's swarm reaches 3.5 m round you, Gloomform's "
+                            "explosion 3 m), so nothing that asks for distance counts")
+
+
 def nova_stand(metres: float, reach: float | None) -> float:
     """(MECH111) `metres`, or the edge of a Nova's `reach` (to 0.1 m below) when that is nearer."""
     if reach is None or reach >= metres:
@@ -20968,18 +20981,19 @@ class Conditions:
         # PoB's nonstop hits whatever the cut: MECH98's hook reached only the readers between the two)
         # (MECH111) a self-centred Nova main skill's reach (nova_reach): the natural distance stands within it
         self.nova_reach = nova_reach(self.build, boss)
+        stance = sprint_stance(self.build, self.main_skill) or self.distance  # (A67-663)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
                  "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
-                 "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
+                 "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": stance, "_nova_reach": self.nova_reach,
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],
                  "_stationary_off": self.stationary_off, "_rolling": self.rolling, "_moving": self.moving,
                  "_fight_moves": _fight_moves_for(self.build, texts),  # (MECHC100: SOARING_MOVES' note)
                  **({"_map_rolls": self.build.map_rolls} if getattr(self.build, "map_rolls", None) else {}),  # (MISSING6, U155)
-                 "_curse_uses": curse_uses(self.build, stats, texts, (self.distance or (natural_distance(main_types, self.main_skill, self.nova_reach[0]), ""))[0])
+                 "_curse_uses": curse_uses(self.build, stats, texts, (stance or (natural_distance(main_types, self.main_skill, self.nova_reach[0]), ""))[0])
                  if any("AppliesCurse" in types for types in gem_types.values())
                  or any(models.CURSE_ON_HIT.search(t) for t in texts) else []}
         profusion = {}  # Charge Profusion: the descriptions of the charge-making skills it supports (_charges_held)
@@ -22791,6 +22805,8 @@ class Conditions:
                     if part in old and old.get("value") == value:
                         active[condition.var][part] = old[part]
         self.active = active
+        if sprint_stance(self.build, self.main_skill):  # (A67-663: the sprint's distance is no choice to take over)
+            return
         metres = number(config.get("enemyDistance")) / 10
         natural = natural_distance(self.main_types, self.main_skill, getattr(self, "nova_reach", (None, ""))[0])
         if self.distance and metres != self.distance[0]:  # (a restored build stands where its code says)

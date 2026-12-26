@@ -2903,7 +2903,7 @@ def boss_metres(build: Any, main: Any) -> float:
 # count too (KeywordPopups Hit: "Any damage that isn't damage over time is Hit damage"), at the deaths that go on while you sprint
 # (MISSING11, A67-622: models.minion_died_alone; all of them before, most of which need a button: an OVERCOUNT). Every side skill you
 # press stops as the main one does (A67-623, pressed_sides). Each explosion is an Attack Hit and Extracts one of the strong Impales the
-# swarm leaves (A67-624; assumptions.impale). The boss's own hits on you: a row's words.
+# swarm leaves (A67-624; assumptions.impale). The boss's own hits on you: a row that counts 0 (boss_sets_it_off), an UNDERCOUNT.
 # On a map: sprint_on_packs plays the clear score's pack: you sprint in from its edge, turn towards what is left, and each tick the
 # swarm and the explosion hit what stands within their metres of you. A bout's ticks run on from pack to pack (the bar can't empty
 # while you hold stacks), then 6 s with the main skill. Not counted: the pack's own hits on you (each one more explosion), the way
@@ -2972,10 +2972,39 @@ def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
     return tuple(row for row in out if row[0] > 0)
 
 
+def landed_on_you(build: Any) -> tuple[float, float]:
+    """(the boss's hits a second that land on you, as a benefit reads them: one a damaging use; the same at the faster pace the defence
+    checks take). (TRAIN195, an OVERCOUNT) sprint_alone counted its explosions at the second (bosses.benefit_skill_time's note)."""
+    from builder.search import assumptions, boss_hits, bosses
+
+    seen = {**assumptions.roll_stats(build), **build.call(
+        "stats", fields=[*boss_hits.ADAPT_FIELDS, "AvoidAllDamageFromHitsChance", "AvoidProjectilesChance"])}
+    return boss_hits.landing_hits({**seen, "enemySkillTime": bosses.benefit_skill_time(seen)}), boss_hits.landing_hits(seen)
+
+
+def boss_sets_it_off(build: Any, at_boss: float) -> list[dict]:
+    """(AUDIT112 25 Dec, an UNDERCOUNT said, not counted) A row for Gloomform's explosions the boss's own hits on you set off while you
+    sprint through him, beside Queen's Procession's. `at_boss`: the share of the fight you do."""
+    blast, _ = sprint_blast(build)
+    if blast <= 0 or at_boss <= 0:
+        return []
+    landed, most = landed_on_you(build)
+    if landed <= 0:
+        return []
+    more = landed * at_boss * blast
+    return [{
+        "label": "Gloomform: the boss's own hits on you while you sprint*", "value": "0 DPS counted", "confidence": "LOW", "entry": SPRINT_ENTRY,
+        "basis": (f"each Hit you take while Sprinting sets off one more explosion ({blast:,.0f}, no cooldown), and others' hits don't end a "
+                  f"Queen's Procession Sprint: {landed:.2f} of the boss's hits land a second x {at_boss:.0%} of the fight at him = about "
+                  f"{more:,.0f} DPS more ({most * at_boss * blast:,.0f} at the faster pace the defence checks take). Left out: how often he "
+                  "reaches a build that circles through him isn't known (an UNDERCOUNT)"),
+        "play": f"Without his hits: as counted. With them: up to about {more:,.0f} DPS more, for the Life they cost you"}]
+
+
 def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
     """(added DPS on a boss, notes) of Gloomform's explosion for a build that sprints without Queen's Procession (the note above): the
     main skill and the side skills you press stop, each hit on you explodes. Nothing where it has no source, or on a map."""
-    from builder.search import assumptions, boss_hits, models, objective, packs
+    from builder.search import models, objective, packs
     from builder.search.models import number
 
     blast, dying = sprint_blast(build)
@@ -2984,21 +3013,24 @@ def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
         return 0.0, []
     texts = [str(t).strip() for t in texts]
     immune = any(models.SPRINT_NO_HEAVY_STUN.match(t) or models.SPRINT_NO_HEAVY_STUN_HIT.match(t) for t in texts)
-    landed = boss_hits.landing_hits({**assumptions.roll_stats(build), **build.call(
-        "stats", fields=[*boss_hits.ADAPT_FIELDS, "AvoidAllDamageFromHitsChance", "AvoidProjectilesChance"])}) if immune else 0.0
+    landed = landed_on_you(build)[0] if immune else 0.0
     if landed + deaths <= 0:
         return 0.0, []
     main = objective.main_dps(getattr(build, "stats", None) or {})
-    total = (landed + deaths) * blast
+    away = min(max(number(getattr(build, "off_boss", 0.0)), 0.0), 0.95)  # (A67-665: away from the boss or Frozen, none reaches him)
+    total = (landed + deaths) * blast * (1 - away)
     lost, lost_how = models.sprint_loss(pressed_sides(build), math.inf, math.inf)
-    added = max(total - main - lost, 0.0) if immune else 0.0
+    copies = number(getattr(build, "roll_worth", 0.0)) * (1 - away)  # (A67-664: a roll ends the Sprint; their own row carries it)
+    added = total - main - lost if immune and total - main - lost - copies > 0 else 0.0
     what = " and ".join(x for x in (f"{landed:.2f} landed boss hits a second" if landed > 0 else "",
                                     f"{deaths:.2f} from Heartbound Loop as your Minions die ({how}; the deaths that need a button stop)"
                                     if deaths > 0 else "") if x)
     return added, [{
         "label": "Gloomform: sprint through the boss and let yourself be hit*", "value": f"{added:,.1f} DPS", "confidence": "LOW",
         "entry": SPRINT_ENTRY,
-        "basis": (f"{what}, each an explosion of {blast:,.0f} while you sprint (no cooldown): {total:,.0f} a second, against the main "
+        "basis": (f"{what}, each an explosion of {blast:,.0f} while you sprint (no cooldown)"
+                  + (f", but for {away:.1%} of the fight ({getattr(build, 'off_boss_how', '') or 'off the boss'})" if away > 0 else "")
+                  + f": {total:,.0f} a second, against the main "
                   f"skill's {main:,.0f}" + (f" and your side skills' {lost:,.0f} ({lost_how}), which stop" if lost > 0 else
                                             ", which stops") + (
                       "; you can't be Heavy Stunned while Sprinting, so nothing trips you" if immune else

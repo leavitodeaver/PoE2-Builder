@@ -31,7 +31,7 @@ from builder.request.schema import WeaponSwap, weapon_set_points
 from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
-    moving_candidates,
+    moving_candidates, sprint_stance,
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
@@ -6483,6 +6483,8 @@ class Search:
         defence floors included (the score reads them at the same distance), else at its natural range. Returns True if
         the distance moved."""
         conditions = self.conditions
+        if sprint_stance(self.build, getattr(conditions, "main_skill", "")):
+            return False  # (A67-663: you sprint through your enemies; every candidate would stand at the same 2 m)
         lines = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         if any(g["name"] == "Blasphemy" and g.get("enabled", True) for grp in self.build.groups()
                if grp.get("enabled", True) for g in grp["gems"]):
