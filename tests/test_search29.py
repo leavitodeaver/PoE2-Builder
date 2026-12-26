@@ -134,7 +134,7 @@ def test_an_item_what_if_swaps_its_slots_alloy_factor():
     assert [c["extra"][ALLOY_FIELD] for c in seen] == pytest.approx([1.2, 1.2 * 1.5, 1.5 * 1.2])
 
 
-def test_build_rare_offers_an_alloy_at_its_mean_dps_and_worst_floors(engine):
+def test_build_rare_offers_an_alloy_at_its_mean_dps_and_worst_floors(engine, monkeypatch):
     from builder import clock
     from builder.search import alloys
     from builder.search.alloys import ALLOY_FIELD
@@ -180,9 +180,16 @@ def test_build_rare_offers_an_alloy_at_its_mean_dps_and_worst_floors(engine):
     assert build.stats[ALLOY_FIELD] == pytest.approx(1.25)
     bare = {k: v for k, v in build.stats.items() if k != ALLOY_FIELD}
     assert build.objective.dps(build.stats) == pytest.approx(build.objective.dps(bare) * 1.25)
-    # an item what-if for the slot replaces its factor: the plain gloves read 1.0
-    other = build.item_deltas([{"slot": "Gloves", "raw": plain.raw}])[0]
-    assert other[1][ALLOY_FIELD] == pytest.approx(1.0)
+    # an item what-if for the slot replaces its factor: the plain gloves read 1.0 on PoB's quick score ...
+    before = build.rescored
+    with monkeypatch.context() as only_quick:
+        only_quick.setattr(type(build), "_rescore_model_items", lambda self, cases, scored: scored)
+        quick = build.item_deltas([{"slot": "Gloves", "raw": plain.raw}])[0]
+    assert quick[1][ALLOY_FIELD] == pytest.approx(1.0)
+    # ... and on the real trial (equip, settle, score) a candidate gets that our models read (MISSING13, U232)
+    trial = build.item_deltas([{"slot": "Gloves", "raw": plain.raw}])[0]
+    print("PROBE real trials", build.rescored - before, trial[1][ALLOY_FIELD])
+    assert trial[1][ALLOY_FIELD] == pytest.approx(1.0)
 
 
 # The seeded curse trial (SEARCH29; the manager's 18 Nov 20:25 YES) -------------------------------------------------------
@@ -194,6 +201,9 @@ def test_curse_damage_supports_are_read_from_their_own_text():
     assert CURSE_DAMAGE.search("Supports Curse Skills. Supported Skills create an area ... and spawns Witchtoads in that area.")
     assert CURSE_DAMAGE.search("Supports Curse skills. Supported skill Trigger Profane Decay on each target they curse to "
                                "inflict a damaging Debuff.")
+    # (MISSING13, U230: 1.0's Hayoxi's Fulmination says it another way)
+    assert CURSE_DAMAGE.search("Supports Curse Skills you use yourself, giving them a short Cooldown but causing them to create "
+                               "areas. Cursed areas from Supported Skills gather power before Triggering Annihilation.")
     assert not CURSE_DAMAGE.search("Supports Curse Skills, magnifying their power.")
     assert not CURSE_DAMAGE.search("Supports Curse Skills you cast yourself. Supported Skills will consume Power Charges")
     assert not CURSE_DAMAGE.search("Supports Spells. Supported Spells trigger something")  # (not a curse support)

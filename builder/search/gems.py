@@ -60,7 +60,8 @@ def curse_seeds_on(env=os.environ) -> bool:
 CURSE_SEEDS = curse_seeds_on()
 CURSE_SECONDS = 45.0
 CURSE_SCREEN_KEEP = 2  # curses (screened with every seed in) whose seed variants and fills are tried
-CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger|spawns?|damag\w*|erupt\w*)\b", re.S | re.I)
+# (MISSING13, U230) "trigger" in every form: Hayoxi's Fulmination says "triggering Annihilation" and was left out.
+CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger\w*|spawns?|damag\w*|erupt\w*)\b", re.S | re.I)
 # (SEARCH62; MECHB101 via the manager, 4 Dec 17:18) CURSES THAT CAN'T REACH THE BOSS. A curse gem under level 18 "does not
 # apply to enemies above level N" (skill_curses_cannot_apply_to_targets_above_level, models.CURSE_LEVEL_STAT: 20 at gem
 # level 1 to 78 at 17, 0 = no cap from 18) and the bosses score at level 82 (assumptions.enemy_level). Which curses carry it
