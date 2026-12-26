@@ -86,7 +86,13 @@ def streak_shares(build: Any) -> tuple[dict[str, float], str, dict] | None:
     gap = missing8.number(seen.get("_map_travel")) + fight / max(size / targets if targets > 0 else size, 1.0)
     at = milestones()
     when = reached(sorted(at.values()), pack, gap)
-    how = (f"an area's {whole:,.0f} Power of monsters (LOW: from one player's count of a map's monsters), packs of {pack:.0f} Power, "
+    # (AUDIT112, A67-654: the count says nothing about rarity; that is our packs' mix)
+    common = min(packs.MONSTER_POWER, key=packs.MONSTER_POWER.get)
+    apiece = sum(share * packs.MONSTER_POWER[r] for r, share in shares.items())
+    fewer = whole * (apiece + packs.MONSTER_POWER[common]) / (2 * apiece) if apiece > 0 else whole
+    how = (f"an area's {whole:,.0f} Power of monsters (LOW: from one player's count of a map's monsters, at our packs' mix of "
+           + ", ".join(f"{share:.0%} {r.title()}" for r, share in shares.items() if share > 0)
+           + f"; with half as many of the stronger kinds it would be {fewer:,.0f}), packs of {pack:.0f} Power, "
            + (f"at most {gap:.1f} s between kills" if gap <= STREAK_SECONDS else
               f"{gap:.1f} s between kills: past 8 s the streak falls back to its last milestone, so {len(when)} of {len(at)} come"))
     return {what: max(0.0, 1.0 - when.get(m, math.inf) / whole) for what, m in at.items()}, how, seen

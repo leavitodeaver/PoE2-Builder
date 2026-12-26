@@ -3421,6 +3421,11 @@ function bridge.ownRead(env)
 end
 function bridge.ownPick(output, fields)
 	local got = { }
+	for _, field in ipairs(output and fields or { }) do  -- (AUDIT112, A67-652: setRates' own sum, no field of PoB's)
+		if field == "BaseHitAvg" then
+			got.BaseHitAvg = bridge.baseHitAvg(output)
+		end
+	end
 	for field, value in pairs(output and #fields > 0 and pickStats(output, fields) or { }) do
 		got[field] = type(value) == "number" and value == value and value or nil
 	end
@@ -3431,6 +3436,14 @@ function bridge.ownPick(output, fields)
 		end
 	end
 	return got
+end
+-- A skill's hit base before modifiers, every type's (skill + added flat) x added and base multipliers (<Type>MinBase / MaxBase), as a mean.
+function bridge.baseHitAvg(output)
+	local sum = 0
+	for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+		sum = sum + ((tonumber(output[kind.."MinBase"]) or 0) + (tonumber(output[kind.."MaxBase"]) or 0)) / 2
+	end
+	return sum > 0 and sum or nil
 end
 -- One of a minion's skills, with one of its stat sets, calculated and read: `skill` the summon in `env`, `want` = { key, skill, set }. The
 -- summon's own choices (its gem's) are put back.
@@ -15696,11 +15709,8 @@ function bridge.setRates(args)
 			-- (MECHR30, AUDIT105 A67-438) the set's hit base before modifiers: every type's (skill + added flat) x added
 			-- and base multipliers, CalcOffence 4135-4138's <Type>MinBase / MaxBase, summed as a mean (top level only:
 			-- a spell's; models.pact_press_model scales the Pact's Life part by AverageDamage over it)
-			local baseSum = 0
-			for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
-				baseSum = baseSum + ((tonumber(output[kind.."MinBase"]) or 0) + (tonumber(output[kind.."MaxBase"]) or 0)) / 2
-			end
-			entry.BaseHitAvg = baseSum > 0 and jsonNumber(baseSum) or nil
+			local baseSum = bridge.baseHitAvg(output)
+			entry.BaseHitAvg = baseSum and jsonNumber(baseSum) or nil
 		end
 		-- (MECHB67, RESEARCH63 R63-3: models.bell_ailment_bonus) args.gainAs = { label, percent, types }: the named set's
 		-- AverageDamage once more per type with "percent% of Physical as extra <type>" (PoB's SkillPhysicalDamageGainAs,

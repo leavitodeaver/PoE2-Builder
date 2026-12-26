@@ -1668,3 +1668,27 @@ def test_u209_shadow_illusion_is_not_offered_as_the_main_skill(monkeypatch):
     _rules_with_the_pair()
     made, seen = _pair_screen(monkeypatch, {"Shadow Illusion": 900.0, "Arc": 90.0})
     assert "Shadow Illusion" not in seen and "Queen's Procession" in seen
+
+
+# --- AUDIT112's A67-652 to A67-654 ----------------------------------------------------------------------------------------------------
+
+
+def test_a67_652_a_what_if_reads_the_base_hit_as_the_resolve_does():
+    """A Pact is scaled by its AverageDamage over BaseHitAvg, a sum of setRates' own: left out of a what-if, only the upper half moved
+    ("+60 to Intelligence" on a 237 DPS build: 1,320 at a look, 253 settled)."""
+    got = _bridge_says("""
+        local output = { AverageDamage = 300, ChaosMinBase = 80, ChaosMaxBase = 120, FireMinBase = 10, FireMaxBase = 30 }
+        local pick = bridge.ownPick(output, { "AverageDamage", "BaseHitAvg" })
+        local none = bridge.ownPick({ AverageDamage = 5 }, { "AverageDamage", "BaseHitAvg" })
+        return tostring(pick.AverageDamage), tostring(pick.BaseHitAvg), tostring(none.BaseHitAvg == nil and 1 or 0),
+            tostring(bridge.ownPick(output, { "AverageDamage" }).BaseHitAvg == nil and 1 or 0)""")
+    assert got == [300, 120, 1, 1]
+
+
+def test_a67_653_a_sets_damage_with_a_gain_moves_as_the_set():
+    from builder.search import models, traced
+
+    answer = {"sets": [{"index": 1, "label": "Wave", "AverageDamage": 100.0, "gainAs": {"Fire": 150.0}}], "chosen": "Wave", "skill": "ForgePlayer"}
+    wave = traced.sets(answer, {"index": 2})["sets"][0]
+    own = models.added_input("Wave", (wave["gainAs"]["Fire"] - wave["AverageDamage"]) * 2)["args"]["own"]
+    assert {tuple(x[:3]) for x in own["at"]} == {(2, "ForgePlayer", "AverageDamage")} and sum(share for share, _ in own["terms"]) == pytest.approx(1.0)
