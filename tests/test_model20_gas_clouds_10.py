@@ -128,7 +128,10 @@ def test_each_cloud_poisons_on_real_pob(engine10, gem, item, labels):
     engine10.call("setLevel", level=90)
     engine10.call("addItem", raw=f"Rarity: Normal\n{item}\n{item}")
     engine10.call("addSkillGroup", text=f"{gem} 20/0 1", main=True)
-    sets = {row["label"]: row for row in engine10.call("setRates", index=1, active=1)["sets"]}
+    # (E0: since U231's fix a weapon's own attack is a group too, before this one)
+    index = next(i for i, group in enumerate(engine10.call("groups")["groups"], 1)
+                 if any(held["name"] == gem for held in group.get("gems") or []))
+    sets = {row["label"]: row for row in engine10.call("setRates", index=index, active=1)["sets"]}
     assert list(sets) == labels
     det = models.DETONATED_SETS[gem][1]
     assert det in sets
