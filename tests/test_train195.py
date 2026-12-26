@@ -478,7 +478,8 @@ BULLETS_READ = {
     "Hollow Palm Technique": "engine/bridge.lua joins the keystone's lines without their bullets (tests/test_engine_hollow_palm.py)",
     "Target: Cadigan's Forge": "builder/preview/infiltrator.py, by the passive's name; its Reservation: bridge.nodeGrantNoReservation",
 }
-BULLETS_OPEN = {"Tawhoa's Overgrowth": 3}  # (an Overgrown Totem's skills: in the MISSING list, not counted)
+# (3 until MISSING13's U225, a8d2a24ba: the Slams' 25% additional Aftershock has a model now, missing13.overgrown_totem)
+BULLETS_OPEN = {"Tawhoa's Overgrowth": 2}  # (an Overgrown Totem's Fissures and Strikes: said in U225's row, not counted)
 
 
 def test_every_bulleted_line_of_the_live_tree_has_a_reader():
