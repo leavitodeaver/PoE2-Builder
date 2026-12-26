@@ -11631,7 +11631,7 @@ local function installRadiusTransforms()
 		if node.type ~= "Normal" or node.isAttribute or node.ascendancyName then
 			return modList
 		end
-		local last, sum, negative = 0, 0, false
+		local last, sum, negative, several = 0, 0, false, 0
 		for _, mod in ipairs(modList) do
 			if mod.name == "JewelSmallPassiveSkillEffect" then
 				local applies, conditioned = true, false
@@ -11645,10 +11645,11 @@ local function installRadiusTransforms()
 					last = mod.value
 					sum = sum + mod.value
 					negative = negative or mod.value < 0
+					several = several + 1
 				end
 			end
 		end
-		if not negative then
+		if not negative and several < 2 then  -- (U248: a passive in two jewels' circles)
 			return modList
 		end
 		local net = (inc or 0) + sum
@@ -11684,13 +11685,84 @@ local function installRadiusTransforms()
 			end
 		end
 	end
+	-- (MISSING13, U248; E2, 26 Dec, real PoB POE2T39007: passive 61246 between sockets 31683 and 33989; an UNDERCOUNT) A
+	-- passive in the circles of TWO such jewels got the first one's lines alone (CalcSetup 235 `break`). Each jewel says
+	-- "Passive Skills in Radius also grant ..." of its own circle, and nothing in the line leaves out a passive another jewel
+	-- already reaches; PoB's developers call it a bug and mend it in their open pull request 2619 (MEDIUM: no in-game test
+	-- found). For such a passive PoB reads the kept lists of its first jewel with the others' added; two "increased Effect of
+	-- Notable Passive Skills in Radius" add up, as increases do (two of Small Passive Skills: smallPassiveEffectNet), unless
+	-- the sockets are of different Weapon Sets (PoB's last one stays).
+	local NOBODY = { id = 0, type = "Normal", allocMode = 0, modList = new("ModList"):ModList() }
+	local function joinedLists(env, kept, sockets)
+		local key = table.concat(sockets, "+")
+		local joined = kept[key]
+		if joined then
+			return joined
+		end
+		joined = { hash = kept[sockets[1]].hash }
+		local nodes, mode, oneMode = env.build.spec.nodes, nil, true
+		for _, name in ipairs({ "smallModList", "attributeModList", "notableModList" }) do
+			joined[name] = new("ModList"):ModList()
+			for _, id in ipairs(sockets) do
+				joined[name]:CopyList(kept[id][name])
+				local own = nodes[id] and nodes[id].allocMode or 0
+				mode = mode or own
+				oneMode = oneMode and own == mode
+			end
+		end
+		if oneMode then
+			local list, first = joined.notableModList, nil
+			for i = 1, #list do
+				if list[i].name == "JewelNotablePassiveSkillEffect" then
+					first = first or i
+					if first ~= i then
+						list[first].value = list[first].value + list[i].value
+						list[i].value = 0
+					end
+				end
+			end
+			for i = #list, 1, -1 do
+				if first and i > first and list[i].name == "JewelNotablePassiveSkillEffect" then
+					table.remove(list, i)
+				end
+			end
+		end
+		kept[key] = joined
+		return joined
+	end
 	local pobsList = original
 	original = function(env, node, ...)
 		if #env.radiusJewelList == 0 or (node.type ~= "Normal" and node.type ~= "Notable") then
 			return pobsList(env, node, ...)
 		end
 		dropOldRadiusLists(env, node)
-		return pobsList(env, node, ...)
+		local sockets
+		for _, rad in ipairs(env.radiusJewelList) do
+			if rad.type == "Other" and rad.nodes[node.id]
+					and (rad.item.baseName:find("Time%-Lost") or rad.item.baseName:find("Timeless Jewel")) then
+				if not sockets then
+					sockets = { rad.nodeId }
+				elseif not isValueInArray(sockets, rad.nodeId) then
+					sockets[#sockets + 1] = rad.nodeId
+				end
+			end
+		end
+		if not sockets or #sockets < 2 then
+			return pobsList(env, node, ...)
+		end
+		local cached = GlobalCache.cachedData[env.mode]
+		if not cached.radiusJewelData then
+			pobsList(env, NOBODY, nil, 0)  -- (CalcSetup 215: works the kept lists out)
+		end
+		local kept, first = cached.radiusJewelData, sockets[1]
+		local alone = kept[first]
+		kept[first] = joinedLists(env, kept, sockets)
+		local ok, modList = pcall(pobsList, env, node, ...)
+		kept[first] = alone
+		if not ok then
+			error(modList, 0)
+		end
+		return modList
 	end
 	wrappedNodeModList = function(env, node, reuse, inc, ...)
 		local modList = original(env, node, reuse, inc, ...)

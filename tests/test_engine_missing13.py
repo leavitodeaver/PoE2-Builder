@@ -100,3 +100,35 @@ def test_u247_jewels_asked_in_a_row_read_as_the_jewel_put_in(engine, circles):
         assert stat(engine, "Life") == much
     finally:
         engine.call("equip", slot=slot, raw=None, fields=[])
+
+
+def test_u248_a_passive_in_two_circles_gets_both_jewels(engine, circles):
+    a, b = circles[0]
+    none = {name: stat(engine, name) for name in ("Life", "Mana")}
+    one, other = worn(engine, "Life", {a: LIFE}) - none["Life"], worn(engine, "Life", {b: MORE}) - none["Life"]
+    assert one > 0 and other > 0
+    assert worn(engine, "Life", {a: LIFE, b: MORE}) - none["Life"] == pytest.approx(one + other, abs=1.01)
+    assert worn(engine, "Mana", {a: LIFE, b: MANA}) == worn(engine, "Mana", {b: MANA}) > none["Mana"]
+    # a what-if beside a jewel already in reads the same
+    engine.call("equip", slot=a, raw=LIFE, fields=[])
+    try:
+        assert asked(engine, b, "Life", MORE)[0] - none["Life"] == pytest.approx(one + other, abs=1.01)
+    finally:
+        engine.call("equip", slot=a, raw=None, fields=[])
+
+
+def test_u248_two_increased_effects_add_up(engine, circles):
+    """24% and 26% increased Effect of Small Passive Skills on a shared passive: 50%, not the last one's alone."""
+    a, b = circles[0]
+    grown = [jewel("Small Passive Skills in Radius also grant +100 to maximum Life",
+                   f"{n}% increased Effect of Small Passive Skills in Radius") for n in (24, 26)]
+    plain = jewel("Small Passive Skills in Radius also grant +100 to maximum Life")
+    none = stat(engine, "Life")
+    here, there = (len(circle) for circle in circles[1])
+    shared = len(circles[1][0] & circles[1][1])
+    a_line = (worn(engine, "Life", {a: plain}) - none) / here  # (what +100 to maximum Life is worth here)
+    # alone in one circle: 1.24 or 1.26 of its own line; shared: both lines at 1.50 (each cut to a whole number)
+    expected = a_line * ((here - shared) * 1.24 + (there - shared) * 1.26 + shared * 2 * 1.50)
+    got = worn(engine, "Life", {a: grown[0], b: grown[1]}) - none
+    print("PROBE effects", here, there, shared, a_line, got, expected)
+    assert got == pytest.approx(expected, rel=0.01)
