@@ -47,7 +47,10 @@ def _sets(engine, text, item=None):
     if item:
         engine.call("addItem", raw=f"Rarity: Normal\n{item}\n{item}")
     engine.call("addSkillGroup", text=text, main=True)
-    return {row["label"]: row for row in engine.call("setRates", index=1, active=1)["sets"]}
+    # (E0: since U231's fix a weapon's own attack is a group too, before this one)
+    index = next(i for i, group in enumerate(engine.call("groups")["groups"], 1)
+                 if any(held["name"] == text.partition(" 20/0")[0] for held in group.get("gems") or []))
+    return {row["label"]: row for row in engine.call("setRates", index=index, active=1)["sets"]}
 
 
 def test_gas_arrow_cloud_keeps_its_label_and_poisons(engine10):
