@@ -149,7 +149,10 @@ class Entry:
                 arithmetic = re.sub(r"\bg(\d+)\b", lambda g: repr(groups.get(g.group(1), (float("nan"),) * 2)[end]),
                                     expression)
                 values.append(eval(arithmetic, {"__builtins__": {}}))  # arithmetic only, checked above
-            low, high = (int(round(v)) for v in values)
+            if self.raw.get("exact"):  # (MISSING13, U243) the number as it is, two decimals: PoB's own form takes them
+                low, high = (f"{v:.2f}".rstrip("0").rstrip(".") for v in values)
+            else:
+                low, high = (int(round(v)) for v in values)
             return str(low) if low == high else f"({low}-{high})"
 
         return [TEMPLATE.sub(fill, template) for template in self.replace]

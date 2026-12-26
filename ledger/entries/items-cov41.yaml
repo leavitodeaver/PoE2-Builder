@@ -48,6 +48,7 @@
   match: '^(\d+)% of Chaos Damage from Hits taken as Damage of a random Element$'
   replace: ['{g1/3}% of Chaos Damage from Hits taken as Fire Damage', '{g1/3}% of Chaos Damage from Hits taken as Cold Damage',
             '{g1/3}% of Chaos Damage from Hits taken as Lightning Damage']
+  exact: true  # (MISSING13, U243: a third of 11% counted as 4; ModParser's "N% of" form takes decimals)
   confidence: datamined
   notes: >-
     The game's stat chaos_damage_from_hits_%_taken_as_random_element (game 26650308 SoulCoreStats, Emergent Possibility in

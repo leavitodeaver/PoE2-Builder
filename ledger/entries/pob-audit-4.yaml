@@ -114,6 +114,7 @@
   kind: pob_wrong
   match: '^Leeches (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of Physical Damage as Life$'
   replace: ['Leeches {1}% of Physical Attack Damage as Life']
+  exact: true  # (MISSING13, U243: 5.9% counted as 6, an essence's 0.5% as 0; ModParser 2729 takes decimals)
   confidence: datamined
   notes: >-
     The game's stat is local_life_leech_from_physical_damage_permyriad (Stats IsLocal true; its text is the only one
@@ -150,6 +151,7 @@
   kind: pob_wrong
   match: '^Leeches (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of Physical Damage as Mana$'
   replace: ['Leeches {1}% of Physical Attack Damage as Mana']
+  exact: true  # (MISSING13, U243: as Life's; ModParser 2726)
   confidence: datamined
   notes: >-
     The Mana twin of wrong-poba4-weapon-local-physical-leech: the game's local_mana_leech_from_physical_damage_permyriad
