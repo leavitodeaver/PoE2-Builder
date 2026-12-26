@@ -5161,7 +5161,7 @@ COMPANION_ASSUMED = {
 # FLAME_TRAINING_SECONDS: min(5, hits a second x seconds). The DURATION IS IN NO TABLE OR PAGE (BuffDefinitions has
 # none; the grant stats carry none; poe2db gives none): 4 s (as "Recently"), LOW, a named flat number (the manager is
 # told; rows at 8 s and 0). The gain goes on your main skill when it is an Attack (other Attack groups: not counted,
-# said). NOT modelled (an UNDERCOUNT, said): the Keeper's own Flame Training from YOUR melee hits.
+# said). The Keeper's own Flame Training from YOUR melee hits: missing13.keeper_training.
 SHARED_TEACHINGS = re.compile(r"^You and your Keeper of the Flame Melee Hits grant the other Flame Training$", re.I)
 FLAME_TRAINING_PER_STACK = 4.0  # chayulas_teachings_%_damage_to_gain_as_chaos (Shared Teachings)
 FLAME_TRAINING_MAX = 5  # maximum_chayulas_teachings (Shared Teachings)
@@ -5193,7 +5193,7 @@ def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | Non
                       f"{FLAME_TRAINING_SECONDS:g} s (in no data: LOW), so {held:.2f} held. Rows: "
                       f"{stacks(2.0):.2f} stacks at 2 s, {stacks(8.0):.2f} at 8 s; 0 with no Keeper hitting. "
                       + ("On the main Attack" if on_main else why_not)
-                      + "; other Attack groups and the Keeper's own stacks from your hits not counted (UNDERCOUNTS)"),
+                      + "; other Attack groups not counted (an UNDERCOUNT)"),
             "play": (f"Keep your Keeper of the Flame hitting the boss: without it +0%; with it +{gain:.0f}% of Damage "
                      "as Chaos on your Attacks" if gain > 0 else "No Keeper of the Flame hits: Flame Training +0%")}
     if gain <= 0 or not on_main:
@@ -55926,11 +55926,11 @@ def gas_grenade_cloud_1_0(radius: float, level: float | None) -> tuple[float, tu
 # 1.0 benefit: Item.lua 2511 folds the crossbow's local one into its ReloadTime and calcLocal removes it from the item's
 # mods; real PoB POE2T14316: 40% increased Reload Speed, 0.80 -> 0.57 s, x1.40; nothing to halve. 0.5's game gave twice:
 # the 0.5 path under-reads it, kept as today.)
-def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str, float, float]]
-                          ) -> tuple[list[dict], list[dict]]:
+def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str, float, float]],
+                          overload: float = 0.0) -> tuple[list[dict], list[dict]]:
     """1.0's background reload for the main ammo skill (comment above): `stats` its PoB output (FiringRate,
     EffectiveBoltCount, EffectiveReloadTime, ChanceToNotConsumeAmmo), `sides` [(name, presses a second, firing seconds a
-    press)] of the pressed side ammo skills."""
+    press)] of the pressed side ammo skills; `overload`: Penance's seconds a bolt, 0 without it (missing13.overload_factor)."""
     if main is None or not rules10.on() or not sides:
         return [], []
     rate, bolts = number(stats.get("FiringRate")), number(stats.get("EffectiveBoltCount"))
@@ -55941,6 +55941,12 @@ def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str
     if beta <= 0:
         return [], []
     k = min(1.0 / (1.0 - beta), 1.0 + reload * rate / bolts)
+    loaded = ""
+    if overload > 0:
+        from builder.search import missing13
+
+        plain, k = k, missing13.overload_factor(rate, bolts, reload, beta, number(stats.get("ChanceToNotConsumeAmmo")), overload)
+        loaded = f". Penance Overloads it a bolt each {overload:g} s meanwhile: x{k / plain:.3f} of it"
     names = ", ".join(f"{n} ({p:.2f}/s)" for n, p, _ in sides)
     return main_group_only([raw_mod("DPS", "MORE", 100 * (k - 1), main.name, tag="BackgroundReload10")], main), [{
         "label": f"{main.name}: reloads while your other ammo skills fire (1.0)*", "value": f"x{k:.3f}",
@@ -55949,7 +55955,7 @@ def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str
                   f"{main.name} fires {bolts:.3g} bolts at {rate:.2f}/s then reloads {reload:.2f} s; {names} fire "
                   f"{beta:.1%} of the fight, during its reloads now: x{k:.3f} its bolts a second (at most every reload "
                   f"hidden, x{1 + reload * rate / bolts:.3f}). Row '0.5 (the reload paused)': x1. Its side ammo skills' "
-                  "own reloads behind its firing aren't counted (named)")}]
+                  "own reloads behind its firing aren't counted (named)" + loaded)}]
 
 
 # 1.0.0 lines 871 / 872 (R10 MECHBB4; MECHB2 queue row 871, UNDER; 872 held by no queue, an OVERCOUNT): "Aftershocks of

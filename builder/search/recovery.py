@@ -3174,7 +3174,7 @@ def heavy_stun_scale(texts: list[str], support: dict | None, parry: bool = False
 def _heavy_stun_reads(build, skill: str) -> tuple[dict, dict, list[str]]:
     """(PoB's stats with the boss named, the action skill's support stats, the build's lines) for the two readers below."""
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
-    stats = dict(build.call("stats", fields=list(HEAVY_STUN_FIELDS)))
+    stats = dict(build.call("stats", fields=[*HEAVY_STUN_FIELDS, "Tribute"]))  # (MISSING13, U251: DECAY_FASTER_TRIBUTE)
     if boss:
         stats["_boss"] = boss
     raw = build.call("activeSkills", supportStats=list(HEAVY_STUN_SUPPORT_STATS))["skills"]
@@ -5727,17 +5727,22 @@ def extra_income(income: Income, sources) -> list[str]:
 # Resolve; PoB leaves it as text, ModCache 9969-9971) speeds the emptying (50% a second x (1 + N%); the 2 s hold read
 # unchanged, LOW), so the bar holds less: Retaliate's fill falls (an OVERCOUNT before, for its carriers). "... if you've
 # successfully Parried Recently": on when the bar is filled by parrying (a parry every PARRY_EVERY s keeps it Recent
-# through each bar's 4 s; MEDIUM-LOW), off with Refutation alone. "... per M Tribute" (an Abyss Timeless jewel): the
-# Tribute count isn't read, so 0 (an overcount kept, said).
+# through each bar's 4 s; MEDIUM-LOW), off with Refutation alone. "... per M Tribute" (Dreadful Fortitude, one of the 30 Undying Hate
+# can give): x the whole tens of the build's Tribute (MISSING13, U251; before 0, an OVERCOUNT of the bar where a known outcome holds it).
 DECAY_FASTER = re.compile(r"^Your Heavy Stun buildup empties (\d+(?:\.\d+)?)% faster$", re.I)
 DECAY_FASTER_PARRIED = re.compile(
     r"^Your Heavy Stun buildup empties (\d+(?:\.\d+)?)% faster if you've successfully Parried Recently$", re.I)
 
 
-def decay_faster(texts: list[str], parried: bool) -> float:
+DECAY_FASTER_TRIBUTE = re.compile(r"^Your Heavy Stun buildup empties (\d+(?:\.\d+)?)% faster per (\d+) Tribute$", re.I)
+
+
+def decay_faster(texts: list[str], parried: bool, tribute: float = 0.0) -> float:
     """The build's "Heavy Stun buildup empties N% faster" percent (DECAY_FASTER's note); `parried`: the bar is filled
     by parrying, so the Parried-Recently form is on."""
     total = sum(float(m.group(1)) for t in texts if (m := DECAY_FASTER.match(t.strip())))
+    total += sum(float(m.group(1)) * (max(_num(tribute), 0.0) // max(float(m.group(2)), 1.0))
+                 for t in texts if (m := DECAY_FASTER_TRIBUTE.match(t.strip())))
     if parried:
         total += sum(float(m.group(1)) for t in texts if (m := DECAY_FASTER_PARRIED.match(t.strip())))
     return total
@@ -5760,7 +5765,7 @@ def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PAR
 
     fill, parts = 0.0, []
     evade, _ = boss_hits.evade_block(stats)
-    faster = decay_faster(texts or [], parries > 0)
+    faster = decay_faster(texts or [], parries > 0, _num(stats.get("Tribute")))
     if faster > 0:
         parts.append(f"your Heavy Stun buildup empties {faster:g}% faster (the build's lines; the 2 s hold unchanged, LOW)")
     if parries > 0:

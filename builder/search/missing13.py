@@ -288,6 +288,109 @@ BLOOD_PARRY = re.compile(r"^Deal Physical damage equal to (\d+(?:\.\d+)?)% of ta
 BLOOD_PARRY_ENTRY = "model-missing13-blood-parry"
 
 
+# --- U240: the Keeper of the Flame's own Flame Training (an UNDERCOUNT) --------------------------------------------------------------
+# Shared Teachings: "You and your Keeper of the Flame Melee Hits grant the other Flame Training" (4% of Damage as extra Chaos with
+# Attacks a stack, 5 at most: models.SHARED_TEACHINGS' note has the data and the stack's 4 s, LOW). Its other half: your own Melee
+# Attack hits a second (Assumptions.packleader_melee_rate, x the main's Hit Chance) put the stacks on the Keeper, one a hit. The Keeper's
+# socketed skills are Quarterstaff Attacks, so the gain is on its own damage (each Keeper group's), nothing of yours.
+KEEPER = "Keeper of the Flame"
+
+
+def keeper_training(texts, keepers, hits: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the note above. `keepers`: the Keeper groups that hold a skill, `hits` your own Melee Attack hits a second."""
+    from builder.search import models
+
+    if not keepers or not any(models.SHARED_TEACHINGS.search(str(t).strip()) for t in texts):
+        return [], []
+    held = min(float(models.FLAME_TRAINING_MAX), max(hits, 0.0) * models.FLAME_TRAINING_SECONDS)
+    gain = models.FLAME_TRAINING_PER_STACK * held
+    mods = [m for group in sorted(keepers) for m in models.in_group(
+        [models.raw_mod("DamageGainAsChaos", "BASE", gain, KEEPER, minion=True, mod_flags=["Attack"])], group, {KEEPER})] if gain > 0 else []
+    return mods, [{
+        "label": "Flame Training on your Keeper of the Flame*", "value": f"{held:.2f} stacks, +{gain:.1f}%", "confidence": "LOW",
+        "basis": (f"Shared Teachings: your Melee Hits grant it Flame Training ({models.FLAME_TRAINING_PER_STACK:g}% of Attack Damage as "
+                  f"extra Chaos a stack, up to {models.FLAME_TRAINING_MAX}); {hits:.2f} a second ({how or 'no Melee Attack of yours hits'}), "
+                  f"a stack lasting {models.FLAME_TRAINING_SECONDS:g} s (in no data: LOW)"),
+        "play": (f"Hit the boss with your own Melee Attacks beside your Keeper: +{gain:.0f}% of its Damage as Chaos; without them +0%"
+                 if gain > 0 else "No Melee Attack of yours hits the boss: your Keeper has no Flame Training")}]
+
+
+# --- U240: Penance's Overload on the main Ammunition skill (an UNDERCOUNT) --------------------------------------------------------------
+# "Inactive Ammunition Skills Overload a bolt every second" (r10_models10.OVERLOAD_LINE; KeywordPopups Overload: "can load additional
+# bolts up to 1.5 times their maximum number of bolts"). While your other Ammunition skills fire (their share of the fight), the main one
+# is inactive: it Reloads (models.background_reload_1_0) and gains a bolt an interval, half its clip at most. So one round is its clip
+# and those bolts at its firing rate, then the longer of its Reload and the others' firing. More bolts help only where part of the
+# Reload still shows; a Reload wholly hidden leaves the firing rate as the limit. READING (MEDIUM): the bolts come beside the Reload.
+
+
+def overload_factor(rate: float, bolts: float, reload: float, others: float, free: float, interval: float) -> float:
+    """x on the main Ammunition skill's bolts a second in the time the others leave it. `rate` shots a second, `bolts` shots a clip (the
+    chance `free` % not to consume one in it), `reload` s, `others` the share of the fight the other Ammunition skills fire."""
+    keep = 1 / (1 - min(max(free, 0.0), 99.0) / 100)
+    paid = (bolts / rate + reload) / (bolts * (1 - others))  # (PoB's round, and the tool's share of it)
+
+    def shots(extra: float) -> float:
+        fired = bolts + keep * extra
+        return fired / max(fired / rate + reload, fired / rate / (1 - others))
+
+    extra = 0.0
+    if interval > 0 and others > 0:
+        for _ in range(60):  # (the bolts won make the round longer, which wins more: it settles, each step worth less)
+            fired = bolts + keep * extra
+            span = others * max(fired / rate + reload, fired / rate / (1 - others))
+            extra, before = min(span / interval, 0.5 * bolts / keep), extra
+            if abs(extra - before) < 1e-9:
+                break
+    return shots(extra) * paid
+
+
+# --- U244: the next strongest Ignite, Bleed or Poison while a pressed side skill doesn't keep its own up (an UNDERCOUNT) ----------------
+# PoB's Full DPS counts each ailment's strongest single source over the build's skills. Where that is a side skill you press seldom or
+# never (often the weapon's own attack in a pasted build), models.press_model scales its row to the share of the fight its presses keep it
+# up, and the rest of the fight nothing burned at all. An enemy's weaker Ignite waits under a stronger one (KeywordPopups Ignite: only the
+# strongest deals damage), so the rest of the fight has the next strongest, at its own share: joined as independent, as
+# models.part_use_ailment_scales does for a skill a model uses less. Read from the rows press_pass has: the main skill and the pressed side
+# groups (a Full DPS group you don't press, a minion's or a trigger's, isn't in them: an UNDERCOUNT). Left alone: a row another model
+# scaled after the press model (Consume, a side Volcano's sprays), and one name in two groups (PoB's row doesn't say whose it is).
+
+
+def next_ailments(rates: list[dict], main, scales: dict, plain: dict) -> tuple[dict[str, float], list[dict]]:
+    """({press_key: scale}, notes): the note above. `rates` the useRates rows, `main` the main's group index, `scales`
+    objective.press_scales now, `plain` the same right after press_model."""
+    from builder.search.models import BEST_AILMENT_FIELDS, PRESS_AILMENTS, number, press_key
+
+    names = [str(r.get("name")) for r in rates]
+    out, notes = {}, []
+
+    def share(row: dict, entry: str, ailment: str) -> tuple[float, float]:
+        """(the share of the fight its ailment is up, its scale) at the presses."""
+        whole = 1.0 if row.get("index") == main or row.get("triggered") else 0.0  # (a pressed skill the press model rated nothing for)
+        scale = max(number(scales.get(press_key(entry, str(row.get("name"))), whole)), 0.0)
+        return min(max(number((row.get("stackPotential") or {}).get(ailment)), 0.0), 1.0) * scale, scale
+
+    for row in rates:
+        name = str(row.get("name"))
+        if row.get("index") == main or names.count(name) > 1:
+            continue
+        for entry, ailment in PRESS_AILMENTS.items():
+            key, field = press_key(entry, name), BEST_AILMENT_FIELDS[entry]
+            current = number(row.get(field))
+            if current <= 0 or key not in plain or abs(number(scales.get(key)) - number(plain[key])) > 1e-9:
+                continue
+            up, before = share(row, entry, ailment)
+            rest, who = max(((number(r.get(field)) * share(r, entry, ailment)[1], str(r.get("name"))) for r in rates
+                             if str(r.get("name")) != name and names.count(str(r.get("name"))) == 1), default=(0.0, ""))
+            new = min(before + (1 - min(up, 1.0)) * rest / current, 1.0)
+            if rest <= 0 or new <= before + 1e-9:
+                continue
+            out[key] = new
+            notes.append({"label": f"{entry}: {who}'s, while {name} doesn't keep its own up*", "value": round(new * current, 1),
+                          "confidence": "LOW-MEDIUM", "entry": "model-missing13-next-ailment",
+                          "basis": (f"PoB counts only the strongest {ailment}, {name}'s {current:,.0f}; its presses keep that up "
+                                    f"{min(up, 1.0):.0%} of the fight, and the rest of it {who}'s {rest:,.0f} is the strongest there")})
+    return out, notes
+
+
 def own_share(gives, steps: int = 60) -> float:
     """The x with gives(x) = x, for a `gives` that never rises with x (damage that shortens the fight it feeds on); 0 where it gives 0."""
     low, high = 0.0, max(gives(0.0), 0.0)

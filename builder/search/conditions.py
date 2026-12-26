@@ -2857,7 +2857,9 @@ def boss_in_presence(build, texts: list[str] | None = None) -> dict:
 # - chance_to_gain_1_more_random_charge_% ("... an additional random Charge when you gain a Charge"; Charge Profusion II
 #   15%, a mutated Vaal unique): a third of it to each of Power, Frenzy and Endurance (assumed, labelled: the random
 #   pick's pool isn't in the line).
-# - ..._per_10_tribute: Tribute isn't modelled: labelled, not counted.
+# - ..._per_10_tribute (Unreal Potential, one of the 30 Undying Hate can give): x the whole tens of the build's Tribute (PoB's
+#   output.Tribute; MISSING13, U251: before, 0). Read where the build's lines hold it, a known outcome; the average conquered notable
+#   carries no line of it (bridge installTimeless: at most 1 / 30 of it, an UNDERCOUNT).
 # - gain_maximum_<K>_charges_on_<K>_charge_gained_%_chance: "{0}% chance that if you would gain <K> Charges, you instead
 #   gain up to your maximum" (passives oracle_<k>_charge1-4, mods ChargeBonusChanceToGainMaximum*, unique
 #   ChanceToGainMaximumPowerChargesUnique__1_). A fill holds the maximum until the charges drop (charges_with_refresh).
@@ -2874,15 +2876,22 @@ FILL_CHARGES = re.compile(r"(\d+(?:\.\d+)?)% chance that if you would gain (?:(P
 CHARGE_PROFUSION = {"Charge Profusion I": (0.30, 0.0), "Charge Profusion II": (0.30, 0.15)}
 
 
-def _extra_charges(lines: list[str], kind: str) -> tuple[float, float, list[str]]:
-    """(extra charges per gain, chance a gain fills to the maximum, how) from the build's lines."""
+PER_TRIBUTE = re.compile(r"^ per (\d+) Tribute$", re.I)
+
+
+def _extra_charges(lines: list[str], kind: str, tribute: float = 0.0) -> tuple[float, float, list[str]]:
+    """(extra charges per gain, chance a gain fills to the maximum, how) from the build's lines; `tribute`: PoB's output.Tribute."""
     extra, fill, how = 0.0, 0.0, []
     for text in lines:
         if (m := EXTRA_CHARGE.search(text)) and (m.group(2) or m.group(3) or kind).lower() == kind.lower():
-            if "tribute" in m.group(4).lower():
-                how.append(f"'{text[:50]}': Tribute isn't modelled, not counted")
-                continue
             chance = float(m.group(1)) / 100 if m.group(1) else 1.0
+            if "tribute" in m.group(4).lower():
+                each = PER_TRIBUTE.match(m.group(4))
+                steps = max(number(tribute), 0.0) // max(float(each.group(1)), 1.0) if each else 0.0
+                if steps <= 0:
+                    how.append(f"'{text[:50]}': 0, " + (f"the build has {number(tribute):g} Tribute" if each else "a form not read"))
+                    continue
+                chance *= steps
             extra += chance
             how.append(f"{chance:.0%} extra per gain")
         elif m := EXTRA_RANDOM_CHARGE.search(text):
@@ -2953,7 +2962,8 @@ def random_from_others(lines: list[str], kind: str, stats: dict) -> tuple[float,
                    + ", ".join(parts[:4]) + "; MEDIUM)")
 
 
-def _extra_charges_before_resonance(lines: list[str], kind: str, by_kind: dict, gains: float) -> tuple[float, float, list[str]]:
+def _extra_charges_before_resonance(lines: list[str], kind: str, by_kind: dict, gains: float,
+                                    tribute: float = 0.0) -> tuple[float, float, list[str]]:
     """_extra_charges for `kind`'s gains when Resonance feeds it from other kinds (PATCH_CHECK G4-2, MECHC29). Patch 0.4.0
     (bug fixes): "Chances to gain additional charges now only rolls before effects that change the type of charge gained
     (such as Resonance keystone) - previously could roll twice". So a gain's extra-charge chance is its source's ORIGINAL
@@ -2965,13 +2975,13 @@ def _extra_charges_before_resonance(lines: list[str], kind: str, by_kind: dict, 
     number"): each original kind's fill chance weighted by its share of the gains (the final kind's lines were read for
     every gain before). The maximum it fills to is the final kind's here (which maximum: UNVERIFIED, R102-28 leans the
     original's; a row)."""
-    extra, fill, how = _extra_charges(lines, kind)
+    extra, fill, how = _extra_charges(lines, kind, tribute)
     moved = {k: g for k, g in by_kind.items() if k != kind and g > 0}
     if not moved or gains <= 0:
         return extra, fill, how
     total, fills, how = 0.0, 0.0, []
     for k, g in by_kind.items():
-        e, f, h = _extra_charges(lines, k)
+        e, f, h = _extra_charges(lines, k, tribute)
         total += g / gains * e
         fills += g / gains * f
         if f > 0:
@@ -4554,7 +4564,7 @@ def _charges_held(kind: str):
             if steal is not None and not own:
                 return 0.0, f"'{steal[:60]}': 0 {kind} Charges, {STEAL_NOTE}"
             return 0.0, (redirected if own else "")
-        extra, fill, extra_how = _extra_charges_before_resonance(lines, kind, by_kind, gains)
+        extra, fill, extra_how = _extra_charges_before_resonance(lines, kind, by_kind, gains, number(stats.get("_tribute")))
         if bonus:
             extra_how.append(f"Charge Profusion {bonus / gains:.0%} of gains")
         extra = min(1.0, extra + (bonus / gains if gains else 0.0))
@@ -21029,6 +21039,8 @@ class Conditions:
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
                  "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_m13_totem_onslaught": getattr(self.build, "m13_totem_onslaught", None), "_m13_rested_deflect": getattr(self.build, "m13_rested_deflect", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
+                 **({"_tribute": number(self.build.call("stats", fields=["Tribute"]).get("Tribute"))}  # (MISSING13, U251)
+                    if any(EXTRA_CHARGE.search(t) and "Tribute" in t for t in texts) else {}),
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": stance, "_nova_reach": self.nova_reach,
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")

@@ -207,13 +207,15 @@ def test_flame_training_not_on_a_totems_attack_or_the_keepers_own_skill():
 class _Rates:
     """A stand-in build for Assumptions.flame_training: one Keeper group with a useRates row."""
 
-    def __init__(self, rows, gems=("Keeper of the Flame", "Ice Strike")):
-        self.rows, self.gems = rows, gems
+    def __init__(self, rows, own=None, gems=("Keeper of the Flame", "Ice Strike")):
+        self.rows, self.own, self.gems = rows, own or {}, gems
 
     def call(self, method, **args):
         if method == "groups":
             return {"groups": [{"index": 3, "enabled": True, "gems": [{"name": n} for n in self.gems]},
                                {"index": 4, "enabled": True, "gems": [{"name": "Keeper of the Flame"}]}]}
+        if method == "stats":
+            return self.own  # (the main skill's own Speed and Hit Chance)
         assert method == "useRates" and args["indices"] == [3]  # (the empty Keeper group isn't read)
         return {"rates": self.rows}
 
@@ -234,6 +236,10 @@ def test_the_assumptions_reader_takes_the_keepers_speed_times_hit_chance():
     assert mods == [] and notes[0]["value"].startswith("0.00 stacks")
     a.build = _Rates([{"name": "Ice Strike", "minionSpeed": 0.5}])  # no hit chance read: taken as 100%
     assert a.flame_training(main, lines)[0][0]["scale"] == pytest.approx(8.0)
+    # (MISSING13, U240) your own Melee Hits on the Keeper: 2 uses a second at 50% x 4 s = 4 stacks, on its group alone
+    a.build = _Rates([{"name": "Ice Strike", "minionSpeed": 0.5}], {"Speed": 2.0, "HitChance": 50})
+    own = [m for m in a.flame_training(main, lines)[0] if m.get("minion")]
+    assert [m["value"] for m in own] == [pytest.approx(16.0)] and own[0]["skill"] == "Keeper of the Flame" and own[0]["group"] != 1
 
 
 def test_the_squire_uses_melee_martial_attacks_warcries_and_marks():

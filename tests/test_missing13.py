@@ -169,3 +169,84 @@ def test_u238_a_parry_hits_for_the_corrupted_blood_on_the_boss():
     assert all(m13.blood_parry([line], i, d, 5e6, s, r, 0)[0] >= 0 for i in (0, 1, 1e9) for d in (0, 1e-9, 1e12) for s in (0, 1e6) for r in (0, 9))
     assert m13.blood_parry([line], 20_000, 100_000, 5e6, 2e6, 0.0, 20)[0] == 0 == m13.blood_parry([line], 0, 100_000, 5e6, 2e6, 1, 0)[0]
     assert m13.blood_parry(["Deal Physical damage"], 20_000, 100_000, 5e6, 2e6, 1, 0) == (0.0, [])
+
+
+def test_u240_the_keepers_own_flame_training():
+    """(E2's U240) your Melee Hits' stacks on the Keeper of the Flame, on its own group alone."""
+    from builder.search import missing13 as m13
+
+    line = "You and your Keeper of the Flame Melee Hits grant the other Flame Training"
+    mods, notes = m13.keeper_training([line], [4, 2], 0.5, "probe")
+    assert [m["group"] for m in mods] == [2, 4] and all(m["minion"] and m["modFlags"] == ["Attack"] for m in mods)
+    assert mods[0]["value"] == pytest.approx(0.5 * 4 * 4) and "2.00 stacks" in notes[0]["value"]
+    assert m13.keeper_training([line], [2], 9, "")[0][0]["value"] == pytest.approx(20.0)
+    assert m13.keeper_training([line], [2], 0, "")[0] == [] and m13.keeper_training([line], [2], 0, "")[1]
+    assert m13.keeper_training([line], [], 9, "") == ([], []) == m13.keeper_training(["Melee"], [2], 9, "")
+
+
+@pytest.mark.parametrize("others", [0.05, 0.2, 0.4, 0.8])
+@pytest.mark.parametrize("free", [0.0, 50.0])
+def test_u240_penances_overload_against_a_replay(others, free):
+    """(E2's U240) the main Ammunition skill's shots with Penance's bolts, against a replay of its rounds."""
+    from builder.search import missing13 as m13
+
+    rate, clip, reload, interval = 4.0, 8.0, 2.0, 1.0
+    keep = 1 / (1 - free / 100)
+    bolts, clock, shots, extra = clip * keep, 0.0, 0.0, 0.0
+    for _ in range(4000):
+        fire = (bolts + extra * keep) / rate
+        # the others fire in what the clip leaves: at least the Reload, at least their share of the round
+        rest = max(reload, others * fire / (1 - others))
+        inactive = others * (fire + rest)
+        clock, shots = clock + fire + rest, shots + fire * rate
+        extra = min(inactive / interval, clip / 2)
+    mine = bolts * (1 - others) / (bolts / rate + reload)  # (the tool's own reading: PoB's round x the main's share)
+    assert m13.overload_factor(rate, bolts, reload, others, free, interval) == pytest.approx(shots / clock / mine, rel=0.004)
+
+
+def test_u240_overload_in_the_background_reload():
+    """(E2's U240) no Penance: the rule before it, digit for digit; with it never less; every input ends."""
+    from builder.search import missing13 as m13
+
+    for others in (0.05, 0.3, 0.6, 0.95):
+        plain = min(1 / (1 - others), 1 + 2.0 * 4.0 / 8.0)
+        assert m13.overload_factor(4.0, 8.0, 2.0, others, 0, 0) == pytest.approx(plain)
+        assert m13.overload_factor(4.0, 8.0, 2.0, others, 0, 1.0) >= plain - 1e-9
+    assert m13.overload_factor(4.0, 8.0, 2.0, 0.2, 0, 1.0) > 1.25
+    for free in (0, 99.9, 100):
+        assert 0 < m13.overload_factor(4.0, 8.0, 2.0, 0.95, free, 1e-6) < 1e3
+
+
+def test_u244_the_next_strongest_ailment_while_a_side_skill_isnt_pressed():
+    """(AUDIT112's A67-668) an unpressed skill's Ignite counts 0: the main skill's own burns instead."""
+    from builder.search import missing13 as m13
+
+    main = {"index": 1, "name": "Gas Grenade", "IgniteDPS": 60.0, "stackPotential": {"Ignite": 2.0}}
+    shot = {"index": 2, "name": "Crossbow Shot", "IgniteDPS": 100.0, "stackPotential": {"Ignite": 4.0}}
+    key, own = "Best Ignite DPS from Crossbow Shot", "Best Ignite DPS from Gas Grenade"
+    got = lambda scales, plain=None, rows=(main, shot): m13.next_ailments(list(rows), 1, scales, plain or dict(scales))[0]
+    assert got({key: 0.0, own: 1.0}) == {key: pytest.approx(0.6)}  # (never pressed: the main's 60 of its 100)
+    assert got({key: 0.0, own: 0.5}) == {key: pytest.approx(0.3)}  # (the main's at its own share)
+    assert got({key: 0.25, own: 1.0}) == {key: pytest.approx(0.25 + 0.75 * 0.6)}
+    assert got({key: 1.0, own: 1.0}) == {}  # (kept up all fight)
+    assert got({key: 0.2, own: 1.0}, {key: 0.4, own: 1.0}) == {}  # (another model's row: left)
+    assert got({key: 0.0}, None, ({**main, "IgniteDPS": 0.0}, shot)) == {}  # (nothing else burns)
+    assert got({key: 0.0}, None, (main, shot, {**shot, "index": 3})) == {}  # (two groups of one name)
+    third = {"index": 3, "name": "Fireball", "IgniteDPS": 90.0, "stackPotential": {"Ignite": 1.0}}
+    assert got({key: 0.0, own: 1.0, "Best Ignite DPS from Fireball": 0.1}, None, (main, shot, third))[key] == pytest.approx(0.6)
+    assert got({key: 0.0, own: 1.0}, None, (main, shot, third))[key] == pytest.approx(0.6)  # (an unrated press counts 0)
+    assert got({key: 0.0, own: 1.0}, None, (main, shot, {**third, "triggered": True}))[key] == pytest.approx(0.9)
+
+
+def test_u251_two_timeless_lines_read_the_builds_tribute():
+    """(E2's U251) Unreal Potential and Dreadful Fortitude, by the whole tens of Tribute."""
+    from builder.search import conditions, recovery
+
+    line = "1% chance when you gain a Charge to gain an additional Charge per 10 Tribute"
+    assert conditions._extra_charges([line], "Power", 87)[0] == pytest.approx(0.08)
+    assert conditions._extra_charges([line], "Power")[0] == 0 == conditions._extra_charges([line], "Power", 9)[0]
+    assert "0 Tribute" in conditions._extra_charges([line], "Power")[2][0]
+    assert conditions._extra_charges([line], "Power", 1e9)[0] == 1.0  # (at most one extra a gain)
+    assert conditions._extra_charges_before_resonance([line], "Power", {"Frenzy": 0.5, "Power": 0.5}, 1.0, 50)[0] == pytest.approx(0.05)
+    line = "Your Heavy Stun buildup empties 1% faster per 10 Tribute"
+    assert recovery.decay_faster([line], True, 87) == 8 and recovery.decay_faster([line], True) == 0

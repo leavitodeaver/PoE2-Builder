@@ -3136,7 +3136,7 @@ def paid_rows(build: Build, indices: list[int], pressed) -> list[dict]:
 CROSSBOW_AMMO_TYPES = {"CrossbowAmmoSkill", "CrossbowSkill"}  # (a gem's types: its Load skill's, CrossbowAmmoSkill)
 
 
-def background_reload(build: Build, found: list, main) -> tuple[list[dict], list[dict]]:
+def background_reload(build: Build, found: list, main, texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """(R10 MECHBB3, 1.0.0 line 908; models.background_reload_1_0) the main Crossbow ammo skill's reload hidden behind the
     pressed side ammo skills' firing: each side Crossbow group's presses a second (the press model's press_scales x its
     useRates speed, a round behind) x one press's firing time (models.press_action); no call unless the main reloads."""
@@ -3159,7 +3159,8 @@ def background_reload(build: Build, found: list, main) -> tuple[list[dict], list
         presses = models.number(press.get(row.get("name"), 0.0)) * models.number(row.get("speed"))
         if presses > 0:
             sides.append((str(row.get("name")), presses, models.press_action(row)))
-    return models.background_reload_1_0(main, main_stats, sides)
+    lines = [str(t) for t in getattr(build, "source_texts", None) or ()]
+    return models.background_reload_1_0(main, main_stats, sides, r10_models10.overload_interval(texts if texts is not None else lines))
 
 
 GRAVEN_RELOAD_ENTRY = "model-items14-graven-stakes-no-reload"
@@ -15168,7 +15169,7 @@ class Assumptions:
                 prior_skip if isinstance(prior_skip, dict) else {}, buffs)
             hand_mods, hand_notes = hand_mods + cs_mods, hand_notes + cs_notes
         # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
-        bgr_mods, bgr_notes = background_reload(build, found, main)
+        bgr_mods, bgr_notes = background_reload(build, found, main, line_texts)
         hand_mods, hand_notes = hand_mods + bgr_mods, hand_notes + bgr_notes
         # (ITEMS14: Graven Stakes can't Reload; its bolts from Penance's Overload, r10_models10.OVERLOAD_LINE)
         gsr_mods, gsr_notes = graven_reload(build, found, main, line_texts)
@@ -19659,7 +19660,13 @@ class Assumptions:
                 each = max(number(row.get("minionSpeed")), 0.0) * (number(chance) if chance is not None else 100.0) / 100
                 hits += each
                 how = f"PoB's Keeper rate {each:.3f}/s with {row.get('name')}"
-        return models.flame_training_model(texts, hits, main, how, set(keepers))
+        yours = main if main is not None and main.group not in keepers else None
+        own, own_how = self.packleader_melee_rate(yours)
+        if yours is not None and yours.attack and yours.melee:
+            own *= number(build.call("stats", fields=["HitChance"]).get("HitChance") or 100.0) / 100
+        to_mods, to_notes = missing13.keeper_training(texts, keepers, own, own_how)
+        mods, notes = models.flame_training_model(texts, hits, main, how, set(keepers))
+        return mods + to_mods, notes + to_notes
 
     def slam_feed(self, main) -> tuple[float, str]:
         """(MECHB60, models.volcano_channel_model's spray rows) (the Slams a second the build's other groups use, their
@@ -19826,6 +19833,7 @@ class Assumptions:
                        if key in (fight_ramp.USES_KEY, fight_ramp.WARCRY_KEY)} if keep_fight and PRESS_KEEP_FIGHT
                       else {})
         build.objective.whole_scales, build.objective.cull_scale = kept_fight, 1.0
+        self.m13_plain = {}  # (MISSING13, U244: set below)
         build.orb_presses = {}  # (MECHB29, for MECH-C's orb_remnants: {skill: (Orbs a second, how)}, set below)
         build.press_fight_moved = False  # (RAMP3, fight_ramp family 10: set below where a press's real-fight rate moved)
         if not getattr(build, "press_fight_hold", False):  # (RAMP5: the steady row's pass keeps the real context for the pass after it)
@@ -19984,6 +19992,7 @@ class Assumptions:
                 build.linger_timed = {n["label"].split(": pressed")[0] for n in notes
                                       if n.get("timer", "presses" in n)}
         self.ward_hold_presses()  # (MECHB104: the Ward plan's hold, kept through every press round)
+        m13_plain = dict(build.objective.press_scales)  # (MISSING13, U244: missing13.next_ailments, the last step here)
         # (MECHB29, the manager 21:40: MECH-C's orb_remnants reads it) a pressed side Orb's Orbs a second, as press_model
         # scores it: each Orb ends at its maximum hits or its duration and is recast at once (models.orbs_per_second)
         orbs = models.orbs_per_second(rates, main, pressed, paced, caps, models.press_choices(build), near)
@@ -19997,7 +20006,11 @@ class Assumptions:
                 "cast near it, or its duration, and is recast at once"))}
         self.keep_time_shares(notes)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
         notes = notes + self.side_volcano_ignite(rates, main, pressed, walk)  # (MECHBB6: its sprays' Ignite)
-        return notes + self.consume_ignite(groups, rates) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
+        notes = notes + self.consume_ignite(groups, rates)
+        m13_next, m13_notes = missing13.next_ailments(rates, main, build.objective.press_scales, m13_plain)
+        build.objective.press_scales.update(m13_next)
+        self.m13_plain = {k: m13_plain[k] for k in m13_next}  # (part_use_ailments compares with the press model's own)
+        return notes + m13_notes + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
 
     def hold_pressed_rows(self, rates: list[dict], main, pressed: set[int]) -> None:
         """(ROLES17: press_charge.pay_order; A67-488) A pressed row no chosen rate names, held to what its cost pools pay
@@ -22534,7 +22547,8 @@ class Assumptions:
                 if name in silent and models.number(own[name].get("speed")) > 0:  # (PoB does rate it: not this case)
                     uses.pop(name)
         rates = build.call("useRates", indices=indices)["rates"] if indices else []
-        scales, out = models.part_use_ailment_scales(best, uses, own, rates, objective.press_scales, silent)
+        scales, out = models.part_use_ailment_scales(best, uses, own, rates,
+                                                     {**objective.press_scales, **(getattr(self, "m13_plain", None) or {})}, silent)
         objective.press_scales.update(scales)
         self.ailment_held = {**(getattr(self, "ailment_held", None) or {}), **scales}  # (rate_presses: kept through a lone call)
         return out

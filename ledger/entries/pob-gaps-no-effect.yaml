@@ -223,8 +223,8 @@
     to each of Power, Frenzy and Endurance (assumed). Charge Profusion's 30% (II: also 15% random) counts on
     the charges of the skills it supports. "X% chance that if you would gain Charges, you instead gain up to
     your maximum": a fill holds the maximum until the charges drop; beside a skill that consumes the charge
-    it's labelled, not counted. The "per 10 Tribute" lines are
-    labelled, not counted (Tribute isn't modelled). Game files: stat_descriptions.csd stats
+    it's labelled, not counted. The "per 10 Tribute" line counts
+    by the whole tens of the build's Tribute (MISSING13, 26 Dec, U251; 0 before). Game files: stat_descriptions.csd stats
     chance_to_gain_1_more_{power,frenzy,endurance,random,}charge_% and
     gain_maximum_<k>_charges_on_<k>_charge_gained_%_chance; sources in Mods, PassiveSkills (power_charges7,
     frenzy_charges7_, endurance_charges9, power_endurance_charges3/6, the Oracle charge nodes, two ascendancy

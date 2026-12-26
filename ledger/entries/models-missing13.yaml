@@ -75,3 +75,30 @@
     a Parry or without Corrupted Blood. Raise Shield's and Refutation's Parried aren't counted (an UNDERCOUNT).
   sources: ["builder/search/missing13.py (blood_parry)", "game 27643583 Mods UniqueParryDealsPercentOfCorruptedBloodDamage1", "patch 1.0.0 line 217"]
   status: proposed
+- id: model-missing13-keeper-training
+  title: 'Shared Teachings: your own Melee Hits give your Keeper of the Flame its Flame Training'
+  kind: model
+  model: keeper_training
+  match: '^You and your Keeper of the Flame Melee Hits grant the other Flame Training$'
+  stats: ['melee_attack_hits_grant_your_clone_chayulas_teachings']
+  skill: ['Keeper of the Flame']
+  confidence: LOW
+  notes: >-
+    MISSING13, U240 (an UNDERCOUNT). 4% of Damage as extra Chaos with Attacks a stack, 5 at most, on each Keeper group's own damage:
+    one stack a Melee Attack hit of yours (your uses a second x Hit Chance, and the pressed Melee side skills'), each for the 4 s
+    models.flame_training_model takes (in no data: LOW). No Melee Attack of yours: 0.
+  sources: ["builder/search/missing13.py (keeper_training)", "KeywordPopups ChayulasTeachings"]
+  status: proposed
+- id: model-missing13-next-ailment
+  title: 'The next strongest Ignite, Bleed or Poison while a side skill does not keep its own up'
+  kind: model
+  model: next_ailments
+  match: '^$'
+  stats: []
+  skill: []
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING13, U244 (an UNDERCOUNT). PoB counts one strongest source of each; where that is a side skill pressed seldom or never,
+    the rest of the fight has the next strongest one's, at its own share. Joined as independent.
+  sources: ["builder/search/missing13.py (next_ailments)", "KeywordPopups Ignite", "real PoB POE2T37537 (AUDIT112)"]
+  status: proposed

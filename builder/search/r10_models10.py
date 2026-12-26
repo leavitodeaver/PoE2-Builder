@@ -332,8 +332,8 @@ def graven_stakes_mods(lines: Iterable[str], inflow: float, capacity: float, use
 # inactive and nothing refills it, so the rate is 0 past the first clip (CLAUDE.md: no source means 0, with a note). The
 # other skill's damage in its share of the fight isn't added to the headline (an UNDERCOUNT, said in the note). The
 # rows: PoB's reading (normal reloads, x1) and the passive-reload reading (UNVERIFIED: the refill then also gets a full
-# clip each time the skill has been inactive for its Reload time). Not modelled: the line's Overload on the build's
-# OTHER Ammunition skills (their 1.5x clips; an undercount at most).
+# clip each time the skill has been inactive for its Reload time). The line's Overload on another main Ammunition skill:
+# missing13.overload_factor (MISSING13, U240).
 OVERLOAD_LINE = re.compile(r"^Inactive Ammunition Skills Overload a bolt every (?:second|(\d+(?:\.\d+)?) seconds)$", re.I)
 GRAVEN_BOLTS = 5.0  # base_number_of_crossbow_bolts on GravenStakesAmmoPlayer
 OVERLOAD_CAP = 1.5  # KeywordPopups Overload: "up to 1.5 times their maximum number of bolts"
