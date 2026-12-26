@@ -60,6 +60,14 @@ def deadeye(shots, **kw):
     return models.mirage_model([main, eye, rain], main, {"Mirage Deadeye": (20, 0)}, shots=shots, **kw)
 
 
+@pytest.mark.parametrize("rate", [1e-300, 1e-12, 9e-11, 1.1e-10, 1e-6])
+def test_nearly_no_shots_make_nearly_no_mirage_and_no_crash(rate):
+    """POE2T38625: a rate that settled down to almost nothing counted 0 shots a Mirage, and the division by it ended the search."""
+    ups: dict = {}
+    mods, notes, _ = deadeye((rate, 2.0, "a rate settled down to almost nothing"), ups=ups)
+    assert notes and all(0.0 <= up < 1e-4 for up in ups.values()) and ups
+
+
 def test_a_mirage_is_up_as_often_as_the_builds_shots_make_one():
     for rate, speed, up in ((1.5, 1.5, 5 / (10 + 1 / 3)), (1 / 24, 1.2, 5 / 24), (1 / 3000, 1.2, 5 / 3000)):
         mods, notes, groups = deadeye((rate, speed, "test"))
