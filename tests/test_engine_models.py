@@ -705,7 +705,7 @@ def test_the_spirit_step_puts_a_curse_in_blasphemy(engine, monkeypatch):
     search.setup()
     build = search.build
     print("PROBE", build.stats.get("Spirit"), build.stats.get("SpiritUnreserved"), build.stats.get("Int"))
-    before = build.score
+    before, start = build.score, build.snapshot()
     present = {g["name"] for grp in build.groups() for g in grp["gems"]}
     # (TRAIN176C: CURSE_REACH is ON by default since SEARCH63, the manager's 5 Dec ruling: this bare build's capped curse
     # can't reach the level-82 boss (MECH100 below), so the screen offers none; the rest checks the what-if with it off)
@@ -725,6 +725,9 @@ def test_the_spirit_step_puts_a_curse_in_blasphemy(engine, monkeypatch):
     # MECH33: the Aura reaches the boss only inside your Presence, so a caster at range gains once it stands close
     # (checked with the level cap off, as for a curse at gem level 18 or more; the Blasphemy group the trial found put in
     # by hand, as the persistent step keeps it only once it pays)
+    # (TRAIN195) into the build as it stood: the persistent step tries more offers a round now (SEARCHB49, PERSISTENT_TRIES) and keeps a second
+    # skill here, Mana Remnants, whose Spirit leaves Blasphemy 5 short (probes POE2T38636, 38637)
+    build.restore(start)
     monkeypatch.setattr(models, "curse_level_capped", lambda use, stats, **_: use)  # (GEMR35: item=)
     build.set_group(gems=search.gems.blasphemy_gems(option[1]), label=BLASPHEMY_LABEL)
     search.resolve()

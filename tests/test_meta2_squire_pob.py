@@ -67,7 +67,8 @@ def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     empty, _ = score(engine10, MACE, "Summon Squire 20/0 1")
     assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
     one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
-    assert skills == {"Summon Squire": False, "Boneshatter": True}  # you can't use it yourself
+    # you can't use it yourself; the mace's own attack is there on live data too (TRAIN195, U231)
+    assert skills == {"Mace Strike": False, "Summon Squire": False, "Boneshatter": True}
     assert one["Minion.TotalDPS"] > 0
     ratio = (one["Minion.AverageDamage"] / one["Minion.HitChance"]) / (mine["AverageDamage"] / mine["HitChance"])
     assert 1.2 <= ratio <= 1.2 * 1.06  # the 20% more, and the crit's few per cent
