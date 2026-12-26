@@ -92,7 +92,7 @@
   status: proposed
 
 - id: gem-gem41-whirlwind-storm-radius
-  title: "sandstorm_swipe_storm_radius_+_per_stage (Whirling Slash / Whirlwind Lance, +0.3 m a stage): PoB maps it (radiusExtra); area only"
+  title: "sandstorm_swipe_storm_radius_+_per_stage (Whirling Slash / Whirlwind Lance, +0.3 m a stage): our bridge gives it to PoB's radius (PoB's own mapping was read by nothing); area only"
   kind: gem_stat
   match: '^sandstorm_swipe_storm_radius_\+_per_stage$'
   replace: []
@@ -100,11 +100,13 @@
   skill: [Whirling Slash, Whirlwind Lance]
   confidence: MEDIUM
   notes: >-
-    PoB's statMap (act_dex.lua WhirlingSlashPlayer / WhirlwindLance: radiusExtra MORE per WhirlwindStageAfterFirst, at
-    most 2) reads it (read, not probed: it moves only the radius PoB displays). The Whirlwind's 1.8 m storm forms on its
+    (MISSING13, U236, 26 Dec: this entry said "PoB maps it", which was wrong.) PoB's statMap (act_dex.lua WhirlingSlashPlayer /
+    WhirlwindLancePlayer) makes a MODIFIER named radiusExtra per WhirlwindStageAfterFirst (at most 2, Lance 3), and PoB's
+    radius reads the skill's DATA of that name, so nothing read it. bridge.lua now maps the stat to that data, by the same
+    count of stages (the whirl model's, GEM12 / GEM22): 1.8 m -> 2.4 m at stage 3, which the pack count reads. The Whirlwind's 1.8 m storm forms on its
     creator, a melee skill used beside the boss, so the boss is inside it at every stage; a bigger radius moves no
     damage on a lone boss (MEDIUM). The stages' own damage is models' whirl model (GEM12).
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (WhirlingSlashPlayer statMap)"]
+  sources: ["data/pob-data-1_0/game-27643583 Data/Skills/act_dex.lua (WhirlingSlashPlayer, WhirlwindLancePlayer statMap)", "vendor PoB CalcOffence.lua 582 (skillData.radiusExtra)", "game-27643583 KeywordPopups Whirlwind; GrantedEffectStatSets"]
   test_in_game: "Not needed."
   status: proposed
 

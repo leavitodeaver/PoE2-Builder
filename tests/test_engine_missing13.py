@@ -252,3 +252,39 @@ def test_u234_a_djinn_commands_second_hit_is_counted_once(engine, djinns, comman
     one, two = (engine.call("minionSkillHit", index=index, active=active, skill=row.skill, statSet=n) for n in (1, second))
     print("PROBE", command, one.get("AverageHit"), two.get("AverageHit"), one.get("reason"))
     assert one["AverageHit"] > 0 and two["AverageHit"] / one["AverageHit"] == pytest.approx(ratio, rel=4e-3)  # (whole numbers a hit)
+
+
+@pytest.fixture(scope="module")
+def rows(engine):
+    """rows(skill, weapon, lines, of, **boxes): {part's label: its numbers} of one skill with a weapon in hand, or of the skill `of`
+    that it triggers; both found by name."""
+    def ask(skill, weapon, lines="nil", of=None, **boxes):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("setClass", className="Warrior", ascendancy="Titan")
+        engine.call("equip", slot="Weapon 1", raw=f"Rarity: Rare\nProbe Weapon\n{weapon}\nItem Level: 80\nImplicits: 0", fields=[])
+        engine.call("setGroup", gems=[{"name": skill, "level": 20, "quality": 0}], main=True, fullDPS=True, fields=[])
+        engine.call("setConfig", vars={"customMods": lines, **boxes})
+        group, at = next((g, i) for g in engine.call("groups")["groups"] for i, s in enumerate(g.get("skills") or [], 1)
+                         if s["name"] == (of or skill))
+        return {s["label"]: s for s in engine.call("setRates", index=group["index"], active=at)["sets"]}
+    yield ask
+    engine.call("setConfig", vars={"customMods": "nil"})
+
+
+@pytest.mark.parametrize("skill", ["Whirling Slash", "Whirlwind Lance"])
+def test_u236_a_whirlwind_widens_with_its_stages(rows, skill):
+    """(E2's U236) 0.3 m a stage on 1.8 m: 2.4 m at the third; before, 1.8 m at every stage."""
+    one, three = (rows(skill, "Hardwood Spear", whirlwindStages=n)["Whirlwind"] for n in (1, 3))
+    print("PROBE", skill, one.get("AreaOfEffectRadius"), three.get("AreaOfEffectRadius"))
+    assert one["AreaOfEffectRadius"] == pytest.approx(18, abs=0.2)
+    assert three["AreaOfEffectRadius"] == pytest.approx(24, abs=0.2)
+
+
+def test_u236_perforates_drill_with_a_two_handed_sword(rows):
+    """(E2's U236) 100% more area with a two-handed weapon: the radius x1.41. No other part of it moves."""
+    one, two = (rows("Perforate", sword) for sword in ("Shortsword", "Keyblade"))
+    print("PROBE", {k: (one[k].get("AreaOfEffectRadius"), two[k].get("AreaOfEffectRadius")) for k in one})
+    for label in one:
+        a, b = (x[label].get("AreaOfEffectRadius") or 0 for x in (one, two))
+        assert b == pytest.approx(a * (2 ** 0.5 if label == "Drill" else 1), rel=0.02), label

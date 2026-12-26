@@ -1991,6 +1991,37 @@ do
 	end
 end
 
+-- (MISSING13, U236; E2, 25 Dec; an UNDERCOUNT in packs, nothing on a boss in reach) TWO AREAS PoB DOESN'T WIDEN (numbers and stats:
+-- game-27643583's stat sets):
+-- - Whirling Slash's and Whirlwind Lance's Whirlwind is 0.3 m wider a stage (sandstorm_swipe_storm_radius_+_per_stage 3, on 18;
+--   KeywordPopups Whirlwind: "grants it a stage, making it larger and more damaging"). PoB maps the stat to a modifier named
+--   radiusExtra, which nothing reads (checked: every radiusExtra in PoB's Modules: CalcOffence 582 / 592 / 606 alone, and they read
+--   the skill's DATA of that name). It goes there now, as PoB's own Flameblast and Supercharged Slam do it, by PoB's own count of
+--   stages and to PoB's own limit.
+-- - Perforate's Drill has 100% more area with a two-handed weapon (perforate_area_of_effect_+%_final_with_two_handed_weapon), which
+--   PoB maps to nothing: PoB's own AreaOfEffect MORE under its own two-handed condition.
+do
+	if rules10_on() and data and data.skills then
+		for _, id in ipairs({ "WhirlingSlashPlayer", "WhirlwindLancePlayer", "PerforatePlayer" }) do
+			local skill = data.skills[id]
+			for _, set in ipairs(skill and skill.statSets or { }) do
+				local perStage = "sandstorm_swipe_storm_radius_+_per_stage"
+				local old = rawget(set.statMap or { }, perStage)
+				local tag = old and old[1] and old[1].name == "radiusExtra" and old[1][1]
+				if tag then
+					rawset(set.statMap, perStage, { { name = "SkillData", type = "LIST", value = { key = "radiusExtra" }, flags = 0,
+						keywordFlags = 0, source = skill.modSource, tag } })
+				end
+				local wide = "perforate_area_of_effect_+%_final_with_two_handed_weapon"
+				if id == "PerforatePlayer" and set.statMap and not set.statMap[wide] then
+					rawset(set.statMap, wide, { { name = "AreaOfEffect", type = "MORE", flags = 0, keywordFlags = 0,
+						source = skill.modSource, { type = "Condition", var = "UsingTwoHandedWeapon" } } })
+				end
+			end
+		end
+	end
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or
