@@ -385,7 +385,17 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
     # sweep despite the shortlist, not the clock, so the time gate is opened
     # (PERF189) -inf, not 0: the polish deadline is set before the state loads, so a setup slower than `seconds` (a
     # loaded PC) left it past and a gate of 0 still skipped the sweep
+    least = inner.FINALIZE_SWEEP_MIN
     monkeypatch.setattr(inner, "FINALIZE_SWEEP_MIN", float("-inf"))
+    # (TRAIN195, POE2T38582's KeyError 'sweeps') that number is also the time a sweep gets at least, whatever the hard end says (SEARCHB48,
+    # inner.finalize_sweep_end): -inf took it away, and the bare gear's step before it, new too, uses this short finish up. It is given here
+    sweep_end = inner.finalize_sweep_end
+
+    def at_least(*args):
+        end = sweep_end(*args)
+        return None if end is None else max(end, clock.now() + least)
+
+    monkeypatch.setattr(inner, "finalize_sweep_end", at_least)
     # (MECHR49, POE2T35349: on a loaded queue PC the steps before the sweep passed the 30 s deadline in WALL time and the
     # sweep never started, KeyError 'sweeps'; in processor seconds mech-r1 and main take the same, 10.4-14.3 s vs
     # 12.2-12.8 s for setup + press + weigh, POE2T35359-35363) the deadline counts this process's own processor time,
@@ -394,15 +404,16 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
     # sweep_starts read the same patched clock, so every gate counts processor seconds)
     monkeypatch.setattr(clock, "now", time.process_time)
     # (PERF189, POE2T35436's KeyError 'sweeps') the sweep's own first-round check (Gems.optimize_supports: `clock.now() >
-    # deadline` before each round) is the other clock gate: given at least a second, its first round, the full sweep the
-    # census counts, always starts; later rounds keep the real deadline
+    # deadline` before each round) is the other clock gate: given the least time finalize ever starts it with (FINALIZE_SWEEP_MIN's 20 s),
+    # its first round, the full sweep the census counts, starts. (TRAIN195: a second was enough until SEARCHB49 let the step fill the
+    # open sockets from one ranking first, Gems.first_fill: 8 s here, POE2T38756, and the rounds after it never began)
     from builder.search.gems import Gems
 
     optimize = Gems.optimize_supports
 
     def sweep_starts(self, deadline, *args, **kwargs):
         if getattr(self.build, "phase", None) == "supports":
-            deadline = max(deadline, clock.now() + 1.0)
+            deadline = max(deadline, clock.now() + least)
         return optimize(self, deadline, *args, **kwargs)
 
     monkeypatch.setattr(Gems, "optimize_supports", sweep_starts)
