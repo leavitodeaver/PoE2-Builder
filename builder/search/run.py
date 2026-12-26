@@ -3288,7 +3288,9 @@ def damage_source(label: str, main: str | None, final: dict, named_zero: str | N
     top = sources[0]
     # (a row is the main skill's when its name holds the main's: PoB's Full DPS rows name a minion's damage by the
     # summoning skill (Calcs.lua 373-380) and an ailment's "Best Bleed DPS (<source skill>)")
-    ours = lambda name: main.lower() in name.lower()  # noqa: E731
+    # (U221: an added source's name has no apostrophe: Queen's Procession's own swarm, 95% of the damage, read as "not from
+    # the main skill Queen's Procession (0%)")
+    ours = lambda name: involvement_mod.plain(main) in involvement_mod.plain(name)  # noqa: E731
     mine = sum(s["share"] for s in sources if ours(s["name"]))
     if POOLED_SPLIT:  # (FINALIZE4: a pooled row split as the named rows are, never the "real source")
         named = [s for s in sources if s["name"] not in involvement_mod.POOLED]

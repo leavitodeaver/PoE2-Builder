@@ -1,11 +1,11 @@
 """TRAIN195's own small mends: a djinn's Command required as a passive (A67-659), a skill the screen never reached, and the ancestral
-spirits beside a Cyclone's waves and disks (A67-661). Pure: no PoB."""
+spirits beside a Cyclone's waves and disks (A67-661), a skill's own added damage under its name (U221). Pure: no PoB."""
 from __future__ import annotations
 
 import pytest
 
 from builder.request.schema import BuildRequest
-from builder.search import mechr1, missing10, models, skeletons
+from builder.search import involvement, mechr1, missing10, models, skeletons
 from builder.search import run as run_module
 
 KELARI, RUZHAN = models.DJINNS["Kelari"], models.DJINNS["Ruzhan"]
@@ -239,3 +239,27 @@ def test_every_reader_of_the_interval_is_handed_the_speed():
     used = [line for f in ("mechr1.py", "missing10.py") for line in (here / f).read_text(encoding="utf-8").splitlines()
             if "ADD_EVERY.get(" in line and not line.lstrip().startswith("#")]
     assert len(used) == 2 and all("ADD_EVERY.get(name, {})" in line for line in used)  # (add_every and its words; every other reader asks add_every)
+
+
+# --- U221: an added source is named without the skill's apostrophe ("Queens Procession") --------------------------------------------------
+QUEEN, SWARM = "Queen's Procession", "Queens Procession (computed outside PoB)"  # (the names POE2T38537's result holds)
+
+
+def test_the_label_doesnt_call_the_main_skills_own_swarm_another_source():
+    final = {"dps": 262670.2, "dps_sources": [{"name": SWARM, "dps": 250465.8, "share": 0.9535},
+                                              {"name": "Void Illusion (computed outside PoB)", "dps": 12199.5, "share": 0.0464}]}
+    assert run_module.damage_source("Ritualist", QUEEN, final) == (None, "Ritualist")
+    note, label = run_module.damage_source("Ritualist", "Shadow Illusion", final)  # (another main: said as before, by the source's own name)
+    assert label.endswith("damage mostly from Queens Procession (95%)") and note.startswith("WARNING")
+
+
+def test_a_required_skill_is_credited_with_its_own_added_damage():
+    assert involvement.is_main(QUEEN, SWARM) and involvement.is_main("Queen\u2019s Procession", SWARM)
+    assert involvement.weight_of(QUEEN, {}, SWARM) == (1.0, "the main skill's own damage")
+    assert involvement.weight_of(QUEEN, {}, "Void Illusion (computed outside PoB)")[0] == 0.0
+
+
+def test_the_share_table_has_one_row_for_the_skill():
+    rows = [{"name": n, "dps": dps, "weight": involvement.weight_of(QUEEN, {}, n)[0]} for n, dps in ((SWARM, 900.0), (QUEEN, 100.0))]
+    table = involvement.skill_table(rows, [QUEEN])
+    assert [(x["skill"], x["dps"]) for x in table["rows"]] == [(QUEEN, 1000.0)]

@@ -113,9 +113,16 @@ CULLING = "Full Culling DPS"
 _ROMAN = re.compile(r"\s+(?:I|II|III|IV|V)$")
 
 
+def plain(name: Any) -> str:
+    """(U221) A name to compare by: lower case, no apostrophe. An added source is named after its input ("Queens Procession", from
+    AddedQueensProcession), the skill is "Queen's Procession". (Checked: 1,737 names in PoB's Gems.lua and Skills/*.lua with the 1.0
+    overlay's, 143 with an apostrophe; no two are the same but for it.)"""
+    return str(name or "").lower().replace("'", "").replace("\u2019", "")
+
+
 def _base(name: str) -> str:
-    """A gem name without its tier (Living Lightning II -> living lightning), lower case."""
-    return _ROMAN.sub("", str(name or "")).strip().lower()
+    """A gem name without its tier (Living Lightning II -> living lightning), as plain() reads it."""
+    return plain(_ROMAN.sub("", str(name or "")).strip())
 
 
 # (MECHR59, A67-516; AUDIT96) One skill's names: a gem and the active skills it makes are named alike but for these
