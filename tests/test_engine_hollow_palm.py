@@ -46,7 +46,7 @@ def monk(engine, keystone=True, *items):
     # (Path of Building's CritChance is what is left after your chance to hit: 79% here, so 5.0 read 3.95; before it, as the line gives it)
     speed, crit, hit, evasion, shield = stats(engine, "Speed", "CritChance", "AccuracyHitChance", "EvasionOnAllArmourItems",
                                               "EnergyShieldOnAllArmourItems")
-    return speed, crit / (hit / 100), evasion or 0, shield or 0
+    return speed, crit / (hit / 100) if hit else 0, evasion or 0, shield or 0  # (no hit: empty hands without the keystone)
 
 
 def body(engine, base, stat, line, wanted):
