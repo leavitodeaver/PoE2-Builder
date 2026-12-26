@@ -16,12 +16,12 @@ From the Grave is left out: it isn't in the game (checked: its GemEffects text s
 
 from __future__ import annotations
 
-import functools
 import re
 from collections.abc import Iterable
 from typing import Any
 
 from builder.search import live_stats, r10_patch101
+from builder.search.traced import number_cache
 
 # {skill: (its Fragments' stat set, how far it threw them on 27491293, in tenths of a metre)}
 THROWS = {
@@ -268,7 +268,7 @@ def inner_rage(build: Any, main: str | None, main_gems: Iterable[str]) -> list[t
              f"{INNER_RAGE}: {pct:g}% of the {spent[0]:.3g} Darkness each Ambush consumes, {spent[1]:.3f} Ambushes/s")]
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def ambush_space(dark: float, entry: float, cycle: float, most: float = 30.0, dark_most: float = 30.0, share: float = 1.0,
                  net: float = 0.0, net_to: float = 0.0, pause: float = 4.0, loss: float = 5.0) -> tuple[float, float]:
     """(A67-601, AUDIT112) (Rage held on average, the Darkness each Ambush finds) where Inner Rage's Rage, the build's other

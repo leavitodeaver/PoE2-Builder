@@ -66,6 +66,8 @@ import re
 from pathlib import Path
 from dataclasses import dataclass, field
 
+from builder.search.traced import number_cache
+
 # The fields, per second (for SEARCH: objective.SUSTAIN_POOLS / RECOVERY_POOLS read them from the build's stats)
 FIELDS = {
     "Life": ("LifeOnKillRecovery", "LifeRemnantRecovery", "CharmLifeRecoveryRate", "LifeOnEventRecovery",
@@ -2546,7 +2548,7 @@ def ghost_dance_share(interval: float, hits: float, recently: float = 4.0, runs_
     return _ghost_cover(round(interval, 3), round(hits, 4), recently, runs_on=runs_on, most=most)
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _ghost_cover(interval: float, hits: float, recently: float, shrouds: int = 3000, runs_on: bool = False,
                  most: int = GHOST_STOCK) -> float:
     import random

@@ -32,6 +32,7 @@ from copy import deepcopy
 from typing import Any, NamedTuple
 
 from builder.preview import ASTERISK
+from builder.search.traced import number_cache
 
 
 class NewNode(NamedTuple):
@@ -171,7 +172,7 @@ def hound_explosion(gem_level: float) -> tuple[float, float, str]:
                     f"{gem_level:g}: PoB's effectiveness rule on the 1.0 export's {HOUND_EXPLODE_SET})")
 
 
-@functools.cache
+@number_cache(maxsize=256)
 def _explode_at(actor: float) -> tuple[float, float] | None:
     import re
     from builder.pob import data10

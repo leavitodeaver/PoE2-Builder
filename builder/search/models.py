@@ -40,7 +40,7 @@ from builder.search import press_charge  # (MECHR59: who charges a pressed skill
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 from builder.search import missing2  # (MISSING2: MISSING_LIST rows U4-U15)
-from builder.search.traced import Traced, followed, like  # (MISSING11, U182)
+from builder.search.traced import Traced, followed, like, number_cache  # (MISSING11, U182)
 
 def hand_chance(stats: dict, name: str) -> float:
     """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
@@ -2511,7 +2511,7 @@ def _field_axis(rate: float) -> list[tuple[int | None, float]]:
     return [(step, step + 1 - place), (step + 1, place - step)]
 
 
-@functools.lru_cache(maxsize=8192)
+@number_cache(maxsize=8192)
 def _steady_point(count: int, own: float) -> tuple[float, float]:
     """(the mean wait over T, the share of the kills that find a minion) where the build itself Kills one of `count` minions
     every 1 / own of a timer T, at an even pace (STEADY_SPREAD's note): the timer's own steps."""
@@ -10454,7 +10454,7 @@ def combo_chain_cap(spacings: list[float], decay: float) -> float | None:
     return float(len(spacings))
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def combo_at_random_timing(hits: float, decay: float, period: float, cap: float, steps: int = 120) -> float:
     """(GEM42) Expected Combo a use holds, capped, when builder hits come at random times (Poisson, `hits` a second),
     the stock is lost after `decay` s without one, and the skill is used every `period` s (a use spends it). Going back
@@ -31028,7 +31028,7 @@ DECEPTION_SPACING = 0.98  # of the clone's life between uses: "just before it ex
 DECEPTION_RUNS = "Command Kelari's Deception in runs, with Kelari's Brutality before a run, not between its uses (R60-10). "
 
 
-@functools.lru_cache(maxsize=1024)
+@number_cache(maxsize=1024)
 def deception_chain(cooldown: float, clone: float = DECEPTION_CLONE, uses: int = DECEPTION_USES,
                     steps: int = 2000) -> tuple[float, float, float]:
     """(mean sequence bonus a use, clone explosions a use, mean of bonus x explosion a use) played greedily: each use just
@@ -37875,7 +37875,7 @@ def fragment_ring_share(d: float, radius: float, by_area: bool = False) -> float
     return inside / total
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def volcano_boss_reach(each: float, triggers: float, radius: float, fuse: float, rate: float, metres: float,
                        by_area: bool = False) -> float:
     """volcano_reach with the boss walking `rate` times a second, `metres` each (the note above); volcano_reach's own
@@ -37914,7 +37914,7 @@ def _over_the_walk(groups: list[tuple[float, float, list[float]]], rate: float, 
 VOLCANO_AGES = 4  # (volcano_near_share: a live fragment's age, evenly over its life, in this many steps)
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def volcano_near_share(triggers: float, radius: float, life: float, rate: float, metres: float,
                        by_area: bool = False) -> float:
     """(MECHR65, A67-552's class: Freezing Salvo's Repeats) The share of a volcano's live fragments within `radius` metres of
@@ -42562,7 +42562,7 @@ MIRROR_PRESENCE = 4.0  # metres: base Presence (character.ot base_presence_radiu
 MIRROR_RETURN_TAG = "MirrorCopyReturns"
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _mirror_geometry(radius: float, metres: float, presence: float, copies: int, flight: float) -> tuple[float, float, float]:
     def crosses(ax: float, ay: float, bx: float, by: float) -> bool:  # the segment a -> b meets the boss's circle
         dx, dy, fx, fy = bx - ax, by - ay, ax - metres, ay
@@ -44572,7 +44572,7 @@ def trigger_stored(skill_id: str | None, level: float | None = None) -> int:
     return TRIGGER_STORED.get(skill_id or "", 1)
 
 
-@functools.lru_cache(maxsize=4096)
+@number_cache(maxsize=4096)
 def _stored_trigger_rate(slots: float, p: float, stored: int) -> float:
     """The share of the uses that trigger: `slots` uses fall in one Cooldown, each an event at chance `p`, `stored` >= 2
     uses kept, one coming back a Cooldown (the next recharge starts when the last ends). A small queue over how many are
@@ -52679,7 +52679,7 @@ def star_ring_share(d: float, reach: float, inner: float, outer: float) -> float
     return max(0.0, _circle_overlap(d, reach, outer) - _circle_overlap(d, reach, inner)) / ring
 
 
-@functools.lru_cache(maxsize=4096)
+@number_cache(maxsize=4096)
 def star_path_hits(n: float, inner: float, outer: float, reach: float, first: float, every: float, rate: float,
                    metres: float) -> float:
     """Stars of `n` landing on a boss that starts at the impact and moves `rate` times a second, `metres` each on
@@ -54696,7 +54696,7 @@ def volcano_spray_share(d: float, reach: float, near: float) -> float:
     return total / (2 * math.pi * reach)
 
 
-@functools.lru_cache(maxsize=1024)
+@number_cache(maxsize=1024)
 def volcano_side_hits(n: float, reach: float, near: float, life: float, rate: float, metres: float,
                       even: str = "disc") -> float:
     """Hits on the boss a spray (the mean over the sprays of a Volcano's `life`, one each VOLCANO_SPRAY_EVERY s, the
@@ -62217,7 +62217,7 @@ REVIVING_CALM, REVIVING_HEAL = 8.0, 0.20
 MINION_NO_QUICK = "without the quick heal after 8 s without damage"
 
 
-@functools.lru_cache(maxsize=4096)
+@number_cache(maxsize=4096)
 def life_walk_deaths(life: float, shield: float, hits: tuple[tuple[float, float], ...], heal: float,
                      calm: tuple[float, float] = (0.0, 0.0)) -> float:
     """(MECHB90) Deaths per boss use of a minion with `life` and `shield`: each use one of `hits` (chance, size; the rest of

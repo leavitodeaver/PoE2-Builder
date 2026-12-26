@@ -10,11 +10,13 @@ it along, and the engine works each what-if's own added damage out of the what-i
 damage and multiplies its way to a DPS is covered.
 
 What it can't follow falls back to the fixed number, as before: float(), int(), a rounding to whole numbers, a text and back.
-(A function that keeps its answers by their numbers, functools.lru_cache, may hand one skill's products to another whose numbers are
-equal to the last digit: it moves a ranking a little, never a result, since every change that stays is resolved again.)"""
+A function that plays something out step by step (a minion's Life walked hit by hit, a fight of Motes) is asked with plain numbers and
+followed by its measured slope: number_cache. (TRAIN195: followed through the steps themselves, the sums held to their largest products
+told a slope of -10^34 where it is -0.04, and functools.lru_cache kept every step of 4,096 answers alive: gigabytes.)"""
 
 from __future__ import annotations
 
+import functools
 import math
 import os
 from typing import Any
@@ -29,6 +31,9 @@ MAIN = (0, "")  # (the build's own output, i.e. the main skill's: every what-if 
 UNFOLLOWED = frozenset({"LedgerAddedDPS", "ImpaleEffectInc", "ImpaleEffectMore"})
 MAX_TERMS = 24  # (a sum of more products than this is held to its largest: search effort, LOW)
 SMALL = 1e-3  # (a product under this share of the whole stays fixed: search effort, LOW)
+STEP = 0.05  # (number_cache's slope: the answer with this one number 5 % lower; lower, so that a chance never passes 1; search effort, LOW)
+MOST_POWER = 5.0  # (and no steeper than this: a threshold's jump is no slope; search effort, LOW)
+LOUD = 4.0  # (a sum whose parts, all taken positive, are over this many times the sum is a small rest of big numbers: search effort, LOW)
 
 
 def on() -> bool:
@@ -48,6 +53,9 @@ def _times(a: tuple, b: tuple, sign: float = 1.0) -> tuple:
 
 def _held(terms: dict[tuple, float]) -> dict[tuple, float]:
     kept = {k: v for k, v in terms.items() if v and math.isfinite(v)}
+    whole = sum(kept.values())
+    if len(kept) > 1 and sum(map(abs, kept.values())) > LOUD * abs(whole):  # (TRAIN195: big parts that all but cancel, step after step)
+        return {_slopes(kept, whole): whole} if whole else {}
     if len(kept) > MAX_TERMS:
         order = sorted(kept, key=lambda k: -abs(kept[k]))
         rest = sum(kept.pop(k) for k in order[MAX_TERMS:])
@@ -55,8 +63,19 @@ def _held(terms: dict[tuple, float]) -> dict[tuple, float]:
     return kept
 
 
+def _slopes(terms: dict[tuple, float], whole: float) -> tuple:
+    """The one product that moves like the sum near its value: each reading's power weighed by its products' shares."""
+    powers: dict[tuple, float] = {}
+    for k, v in terms.items():
+        for key, power in k:
+            powers[key] = powers.get(key, 0.0) + power * v / whole
+    return tuple(sorted((k, min(max(p, -MOST_POWER), MOST_POWER)) for k, p in powers.items() if abs(p) > 1e-9))
+
+
 def _worked_out(value: float, how: tuple) -> dict[tuple, float]:
     """One step's products, those of what it was made from being known."""
+    if how[0] == "through":
+        return {_through(value, *how[1], how[2:]): value}
     what, a, b = how
     if what == "read":
         return {(((*a, _short(value)), 1.0),): value}
@@ -105,12 +124,7 @@ def _product(value: Any) -> tuple:
     terms = terms_of(value)
     if len(terms) == 1:
         return next(iter(terms))
-    whole = float(value)
-    powers: dict[tuple, float] = {}
-    for k, v in terms.items():
-        for key, power in k:
-            powers[key] = powers.get(key, 0.0) + power * v / whole if whole else 0.0
-    return tuple(sorted((k, p) for k, p in powers.items() if abs(p) > 1e-9))
+    return _slopes(terms, float(value)) if value else ()
 
 
 _NEW, _ADD, _MUL, _DIV, _RDIV = float.__new__, float.__add__, float.__mul__, float.__truediv__, float.__rtruediv__
@@ -208,6 +222,71 @@ def _again(value: float, terms: dict) -> Traced:
     out = _NEW(Traced, value)
     out.how, out.known, out.deep = None, terms, 0
     return out
+
+
+def _asked_with(value: Any) -> list[Traced]:
+    """The traced numbers in a function's arguments (a tuple's too)."""
+    if value.__class__ is Traced:
+        return [value]
+    return [x for y in value for x in _asked_with(y)] if isinstance(value, tuple) else []
+
+
+def _bare(value: Any, moved: Any = None, by: float = 1.0) -> Any:
+    """The arguments with plain numbers, the one that is `moved` times `by`."""
+    if value.__class__ is Traced:
+        return float(value) * by if value is moved else float(value)
+    if isinstance(value, tuple):
+        items = [_bare(x, moved, by) for x in value]
+        return value.__class__(*items) if hasattr(value, "_fields") else tuple(items)
+    return value
+
+
+def _through(value: float, kept: Any, asked: tuple, place: int | None, numbers: tuple) -> tuple:
+    """The product a simulation's answer moves like: for each number it was asked with, how far the answer moves with that one STEP lower."""
+    powers: dict[tuple, float] = {}
+    for number in numbers:
+        args, named = _bare(asked, number, 1 - STEP)
+        after = kept(*args, **dict(named))
+        after = after if place is None else after[place]
+        if after * value > 0:  # (else it stops or turns there: held fixed)
+            slope = min(max(math.log(after / value) / math.log(1 - STEP), -MOST_POWER), MOST_POWER)
+            for key, power in _product(number):
+                powers[key] = powers.get(key, 0.0) + power * slope
+    return tuple(sorted((k, p) for k, p in powers.items() if abs(p) > 1e-9))
+
+
+def number_cache(maxsize: int) -> Any:
+    """functools.lru_cache for a function of numbers that plays something out (TRAIN195: the note at the top). It works and is kept with plain
+    numbers, so it costs what it did before numbers were traced, and nothing keeps their steps alive; asked with traced ones, its answer
+    (or each of its answers) carries the slope _through measures, once somebody wants to know. An answer in a deeper tuple stays plain."""
+    def wrap(function: Any) -> Any:
+        kept = functools.lru_cache(maxsize=maxsize)(function)
+
+        @functools.wraps(function)
+        def ask(*args, **kwargs):
+            asked = (args, tuple(kwargs.items()))
+            numbers = tuple({id(x): x for x in _asked_with(asked)}.values())
+            if not numbers:
+                return kept(*args, **kwargs)
+            plain, named = _bare(asked)
+            answer = kept(*plain, **dict(named))
+            deep = max(x.deep for x in numbers) + 1
+
+            def carried(value: Any, place: int | None) -> Any:
+                if value.__class__ is not float or not value or not math.isfinite(value):
+                    return value
+                out = _NEW(Traced, value)
+                out.how, out.known, out.deep = ("through", (kept, asked, place), *numbers), None, deep
+                if deep > MAX_DEEP:
+                    terms_of(out)
+                    out.deep = 0
+                return out
+            if answer.__class__ is tuple:
+                return tuple(carried(x, i) for i, x in enumerate(answer))
+            return carried(answer, None)
+        ask.cache_info, ask.cache_clear = kept.cache_info, kept.cache_clear
+        return ask
+    return wrap
 
 
 def like(value: float, source: Any) -> float:

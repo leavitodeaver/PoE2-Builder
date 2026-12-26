@@ -22,7 +22,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import math
-from functools import lru_cache
 from operator import mul
 from types import SimpleNamespace
 import os
@@ -56,6 +55,7 @@ from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
+from builder.search.traced import number_cache
 from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
 from builder.search import parse12_lines as p12_lines  # (PARSE12: Stone of Lazhwar's Block / Mana pair)
 from builder.search import parse13_lines as p13_lines  # (PARSE13)
@@ -1344,7 +1344,7 @@ VIRTUOUS_LEVEL_MS = (2000.0, 25.0)  # (level 1's interval, less a level)
 VIRTUOUS_LEVEL_LINE = re.compile(r"^\+(\d+) to Level of all Skills$", re.I)  # (R88-9: the untyped line only)
 
 
-@lru_cache(maxsize=4096)
+@number_cache(maxsize=4096)
 def mote_fight_average(gain: float, hits: float, most: int, seconds: float, start: int = 0) -> float:
     """The Motes held on average over a fight of `seconds` from `start` Motes: mote_steady_state's chain (gain `gain` a
     second below `most`, one lost per hit at `hits` a second while any is held) followed in time.

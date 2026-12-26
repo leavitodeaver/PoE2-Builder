@@ -13,7 +13,6 @@ stats every character picks, so they're chosen here too, by score.
 from __future__ import annotations
 
 from functools import lru_cache
-import functools
 import math
 import os
 import pathlib
@@ -35,6 +34,7 @@ from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.sea
 from builder.search.context import gem_of, has_type
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
+from builder.search.traced import number_cache
 
 AILMENT_WINDOW = 4.0  # seconds "recently" looks back for a crit
 UPTIME = 0.9  # chance that at least one hit applied it within the window
@@ -3092,7 +3092,7 @@ REGULATION_BUFF_STATS = {"Frenzy": "charge_mastery_skill_speed_+%_with_frenzy_ch
 REGULATION_CRIT_INC_STAT = "charge_mastery_crit_chance_+%_with_power_charges"
 
 
-@lru_cache(maxsize=4096)
+@number_cache(maxsize=4096)
 def _held_chain(lam: float, spend: float, tick: float, top: int, duration: float, steps: int = 300) -> tuple[float, float]:
     dt = duration / steps
     has_tick = tick > 0 and math.isfinite(tick)
@@ -6890,7 +6890,7 @@ TRINITY, TRINITY_GRANT, TRINITY_LOSS, AFFINITY_MAX, AFFINITY_DECAY_WAIT = "Trini
 ELEMENTS = ("Fire", "Cold", "Lightning")
 
 
-@functools.lru_cache(maxsize=256)
+@number_cache(maxsize=256)
 def affinity_steady(share: float, grant: int, loss: int = TRINITY_LOSS, top: int = AFFINITY_MAX) -> float:
     """The average Affinity of one type, held between 0 and `top`, when each hit adds `grant` at chance `share` and
     takes `loss` otherwise (the walk's steady state, by iteration)."""

@@ -7,7 +7,6 @@ U85: what a skill does when an enemy dies (Contagion's spread, Blood Boil's boil
 
 from __future__ import annotations
 
-import functools
 import heapq
 import itertools
 import math
@@ -18,6 +17,7 @@ from typing import Any
 
 from builder import rules10
 from builder.search import live_stats
+from builder.search.traced import number_cache
 
 # --- A pack's fight, monster by monster (what a death does to the monsters beside it) --------------------------------------
 # The clear score (objective.clear_estimate) knows one damage a target and how many of the pack one use reaches. A Contagion
@@ -45,7 +45,7 @@ def _spots(radius: float) -> list[list[tuple[float, float]]]:
     return out
 
 
-@functools.lru_cache(maxsize=4)
+@number_cache(maxsize=4)
 def _layouts(radius: float) -> tuple:
     """LAYOUTS packs: each monster's neighbours as (distance, index), nearest first."""
     return tuple(tuple(tuple(sorted((math.dist(p, q), j) for j, q in enumerate(spots) if j != i)) for i, p in enumerate(spots))
@@ -55,7 +55,7 @@ def _layouts(radius: float) -> tuple:
 FAN_ANGLE = 90.0  # (LOW: the game's files give Fan the Flames' cone no angle)
 
 
-@functools.lru_cache(maxsize=4)
+@number_cache(maxsize=4)
 def _cones(radius: float) -> tuple:
     """_layouts with only the neighbours in a cone behind each monster, as you see it from the pack's edge."""
     you, out = (-radius, 0.0), []
@@ -257,7 +257,7 @@ def _one_fight(near: tuple, life: float, damage: float, targets: int, uses: floa
     return t
 
 
-@functools.lru_cache(maxsize=64)
+@number_cache(maxsize=64)
 def burn_reach(radius: float, metres: float) -> float:
     """How many of a pack one Ignite burns in the end, the first included, when it passes to each monster within `metres` of
     a burning one: the mean over the layouts and the monster it starts on."""
@@ -274,7 +274,7 @@ def burn_reach(radius: float, metres: float) -> float:
     return total / (LAYOUTS * len(PACK_LIVES))
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _pack_seconds(life: float, radius: float, damage: float, targets: float, uses: float, spread: tuple, boil: tuple,
                   rift: tuple = (), fire: tuple = ()) -> float:
     low = int(math.floor(targets))
@@ -2595,7 +2595,7 @@ def _shade_fight(near: tuple, seed: int, life: float, damage: float, targets: fl
     return t, made, destroyed
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _shade_packs(life: float, radius: float, damage: float, targets: float, uses: float, plan: tuple, every: float, shades: tuple,
                  limit: int) -> tuple[float, float, float]:
     """_shade_fight's mean over the layouts, SHADE_DRAWS packs each."""
@@ -2814,7 +2814,7 @@ def _pool_hits(states: dict, length: float, use_every: float, wide: bool) -> tup
     return out, gone
 
 
-@functools.lru_cache(maxsize=1024)
+@number_cache(maxsize=1024)
 def _pool(gap: float, seconds: float, use_every: float, makes: tuple, limit: int, wide: bool) -> float:
     """Shades destroyed a roll. `makes`: per skill (Shades a creation, the share of rolls its cooldown lets it create at)."""
     counts = {0: 1.0}  # how many Shades one roll leaves: {n: chance}
@@ -3071,7 +3071,7 @@ def keep_swarm(build: Any, row: dict, added: float, bout: tuple | None) -> tuple
     return 0.0, (bout[0], False) if bout else bout, getattr(build, "map_sprint_hurt", None) or (0.0, 0.0)
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _swarm_packs(life: float, radius: float, speed: float, tick: float, hit: float, metres: float, blast: float, blast_m: float,
                  stacks: float) -> tuple[float, float]:
     """(seconds a pack takes a swarm that starts at its edge with `stacks` Swarm's Advance, its hits on you): mean over the layouts."""
@@ -3410,7 +3410,7 @@ def _wave_fight(near: tuple, life: float, damage: float, targets: int, uses: flo
     return t / done if done > 1e-9 else math.inf
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _wave_packs(life: float, radius: float, damage: float, targets: float, uses: float, attacks: int, gap: float, most: int, wave: float,
                 metres: float, once: bool) -> float:
     low, total = int(math.floor(targets)), 0.0
@@ -3632,7 +3632,7 @@ CURSE_PACKS_ENTRY = "model-missing6-curses-on-packs"
 HEX_BLOOM, HEX_BLOOM_SET, HEX_BLOOM_REACH = "Hex Bloom", "SupportHexBloomPlayer", 3.0
 
 
-@functools.lru_cache(maxsize=256)
+@number_cache(maxsize=256)
 def cursed_life(radius: float, reach: float, copies: float, targets: float) -> float:
     """The share of a pack's Life that is Cursed as you take it: a Curse `radius` m round, laid on the monster where it covers most;
     each Cursed death hands it to `copies` monsters within `reach` m; you kill `targets` at a time, Cursed ones first."""

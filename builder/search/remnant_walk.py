@@ -26,7 +26,8 @@ from __future__ import annotations
 import math
 import random
 import re
-from functools import lru_cache
+
+from builder.search.traced import number_cache
 
 SPAWN_METRES = 8.5  # "manifests within 8.5m of you" (HIGH)
 REVEAL_METRES = 5.0  # "Flame of Chayula within 5m of you are revealed"; pickup-range modifiers scale it since 0.5.0
@@ -73,7 +74,7 @@ def _spawn(px: float, py: float, rng: random.Random, inner: float = 0.0) -> list
     return [px + r * math.cos(a), py + r * math.sin(a)]
 
 
-@lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _incidental(moves: float, roll: float, roll_seconds: float, pickup: float, reveal: float, interval: float,
                 life: float, steer: bool, inner: float, seconds: float = 1800.0, seed: int = 7) -> float:
     rng = random.Random(seed)
@@ -126,7 +127,7 @@ def incidental_share(moves: float, roll: float, pickup: float, reveal: float, in
                        round(life, 0), steer, 5.0 if ring else 0.0)
 
 
-@lru_cache(maxsize=256)
+@number_cache(maxsize=256)
 def _route(pickup: float, speed: float, interval: float, life: float, every: float, back: bool,
            seconds: float = 1200.0, seed: int = 1) -> tuple[float, float]:
     rng = random.Random(seed)

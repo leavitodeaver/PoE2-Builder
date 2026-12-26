@@ -6,7 +6,6 @@ with a note that says so.
 """
 from __future__ import annotations
 
-import functools
 import math
 import random
 import re
@@ -14,6 +13,7 @@ from typing import Any, Callable, Iterable, NamedTuple
 
 from builder.search import live_stats
 from builder.search.models import number
+from builder.search.traced import number_cache
 
 # ---------------------------------------------------------------------------------------------------------------------
 # 1. What the Vortices of Blazing Vortex and the Tornado of Tornado Shot do to a boss standing in them (U32's other half; an
@@ -1476,7 +1476,7 @@ class TouchGains(NamedTuple):
     streak: bool = False
 
 
-@functools.lru_cache(maxsize=16)
+@number_cache(maxsize=16)
 def _area(shares: tuple, size: float, whole: float) -> tuple:
     """One area's packs until its `whole` Power is met: each (a number in [0, 1) for the targets' fraction, its monsters' rarities)."""
     from builder.search import packs as pack_mod
@@ -1535,13 +1535,13 @@ def _play_area(packs: tuple, life: float, hit: float, uses: float, targets: floa
     return fight, gained, spent
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _plain_uses(shares: tuple, size: float, hits: float, targets: float, stay: bool, whole: float) -> float:
     """Uses the area's packs take without Reaper's Touch, a Normal's Life being `hits` Hits (whatever your pace or the walk)."""
     return _play_area(_area(shares, size, whole), hits, 1.0, 1.0, targets, 0.0, TouchGains(), stay)[0]
 
 
-@functools.lru_cache(maxsize=512)
+@number_cache(maxsize=512)
 def _touch_ratio(shares: tuple, size: float, life: float, hit: float, uses: float, targets: float, travel: float,
                  gains: TouchGains, whole: float) -> tuple[float, float, float]:
     area, rows = _area(shares, size, whole), []
