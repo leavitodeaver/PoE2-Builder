@@ -156,18 +156,19 @@ def _tag_files(data10: Any) -> list[Path]:
 
 def rules_tag() -> str:
     """(PERF185) _rules_tag(), memoized on _tag_key(): the same answer, read again whenever a switch, a patched function or
-    one of the files it reads changes. Under POE2_TREE (tree10's own stamp cache) it is read in full every call.
+    one of the files it reads changes. (U252; E0, 25 Dec: under POE2_TREE too; before, it was read in full every call there:
+    82 to 90% of a real-PoB test worker's time with the live tree on, 148.6 -> 41.9 s on the same two tests side by side,
+    POE2T38816 / 38817.) The tree's own stamp is still asked on every call (tree10 keeps it for the process).
     (PBEXPORT11, MECHR49's profile POE2T35370: _tag_key's ~5 stats + 2 marker reads on EVERY call were ~16 s of a ~42 s
     finalize) Over the real data folder the files are checked at most every TAG_RECHECK_SECONDS; the switches and the
     patched functions are still compared on every call, so those move the tag at once. A new approval, current.txt or
     overlay the manager writes is seen within the window; a stand-in folder (a test's) is re-checked every call."""
     from builder.data import tree_switch
-    from builder.pob import data10
+    from builder.pob import data10, tree10
 
-    if tree_switch() is not None:
-        return _rules_tag()
+    tree = (tree10.stamp() or "none") if tree_switch() is not None and rules10.on() else None
     now = time.monotonic()
-    if "files" in _TAG_MEMO:
+    if "files" in _TAG_MEMO and _TAG_MEMO.get("tree") == tree:
         key = _TAG_MEMO.get("key")
         if (key is not None and now - _TAG_MEMO.get("checked", -1e9) < TAG_RECHECK_SECONDS and _windowed(data10)
                 and key[0] == _cheap_key(data10)):
@@ -180,6 +181,7 @@ def rules_tag() -> str:
     key = _tag_key(data10)  # (stats taken BEFORE the read: a file changed meanwhile gives a stale key, so a re-read)
     _TAG_MEMO["tag"] = _rules_tag()
     _TAG_MEMO["key"] = key
+    _TAG_MEMO["tree"] = tree
     _TAG_MEMO["checked"] = now
     return _TAG_MEMO["tag"]
 
