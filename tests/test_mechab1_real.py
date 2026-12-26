@@ -120,18 +120,23 @@ def test_thunderous_impacts_hit_is_scored_with_the_builds_modifiers_and_leaves_t
 
 
 def test_set_rates_gives_each_gas_arrow_sets_base_multiplier_and_level(engine):
-    """1.0.0 line 890 (bridge setRates' BaseMultiplier / GemLevel, mecha2.gas_arrow_10_sets reads them)."""
+    """1.0.0 line 890 (bridge setRates' BaseMultiplier / GemLevel, mecha2.gas_arrow_10_sets reads them). (TRAIN195: PoB's data holds 1.0's
+    own numbers now, 7.79 and 8.76 at level 20, so nothing is scaled and no note is written: it would count them twice.)"""
     from builder.search import mecha2
 
     build = _build(engine, "Gas Arrow", "Pathfinder")
     group = next(g for g in build.groups() if any(s["name"] == "Gas Arrow" for s in g["skills"]))
     sets = build.call("setRates", index=group["index"], active=1)["sets"]
     by = {s["label"]: s for s in sets}
+    cloud = by.get("Gas Cloud") or by["Poison Cloud"]  # (the game's own label, and PoB's before it)
     level = by["Explosion"]["GemLevel"]
-    assert level >= 1 and by["Poison Cloud"]["GemLevel"] == level
-    assert by["Explosion"]["BaseMultiplier"] > by["Poison Cloud"]["BaseMultiplier"] > 0
-    out, _, notes = mecha2.gas_arrow_10_sets(sets, "Arrow")
-    assert notes and {s["label"]: s for s in out}["Explosion"]["AverageDamage"] > by["Explosion"]["AverageDamage"]
+    assert level >= 1 and cloud["GemLevel"] == level
+    assert by["Explosion"]["BaseMultiplier"] == pytest.approx(mecha2.gas_arrow_10_multiplier("Explosion", level), rel=0.01)
+    assert cloud["BaseMultiplier"] == pytest.approx(mecha2.gas_arrow_10_multiplier("Poison Cloud", level), rel=0.01)
+    assert mecha2.gas_arrow_10_sets(sets, "Arrow") == (sets, 1.0, [])
+    old = [{**s, "BaseMultiplier": s["BaseMultiplier"] / 2} for s in sets]  # (as PoB's 0.5 data had them, about half)
+    out, _, notes = mecha2.gas_arrow_10_sets(old, "Arrow")
+    assert notes and {s["label"]: s for s in out}["Explosion"]["AverageDamage"] == pytest.approx(2 * by["Explosion"]["AverageDamage"], rel=0.02)
 
 
 def test_molten_blasts_ignite_breaks_armour_from_pobs_ignite(engine):
