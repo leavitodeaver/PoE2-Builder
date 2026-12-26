@@ -3705,8 +3705,11 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     # Companion / Spectre name) each with their own Life, defences, melee / ranged stance and regeneration (before, the
     # first copy's for all: a56658fa's seven Crag Leapers at 8,552 Life and RANGED for 7,331-46,400, six MELEE)
     from builder import rules10 as rules10_quick
+    from builder.search import missing13
 
     build.bone_explosions = []  # (R10 MODEL20: each shielded copy's explosions, models.bone_offering_explosion_model)
+    build.minion_life_slope = None  # (MISSING13, U259: missing13.life_slope, the main skill's own minion's)
+    main_at = (build.main_group() or {}).get("index") if hasattr(build, "main_group") else None
     build.minion_places = []  # (PARSE13: each copy's count, Life and stance, parse13_lines.watcher_explosion)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
@@ -3784,6 +3787,12 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         kill_with_guard = linked(kill_with_guard)
         models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
+        lost = models._SHIELD_EXPLODED[0]
+        if copy[1] is not None and copy[1] == main_at and rate > 0:  # (MISSING13, U259)
+            up = kill_with_guard(args[0], missing13.LIFE_STEP * args[1], missing13.LIFE_STEP * regens[copy] + heal + font, *args[3:],
+                                 player=player, split=split, **rk)[0]
+            build.minion_life_slope = (copy[0], copy[1], missing13.life_slope(rate, up))
+            models._SHIELD_EXPLODED[0] = lost  # (the headline walk's, read next)
         if shield is not None and models._SHIELD_EXPLODED[0] > 0:  # (R10 MODEL20: the headline walk's shields lost)
             build.bone_explosions.append({
                 "name": models.copy_label(copy), "rate": models._SHIELD_EXPLODED[0],

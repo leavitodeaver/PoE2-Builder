@@ -1,6 +1,7 @@
 """MISSING13's small faults that need no Path of Building."""
 from __future__ import annotations
 
+
 import pytest
 
 from builder import ledger
@@ -250,3 +251,50 @@ def test_u251_two_timeless_lines_read_the_builds_tribute():
     assert conditions._extra_charges_before_resonance([line], "Power", {"Frenzy": 0.5, "Power": 0.5}, 1.0, 50)[0] == pytest.approx(0.05)
     line = "Your Heavy Stun buildup empties 1% faster per 10 Tribute"
     assert recovery.decay_faster([line], True, 87) == 8 and recovery.decay_faster([line], True) == 0
+
+
+# --- U210: what the Squire Consumes ends your Shock, Ignite and Freeze ----------------------------------------------------------
+def test_u259_more_life_keeps_a_minion_alive_longer():
+    from builder.search import missing13 as m13
+
+    assert m13.life_slope(0.1, 0.1 / m13.LIFE_STEP) == pytest.approx(-1.0)  # (his hits only chip it: twice the Life, half the deaths)
+    assert m13.life_slope(0.1, 0.1) == 0.0  # (every hit kills it either way)
+    assert m13.life_slope(0.1, 0.0) == -8.0 and m13.life_slope(0.0, 0.0) == 0.0
+    # dead over alive goes as its deaths: 1 to 1 becomes 1 to 2 with twice the Life
+    assert m13.alive_at(0.5, -1.0, 2.0) == pytest.approx(2 / 3) and m13.alive_at(0.5, -1.0, 0.5) == pytest.approx(1 / 3)
+    assert m13.alive_at(0.5, 0.0, 2.0) == pytest.approx(0.5)
+    assert m13.alive_at(1.0, -1.0, 2.0) == 1.0 and m13.alive_at(0.0, -1.0, 2.0) == 0.0 and m13.alive_at(0.5, -1.0, 0.0) == 0.5
+
+
+@pytest.mark.parametrize("method", ["gemDeltas", "itemDeltas", "nodeDeltas"])
+def test_u259_a_quick_look_reads_minion_life_as_the_settle_does(monkeypatch, method):
+    """(A67-680: +60% minion Life read x1.00 on a Spectre build and was x1.16 once settled)"""
+    import math
+
+    from builder.search import missing13 as m13, state
+    from tests.test_searchb47_capped_whatif import build
+
+    base = {"CombinedDPS": 10.0, "Minion.CombinedDPS": 90.0, "Minion.Life": 1000.0, "Minion.EnergyShield": 0.0}
+    tough, frail = {**base, "Minion.Life": 1600.0}, {**base, "Minion.Life": 500.0}
+    self, asked = build(base, 1.0), []
+    self.minion_life_slope, self.minion_alive = ("Raise Spectre", 1, -1.0), {("Raise Spectre", 1): 0.5}
+    self.objective.fields, self.objective.full, self._gem_trial, self.evals = ["Life"], False, False, 0
+    self.objective.value = lambda s: s["CombinedDPS"] + s["Minion.CombinedDPS"]
+    self.objective.score = lambda s: math.log1p(self.objective.value(s))
+    self.objective.prepare = lambda s: s
+    self.added_stats, self.tick = dict, lambda *a, **k: None
+
+    def call(name, **kw):
+        asked.append((name, tuple(kw["fields"])))
+        return dict(base) if name == "stats" else {"results": [dict(tough), dict(frail), dict(base)]}
+    self.call = call
+    more, less, same = (score for score, _ in self._deltas(method, [{}, {}, {}]))
+    assert more == pytest.approx(math.log1p(10 + 90 * m13.alive_at(0.5, -1.0, 1.6) / 0.5))
+    assert less == pytest.approx(math.log1p(10 + 90 * m13.alive_at(0.5, -1.0, 0.5) / 0.5)) and less < same
+    assert same == pytest.approx(math.log1p(100)) and asked[-1] == (method, ("Life", "Minion.EnergyShield", "Minion.Life"))
+    self.minion_life_slope = None  # (no minion of the main skill's dies to the boss: nothing asked, nothing scaled)
+    asked.clear()
+    assert next(iter(self._deltas(method, [{}, {}, {}])))[0] == pytest.approx(same) and asked == [(method, ("Life",))]
+    monkeypatch.setattr(state, "MINION_LIFE_WHATIF", False)
+    self.minion_life_slope = ("Raise Spectre", 1, -1.0)
+    assert self._deltas(method, [{}, {}, {}])[0][0] == pytest.approx(same)

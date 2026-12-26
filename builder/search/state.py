@@ -595,6 +595,9 @@ TIED_TRIALS = os.environ.get("POE2_SEARCH_TIED_TRIALS", "0") == "1"
 # share its OWN cost and recovery would pay (`cap_factor`). It only orders the moves: a support still stays in on its
 # settled score. (MISSING13, U258) So is every item, passive and rune what-if since 26 Dec. POE2_SEARCH_CAPPED_WHATIF=0: before.
 CAPPED_WHATIF = os.environ.get("POE2_SEARCH_CAPPED_WHATIF", "1") != "0"
+# (MISSING13, U259: Build._kept_alive) POE2_SEARCH_MINION_LIFE_WHATIF=0: before
+MINION_LIFE_WHATIF = os.environ.get("POE2_SEARCH_MINION_LIFE_WHATIF", "1") != "0"
+MINION_POOL = ("Minion.Life", "Minion.EnergyShield")
 CAPPED_MIN = 0.01  # (LOW: a main held under one use in a hundred gives no figure to scale; COST_CAP_GAP steers those)
 
 
@@ -1024,12 +1027,15 @@ class Build:
         from builder.search import advice
 
         advice.batch_begin(self.objective)  # (GEMR36: this batch's trial candidates; a recorder made in it starts empty)
+        minion = self._minion_now()  # (MISSING13, U259)
         for start in range(0, len(cases), DELTA_CHUNK):
             fields = self.objective.fields
             if method == "gemDeltas" and judge_enabled() and not self._gem_trial:  # (JUDGE: our models' inputs too)
                 fields = sorted(set(fields) | set(judge_fields()))
             if getattr(self, "_uptime_reweigh", False):  # (MECH118: the uptime functions' inputs)
                 fields = sorted(set(fields) | set(self.uptime_whatif_fields()))
+            if minion:
+                fields = sorted(set(fields) | set(MINION_POOL))
             result = self.call(method, cases=cases[start:start + DELTA_CHUNK], fields=fields,
                                fullDPS=self.objective.full, **kwargs)
             # (GEMR35) a batch what-if carries the build's CURRENT model output, not the case's (SEARCHB5's note: a
@@ -1039,7 +1045,7 @@ class Build:
             try:
                 read = self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
                                     method, cases[start:start + DELTA_CHUNK])
-                scored += self._uncapped(read)
+                scored += self._kept_alive(self._uncapped(read), minion)
             finally:
                 setattr(self.objective, "alt_batch", False)
                 self._alt_offset = 0
@@ -1058,20 +1064,52 @@ class Build:
         A67-679, AUDIT112 26 Dec) Of every kind: it was the supports' alone, so on a build short of Mana an item, a passive or a rune
         with 30% more speed read its whole x1.26 to x1.29 and gave nothing once settled, one with more Mana regeneration read +0."""
         from builder.search.models import mana_cap_scale
-        from builder.search.objective import main_dps
 
         cut = mana_cap_scale(self) if CAPPED_WHATIF else 1.0
         if not CAPPED_MIN < cut < 1.0 - 1e-9:
             return scored
+        return self._main_times(scored, lambda stats: cap_factor(cut, self.stats, stats))
+
+    def _main_times(self, scored: list[tuple[float, dict]], factor: Callable) -> list[tuple[float, dict]]:
+        """The what-ifs' scores with the main skill's damage x `factor`(a what-if's stats)."""
+        from builder.search.objective import main_dps
+
         out = []
         for score, stats in scored:
             value = self.objective.value(stats)
             if value > 0:
                 main = min(max(main_dps(stats), 0.0), value) if self.objective.goal.value == "boss" else value
-                score += (math.log1p(max(value + main * (cap_factor(cut, self.stats, stats) - 1.0), 0.0))
-                          - math.log1p(value))
+                score += math.log1p(max(value + main * (factor(stats) - 1.0), 0.0)) - math.log1p(value)
             out.append((score, stats))
         return out
+
+    def _minion_now(self) -> tuple[float, float, float] | None:
+        """(MISSING13, U259) (the share of the fight the main skill's own minion is alive, how the boss's kills of it follow its
+        Life, its Life + Energy Shield now) at the last settle; None without a minion the boss kills."""
+        from builder.search import models
+
+        slope = getattr(self, "minion_life_slope", None) if MINION_LIFE_WHATIF else None
+        alive = models.number(models.copy_get(getattr(self, "minion_alive", None) or {}, slope[0], slope[1], 1.0)) if slope else 1.0
+        if not slope or not slope[2] or not 0.0 < alive < 1.0:
+            return None
+        now = self.call("stats", fields=list(MINION_POOL)) or {}
+        pool = sum(models.number(now.get(k)) for k in MINION_POOL)
+        return (alive, slope[2], pool) if pool > 0 else None
+
+    def _kept_alive(self, scored: list[tuple[float, dict]], minion: tuple[float, float, float] | None) -> list[tuple[float, dict]]:
+        """(MISSING13, U259; A67-680, AUDIT112 26 Dec) What-ifs of a main skill whose minion the boss kills, each at the share of
+        the fight the minion would be alive with the case's own Life: that share is a line PoB keeps through every what-if, so 60%
+        more minion Life read x1.00 and was x1.16 once settled."""
+        if minion is None:
+            return scored
+        from builder.search import missing13, models
+
+        alive, slope, pool = minion
+
+        def factor(stats: dict) -> float:
+            then = sum(models.number(stats.get(k)) for k in MINION_POOL)
+            return missing13.alive_at(alive, slope, then / pool) / alive if then > 0 else 1.0
+        return self._main_times(scored, factor)
 
     def _alt_current_dps(self) -> float:
         """(GEMR36) The build's boss DPS as the advice watch reads it (advice.reading_dps)."""

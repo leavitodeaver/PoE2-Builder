@@ -416,3 +416,28 @@ def blood_parry(texts, inflict: float, dps: float, life: float, shield: float, p
                     "confidence": "MEDIUM", "entry": BLOOD_PARRY_ENTRY,
                     "basis": (f"{share:.0%} of {how}, {reduction:.0f}% less for the boss's Physical Damage Reduction: {each:,.0f} a Parry x "
                               f"{parries:.3f} Parries a second" + ("" if parries > 0 else " (the build Parries nothing: 0)"))}]
+
+
+# --- U259: what more Life is worth to a minion the boss kills, in the search's quick looks (an UNDERCOUNT there, never in a result) ------
+# A Reviving minion is dead while it revives: models.minion_alive_model's share of the fight, a line PoB keeps through every what-if. The
+# settle works that share out from the boss's hits against the minion's Life; a quick look didn't, so minion Life read as worth nothing.
+# The settle now asks the same rule once more at LIFE_STEP x its Life, and a look scales the deaths by that slope. Named: the build's own
+# kills of its minions (Sacrifice) are scaled with the boss's; the minion's Armour, Evasion and Block, and a side skill's minions, still
+# read as before in a look. The settled score decides every change that stays.
+LIFE_STEP = 1.1
+
+
+def life_slope(rate: float, up: float) -> float:
+    """How the boss's kills a second follow the minion's Life: `rate` now, `up` at LIFE_STEP x the Life; rate(x Life) = rate x x^slope.
+    0 (no gain) to -8 (a Life just short of outliving his hits: LOW, the bound is mine)."""
+    if rate <= 0:
+        return 0.0
+    return min(max(math.log(max(up, 0.0) / rate) / math.log(LIFE_STEP), -8.0), 0.0) if up > 0 else -8.0
+
+
+def alive_at(alive: float, slope: float, ratio: float) -> float:
+    """The share of the fight a minion alive for `alive` of it now is alive at `ratio` x its Life: dead over alive is its deaths a second
+    alive x the seconds it takes to revive, so it moves as the deaths do."""
+    if not 0.0 < alive < 1.0 or ratio <= 0:
+        return alive
+    return 1.0 / (1.0 + (1.0 / alive - 1.0) * ratio ** slope)
