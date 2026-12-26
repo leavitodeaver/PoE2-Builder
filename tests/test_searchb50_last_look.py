@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import clock
-from builder.search import inner, last_look, usage
+from builder.search import inner, last_look, state, usage
 from builder.search.gems import Gems
 from builder.search.state import Build
 
@@ -130,6 +130,47 @@ def test_it_is_put_in_for_real_only_when_the_quick_check_likes_it_and_always_tak
 
     assert picks([1.1, 1.2, 1.3, 0.7]) == [3, 1]
     assert picks([0.8, 0.9, 1.3, 0.7]) == [3]
+
+
+def test_a_support_with_a_skill_of_its_own_is_put_in_for_real_before_it_is_believed(rules, monkeypatch):
+    """(MISSING13, U254) A what-if reads the support's own skill at Path of Building's nonstop rate: the best such put-ins are tried
+    for real, best first, until a support whose number can be believed is better; the same support's other sockets fall as far."""
+    own = {"support": True, "tags": ["support", state.OWN_SKILL_TAG]}
+    gems = {**GEMS, "Concussive Runes": own, "Runeforged Blades": own, "Gouge": own, "Flame Pillar": own}
+    real = {"Concussive Runes": 1.05, "Runeforged Blades": 1.4, "Gouge": 1.3, "Flame Pillar": 1.35}
+    names = ["Concussive Runes", "Concussive Runes", "Runeforged Blades", "Gouge", "Scattershot", "Flame Pillar", "Rapid Attacks"]
+    cases = [{"group": 1, "slot": 2 + (n == 1), "gem": g} for n, g in enumerate(names)]
+    quick = [5.0, 4.9, 3.0, 1.38, 1.2, 0.9, 1.0]
+    tried = []
+
+    class Trial(Build):
+        def __init__(self):
+            self.ctx, self.score, self.stopped, self.stop_at = SimpleNamespace(gems=gems), 1.0, False, None
+            self.started, self.gem_rescore_seconds, self.gem_rescored, self.gem_rescore_log = clock.now() - 1000, 0.0, 0, []
+            self.gem_trial_deadline = None
+            self.objective = SimpleNamespace(prepare=lambda s: s, fields=[], score=lambda s: s["worth"])
+            self.worth = 1.0
+
+        groups = lambda self: [group(["Rapid Attacks"])]
+        snapshot = lambda self: None
+        gem_settle = refresh = lambda self: None
+        added_stats = lambda self: {}
+        _advice_whatif = lambda self, *a: None
+
+        def call(self, method, **asked):
+            if method == "setGroup":
+                last = asked["gems"][-1]["name"] if len(asked["gems"]) > 2 else asked["gems"][1]["name"]
+                self.worth = real.get(last, 1.0)
+                if last in real:
+                    tried.append(last)
+                return {}
+            return {"worth": self.worth}
+
+    monkeypatch.setattr(state, "first_trial_fits", lambda *a: True)
+    scored = Trial()._rescore_model_gems(cases, [(s, {}) for s in quick], hooked=True)
+    # Concussive Runes and Runeforged Blades are tried; then 1.4 is believed, and Gouge's 1.38 can't beat it: not tried
+    assert tried == ["Concussive Runes", "Runeforged Blades"]
+    assert [round(s[0], 3) for s in scored] == [1.05, 0.95, 1.4, 1.38, 1.2, 0.9, 1.0]
 
 
 class SupportBuild:

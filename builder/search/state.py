@@ -139,6 +139,13 @@ MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
     "SupportAtmosphericManaPlayer": ("Persistent", "Buff"),
 }
 ANY_ACTIVE = ("*",)
+
+
+def self_made(gem: dict | None) -> bool:
+    """(OWN_SKILL_TAG's note) Whether a support brings a skill of its own, whose rate only a settled build has right."""
+    return bool(gem) and bool(gem.get("support")) and OWN_SKILL_TAG in (gem.get("tags") or ())
+
+
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
 HOOKED_GEMS = 3  # LOW, a search-effort setting: hooked support cases per call that get a real trial
 # (SEARCHB50, FRESH1's D90) The other way round: a support that makes its skill WAIT (usage.requirements: Hit and Run's walk before
@@ -147,6 +154,14 @@ HOOKED_GEMS = 3  # LOW, a search-effort setting: hooked support cases per call t
 # in half, and taking it out read -29% where the bow really gained +228%. The gem data says which they are (Build.capped_supports),
 # no list of names. Each one the group holds is taken out for real, and the best put-ins the what-if likes are put in for real
 CAPPED_GEMS = 2  # LOW, a search-effort setting: such put-ins per call that get a real trial
+# (MISSING13, U254; R2 and GEMR35) And a support that brings a SKILL OF ITS OWN (Concussive Runes' wave, Runeforged Blades ...: the
+# gem data's tag "grants_active_skill"). How often that skill really fires is OUR models' word, an entry's scale they hand the
+# engine when the build settles; a what-if puts the support in with no such scale yet, so Path of Building's own rate stays: the
+# wave read as if it fired nonstop, the best support of 10 of 18 builds by what-if, x1.4 to x12 on weak ones. Taking one out
+# reads right (its scale is there). The best put-ins the what-if likes are put in for real, best first, until the best one left
+# no longer beats a support whose number can be believed
+OWN_SKILL_TAG = "grants_active_skill"
+OWN_SKILL_GEMS = 3  # LOW, a search-effort setting: such put-ins per call that get a real trial
 
 
 # (SEARCH42; the adaptive search's Phase 1 piece 1.1, THE USER's approval 27 Nov ~02:55: OUR models judge, never the
@@ -1228,16 +1243,18 @@ class Build:
         removes: list[int] = []
         capped = Build.capped_supports(self)
         waits: dict[tuple[str, int], int] = {}
+        own: dict[tuple[str, int], int] = {}  # (OWN_SKILL_TAG's note)
         out: list[int] = []
         for i, name in support.items():
             group = groups[cases[i]["group"]]
-            if name in capped:
-                key = (name, group["index"])
+            if name in capped or self_made(self.ctx.gems.get(name)) and not cases[i].get("remove"):
+                key, asked = (name, group["index"]), waits if name in capped else own
                 if cases[i].get("remove"):
                     out.append(i)
-                elif scored[i][0] > getattr(self, "score", -math.inf) and (key not in waits or scored[i][0] > scored[waits[key]][0]):
-                    waits[key] = i
-                continue
+                elif scored[i][0] > getattr(self, "score", -math.inf) and (key not in asked or scored[i][0] > scored[asked[key]][0]):
+                    asked[key] = i
+                if name in capped:
+                    continue
             if not fits(name, group):
                 continue
             if cases[i].get("remove"):
@@ -1247,7 +1264,9 @@ class Build:
                 if key not in adds or scored[i][0] > scored[adds[key]][0]:
                     adds[key] = i
         best = sorted(waits.values(), key=lambda i: -scored[i][0])[:CAPPED_GEMS]
-        return [*out, *best, *[*adds.values(), *removes][:HOOKED_GEMS]]
+        hooked = [*adds.values(), *removes][:HOOKED_GEMS]
+        made = sorted((i for i in own.values() if i not in hooked), key=lambda i: -scored[i][0])[:OWN_SKILL_GEMS]
+        return [*out, *best, *hooked, *made]
 
     def capped_supports(self) -> set[str]:
         """The supports that make the skills they support wait for something (CAPPED_GEMS' note), by the gem data's own usage rules."""
@@ -1412,6 +1431,7 @@ class Build:
         before = self.score
         snap = self.snapshot()
         self._gem_trial = True
+        doubted = {j for j, name in every.items() if not cases[j].get("remove") and self_made(self.ctx.gems.get(name))}
         try:
             for n, i in enumerate(picks):
                 now = clock.now()
@@ -1422,6 +1442,9 @@ class Build:
                     break  # (ROLES15: the supports window, Gems.support_window; no hard stop arms a task's first step)
                 case, group = cases[i], groups[cases[i]["group"]]
                 whatif = scored[i][0]
+                alone = hooked and not case.get("remove") and self_made(self.ctx.gems.get(support[i]))
+                if alone and whatif <= max((s[0] for j, s in enumerate(scored) if j not in doubted), default=-math.inf):
+                    continue  # (OWN_SKILL_TAG: a support whose number can be believed is better already)
                 if judge and n >= fit["probes"]:  # (SEARCH44: past the probes, the fit tally decides)
                     predicted = self._judge_predict(fit, case, group, support[i], whatif - before)
                     if predicted is not None:
@@ -1444,7 +1467,10 @@ class Build:
                     scored[i] = (self.objective.score(stats), stats)
                     self._advice_whatif("gemDeltas", case, stats)  # (GEMR35: the trial group is set right now)
                     self.gem_rescored += 1
-                    if hooked and scored[i][0] < whatif and not case.get("remove") and support[i] in Build.capped_supports(self):
+                    if alone:
+                        doubted -= {j for j, name in every.items() if name == support[i] and cases[j]["group"] == case["group"]}
+                    if hooked and scored[i][0] < whatif and not case.get("remove") and (
+                            alone or support[i] in Build.capped_supports(self)):
                         for j, name in every.items():  # (the wait is the support's, whatever socket it goes in)
                             if j != i and name == support[i] and cases[j]["group"] == case["group"] and not cases[j].get("remove"):
                                 scored[j] = (scored[j][0] - (whatif - scored[i][0]), scored[j][1])
