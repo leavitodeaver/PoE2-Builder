@@ -87,6 +87,9 @@ class FakeSearch:
     def ensure_required_items(self, after_search=False):
         pass
 
+    def ensure_required_passives(self):
+        return False
+
     def resolve(self):
         pass
 

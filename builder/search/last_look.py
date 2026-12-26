@@ -101,8 +101,9 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
         weigh()
     started, snap, before, short, found = clock.now(), build.snapshot(), build.score, tree.shortfall(), tree.points_left()
     checkpoint, tree.checkpoint = tree.checkpoint, None  # (a stop inside goes back to before the round, not into it)
+    held, back = tree.held(), False
     try:
-        tree.remove_branch(freed)
+        back = tree.remove_branch(freed)  # (many branches at once, which may be every path to a required passive: Tree.take_out)
         tree.candidates.clear()
         if tree.resolve is not None:
             tree.resolve()  # (a freed passive may have been a condition's source)
@@ -124,10 +125,11 @@ def place_again(search: Any, freed: frozenset, deadline: float, rows: list) -> b
     tree.round += 1
     tree.allocations_since_full = FULL_EVERY
     left = tree.points_left()
-    kept = (left >= 0 and not (cut and left > found) and tree.shortfall() <= short + EPSILON
+    whole = held <= tree.held()  # (no shortfall names a required passive that is missing)
+    kept = (left >= 0 and not (cut and left > found) and whole and tree.shortfall() <= short + EPSILON
             and build.score > before + SETTLE_NOISE)
     rows.append({"freed": len(freed), "gain": round(build.score - before, 4), "short": round(tree.shortfall() - short, 4),
-                 "kept": kept, "seconds": round(clock.now() - started, 1), "open": max(0, left - max(0, found))})
+                 "kept": kept, "seconds": round(clock.now() - started, 1), "open": max(0, left - max(0, found)), "back": back, "whole": whole})
     if not kept:
         build.restore(snap)
         tree.candidates.clear()
@@ -153,5 +155,7 @@ def told(rows: list[dict], cut: bool = False) -> str:
     if not rows:
         return "last look, passives: " + ("not finished" if cut else "each one counts")
     return "last look, passives: " + "; ".join(f"{r['freed']} gave nothing, placed again {r['gain']:+.4f} in {r['seconds']:.0f} s"
+                                               + (", a required passive's path first" if r.get("back") else "")
+                                               + ("" if r.get("whole", True) else ", a required passive went missing")
                                                + (f", {r['open']} more point(s) open" if r.get("open") else "")
                                                + ("" if r["kept"] else " (put back)") for r in rows)

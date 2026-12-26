@@ -148,12 +148,13 @@ def test_a_removal_that_takes_out_a_mana_before_life_passive_re_reads_the_cap():
     tree.build, tree.ctx, tree.round, tree.allocations_since_full = build, SimpleNamespace(
         nodes={i: {"stats": v} for i, v in lines.items()}), 0, 0
     tree.conquered_lines = lambda: {}
+    tree.required, tree.sources = set(), set()
     tree.resolve = lambda: resolved.append(1)
     tree.remove_branch(frozenset({2}))
     assert removed == [[2]] and resolved == []
     tree.remove_branch(frozenset({1, 2}))
     assert resolved == [1]
-    tree.sources, tree.rng, tree.candidates = set(), random.Random(0), {}
+    tree.rng, tree.candidates = random.Random(0), {}
     branches = [[frozenset({1})], []]
     tree.branches = lambda: branches.pop(0) if branches else []
     tree.reset()

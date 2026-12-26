@@ -1,13 +1,18 @@
 """TRAIN195's own small mends: a djinn's Command required as a passive (A67-659), a skill the screen never reached, and the ancestral
 spirits beside a Cyclone's waves and disks (A67-661), a skill's own added damage under its name (U221), the time a press takes off a main
-of many minions (U222). Pure: no PoB."""
+of many minions (U222), a required passive that the finish's last look cut off. Pure: no PoB."""
 from __future__ import annotations
+
+import random
+from types import SimpleNamespace
 
 import pytest
 
+from builder import clock
 from builder.request.schema import BuildRequest
-from builder.search import involvement, mechr1, missing10, models, objective, skeletons
+from builder.search import inner, involvement, last_look, mechr1, missing10, models, objective, skeletons
 from builder.search import run as run_module
+from builder.search.tree import Tree
 
 KELARI, RUZHAN = models.DJINNS["Kelari"], models.DJINNS["Ruzhan"]
 
@@ -306,3 +311,154 @@ def test_the_switch_puts_the_old_count_back(monkeypatch):
     o, stats = _scored(10.0, 1.0)
     assert o.dps(stats) == pytest.approx(57.374 * 19)  # (1,090.1, what POE2T38588 showed)
     assert objective.busy_back(o, stats["SkillDPS"][0]) == pytest.approx(57.374)
+
+
+# A required passive that two paths lead to: the finish's last look took both ----------------------------------------------------------
+
+START, KEYSTONE, GOOD = 0, 5, 9
+#   start - 1 - 2 - KEYSTONE - 4 - 3 - start   (two paths of two)      start - 8 - GOOD
+LINKS = {(START, 1), (1, 2), (2, KEYSTONE), (KEYSTONE, 4), (4, 3), (3, START), (START, 8), (8, GOOD)}
+
+
+class RingBuild:
+    """A small tree with Path of Building's rules: a removal takes along what it cuts off from the start, an addition its shortest path."""
+
+    def __init__(self, nodes, points, worth):
+        self.nodes, self.points, self.worth, self.stats = set(nodes), points, worth, {}
+
+    score = property(lambda self: self.worth_of(self.nodes))
+
+    def worth_of(self, nodes):
+        return sum(self.worth.get(n, 0.0) for n in nodes)
+
+    @staticmethod
+    def near(node):
+        return [b if a == node else a for a, b in sorted(LINKS) if node in (a, b)]
+
+    def reached(self, nodes):
+        seen, todo = {START}, [START]
+        while todo:
+            for n in self.near(todo.pop()):
+                if n in nodes and n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        return seen - {START}
+
+    def call(self, name):
+        assert name == "allocatedNodes"
+        return {"nodes": [{"id": n, "depends": sorted(self.nodes - self.reached(self.nodes - {n}))} for n in sorted(self.nodes)]}
+
+    def node_deltas(self, cases):
+        return [(self.worth_of(self.reached(self.nodes - set(case["remove"]))), {}) for case in cases]
+
+    def allocate(self, add=(), remove=(), attribute=None):
+        self.nodes = self.reached(self.nodes - set(remove))
+        for target in add:
+            paths = [[n] for n in (START, *sorted(self.nodes))] if target not in self.nodes else []
+            while paths and paths[0][-1] != target:
+                path = paths.pop(0)
+                paths += [[*path, n] for n in self.near(path[-1]) if n not in path]
+            self.nodes |= set(paths[0]) - {START} if paths else set()
+
+    def snapshot(self):
+        return set(self.nodes)
+
+    def restore(self, snap):
+        self.nodes = set(snap)
+
+
+class RingTree:
+    """The real Tree's own steps on that tree; growing takes the good passive when its path fits."""
+
+    protected, held, take_out, kick = Tree.protected, Tree.held, Tree.take_out, Tree.kick
+    branches, weakest_branches, remove_branch, recap_removed = Tree.branches, Tree.weakest_branches, Tree.remove_branch, Tree.recap_removed
+    clear_variant, trim_to_budget = Tree.clear_variant, Tree.trim_to_budget
+
+    def __init__(self, build, required=(), sources=()):
+        self.build, self.required, self.sources, self.attribute = build, set(required), set(sources), None
+        self.checkpoint, self.resolve, self.candidates, self.round, self.allocations_since_full = None, None, {}, 0, 0
+
+    def points_left(self):
+        return self.build.points - len(self.build.nodes)
+
+    def grow(self, deadline):
+        if GOOD not in self.build.nodes and self.points_left() >= 2:
+            self.build.allocate(add=[GOOD])
+
+    def quick_fill(self, deadline, rank=40):
+        for n in (1, 2, 3, 4):
+            if self.points_left() > 0 and n in self.build.reached(self.build.nodes | {n}):
+                self.build.nodes.add(n)
+
+    def repair_floors(self, deadline, short):
+        pass
+
+    def attributes_round(self):
+        return False
+
+    def shortfall(self):
+        return 0.0  # (as in the game: no shortfall names a required passive that is missing)
+
+
+def _ring(**held):
+    build = RingBuild({1, 2, 3, 4, KEYSTONE}, 5, {GOOD: 1.0})
+    return SimpleNamespace(build=build, tree=RingTree(build, **held))
+
+
+def test_each_path_alone_may_go_and_both_together_cut_the_passive_off():
+    search = _ring(required=[KEYSTONE])
+    assert {n for branch in search.tree.branches() for n in branch} == {1, 2, 3, 4}  # (every step of both paths, one at a time)
+    assert not search.tree.remove_branch(frozenset({1, 2})) and search.build.nodes == {3, 4, KEYSTONE}
+    assert search.tree.remove_branch(frozenset({3, 4})) and search.build.nodes in ({1, 2, KEYSTONE}, {3, 4, KEYSTONE})
+
+
+def _regrow(tree):
+    tree.clear_variant("weak:4")
+
+
+def _kick(tree):
+    tree.rng = random.Random(1)
+    tree.kick(4)
+
+
+def _over_budget(tree):
+    tree.build.points, tree.build.worth = 3, {2: 0.1, 4: 0.1}  # (the first step of each path is the weakest)
+    tree.trim_to_budget()
+
+
+@pytest.mark.parametrize("step", [_regrow, _kick, _over_budget])
+def test_no_step_that_takes_several_branches_from_one_list_cuts_it_off(step):
+    search = _ring(required=[KEYSTONE])
+    step(search.tree)
+    assert KEYSTONE in search.build.nodes and len(search.build.nodes) == 3  # (one of its two paths is left)
+
+
+@pytest.mark.parametrize("held", [{"required": [KEYSTONE]}, {"sources": [KEYSTONE]}])
+def test_the_last_look_keeps_a_required_passive_that_two_paths_lead_to(held):
+    search = _ring(**held)
+    assert last_look.dead_passives(search, clock.now() + 60)
+    assert KEYSTONE in search.build.nodes and GOOD in search.build.nodes  # (one path was enough; the other one's points went to the good one)
+    assert len(search.build.nodes) == 5 and search.last_look_rows[0]["kept"]
+    assert "a required passive's path first" in last_look.told(search.last_look_rows)
+
+
+def test_a_round_that_ends_without_a_required_passive_is_not_kept(monkeypatch):
+    monkeypatch.setattr(RingTree, "take_out", lambda self, branch: self.build.allocate(remove=sorted(branch)))
+    search = _ring(required=[KEYSTONE])
+    assert not last_look.dead_passives(search, clock.now() + 60)
+    assert search.build.nodes == {1, 2, 3, 4, KEYSTONE} and not search.last_look_rows[0]["kept"]
+    assert "a required passive went missing (put back)" in last_look.told(search.last_look_rows)
+
+
+def test_a_passive_that_is_not_required_may_go_with_both_its_paths():
+    search = _ring()
+    assert last_look.dead_passives(search, clock.now() + 60)
+    assert GOOD in search.build.nodes and "required" not in last_look.told(search.last_look_rows)
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_the_finish_puts_a_required_passive_back_and_says_it(gone):
+    trimmed = []
+    search = SimpleNamespace(problems=[], tree=SimpleNamespace(ensure_required=lambda: gone, trim_to_budget=lambda: trimmed.append(1)))
+    assert inner.Search.ensure_required_passives(search) is gone and inner.Search.ensure_required_passives(search) is gone
+    assert len(search.problems) == gone and len(trimmed) == 2 * gone  # (said once)

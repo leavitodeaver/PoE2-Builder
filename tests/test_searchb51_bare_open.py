@@ -173,6 +173,9 @@ class Tree(Stopped):
         except OutOfTime:
             self.quick_cut = True
 
+    def held(self):  # (nothing is required here)
+        return set()
+
     def repair_floors(self, deadline, short):
         self.tick()
 

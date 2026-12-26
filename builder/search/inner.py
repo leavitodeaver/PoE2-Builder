@@ -7880,13 +7880,19 @@ class Search:
                 self.build.restore(closest)
         self.keep_feasible()
         self.ensure_required_items(after_search=True)  # (SEARCHD3: a required unique a round took out goes back)
-        lost = "a required passive had gone from the tree during the search; it was put back"
-        if self.tree.ensure_required():
-            if lost not in self.problems:
-                self.problems.append(lost)
-            # (its path back may cost more points than are free: SEARCH8, Defect C)
-            self.tree.trim_to_budget()
+        self.ensure_required_passives()
         self.resolve()
+
+    def ensure_required_passives(self) -> bool:
+        """A required main-tree passive that a step took out goes back, and is said (Tree.ensure_required). True if one had gone."""
+        if not self.tree.ensure_required():
+            return False
+        lost = "a required passive had gone from the tree during the search; it was put back"
+        if lost not in self.problems:
+            self.problems.append(lost)
+        # (its path back may cost more points than are free: SEARCH8, Defect C)
+        self.tree.trim_to_budget()
+        return True
 
     def _back_to_whole(self) -> None:
         """(UI10) The build where the last finished step left it (none yet: as it is), or the best kept one if that is better."""
@@ -12045,7 +12051,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn
-    if search.ensure_required_items(after_search=True):
+    # (TRAIN195) and so does a required passive: the finish's own steps take passives out too
+    passive_back = search.ensure_required_passives()
+    if passive_back:
+        search.resolve()
+    if search.ensure_required_items(after_search=True) or passive_back:
         search.weigh_uptimes()
         trace.append(["required put back", round(build.score, 4)])
         if held:

@@ -42,6 +42,9 @@ class FakeTree:
     def remove_branch(self, branch):
         self.build.nodes -= branch
 
+    def held(self):  # (nothing is required here; tests/test_train195.py's tree has a required passive)
+        return set()
+
     def points_left(self):
         return self.build.points - len(self.build.nodes)
 

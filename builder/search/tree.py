@@ -788,6 +788,23 @@ class Tree:
     def protected(self) -> set[int]:
         return set(self.required) | self.sources
 
+    def held(self) -> set[int]:
+        """The protected passives of the main tree that are allocated now (allocatedNodes names no ascendancy passive)."""
+        protected = self.protected()
+        return protected and protected & {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+
+    def take_out(self, branch) -> bool:
+        """`branch` off the tree. (TRAIN195) A protected passive it cut off goes back, by its shortest path: `branches` judges one
+        branch at a time, and most callers take several from one ranking (the finish's last look all at once), so where two paths
+        lead to a required passive each of them may go, and both together cut it off (POE2T38618: a build delivered without its
+        required Chaos Inoculation). True if one had to go back."""
+        held = self.held()
+        self.build.allocate(remove=sorted(branch))
+        lost = held - self.held() if held else held
+        if lost:
+            self.build.allocate(add=sorted(lost), attribute=self.attribute)
+        return bool(lost)
+
     def branches(self) -> list[frozenset[int]]:
         protected = self.protected()
         seen: set[frozenset[int]] = set()
@@ -865,11 +882,13 @@ class Tree:
             trimmed += len(removed)
         return trimmed
 
-    def remove_branch(self, branch: frozenset[int]) -> None:
-        self.build.allocate(remove=sorted(branch))
+    def remove_branch(self, branch: frozenset[int]) -> bool:
+        """take_out, and what a changed tree needs. True if a protected passive had to go back."""
+        back = self.take_out(branch)
         self.round += 1
         self.allocations_since_full = FULL_EVERY
         self.recap_removed(branch)
+        return back
 
     def recap_removed(self, removed) -> None:
         """(BLOCK178 pass 3, the manager 08:35 after AUDIT89 pass 385: MANA_BEFORE_LIFE's note) a removal that took out
@@ -1016,7 +1035,7 @@ class Tree:
             if removed >= size:
                 break
             if len(branch) <= size - removed + 3:
-                self.build.allocate(remove=sorted(branch))
+                self.take_out(branch)
                 removed += len(branch)
                 kicked |= branch
                 branches = [b for b in branches if not (b & branch)]
