@@ -132,3 +132,34 @@ def test_u248_two_increased_effects_add_up(engine, circles):
     got = worn(engine, "Life", {a: grown[0], b: grown[1]}) - none
     print("PROBE effects", here, there, shared, a_line, got, expected)
     assert got == pytest.approx(expected, rel=0.01)
+
+
+@pytest.fixture(scope="module")
+def djinns(engine):
+    """Disciple of Varashta with Ruzhan and Kelari: {summon's name: (group, the skill's position in it)}."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setClass", className="Sorceress", ascendancy="Disciple of Varashta")
+    engine.call("allocate", add=[34207, 13289], fields=[])  # (Barya of Ruzhan, Barya of Kelari)
+    engine.call("stats", fields=["Life"])
+    found = {}
+    for group in engine.call("groups")["groups"]:
+        for at, skill in enumerate(group.get("skills") or [], 1):
+            found.setdefault(skill["name"], (group["index"], at))
+    return found
+
+
+@pytest.mark.parametrize("command, second, ratio", [
+    ("Ruzhan's Reckoning", 2, 9.36 / 2.72), ("Ruzhan's Trap", 3, 1.52 / 1.22), ("Kelari's Brutality", 2, 1.0),
+    ("Kelari's Deception", 2, 1.0)])
+def test_u234_a_djinn_commands_second_hit_is_counted_once(engine, djinns, command, second, ratio):
+    """(E2's U234, and Kelari's Deception found with it) Path of Building's data gave the later stat set the first set's damage as well:
+    twice the game's number. Both sets grow alike, so their hits stand as their effectiveness numbers do (GrantedEffectStatSets of
+    27643583); the clone's explosion is the blast's hit again (+ its own 17 to 25 at this level, left out)."""
+    from builder.search import models
+
+    row = next(c for c in models.DJINN_COMMANDS if c.name == command)
+    index, active = djinns[row.djinn]
+    one, two = (engine.call("minionSkillHit", index=index, active=active, skill=row.skill, statSet=n) for n in (1, second))
+    print("PROBE", command, one.get("AverageHit"), two.get("AverageHit"), one.get("reason"))
+    assert one["AverageHit"] > 0 and two["AverageHit"] / one["AverageHit"] == pytest.approx(ratio, rel=2e-3)

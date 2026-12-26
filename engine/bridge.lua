@@ -1672,6 +1672,39 @@ do
 	end
 end
 
+-- (MISSING13, U234; E2, 25 Dec; an OVERCOUNT) FOUR DJINN COMMANDS' SECOND HITS HELD THE FIRST HIT'S DAMAGE AS WELL: Ruzhan's Reckoning's
+-- Fire Wave, Kelari's Brutality's eruption, Ruzhan's Trap's tornado, and (found here) the explosion of Kelari's Deception's clone. A
+-- later stat set takes the first set's stats over, less those the game's GrantedEffectStatSets.IgnoredStats names. PoB's exporter blanks
+-- an ignored stat in a gem's finished numbers alone (Export/Scripts/skills.lua 591 against 627), so in these minion skills' sets the
+-- Spell damage pair stands twice, both at the later set's effectiveness. In the first three the game ignores the first set's pair: one
+-- pair is left. The clone's set ignores nothing, but its own pair has the effectiveness 1 (the game's finished number at level 1: 3 to 5,
+-- not 16 to 23), so its explosion is the first set's hit + that: 19 to 28 at level 1 where PoB had 32 to 47, and from level 60 on under
+-- 1% more than the first set's alone. That small part is left out. (checked: GrantedEffectStatSets, ...PerLevel of game 27643583; poe2db
+-- 26 Dec, Kelari's Deception "Deals 19 to 28", 25 Dec one set of numbers for the other three; every stat set of the data's Skills
+-- files: no other minion skill names a damage stat twice.) Left alone once PoB's data has the pair once. Only over the overlay.
+do
+	local doubled = { MeteorFireDjinn = 2, KnifeThrowSandDjinn = 2, FireRuneFireDjinn = 3, ExplosiveTeleportSandDjinn = 2 }
+	for id, at in pairs(BRIDGE_DATA10 and data and data.skills and doubled or { }) do
+		local set = data.skills[id] and data.skills[id].statSets and data.skills[id].statSets[at]
+		local first = { }
+		for i = #(set and set.stats or { }), 1, -1 do
+			local name = set.stats[i]
+			if type(name) == "string" and name:match("^spell_m[ai][nx]imum_base_%a+_damage$") then
+				if first[name] then  -- (from the end: the later set's own pair stays, the one taken over goes)
+					table.remove(set.stats, i)
+					for _, row in pairs(set.levels or { }) do
+						table.remove(row, i)
+						if row.statInterpolation then
+							table.remove(row.statInterpolation, i)
+						end
+					end
+				end
+				first[name] = true
+			end
+		end
+	end
+end
+
 -- (MECHR60; an OVERCOUNT of survival) Sorcery Ward's Barrier: "Barrier can take Elemental Damage equal to 30% of your
 -- Armour and Evasion Rating, up to a maximum of 5,000 (previously 32,000)" (1.0.0 line 632; the 1.0 stat
 -- aegis_unique_shield_max_value_unscalable_cap 5000 on SorceryWardPlayer, game 27491293). PoB's hand-written map gives
