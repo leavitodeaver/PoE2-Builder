@@ -443,10 +443,56 @@ class Tree:
                 missing.append(name)
                 continue
             target = min(reachable, key=lambda i: distances[i])
-            self.build.allocate(add=[target], attribute=self.attribute)
+            if self.forbidden and len(reachable) > 1:  # (A67-662: rather one the bans leave a way to)
+                held = self.allocated()
+                target = min(reachable, key=lambda i: (i not in held and not self.way_round(i, held), distances[i]))
+            self.reach([target])
             self.required.add(target)
         # Their paths stay too: removing a branch that cuts a required node off is never proposed
         return missing
+
+    def allocated(self) -> set[int]:
+        """The allocated passives of the main tree (allocatedNodes names no ascendancy passive)."""
+        return {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
+
+    def way_round(self, target: int, held: set[int]) -> list[int]:
+        """(A67-662) The shortest way from `held` (the class start with it) to `target`, in order, over no passive the request bans; []
+        where there is none. Path of Building's own rules for a path: not through a class start, an ascendancy or a picture."""
+        banned = self.forbidden - {target}
+        nodes = self.ctx.nodes
+        start = next((c["startNode"] for c in self.ctx.data.tree["classes"] if c["name"] == self.class_name), None)
+        from_: dict[int, int | None] = {i: None for i in sorted(held | {start} - {None}) if i in nodes}
+        queue = deque(from_)
+        while queue:
+            node = queue.popleft()
+            if node == target:
+                way = []
+                while from_[node] is not None:
+                    way.append(node)
+                    node = from_[node]
+                return way[::-1]
+            for other in nodes[node]["linked"]:
+                seen = nodes.get(other)
+                if (seen is None or other in from_ or other in banned or seen.get("ascendancy")
+                        or seen.get("type") in ("ClassStart", "AscendClassStart", "OnlyImage", "Mastery")):
+                    continue
+                from_[other] = node
+                queue.append(other)
+        return []
+
+    def reach(self, targets: list[int]) -> None:
+        """Allocate `targets` with their paths, Path of Building's shortest. (A67-662, AUDIT112 25 Dec: the request not kept) Where such a
+        path takes a passive the request bans, all of it comes off and the shortest way without one goes in (POE2T37533: 16 points over
+        a banned passive, 20 round it). No way round: the short one stays, and the build's checks say the ban is broken."""
+        banned = self.forbidden - set(targets)
+        before = self.allocated() if banned else set()
+        self.build.allocate(add=targets, attribute=self.attribute)
+        if not banned or not (taken := self.allocated() - before) & banned:
+            return
+        self.build.allocate(remove=sorted(taken))
+        for target in targets:
+            held = self.allocated()
+            self.build.allocate(add=[target] if target in held else self.way_round(target, held) or [target], attribute=self.attribute)
 
     def allocate_required_ascendancy(self) -> list[str]:
         """(MISSING11, U193: an UNDERCOUNT of what the search finds) The required passives on the ascendancy (asked for, or the
@@ -802,7 +848,7 @@ class Tree:
         self.build.allocate(remove=sorted(branch))
         lost = held - self.held() if held else held
         if lost:
-            self.build.allocate(add=sorted(lost), attribute=self.attribute)
+            self.reach(sorted(lost))
         return bool(lost)
 
     def branches(self) -> list[frozenset[int]]:

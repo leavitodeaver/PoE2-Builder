@@ -373,6 +373,8 @@ class RingTree:
     protected, held, take_out, kick = Tree.protected, Tree.held, Tree.take_out, Tree.kick
     branches, weakest_branches, remove_branch, recap_removed = Tree.branches, Tree.weakest_branches, Tree.remove_branch, Tree.recap_removed
     clear_variant, trim_to_budget = Tree.clear_variant, Tree.trim_to_budget
+    allocated, way_round, reach, allocate_required, ascendancy = Tree.allocated, Tree.way_round, Tree.reach, Tree.allocate_required, None
+    forbidden, class_name = frozenset(), "Monk"
 
     def __init__(self, build, required=(), sources=()):
         self.build, self.required, self.sources, self.attribute = build, set(required), set(sources), None
@@ -496,3 +498,61 @@ def test_every_bulleted_line_of_the_live_tree_has_a_reader():
                 unread.setdefault(node["name"], []).append(line)
     assert seen >= 30
     assert {name: len(lines) for name, lines in unread.items()} == BULLETS_OPEN, unread
+
+
+# --- A67-662: the way to a required passive goes round what the request bans -------------------------------------------------------
+
+def _banning(*banned, links=None, names=None, required=("Wanted",), held=()):
+    """A ring tree whose request bans passives and requires one by its name."""
+    tree = _ring().tree
+    tree.build.nodes = set(held)
+    links = links or LINKS
+    ids = {n for pair in links for n in pair}
+    nodes = {i: {"id": i, "name": (names or {KEYSTONE: "Wanted"}).get(i, f"n{i}"), "type": "ClassStart" if i == START else "Normal",
+                 "linked": sorted(b if a == i else a for a, b in links if i in (a, b))} for i in ids}
+
+    def distances(class_name):
+        far, todo = {START: 0}, [START]
+        while todo:
+            at = todo.pop(0)
+            for n in nodes[at]["linked"]:
+                if n not in far:
+                    far[n] = far[at] + 1
+                    todo.append(n)
+        return far
+    tree.ctx = SimpleNamespace(nodes=nodes, data=SimpleNamespace(tree={"classes": [{"name": "Monk", "startNode": START}]}),
+                               node_as=lambda node, *_: node, main_tree_distances=distances)
+    tree.forbidden, tree.required_names = frozenset(banned), set(required)
+    return tree
+
+
+@pytest.mark.parametrize("banned, way", [((), {1, 2, KEYSTONE}), ((3,), {1, 2, KEYSTONE}), ((2,), {3, 4, KEYSTONE}), ((1,), {3, 4, KEYSTONE}),
+                                         ((1, 3), {1, 2, KEYSTONE})])
+def test_the_way_to_a_required_passive_avoids_banned_ones(banned, way):
+    """(POE2T37533: the shortest way took a banned passive though another way was there; with none left the short one stays, and the
+    checks say the ban is broken)"""
+    tree = _banning(*banned)
+    assert tree.allocate_required("Monk") == [] and tree.build.nodes == way and tree.required == {KEYSTONE}
+
+
+def test_a_required_passive_put_back_goes_round_a_banned_one_too():
+    tree = _banning(1, held={3, 4, KEYSTONE})
+    tree.required.add(KEYSTONE)
+    assert tree.take_out({3, 4, KEYSTONE}) and tree.build.nodes == {3, 4, KEYSTONE}
+
+
+def test_of_two_passives_of_one_name_the_one_with_a_free_way_is_taken():
+    links = {(START, 1), (1, 2), (START, 8), (8, 9), (9, 10)}  # (the nearer "Wanted" hangs behind the banned passive alone)
+    names = {2: "Wanted", 10: "Wanted"}
+    free, barred = _banning(links=links, names=names), _banning(1, links=links, names=names)
+    for tree in (free, barred):
+        tree.build.near = lambda node: [b if a == node else a for a, b in sorted(links) if node in (a, b)]
+        assert tree.allocate_required("Monk") == []
+    assert free.required == {2} and barred.required == {10} and barred.build.nodes == {8, 9, 10}
+
+
+def test_a_request_without_bans_asks_nothing_more_of_path_of_building():
+    tree, asked = _banning(), []
+    tree.build.call = lambda name, plain=tree.build.call: asked.append(name) or plain(name)
+    tree.allocate_required("Monk")
+    assert asked == []
