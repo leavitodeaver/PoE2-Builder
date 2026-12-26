@@ -245,6 +245,8 @@ def sets(answer: Any, kwargs: dict) -> Any:
             field = SET_FIELDS.get(key) or (key if key[:1].isupper() else None)
             if field:
                 entry[key] = _read(value, int(kwargs["index"]), str(answer["skill"]), field)
+        for kind, value in (entry.get("gainAs") or {}).items():  # (AUDIT112, A67-653: the set's AverageDamage once more, with a gain)
+            entry["gainAs"][kind] = _read(value, int(kwargs["index"]), str(answer["skill"]), "AverageDamage")
     return answer
 
 
