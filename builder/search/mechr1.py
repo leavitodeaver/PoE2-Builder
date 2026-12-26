@@ -2206,7 +2206,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     from builder.search.models import added_input
 
     once = missing10.ONCE_A_USE.get(main or "") or frozenset() if echo > 1 else frozenset()
+    either = missing10.EITHER_WAY.get(main or "") or frozenset() if echo > 1 else frozenset()
     spared = 0.0  # (U203: what the spirits would add if each sent out its own)
+    doubted, whose = 0.0, set()  # (A67-661: what they add to the parts read as each one's own, and those parts)
 
     variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
     if not rules10.on() or not variants:
@@ -2259,6 +2261,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         more_n = {a: min(max(path_hits[a], 1), extra_n.get(a, 0) + 1) - 1 for a in adds if a in path_hits}
         h += sum(n * k[a] * added[a] for a, n in more_n.items())
         spared += weight * sum(k[a] * (1 + more_n.get(a, 0)) * (rows[a][0] - added[a]) for a in adds)
+        doubted += weight * sum(k[a] * (1 + more_n.get(a, 0)) * rows[a][0] * (1 - 1 / echo) for a in adds if a in either)
+        whose |= either & set(adds)
         a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         parts.append(f"{w:.0%} {kind} (" + (f"{times:g} x " if times != 1 else "") + use + "".join(f" + {x}" for x in adds)
@@ -2297,6 +2301,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   "from the skill's text (STANCE_VARIANTS)" + series_how
                   + (f". The ancestral spirits send out none of these again (an Echo is part of your use); row: if each sent its own, "
                      f"UNVERIFIED, x{(hit + spared + ail) / seconds / s_total:.3f} total" if spared > 0 and s_total > 0 else "")
+                  + (f". The ancestral spirits' {' and '.join(sorted(whose))} are counted (the text gives them to the Hit or the slash, and "
+                     f"theirs are yours); row: if they come once a use, UNVERIFIED, x{(hit - doubted + ail) / seconds / s_total:.3f} total"
+                     if doubted > 0 and s_total > 0 else "")
                   + (f". Sand disks: {path_how}; rows: ONE hit a disk x{(hit_one + ail_one) / seconds / s_total:.3f} "
                      f"total, every disk's hits landing (up to "
                      f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)}) "
@@ -4655,6 +4662,9 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             if held > 1:
                 add_note += (f" (once a use, whatever its ancestral spirits repeat; if each spirit sent its own, UNVERIFIED, x{held:.2f} on "
                              f"the {scored}'s hits)")
+            elif echo > 1 and scored in missing10.EITHER_WAY.get(name, ()):  # (A67-661)
+                add_note += (f" (its ancestral spirits' own counted; if they come once a use, UNVERIFIED, x{1 / echo:.2f} on the "
+                             f"{scored}'s hits)")
             if n != 1:
                 add_note += (f" x {n} hits a sandstorm (it stays where it forms, {life:g} s x"
                              f"{float(duration_mod or 1.0):.3g} Skill Effect Duration, a hit every {DISK_TICK_S:g} s; "
@@ -4757,13 +4767,16 @@ def side_disk_path(name: str, lines: list[str], boss_r: float) -> tuple[dict[str
 
 
 def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str, float], both: float, uses: float,
-                        how: str = "", path: tuple[dict[str, int], str] | None = None
+                        how: str = "", path: tuple[dict[str, int], str] | None = None, echo: float = 1.0
                         ) -> tuple[list[dict], dict | None, float]:
     """(mods for the side channel's PoB entry, its note, the DPS they add over the fight) for side `name` scored on its
     plain set `scored` (see above). `sets`: its setRates read without these mods; `left`: {"blood", "sand"} entries a
     second left for it (each Blood-and-Sand entry counted in both), changed in place by what it takes; `both`: the
     Blood-and-Sand entries a second among them; `uses`: its uses a second; `path` (MECHR67): side_disk_path, each
-    disk's hits on the boss (none: one). ([], None, 0.0) when nothing changes."""
+    disk's hits on the boss (none: one); `echo` (A67-661): as stance_variant_model's. ([], None, 0.0) when nothing changes."""
+    from builder.search import missing10
+
+    once = missing10.ONCE_A_USE.get(name, frozenset())
     path_hits, path_how = path or ({}, "")
     window = CHANNEL_WINDOW.get(name, 0.0)
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, Speed)
@@ -4790,7 +4803,8 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     adds = {}  # kind: (hit, ailments) added a second of channel time
     for kind, sets_k in (("blood", ("Blood-Enhanced",)), ("sand", ("Sand-Enhanced",)),
                          ("both", ("Blood-Enhanced", "Sand-Enhanced"))):
-        adds[kind] = (sum(rows[a][0] * max(path_hits.get(a, 1), 1) / every[a] for a in sets_k if a in rows and every.get(a)),
+        adds[kind] = (sum(rows[a][0] / (max(echo, 1.0) if a in once else 1.0) * max(path_hits.get(a, 1), 1) / every[a]
+                          for a in sets_k if a in rows and every.get(a)),
                       sum(rows[a][1] / every[a] for a in sets_k if a in rows and every.get(a)))
     shares = {"both": t_both * window / c, "blood": t_blood * window / c, "sand": t_sand * window / c}
     plain_hit, plain_ail = hit_u * speed, ail_u * speed  # (a second of channel time, PoB's own)
@@ -4809,6 +4823,11 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
                     f"plain set has none for a MORE to scale (an UNDER, named)")
         avg_ail = plain_ail
     added = c * (avg_hit + avg_ail - plain_hit - plain_ail)
+    spirits = ""
+    if echo > 1 and once:
+        each = (avg_hit + (echo - 1) * sum(w * adds[k][0] for k, w in shares.items()) + avg_ail) / (plain_hit + plain_ail)
+        spirits = (f". The ancestral spirits send out none of these again (an Echo is part of your use); row: if each sent its own, "
+                   f"UNVERIFIED, x{each:.3f}")
     parts = [f"{w:.0%} {k} (+{adds[k][0]:,.0f} hit / +{adds[k][1]:,.0f} ailment DPS a channel second)"
              for k, w in shares.items() if w > 0]
     return mods, {
@@ -4823,7 +4842,7 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
                   f"{every.get('Sand-Enhanced', 0):g} s, one hit each (LOW, as the main's)"
                   + (f" but the disks: {path_how}, their ailments at one hit a disk" if path_how else "")
                   + "; coats not read for a side "
-                  f"channel (the lower reading){ail_note}. Without a stance entry: x1.000"),
+                  f"channel (the lower reading){ail_note}{spirits}. Without a stance entry: x1.000"),
         "play": (f"Enter Blood / Sand Stance (Gladiator's Prowess with a Frenzy Charge enters both), then start "
                  f"{name}: its first {window:g} s fly blood waves / sand disks; restart it after the next entry")}, added
 

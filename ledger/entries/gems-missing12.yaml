@@ -113,16 +113,17 @@
   model: spirits
   match: '^$'
   stats: []
-  skill: [Gladiator's Prowess, Bloodied Blade, Engage, Fangs of Frost, Sword Slash, Sand Scour, Worldcutter]
+  skill: [Gladiator's Prowess, Bloodied Blade, Engage, Fangs of Frost, Sword Slash, Sand Scour, Worldcutter, Cyclone, Arctic Cyclone]
   confidence: MEDIUM
   notes: >-
     MISSING12 (U203 = A67-646, an OVERCOUNT of up to x2 on that part alone). The spirits' Damage lines multiply all a Strike's Hits, so
     they also multiplied what isn't a Hit of theirs. An Echo "is part of the same Skill use" (KeywordPopups Echo) and a Parried is
     gone once Consumed, so its explosion counts once a use, for a main and a side skill alike; so do Sword Slash's Shockwave, Blood
-    Wave and Sand Disk, Sand Scour's and Gladiator's Prowess' Sand Disks and Worldcutter's sand part. Row: if each spirit made its own
+    Wave and Sand Disk, Sand Scour's and Gladiator's Prowess' Sand Disks, Worldcutter's sand part, and
+    (A67-661) Cyclone's and Arctic Cyclone's blood waves and sand disks. Row: if each spirit made its own
     (UNVERIFIED, no source read says it for a spirit). The same now holds for the spirits of Ancestral Boost and Ancestral Advantage. Left
-    with the Hits, because their texts give the part to the Hit or the channel: Perforate, Charged Slash, Cyclone, and Bloodied Blade's
-    Frenzy uses.
-  sources: ["builder/search/missing10.py (spirits_held, ONCE_A_USE)", "builder/search/models.py (parried_payoff)", "KeywordPopups Echo and AncestralBoost, 27643583"]
+    with the Hits, because their texts give the part to the Hit or the slash: Perforate and Charged Slash (the other reading is a row,
+    missing10.EITHER_WAY), and Bloodied Blade's Frenzy uses.
+  sources: ["builder/search/missing10.py (spirits_held, ONCE_A_USE, EITHER_WAY)", "builder/search/models.py (parried_payoff)", "KeywordPopups Echo and AncestralBoost, 27643583"]
   test_in_game: "Parry, then Gladiator's Prowess with Ancestral Call II ready: one Parried explosion on the boss, or three?"
   status: proposed

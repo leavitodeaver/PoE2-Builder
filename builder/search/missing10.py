@@ -1057,10 +1057,14 @@ BOOST_SPIRITS = "ancestral-boost"  # (models.ancestral_boost_model's own spirit_
 # (MISSING12, U203 / A67-646) the parts a stance or a Frenzy Charge adds to a use as such: Sword Slash "Fires a shockwave if used in Ready
 # Stance, a blood wave from Blood Stance, or a sand disk from Sand Stance"; Sand Scour "Consumes a Frenzy Charge if possible to additionally
 # fire Sand Disks"; Worldcutter "Using this Skill from Blood or Sand Stances creates ... a damaging wall of wind". One use, one of them.
-# Left as they are: Perforate's ("the drill's first Hit against each enemy"), Charged Slash's ("a spinning slash that creates" them) and
-# Cyclone's ("fly out for the first few seconds of Channelling"): the texts give them to the Hit or the channel, not to the use.
+# (TRAIN195, A67-661, an OVERCOUNT of up to x1.67 on that part) Cyclone and Arctic Cyclone in Worldcutter's own words: "Using this Skill from
+# Blood or Sand Stances causes blood waves or sand disks to fly out for the first few seconds of Channelling" (27643583; poe2db the same).
+# Left as they are: Perforate's ("the drill's first Hit against each enemy") and Charged Slash's ("a spinning slash that creates" them): the
+# texts give them to the Hit or the slash, and the spirits have theirs (EITHER_WAY). The other reading is a row, both ways.
 ONCE_A_USE = {"Sword Slash": frozenset({"Shockwave", "Blood Wave", "Sand Disk"}), "Sand Scour": frozenset({"Sand Disks"}),
-              "Gladiator's Prowess": frozenset({"Sand Disks"}), "Worldcutter": frozenset({"Sand-Enhanced"})}
+              "Gladiator's Prowess": frozenset({"Sand Disks"}), "Worldcutter": frozenset({"Sand-Enhanced"}),
+              **{name: frozenset({"Blood-Enhanced", "Sand-Enhanced"}) for name in ("Cyclone", "Arctic Cyclone")}}
+EITHER_WAY = {"Perforate": frozenset({"Blood Waves", "Sand Disks"}), "Charged Slash": frozenset({"Projectiles"})}
 
 
 def spirits_held(mods: list[dict] | None, name: str, group: int | None = None) -> float:

@@ -523,10 +523,10 @@ def test_what_a_use_sends_out_goes_out_once():
     assert value(once) == pytest.approx(100 * (200 + 0.5 * 80 + 0.25 * 80) / 200 - 100)
     total = (200 + 80 + 40 + 15) / 200
     assert f"if each sent its own, UNVERIFIED, x{total:.3f} total" in note["basis"] and told["value"].startswith(f"x{total:.3f} total")
-    # Perforate's come from "the drill's first Hit", an Echo's too: left as they are
+    # Perforate's come from "the drill's first Hit", an Echo's too: left as they are, the other reading a row (A67-661, test_train195)
     drill = [row("Strikes", 200.0), row("Drill", 300.0), row("Blood Waves", 100.0), row("Final Strike", 200.0)]
-    assert (mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0}, echo=2.0)
-            == mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0}))
+    assert (mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0}, echo=2.0)[0]
+            == mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0})[0])
     # beside the main skill: its Ailments are held at your own Hit's already
     side, note = mechr1.side_stance_more("Sword Slash", "Blood Wave", sets, 0.5, 1.0, echo=2.0)
     assert value(side) == pytest.approx(100 * ((200 + 0.5 * (80 + 30)) / 190 - 1), abs=0.001) and "x2.00 on the Blood Wave's hits" in note["value"]

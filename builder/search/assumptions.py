@@ -15958,16 +15958,17 @@ class Assumptions:
                                              without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"]
                     mr67sw_path = mechr1.side_disk_path(mr48sc_skill, r10_models10.build_lines(build),
                                                         self.spread_boss_radius())
+                    mr48sc_echo = missing10.spirits_held(self.mods, mr48sc_skill, mr48sc_i)  # (A67-661: no wave, no disk is theirs)
                     mr67sw_all = {"blood": mr48sc_blood, "sand": mr48sc_sand}  # (its worth with every entry its own)
                     mr67sw_add = mechr1.side_channel_stance(mr48sc_skill, mr48sc_label, mr48sc_sets, mr67sw_all,
                                                             mechr1.both_entries(mr48sc_entering), mr48sc_u,
-                                                            path=mr67sw_path)[2]
+                                                            path=mr67sw_path, echo=mr48sc_echo)[2]
                     mr67sw_n = max(mr48sc_blood - mr67sw_all["blood"], mr48sc_sand - mr67sw_all["sand"])
                     mr48sc_mods, mr48sc_note, _mr48sc_added = mechr1.side_channel_stance(
                         mr48sc_skill, mr48sc_label, mr48sc_sets, mr48sc_left, mr48sc_both, mr48sc_u,
                         f"{mr48sc_had['blood']:.3f} Blood / {mr48sc_had['sand']:.3f} Sand Stance entries/s left "
                         f"({mr48sc_both:.3f} of them Blood-and-Sand) by the main skill and the side groups before it "
-                        f"({mr48sc_how or 'no entry source'})", mr67sw_path)
+                        f"({mr48sc_how or 'no entry source'})", mr67sw_path, mr48sc_echo)
                     mr48sc_both = min(mr48sc_both, mr48sc_left["blood"], mr48sc_left["sand"])
                     mr67sw_took = max(mr48sc_had["blood"] - mr48sc_left["blood"], mr48sc_had["sand"] - mr48sc_left["sand"])
                     mr67sw_each = mr67sw_add / mr67sw_n if mr67sw_n > 0 else 0.0
@@ -16025,11 +16026,11 @@ class Assumptions:
                         mr48sc_o_both = mechr1.both_entries(mr48sc_other)
 
                         def mr48sc_gain(b, s_, both, skill=mr48sc_skill, label=mr48sc_label, i=mr48sc_i,
-                                        act=mr48sc_act, u=mr48sc_u, path=mr67sw_path):
+                                        act=mr48sc_act, u=mr48sc_u, path=mr67sw_path, echo=mr48sc_echo):
                             got = mechr1.side_channel_stance(
                                 skill, label, build.call("setRates", index=i, active=act,
                                                          without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
-                                {"blood": b, "sand": s_}, both, u, path=path)
+                                {"blood": b, "sand": s_}, both, u, path=path, echo=echo)
                             return got[2]
 
                         mr48sc_value = max(mr48sc_gain(mr48sc_b0 + mr48sc_own, mr48sc_s0 + mr48sc_own,
