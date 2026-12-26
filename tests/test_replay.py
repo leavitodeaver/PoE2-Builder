@@ -514,6 +514,7 @@ def test_the_rules_are_part_of_the_fingerprint_and_of_each_chain_link(pob, monke
     set keeps the other's folder of the same code. Each call is caught up under the rules it was made under."""
     from builder.pob import data10
 
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (MISSING13, U255: unset is the live tree, whose stamp the tag would add)
     monkeypatch.delenv("POE2_RULES", raising=False)
     unset = replay.fingerprint()
     monkeypatch.setenv("POE2_RULES", "1.0")

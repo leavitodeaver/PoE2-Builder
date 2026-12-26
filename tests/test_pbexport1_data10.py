@@ -29,6 +29,7 @@ def _overlay(tmp: Path, files: dict[str, str], checks: dict | None = None) -> Pa
 def env(monkeypatch):
     for name in ("POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_RULES", "POE2_TREE"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (MISSING13, U255: unset is the live tree, whose stamp the tag would add)
     return monkeypatch
 
 

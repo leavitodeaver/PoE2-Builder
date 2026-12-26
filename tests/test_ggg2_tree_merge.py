@@ -20,11 +20,13 @@ def clean(monkeypatch):
 
 
 @pytest.mark.parametrize("value, wanted", [("1.0", True), ("1_0", True), ("1", True), (" 1.0 ", True),
-                                           ("", False), ("0.5", False), ("1.1", False)])
+                                           ("", True), (None, True), ("0.5", False), ("1.1", False)])
 def test_one_reader_of_poe2_tree(clean, value, wanted):
+    """(MISSING13, U255) Unset or empty is the LIVE tree, as the start files set it; it was PoB's old 0_5 until TRAIN196."""
     from builder.pob import replay
 
-    clean.setenv("POE2_TREE", value)
+    if value is not None:
+        clean.setenv("POE2_TREE", value)
     assert (game_data.tree_switch() == "1.0") is wanted
     assert tree10.wanted() is wanted  # (the search's PoB switch reads the same answer)
     clean.setattr(tree10, "stamp", lambda: "s9")
@@ -36,15 +38,29 @@ def test_one_reader_of_poe2_tree(clean, value, wanted):
     assert replay.rules_tag() == ("r10t10-s9" if wanted else "r10") + data
 
 
+def test_unset_under_the_0_5_rules_is_the_0_5_tree(clean):
+    """(U255) The 1_0 tree needs the 1.0 rules: unset steps back to PoB's own tree there, and nothing is refused; an
+    asked-for 1.0 still is."""
+    clean.setenv("POE2_RULES", "0.5")
+    assert game_data.tree_asked() == "live" and game_data.tree_switch() is None and not tree10.wanted()
+    assert game_data.search_tree_refusal() is None and game_data.tree_file_override() is None
+    clean.setenv("POE2_TREE", "1.0")
+    assert game_data.tree_switch() == "1.0" and "1.0 rules" in game_data.search_tree_refusal()
+
+
 def test_the_bridge_reads_the_one_reader():
     text = (game_data.ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'rawget(_G, "BRIDGE_TREE10_WANTED")' in text
     engine = (game_data.ROOT / "builder" / "pob" / "engine.py").read_text(encoding="utf-8")
-    assert "BRIDGE_TREE10_WANTED" in engine and "tree_switch()" in engine
+    assert "BRIDGE_TREE10_WANTED" in engine and "tree_asked()" in engine
+    # (U255) a state booted without the flag reads an unset or empty switch as the live tree too
+    assert 'wanted = raw == "" or raw == "1.0" or raw == "1_0" or raw == "1"' in text
 
 
 def test_search_tree_refusal(clean, tmp_path):
     clean.setattr(tree10, "active", lambda: True)
+    assert game_data.search_tree_refusal() is None  # (unset, U255: PoB on 1_0)
+    clean.setenv("POE2_TREE", "0.5")
     assert game_data.search_tree_refusal() is None  # PoB's own 0_5 tree
     clean.setenv("POE2_TREE", "1")
     assert game_data.search_tree_refusal() is None  # PoB on 1_0: the search runs
@@ -96,8 +112,11 @@ def test_the_dump_keeps_0_5s_folder_0_5(clean, tmp_path):
     clean.setattr(game_data, "_dump_parts", lambda target, pool: {"tree": {}})
     clean.setattr(game_data, "pin", lambda: {"commit": "x" * 40})
     game_data.dump(tmp_path)
-    assert seen == [("boot", None)]  # (engines inherit the env at start: no 1_0 tree in this folder)
+    assert seen == [("boot", "0.5")]  # (engines inherit the env at start: no 1_0 tree in this folder)
     assert __import__("os").environ["POE2_TREE"] == "1.0"  # (put back afterwards)
+    clean.delenv("POE2_TREE")
+    game_data.dump(tmp_path)
+    assert seen[1:] == [("boot", "0.5")] and "POE2_TREE" not in __import__("os").environ  # (U255: unset is the live tree)
 
 
 def test_the_page_names_nodes_as_the_search_does(clean, tmp_path):

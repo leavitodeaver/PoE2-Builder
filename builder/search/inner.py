@@ -160,7 +160,7 @@ def code_version() -> dict:
 def made_with() -> dict:
     """(SEARCHB30; the manager 12 Dec 10:26, THE USER reloads saved results) What made a result: the code version (git
     commit, uncommitted changes), the rules (builder.rules10: "1.0" / "0.5"), the passive tree (1_0 when
-    tree10.wanted(), else PoB's own default; the POE2_TREE switch as read), the game data build (the newest game tables
+    tree10.wanted(), else PoB's own default; the tree POE2_TREE stands for, unset = the live one), the game data build (the newest game tables
     folder the ledger reads, coverage.game_tables_dir) and PoB's data (PoB's pinned commit; the 1.0 data overlay when
     active: its folder, stamp and game build). A reload whose code or data differ can say the result was made by an
     older version (POE2T21043-21045: 11 Dec results reloaded at 0 DPS under a newer Mana model). Each part is None

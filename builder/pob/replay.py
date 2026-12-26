@@ -188,7 +188,7 @@ def rules_tag() -> str:
 
 def _rules_tag() -> str:
     """(R10 REL1) The rules in force, as the fingerprint's suffix: "r10" (the 1.0 rules, the default) or "r05".
-    (GGG1) Under the 1.0 rules with POE2_TREE=1.0 a new engine's builds are on PoB tree 1_0 (builder/pob/tree10.py):
+    (GGG1) Under the 1.0 rules with POE2_TREE unset or 1.0 a new engine's builds are on PoB tree 1_0 (builder/pob/tree10.py):
     "r10t10-" and a stamp of that tree file, so its answers are never replayed for a 0_5 engine, or after the tree is
     rebuilt.
     (PBEXPORT1) With PoB data regenerated from the 1.0 files in force (builder/pob/data10.py: POE2_POB_DATA=1.0),

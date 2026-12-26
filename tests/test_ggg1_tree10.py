@@ -137,14 +137,19 @@ def test_ensure_off_and_missing_override(monkeypatch, tmp_path):
     assert tree10.ensure() == tmp_path
 
 
-def test_wanted_needs_both_switches(monkeypatch):
+def test_wanted_needs_the_1_0_rules_and_no_old_tree(monkeypatch):
+    """(MISSING13, U255) Unset is the live tree; before TRAIN196 it was PoB's old one."""
     monkeypatch.setenv("POE2_RULES", "1.0")
-    monkeypatch.delenv("POE2_TREE", raising=False)
+    monkeypatch.setenv("POE2_TREE", "0.5")
     assert not tree10.wanted()
-    monkeypatch.setenv("POE2_TREE", "1.0")
-    assert tree10.wanted()
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert not tree10.wanted()
+    for value in (None, "1.0"):
+        monkeypatch.delenv("POE2_TREE", raising=False)
+        if value:
+            monkeypatch.setenv("POE2_TREE", value)
+        monkeypatch.setenv("POE2_RULES", "1.0")
+        assert tree10.wanted()
+        monkeypatch.setenv("POE2_RULES", "0.5")
+        assert not tree10.wanted()
 
 
 REAL_10 = tree10.GGG_TREE_DIR / tree10.SOURCE_10 / "data.json"

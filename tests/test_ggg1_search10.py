@@ -4,6 +4,7 @@ switch options). Pure: tree10.active() is patched; the real-export cases skip wi
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -21,9 +22,13 @@ def on_1_0(monkeypatch):
     monkeypatch.setattr(tree10, "active", lambda: True)
 
 
-def test_active_needs_poe2_tree(monkeypatch):
+def test_active_unless_the_old_tree_is_asked_for(monkeypatch):
+    """(MISSING13, U255) Unset is the live tree; before TRAIN196 it was PoB's old one."""
     monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(tree10, "ensure", lambda *a: Path("."))
     monkeypatch.delenv("POE2_TREE", raising=False)
+    assert tree10.active()
+    monkeypatch.setenv("POE2_TREE", "0.5")
     assert not tree10.active()
 
 
@@ -97,8 +102,10 @@ def test_game_data_reads_the_1_0_dump(on_1_0, tmp_path, monkeypatch):
     monkeypatch.setattr(tree10, "stamp", lambda: "s1")
     assert game_data.GameData(tmp_path).tree["treeVersion"] == "1_0"
     monkeypatch.setattr(tree10, "active", lambda: False)
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (U255: unset is the live tree, which without PoB's 1_0 is the page's look-only one)
     assert game_data.GameData(tmp_path).tree["treeVersion"] == "0_5"
     # a stale stamp re-dumps (here: the dump stands in for the engine)
+    monkeypatch.delenv("POE2_TREE")
     monkeypatch.setattr(tree10, "active", lambda: True)
     monkeypatch.setattr(tree10, "stamp", lambda: "s2")
     calls = []
@@ -149,6 +156,7 @@ def test_passive_corrections_read_the_1_0_tree(on_1_0, tmp_path, monkeypatch):
     assert [(f["id"], f["entry"]) for f in fixes] == [(777, "aftershock-chance")]
     # 0.5 unchanged: the shared gaps.json
     monkeypatch.setattr(tree10, "active", lambda: False)
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (U255: unset is the live tree)
     data = game_data.GameData(tmp_path)
     ctx = SimpleNamespace(data=data)
     ctx.gaps = Context.gaps.func(ctx)

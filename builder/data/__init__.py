@@ -33,12 +33,28 @@ TREE_VARIABLE = "POE2_TREE"
 TREE_SWITCH_10 = ("1.0", "1_0", "1")  # (GGG2; AUDIT76 A67-124) the ONE accepted set, for the page, the search and the bridge
 
 
+def tree_asked() -> str:
+    """What POE2_TREE says: "live" (unset or empty), "1.0" ("1.0", "1_0" or "1", spaces ignored), else "0.5" (anything else:
+    PoB's own 0_5 tree; written POE2_TREE=0.5)."""
+    raw = os.environ.get(TREE_VARIABLE, "").strip()
+    return "live" if not raw else "1.0" if raw in TREE_SWITCH_10 else "0.5"
+
+
 def tree_switch() -> str | None:
     """(GGG2; AUDIT76 A67-124) The ONE reader of POE2_TREE, shared by the page (tree_file_override), the search's PoB
-    switch (builder/pob/tree10.wanted, and through builder/pob/engine.py the bridge's BRIDGE_TREE10_WANTED) and the
-    recorded answers' tag (builder/pob/replay.rules_tag): "1.0" when it asks for the 1.0 tree ("1.0", "1_0" or "1",
-    spaces ignored), else None (unset or anything else: PoB's own 0_5 tree)."""
-    return "1.0" if os.environ.get(TREE_VARIABLE, "").strip() in TREE_SWITCH_10 else None
+    switch (builder/pob/tree10.wanted; the bridge's BRIDGE_TREE10_WANTED reads tree_asked()) and the recorded answers' tag
+    (builder/pob/replay.rules_tag): "1.0" for the 1.0 tree, else None (PoB's own 0_5 tree).
+    (MISSING13, U255) UNSET IS THE LIVE TREE, as "PoE2 Builder.bat" and start.sh set it: before, unset was PoB's old 0_5
+    beside the live game's data, so our own searches and test runs stood on another tree than THE USER's (U216, Hollow Palm,
+    went unseen that way). Whoever needs the old tree says POE2_TREE=0.5. Under the 0.5 rules (POE2_RULES=0.5) an unset
+    switch is the 0_5 tree: the 1_0 tree needs the 1.0 rules, and only an asked-for 1.0 is refused there
+    (search_tree_refusal)."""
+    asked = tree_asked()
+    if asked == "live":
+        from builder import rules10
+
+        return "1.0" if rules10.on() else None
+    return "1.0" if asked == "1.0" else None
 
 
 def tree_file_override() -> Path | None:
@@ -70,8 +86,8 @@ def search_tree_refusal() -> str | None:
     start / continue / steer, builder/search/run.Run: the CLI, the queue and the gate scripts): a tree the switch names
     that PoB can't build on would plan PoB 0_5 on 1.0 node ids silently.
     - POE2_TREE_FILE: a tree from a file is look-only (PoB never loads it);
-    - POE2_TREE asks for 1.0 and PoB isn't on 1_0 (builder/pob/tree10.active(): the 1.0 rules off, or no 1_0 tree to load:
-      GGG's export missing from data/ggg-tree, or POE2_TREE10_DIR=off)."""
+    - POE2_TREE asks for 1.0 (or is unset, under the 1.0 rules) and PoB isn't on 1_0 (builder/pob/tree10.active(): the 1.0
+      rules off, or no 1_0 tree to load: GGG's export missing from data/ggg-tree, or POE2_TREE10_DIR=off)."""
     if os.environ.get("POE2_TREE_FILE"):
         return TREE_PREVIEW_REFUSAL.format(why="POE2_TREE_FILE names a tree file PoB doesn't load")
     if tree_switch():
@@ -172,12 +188,15 @@ def dump(target: Path | None = None) -> Path:
     counts = {}
     # (GGG2; AUDIT76 A67-124) this folder is the one every 0.5 run reads: its tree, gaps and coverage are PoB's own 0_5
     # whatever POE2_TREE says (the 1_0 tree is dump_tree10's, in its own file); the engines inherit the env at start
-    held = os.environ.pop(TREE_VARIABLE, None)
+    held = os.environ.get(TREE_VARIABLE)
+    os.environ[TREE_VARIABLE] = "0.5"  # (U255: unset is the live tree)
     try:
         with EnginePool(1) as pool:
             counts = _dump_parts(target, pool)
     finally:
-        if held is not None:
+        if held is None:
+            os.environ.pop(TREE_VARIABLE, None)
+        else:
             os.environ[TREE_VARIABLE] = held
     manifest = {
         "pob": pin(),
@@ -381,8 +400,8 @@ class GameData:
 
     @cached_property
     def tree(self) -> dict:
-        """PoB's tree, as the SEARCH plans on it. (GGG1) With tree 1_0 active (builder/pob/tree10.active(): POE2_TREE=1.0
-        and the 1.0 rules) PoB's 1_0 dump (tree-1_0-<stamp>.json, dumped on first need for each 1_0 tree), so the
+        """PoB's tree, as the SEARCH plans on it. (GGG1) With tree 1_0 active (builder/pob/tree10.active(): the 1.0 rules,
+        and POE2_TREE unset or 1.0) PoB's 1_0 dump (tree-1_0-<stamp>.json, dumped on first need for each 1_0 tree), so the
         search's ids are the ones its engines' builds have. (TREE10UI; GGG2) Else a tree file the switch names
         (tree_file_override(): POE2_TREE_FILE, or the page's converted 1.0 tree when POE2_TREE asks for 1.0 but PoB can't
         build on 1_0): look-only, every search entry refuses (search_tree_refusal()). Else the 0_5 dump."""

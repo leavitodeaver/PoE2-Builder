@@ -32,6 +32,7 @@ def real_folder(monkeypatch, tmp_path):
     """data10 / replay pointed at a fake root whose data/pob-data-1_0 is the 'real' folder (the window applies)."""
     for name in ("POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_RULES", "POE2_TREE"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (MISSING13, U255: unset is the live tree, whose stamp the tag would add)
     out = tmp_path / "data" / "pob-data-1_0"
     out.mkdir(parents=True)
     monkeypatch.setattr(replay, "ROOT", tmp_path)
@@ -95,6 +96,7 @@ def test_no_file_check_inside_the_window(real_folder):
 def test_a_stand_in_folder_is_rechecked_every_call(monkeypatch, tmp_path):
     for name in ("POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_RULES", "POE2_TREE"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (U255: as in real_folder)
     monkeypatch.setattr(data10, "OUT_DIR", tmp_path)
     monkeypatch.setattr(replay.time, "monotonic", lambda: 5.0)  # the clock never moves
     replay._TAG_MEMO.clear()

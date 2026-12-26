@@ -5,7 +5,7 @@ Source: github.com/grindinggear/poe2-skilltree-export (GGG's official export; Po
 repo). The files sit in data/ggg-tree/<label>/data.json (data/ is not committed): SOURCE_10 is the 1.0 export,
 SOURCE_05 the 0.5 one it is placed against (ascendancy offsets). builder/pob/ggg_tree.py converts them, with PoB's own
 0_5 tree.json as the template, into data/pob-tree-1_0/tree.lua. engine/bridge.lua's GGG1 block registers it as PoB tree
-version "1_0" (art from 0_5), and PoB builds new builds on it when the 1.0 rules are on and POE2_TREE=1.0.
+version "1_0" (art from 0_5), and PoB builds new builds on it when the 1.0 rules are on, unless POE2_TREE=0.5 (U255).
 
 (REL10, REL11) A folder of data/ggg-tree whose from_build.txt names the first game build it is right for is found by the live
 build (source_10(); builder/live_build.py), with no code change. After a patch, until GGG pushes its export:
@@ -31,7 +31,7 @@ SOURCE_05 = "0.5.5h-3817b72"  # GGG commit 3817b72f52 "0.5.5h", 2026-12-10
 CLIENT_LABEL = "-client-"  # (REL10) a label holding this is tools/tree_from_client.py's interim tree, not GGG's export
 OUT_DIR = ROOT / "data" / "pob-tree-1_0"
 DIR_VARIABLE = "POE2_TREE10_DIR"
-TREE_VARIABLE = "POE2_TREE"  # 1.0 ("1.0" / "1_0" / "1": builder.data.tree_switch): new PoB builds use tree 1_0 (with the 1.0 rules on); shared with TREE10UI's page switch
+TREE_VARIABLE = "POE2_TREE"  # unset or 1.0 ("1.0" / "1_0" / "1": builder.data.tree_switch): new PoB builds use tree 1_0 (with the 1.0 rules on); 0.5: PoB's old tree; shared with TREE10UI's page switch
 
 
 def source_10() -> str:
@@ -55,7 +55,7 @@ _SOURCES: dict[tuple, tuple[float, str]] = {}
 
 
 def wanted() -> bool:
-    """New builds on tree 1_0: POE2_TREE=1.0 and the 1.0 rules on (builder.rules10)."""
+    """New builds on tree 1_0: the 1.0 rules on (builder.rules10), and POE2_TREE unset or 1.0."""
     from builder import rules10
     from builder.data import tree_switch  # (GGG2; AUDIT76 A67-124: the ONE reader of POE2_TREE)
 

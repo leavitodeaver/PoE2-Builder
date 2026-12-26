@@ -903,7 +903,7 @@ def update_settings(body: SettingsBody) -> dict:
     return get_settings()
 
 
-# (TREE10UI; the manager 10 Dec 21:56) A server showing GGG's 1.0 preview tree (POE2_TREE=1.0) was look-only while the
+# (TREE10UI; the manager 10 Dec 21:56) A server showing GGG's 1.0 preview tree was look-only while the
 # search ran on PoB 0.5's tree. (GGG2) PoB now builds and calculates on tree 1_0 (builder/pob/tree10, GGG1), and the search
 # plans on PoB's own 1_0 dump (GameData.tree), so a search starts on it; every way to start or steer a search still
 # refuses while search_tree_refusal() says why not (the 1.0 rules off, no 1_0 tree for PoB, or a POE2_TREE_FILE tree)
