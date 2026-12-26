@@ -13,7 +13,9 @@ import pytest
 
 from builder.search import conditions, models
 
-OVERLAY = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27335028"
+_OVERLAYS = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0"  # (E0: the live overlay, was game-27335028)
+OVERLAY = _OVERLAYS / ((_OVERLAYS / "current.txt").read_text(encoding="utf-8").strip()
+                       if (_OVERLAYS / "current.txt").is_file() else "none")
 
 # (real PoB, the data10 patch on, level 90, gem 20: POE2T21280 / POE2T21282)
 TRAP = [{"label": "Gas Cloud", "TotalDPS": 21.32, "PoisonDPS": 22.6, "PoisonStacksMax": 1, "PoisonStackPotential": 4},
@@ -113,6 +115,9 @@ def engine10():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    from builder.preview import traps
+
+    traps.install(engine)  # (E0: PoB knows no trap item until our layer gives it the bases, as every search does)
     yield engine
     engine.close()
     if enabled:
@@ -120,13 +125,13 @@ def engine10():
 
 
 @pytest.mark.parametrize("gem,item,labels", [
-    ("Poison Trap", "Shortbow", ["Gas Cloud", "Explosion"]),
+    ("Poison Trap", "Spike Trap", ["Gas Cloud", "Explosion"]),  # (E0: a trap skill needs a trap in hand since PBEXPORT6)
     ("Release Toxins", "Shortbow", ["Gas Cloud", "Explosion"]),
     ("Pestilent Volley", "Simple Dagger", ["Projectiles", "Hidden", "Gas Cloud", "Gas Explosion"])])
 def test_each_cloud_poisons_on_real_pob(engine10, gem, item, labels):
     engine10.call("newBuild")
     engine10.call("setLevel", level=90)
-    engine10.call("addItem", raw=f"Rarity: Normal\n{item}\n{item}")
+    engine10.call("addItem", raw=f"Rarity: Normal\n{item}\n")
     engine10.call("addSkillGroup", text=f"{gem} 20/0 1", main=True)
     # (E0: since U231's fix a weapon's own attack is a group too, before this one)
     index = next(i for i, group in enumerate(engine10.call("groups")["groups"], 1)

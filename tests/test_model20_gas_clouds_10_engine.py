@@ -11,7 +11,9 @@ import pytest
 
 from builder.search import models
 
-OVERLAY = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27335028"
+_OVERLAYS = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0"  # (E0: the live overlay, was game-27335028)
+OVERLAY = _OVERLAYS / ((_OVERLAYS / "current.txt").read_text(encoding="utf-8").strip()
+                       if (_OVERLAYS / "current.txt").is_file() else "none")
 
 
 @pytest.mark.parametrize("skill", ["Poison Trap", "Pestilent Volley"])
