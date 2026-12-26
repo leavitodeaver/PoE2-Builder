@@ -1344,6 +1344,39 @@ MAIN_DOT_TIME = os.environ.get("POE2_SEARCH_MAIN_DOT_TIME", "1") != "0"  # (MECH
 # 39,592 + hits 7,869 = main_dps 47,461). Now each of the main's Full DPS entries (its own name, or its source: its
 # ailments) shows its scaled DPS less its raw DPS x busy, as dps() counts it. Switch: POE2_SOURCES_BUSY_OFF=0.
 SOURCES_BUSY_OFF = os.environ.get("POE2_SOURCES_BUSY_OFF", "1") != "0"
+# (U222, an OVERCOUNT of up to x2, for a main counted more than once; an UNDERCOUNT for one a model cuts) What is taken off again is
+# what was given back. The ledger's give-back is a scale on the main's entry, so it grows with the entry's own scale (entry_scales: ten
+# minions x10, a model's cut x0.5) and count; what dps() took off was main_dps x busy, one minion's, uncut. POE2T38588 (Cackling
+# Companions, x10, beside a pressed Ritual Sacrifice, busy 1.0): the entry read 574 without the press and 1,090 with it, x1.9 =
+# (10 x 2 - 1) / 10. Now each own entry gives up its raw DPS x busy x its count and scale. Where both are 1, nothing moves.
+# POE2_BUSY_OWN_SCALE=0: as before.
+BUSY_OWN_SCALE = os.environ.get("POE2_BUSY_OWN_SCALE", "1") != "0"
+
+
+def own_entry(objective, entry: dict) -> bool:
+    """Whether a Full DPS `entry` is the main skill's own: by its name, or an ailment's by its source."""
+    main = getattr(objective, "main_entry", None)
+    return bool(main) and (entry.get("source") == main or (entry.get("name") == main and not entry.get("source")))
+
+
+def own_scale(objective, entry: dict) -> float:
+    """What a model multiplies `entry` by beside the ledger's press scale (entry_scales; 1 with none, or BUSY_OWN_SCALE off)."""
+    scales = (getattr(objective, "entry_scales", None) or {}) if BUSY_OWN_SCALE else {}
+    return max(number(scales.get(entry.get("name"), 1.0)), 0.0)
+
+
+def busy_off(objective, stats: dict, busy: float) -> float:
+    """What the objective's `busy` share of the fight takes off Full DPS: the main skill's DPS x busy, each of its own entries at its
+    count, scale and moving cut, as Objective.rescaled counts them (BUSY_OWN_SCALE's note)."""
+    off = main_dps(stats) * busy
+    if busy <= 0 or not BUSY_OWN_SCALE:
+        return off
+    moving = getattr(objective, "moving_scales", None) or {}
+    for e in stats.get("SkillDPS") or []:
+        if own_entry(objective, e):
+            whole = entry_count(e.get("count")) * own_scale(objective, e) * moving.get((e.get("name"), e.get("source")), 1.0)
+            off += number(e.get("dps")) * busy * (whole - 1.0)
+    return off
 
 
 def pooled_dot_change(objective, stats: dict, entry: dict) -> float:
@@ -1361,14 +1394,11 @@ def pooled_dot_change(objective, stats: dict, entry: dict) -> float:
 
 def busy_back(objective, entry: dict) -> float:
     """(MECHR50 row 1: SOURCES_BUSY_OFF's note) What dps() takes off a Full DPS `entry` for the objective's busy: its raw
-    DPS x busy where it is the main skill's own entry (by name, or its ailments by source), else 0."""
-    main = getattr(objective, "main_entry", None)
-    if not SOURCES_BUSY_OFF or not main or not getattr(objective, "full", False):
-        return 0.0
-    if entry.get("source") != main and not (entry.get("name") == main and not entry.get("source")):
+    DPS x busy x its count and scale (U222) where it is the main skill's own entry (own_entry), else 0."""
+    if not SOURCES_BUSY_OFF or not getattr(objective, "full", False) or not own_entry(objective, entry):
         return 0.0
     busy = objective.busy() if callable(getattr(objective, "busy", None)) else 0.0
-    return number(entry.get("dps")) * entry_count(entry.get("count")) * max(number(busy), 0.0)
+    return number(entry.get("dps")) * entry_count(entry.get("count")) * own_scale(objective, entry) * max(number(busy), 0.0)
 
 
 def nothing_counted(stats: dict) -> bool:
@@ -1705,7 +1735,7 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
+                full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - busy_off(self, stats, self.busy()), full)
             if stats.get("FullDPS") is not None:  # (SEARCHB48: a Full DPS of 0 stands, PoB's own or once what can't hit
                 # a lone boss is off: nothing_counted's note)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
@@ -1845,7 +1875,7 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                busy = main_dps(stats) * Objective.busy(self) if CLEAR_PRESS_TIME else 0.0
+                busy = busy_off(self, stats, Objective.busy(self)) if CLEAR_PRESS_TIME else 0.0
                 # (MISSING6, U85; an OVERCOUNT) PoB's own on-death entries out here too: Fiery Death's is our model's now
                 # (assumptions.fiery_death, in the added sources, at the packs' kills), so a map counted it twice; Blood
                 # Boil's and Bursting Plague's bursts are models as well; Infernal Cry's Combust is an entry of its own

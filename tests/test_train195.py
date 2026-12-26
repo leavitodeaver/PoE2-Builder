@@ -1,11 +1,12 @@
 """TRAIN195's own small mends: a djinn's Command required as a passive (A67-659), a skill the screen never reached, and the ancestral
-spirits beside a Cyclone's waves and disks (A67-661), a skill's own added damage under its name (U221). Pure: no PoB."""
+spirits beside a Cyclone's waves and disks (A67-661), a skill's own added damage under its name (U221), the time a press takes off a main
+of many minions (U222). Pure: no PoB."""
 from __future__ import annotations
 
 import pytest
 
 from builder.request.schema import BuildRequest
-from builder.search import involvement, mechr1, missing10, models, skeletons
+from builder.search import involvement, mechr1, missing10, models, objective, skeletons
 from builder.search import run as run_module
 
 KELARI, RUZHAN = models.DJINNS["Kelari"], models.DJINNS["Ruzhan"]
@@ -263,3 +264,45 @@ def test_the_share_table_has_one_row_for_the_skill():
     rows = [{"name": n, "dps": dps, "weight": involvement.weight_of(QUEEN, {}, n)[0]} for n, dps in ((SWARM, 900.0), (QUEEN, 100.0))]
     table = involvement.skill_table(rows, [QUEEN])
     assert [(x["skill"], x["dps"]) for x in table["rows"]] == [(QUEEN, 1000.0)]
+
+
+# --- U222: the time presses take is given back on the main's whole entry, so it is taken off the whole entry ------------------------------
+HYENAS = "Cackling Companions"
+
+
+def _scored(count_scale=1.0, busy=1.0, given_back=True, count=1, walk=1.0, ailment=0.0):
+    """The Objective of POE2T38588's build: a main of ten minions (entry_scales), PoB's row for one, `busy` of the fight pressed away, and
+    the ledger's scale on the main's entries (1 + busy where its damage needs no casts)."""
+    o = objective.Objective.__new__(objective.Objective)
+    back = 1.0 + busy if given_back else 1.0
+    vars(o).update(base_full=True, added_dps=0.0, life_factor=1.0, uptime_factor=1.0, on_death=set(), whole_scales={}, main_entry=HYENAS, cull_scale=1.0,
+                   entry_scales={HYENAS: count_scale}, press_busy=busy, glory_busy=0.0, upkeep_busy=0.0,
+                   moving_scales={(HYENAS, None): walk} if walk != 1.0 else {},
+                   press_scales={HYENAS: back, models.press_key("Best Ignite DPS", HYENAS): back} if given_back else {})
+    rows = [{"name": HYENAS, "dps": 57.374, "count": count}] + ([{"name": "Best Ignite DPS", "source": HYENAS, "dps": ailment, "count": 1}] if ailment else [])
+    return o, {"FullDPS": 57.374 * count + ailment, "Minion.CombinedDPS": 57.374 + ailment, "SkillDPS": rows}
+
+
+@pytest.mark.parametrize("scale, count, walk, ailment", [(10.0, 1, 1.0, 0.0), (1.0, 1, 1.0, 0.0), (0.5, 1, 1.0, 0.0), (0.0, 1, 1.0, 0.0),
+                                                         (1.0, 7, 1.0, 0.0), (10.0, 1, 0.8, 0.0), (10.0, 1, 1.0, 20.0)])
+@pytest.mark.parametrize("busy", [0.0, 0.3, 1.0])
+def test_a_main_that_needs_no_casts_reads_the_same_however_much_is_pressed(scale, count, walk, ailment, busy):
+    o, stats = _scored(scale, busy, count=count, walk=walk, ailment=ailment)
+    assert o.dps(stats) == pytest.approx(57.374 * scale * count * walk + ailment, abs=1e-6)
+    if not ailment:  # (dps_sources and the share table read one entry at a time)
+        row = stats["SkillDPS"][0]
+        shown = row["dps"] * count * scale * (1.0 + busy) - objective.busy_back(o, row)
+        assert shown == pytest.approx(57.374 * scale * count)
+
+
+@pytest.mark.parametrize("busy", [0.3, 1.0])
+def test_a_main_that_loses_the_time_loses_it_on_every_minion(busy):
+    o, stats = _scored(10.0, busy, given_back=False)
+    assert o.dps(stats) == pytest.approx(573.74 * (1.0 - busy), abs=1e-6)
+
+
+def test_the_switch_puts_the_old_count_back(monkeypatch):
+    monkeypatch.setattr(objective, "BUSY_OWN_SCALE", False)
+    o, stats = _scored(10.0, 1.0)
+    assert o.dps(stats) == pytest.approx(57.374 * 19)  # (1,090.1, what POE2T38588 showed)
+    assert objective.busy_back(o, stats["SkillDPS"][0]) == pytest.approx(57.374)
