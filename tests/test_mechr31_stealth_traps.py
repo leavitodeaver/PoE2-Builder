@@ -59,3 +59,13 @@ def test_one_trap_a_sequence_gets_only_the_first_bonus_and_own_rearm_divides():
 def test_no_stealth_entries_is_zero_with_a_note():
     mods, notes = mechr1.stealth_trap_notables(PACT, "Fire Trap", 1.0, 0.0, "", 5, 3)
     assert mods == [] and notes[0]["value"] == 0
+
+
+def test_the_live_trees_lines_start_with_a_list_bullet():
+    """(TRAIN195) bridge.sourceLines gives them as the tree writes them, "\u2022First Trap: ..."; the model saw none of them."""
+    from builder import ledger
+
+    bulleted = ["\u2022" + t for t in CAREFUL[1:] + DEVICES + PACT]
+    assert mechr1.stealth_trap_bonuses(bulleted) == mechr1.stealth_trap_bonuses(CAREFUL + DEVICES + PACT) != {}
+    assert mechr1.stealth_trap_bonuses(["\u2022 " + t for t in CAREFUL[1:]]) == mechr1.stealth_trap_bonuses(CAREFUL)
+    assert all((entry := ledger.model_entry(t)) and entry.raw["model"] == "stealth_trap_notables" for t in bulleted)

@@ -834,7 +834,7 @@
   title: 'Traps Triggered by breaking Stealth: Careful Planning, Devastating Devices, Prospero''s Pact ("First / Second / Third Trap: ...")'
   kind: model
   model: stealth_trap_notables
-  match: '^(First|Second|Third) Trap: '
+  match: '^(?:•\s*)?(First|Second|Third) Trap: '  # (the live tree starts these lines with a list bullet)
   stats: [first_trap_triggered_by_breaking_stealth_damage_+%, second_trap_triggered_by_breaking_stealth_immobilisation_buildup_+%, third_trap_triggered_by_breaking_stealth_non_damaging_ailment_effect_+%, first_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, second_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, third_trap_triggered_by_breaking_stealth_surpassing_rearm_chance_+%, first_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%, second_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%, third_trap_triggered_by_breaking_stealth_lucky_damage_chance_+%]
   skill: []
   confidence: MEDIUM-LOW

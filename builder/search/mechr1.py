@@ -180,7 +180,9 @@ def surpassing_rearm(main: Skill | None, raw: float | None) -> tuple[list[dict],
 # on entering Stealth; Immobilisation Buildup and the ailments' magnitude move the boss's state only through PoB's own
 # readers of those stats.
 STEALTH_TRAP_ENTRY = "model-mechr31-stealth-trap-notables"
-STEALTH_TRAP_LINE = re.compile(r"^(First|Second|Third) Trap: (.+)$", re.I)
+# (TRAIN195, beside U216; an UNDERCOUNT) The live tree starts these lines with a list bullet, and bridge.sourceLines gives them as
+# they stand: the model never saw one there (its tests had the lines without it).
+STEALTH_TRAP_LINE = re.compile(r"^(?:\u2022\s*)?(First|Second|Third) Trap: (.+)$", re.I)
 STEALTH_TRAP_ORDER = {"first": 1, "second": 2, "third": 3}
 STEALTH_TRAP_BONUS = (  # (pattern on the text after "<Nth> Trap: ", kind)
     (re.compile(r"^(\d+(?:\.\d+)?)% increased Damage$", re.I), "damage"),

@@ -1,6 +1,6 @@
 """TRAIN195's own small mends: a djinn's Command required as a passive (A67-659), a skill the screen never reached, and the ancestral
 spirits beside a Cyclone's waves and disks (A67-661), a skill's own added damage under its name (U221), the time a press takes off a main
-of many minions (U222), a required passive that the finish's last look cut off. Pure: no PoB."""
+of many minions (U222), a required passive that the finish's last look cut off, the live tree's lines that start with a list bullet (U216). Pure: no PoB."""
 from __future__ import annotations
 
 import random
@@ -462,3 +462,37 @@ def test_the_finish_puts_a_required_passive_back_and_says_it(gone):
     search = SimpleNamespace(problems=[], tree=SimpleNamespace(ensure_required=lambda: gone, trim_to_budget=lambda: trimmed.append(1)))
     assert inner.Search.ensure_required_passives(search) is gone and inner.Search.ensure_required_passives(search) is gone
     assert len(search.problems) == gone and len(trimmed) == 2 * gone  # (said once)
+
+
+# Lines of the live tree that start with a list bullet (U216) ---------------------------------------------------------------------------
+
+# PoB's rules and our models' patterns are written without the bullet, so such a line is lost unless something expects it. Who reads each
+# (the rest: a ledger entry, asked below). A line that is new here has no reader yet: write one, or name why none is needed.
+BULLETS_READ = {
+    "Hollow Palm Technique": "engine/bridge.lua joins the keystone's lines without their bullets (tests/test_engine_hollow_palm.py)",
+    "Target: Cadigan's Forge": "builder/preview/infiltrator.py, by the passive's name; its Reservation: bridge.nodeGrantNoReservation",
+}
+BULLETS_OPEN = {"Tawhoa's Overgrowth": 3}  # (an Overgrown Totem's skills: in the MISSING list, not counted)
+
+
+def test_every_bulleted_line_of_the_live_tree_has_a_reader():
+    import json
+    import re
+
+    from builder import ledger
+    from builder.pob import tree10
+
+    path = tree10.GGG_TREE_DIR / tree10.source_10() / "data.json"
+    if not path.is_file():
+        pytest.skip("the tree's export is not in data/ggg-tree (data/ is not committed)")
+    data, unread, seen = json.loads(path.read_text(encoding="utf-8")), {}, 0
+    for node in [*data["nodes"].values(), *data["skillOverrides"].values()]:
+        for line in "\n".join(node.get("stats") or []).split("\n"):
+            line = re.sub(r"\[(?:[^\]|]*\|)?([^\]]*)\]", r"\1", line)  # ("[Attack|Attacks]" reads "Attacks")
+            if not re.match("\\s*[\u2022\u25cf\u25e6\u2023\u2043\u00b7\u25aa]", line):
+                continue
+            seen += 1
+            if node["name"] not in BULLETS_READ and ledger.translate(line, tree=True) is None and ledger.model_entry(line) is None:
+                unread.setdefault(node["name"], []).append(line)
+    assert seen >= 30
+    assert {name: len(lines) for name, lines in unread.items()} == BULLETS_OPEN, unread

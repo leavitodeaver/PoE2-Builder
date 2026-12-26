@@ -494,6 +494,27 @@ do
 	end
 end
 
+-- (U216, E0's find; an UNDERCOUNT, big for a Hollow Palm build) Hollow Palm Technique's "1% more Attack Speed per 75 Item
+-- Evasion" and "+0.1% to Critical Hit Chance per 10 Item Energy Shield on Equipped Armour Items". PoB reads the keystone
+-- as ONE sentence (ModParser 6030, 6034), joined from its lines by PassiveTree's combine pass; 1.0's tree starts the last
+-- three with a list bullet, so the sentence never matched and the node gave nothing (probe POE2T38802). Read without the
+-- bullets, this sentence only: a bullet under a heading must not count alone (Wildsurge Incantation's "deal 50% more
+-- damage" is Storm and Plant Spells' alone). An item that grants the keystone gets the same node's modifiers.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" and line:find("\226\128\162", 1, true)
+				and line:lower():find("^can attack as though using a quarterstaff while both of your hand slots are empty") then
+			local plain, left = parseBefore((line:gsub("%s*\226\128\162%s*", " ")), ...)
+			if plain and not left then
+				return plain, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (MECHR20; the half-parse sweep's downside rows, scratch/mechr19/halfparse_triage.tsv, an OVERCOUNT) 1.0's radius-jewel
 -- prefix JewelRadiusLargeSize ("Grand": "Upgrades Radius to Large" + "25% reduced Effect of Small Passive Skills in
 -- Radius", weight 1 on every Time-Lost jewel, and the outcome of Ancient Potent Liquid Melancholy, LiquidEmotions.lua).
