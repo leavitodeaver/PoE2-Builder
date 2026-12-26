@@ -96,6 +96,21 @@ def test_with_the_switch_off_the_state_still_comes_back_for_later_what_ifs(monke
     assert _whatif(engine, "Ultimate Life Flask") == settled and b.score == settled
 
 
+def test_a_real_trial_reads_the_tried_items_own_factor(monkeypatch):
+    """(MISSING13, U232) The slot still holds the option it replaces during the trial: its factor is not the tried item's."""
+    from builder.search.alloys import ALLOY_FIELD
+
+    b, engine = _build(monkeypatch)
+    added = type(b).added_stats
+    monkeypatch.setattr(type(b), "added_stats", lambda self: {**added(self), ALLOY_FIELD: 1.25})
+    read = []
+    prepare = b.objective.prepare
+    monkeypatch.setattr(b.objective, "prepare", lambda stats: read.append(stats.get(ALLOY_FIELD)) or prepare(stats), raising=False)
+    b._rescore_model_items([{"slot": "Flask 1", "raw": "Opportunity", "extra": {ALLOY_FIELD: 1.0}},
+                            {"slot": "Flask 1", "raw": "Opportunity"}], [(0.0, {}), (0.0, {})])
+    assert read[0] == 1.0 and 1.25 in read[1:]  # (no factor on the case: the build's own stays)
+
+
 def test_a_settle_that_lands_where_it_was_needs_no_restore(monkeypatch):
     b, engine = _build(monkeypatch)
     b._rescore_model_items([{"slot": "Flask 1", "raw": "Opportunity"}], [(0.0, {})])

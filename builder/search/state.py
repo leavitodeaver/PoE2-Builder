@@ -1661,7 +1661,7 @@ class Build:
                 try:
                     _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
                     stats = self.objective.prepare({**self.call("stats", fields=self.objective.fields),
-                                                    **self.added_stats()})
+                                                    **self.added_stats(), **own_factor(case)})
                     scored[i] = (self.objective.score(stats), stats)
                     self._advice_whatif("itemDeltas", case, stats)  # (GEMR35)
                 finally:
@@ -2064,6 +2064,15 @@ class Build:
                     else:
                         extra += market.get(rune) or 0.0
         return extra
+
+
+def own_factor(case: dict) -> dict:
+    """(MISSING13, U232; E0, 25 Dec, real PoB POE2T38811) The DPS factor of the item a real trial wears (item_deltas put it on
+    the case: the other slots' product x the tried item's own). added_stats() reads the EQUIPPED options, and during a trial the
+    slot still holds the option it replaces: a plain item kept the replaced Alloy (Essence, Serle, Astrid, augment) item's
+    factor, and an Alloy item lost its own. No factor on the case: nothing (no such item is on and none is tried)."""
+    factor = (case.get("extra") or {}).get(ALLOY_FIELD)
+    return {} if factor is None else {ALLOY_FIELD: factor}
 
 
 def alloy_product(equipped: dict | None, skip: str | None = None) -> float:
