@@ -31033,6 +31033,8 @@ def deception_chain(cooldown: float, clone: float = DECEPTION_CLONE, uses: int =
                     steps: int = 2000) -> tuple[float, float, float]:
     """(mean sequence bonus a use, clone explosions a use, mean of bonus x explosion a use) played greedily: each use just
     inside the last clone's life while a stored use is there, else wait for a full store and start a new chain."""
+    if cooldown <= DECEPTION_SPACING * clone:  # (AUDIT112, A67-676: a use is always back in time, the chain never breaks and never ended here;
+        return 1 + DECEPTION_CAP, 1.0, 1 + DECEPTION_CAP  # its callers ask above the clone's life, number_cache's slope 5% lower)
     t, stock, refill, chain, last = 0.0, uses, None, 0, None
     bonus = booms = both = 0.0
     done = 0
@@ -31046,7 +31048,7 @@ def deception_chain(cooldown: float, clone: float = DECEPTION_CLONE, uses: int =
     while True:
         refilled(t)
         chained = last is not None and t - last <= clone
-        if done >= steps and not chained:  # (whole chains only: a cut-off last chain would skew the mean)
+        if done >= steps and (not chained or chain >= steps):  # (whole chains only: a cut-off last chain would skew the mean, one this long doesn't)
             break
         done += 1
         chain = chain + 1 if chained else 0

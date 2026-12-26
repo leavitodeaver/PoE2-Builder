@@ -2,15 +2,20 @@
 measured slope (builder/search/traced.py, number_cache). Before: functools.lru_cache kept every step of 4,096 answers alive (a test process
 passed its 4 GB on minions' deaths alone), and the slope that came out of the steps was -10^34 where it is -0.04."""
 
+import contextlib
+import ctypes
 import gc
+import importlib
 import math
 import re
+import threading
+import time
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 
-from builder.search import assumptions, models, recovery, traced
+from builder.search import assumptions, missing8, models, recovery, traced
 from builder.search.traced import Traced, number_cache, terms_of
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -152,3 +157,126 @@ def test_no_function_of_numbers_is_kept_by_the_bare_cache():
             if re.search(r":\s*(?:float|tuple\[float|tuple\[tuple\[float)", m.group(2)):
                 bare.append(f"{path.name}: {m.group(1)}")
     assert not bare, bare
+
+
+class Endless(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _comes_back(seconds: float = 20.0):
+    """Raises Endless in this thread once the process has worked `seconds` of its own processor time (not the clock's: the PC may be full)."""
+    mine, over, start = threading.get_ident(), threading.Event(), time.process_time()
+
+    def watch():
+        while not over.wait(0.1):
+            if time.process_time() - start > seconds:
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(mine), ctypes.py_object(Endless))
+                return
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        over.set()
+        thread.join()
+
+
+HITS = ((0.02, 0.02), (0.001, 1.0))  # (a minion's: a rare small hit, a rarer deadly one)
+FIRE = (0.5, 4.0, ((1.5, 0.5),), 0.2, 1.0)
+SHADE = (0.1, 1.0, 1.0, 0.1, 1.0, 1, True)
+GAINS = missing8.TouchGains(0.1, 0.05, 0.1, 5.0, True, True)
+SHARES = (("Normal", 0.7), ("Magic", 0.25), ("Rare", 0.05))
+# {module.function: about the least its callers ask it, and a usual case (each a tuple of arguments)}: the slope asks 5 % under each number
+LEAST = {
+    "builder.preview.new_nodes._explode_at": [(1.0,)],
+    "builder.search.assumptions.mote_fight_average": [(0.001, 0.001, 1, 1.0, 0), (5.0, 9.0, 8, 0.05, 8)],
+    "builder.search.conditions._held_chain": [(0.001, 0.001, 0.05, 1, 0.1), (5.0, 1.0, 1.0, 4, 20.0)],
+    "builder.search.conditions.affinity_steady": [(0.001, 10), (0.05, 10)],
+    "builder.search.missing3.ambush_space": [
+        (0.0001, 0.001, 0.001, 1.0, 1.0, 0.0001, 0.0001, 0.001), (4.0, 10.0, 5.0, 30.0, 30.0, 1.0)],
+    "builder.search.missing6._layouts": [(0.01,)],
+    "builder.search.missing6._cones": [(0.01,)],
+    "builder.search.missing6.burn_reach": [(0.01, 0.01), (3.0, 1.0)],
+    "builder.search.missing6._pack_seconds": [(1.0, 3.0, 0.001, 1.0, 0.001, (), ()), (1.0, 3.0, 0.4, 1.0, 1.0, (), (), (), FIRE)],
+    "builder.search.missing6._shade_packs": [
+        (1.0, 3.0, 0.4, 1.0, 1.0, (), 1.0, (), 1), (1.0, 3.0, 0.4, 1.0, 1.0, (0.01, 1.0, 0.01, 0.01, 0.01), 0.01, (SHADE,), 1)],
+    "builder.search.missing6._pool": [
+        (0.01, 0.01, 0.01, ((0.0001, 0.0001),), 1, False), (4.0, 12.0, 1.0, ((1.0, 1.0), (1.5, 0.5)), 5, True)],
+    "builder.search.missing6._swarm_packs": [
+        (1.0, 3.0, 0.01, 0.01, 0.001, 0.1, 0.001, 0.1, 1.0), (1.0, 3.0, 6.0, 0.2, 0.3, 2.0, 0.2, 1.5, 4.0)],
+    "builder.search.missing6._wave_packs": [
+        (1.0, 3.0, 0.001, 1.0, 0.001, 1, 0.1, 1, 0.001, 0.1, False), (1.0, 3.0, 0.4, 1.0, 1.0, 2, 1.0, 3, 0.2, 2.0, True)],
+    "builder.search.missing6.cursed_life": [(0.01, 0.01, 1.0, 1.0), (1.5, 2.0, 99.0, 1.0)],
+    "builder.search.missing8._area": [(SHARES, 1.0, 20.0)],
+    # (one target: A67-676's class, the slope's question at 0.95 targets never ended)
+    "builder.search.missing8._plain_uses": [(SHARES, 1.0, 0.01, 1.0, False, 40.0), (SHARES, 6.0, 8.0, 1.0, True, 300.0)],
+    "builder.search.missing8._touch_ratio": [
+        (SHARES, 1.0, 1.0, 0.1, 0.5, 1.0, 0.1, GAINS, 40.0), (SHARES, 6.0, 1.0, 0.1, 0.5, 1.0, 0.1, GAINS, 300.0)],
+    "builder.search.models._steady_point": [(1, 0.001), (3, 20.0)],
+    "builder.search.models.combo_at_random_timing": [(0.001, 0.001, 0.001, 1.0), (2.0, 5.0, 3.0, 10.0)],
+    # (above the clone's 4 s: A67-676, the slope's question at 0.95 times these never ended)
+    "builder.search.models.deception_chain": [(4.0000001,), (4.1,), (4.126,), (4.2,), (5.0,)],
+    "builder.search.models.volcano_boss_reach": [(1.0, 0.01, 0.01, 0.01, 0.0001, 0.1), (3.0, 4.0, 2.0, 2.5, 0.5, 4.0)],
+    "builder.search.models.volcano_near_share": [(0.01, 0.01, 0.01, 0.0001, 0.1), (4.0, 2.0, 2.5, 0.5, 4.0)],
+    "builder.search.models._mirror_geometry": [(0.05, 0.05, 0.5, 1, 0.1), (1.0, 3.0, 6.0, 7, 5.0)],
+    "builder.search.models._stored_trigger_rate": [(1e-9, 0.001, 2), (1.0, 1.0, 2), (3.0, 0.4, 3)],
+    "builder.search.models.star_path_hits": [(1.0, 0.1, 0.1, 0.1, 0.01, 0.01, 0.0001, 0.1), (5.0, 1.0, 3.0, 1.5, 0.5, 0.2, 0.5, 4.0)],
+    "builder.search.models.volcano_side_hits": [(1.0, 0.1, 0.1, 0.01, 0.0001, 0.1), (5.0, 3.0, 2.0, 5.0, 0.5, 4.0, "distance")],
+    "builder.search.models.life_walk_deaths": [(0.001, 0.999, HITS, 0.001), (1.0, 0.0, HITS, 0.02, (0.5, 0.05))],
+    "builder.search.recovery._ghost_cover": [(0.001, 0.0001, 0.01, 300), (2.0, 1.0, 4.0, 300, True)],
+    "builder.search.remnant_walk._incidental": [
+        (0.01, 0.1, 0.05, 0.05, 0.1, 0.2, 1.0, True, 0.0, 60.0), (0.5, 4.0, 0.75, 1.5, 6.0, 1.0, 8.0, False, 5.0, 60.0)],
+    "builder.search.remnant_walk._route": [(0.05, 0.5, 0.2, 1.0, 1.0, True, 60.0), (1.5, 5.0, 1.0, 8.0, 4.0, False, 60.0)],
+}
+
+
+def _followed(value):
+    if isinstance(value, tuple):
+        items = tuple(map(_followed, value))
+        return value.__class__(*items) if hasattr(value, "_fields") else items
+    return _read(value, "x") if value.__class__ is float else value
+
+
+@pytest.mark.parametrize("name, args", [(name, args) for name, asked in LEAST.items() for args in asked],
+                         ids=[f"{name.rsplit('.', 1)[1]}-{i}" for name, asked in LEAST.items() for i in range(len(asked))])
+def test_every_kept_function_comes_back_under_the_least_its_callers_ask(name, args):
+    """(AUDIT112, A67-676) The slope asks 5 % under each number, past the guard a caller put in front: Kelari's Deception's chain never ended
+    there (a use every 4.00 to 4.13 s), nor did a pack on which you hit less than one monster. Either would hang a search for good."""
+    module, function = name.rsplit(".", 1)
+    kept = getattr(importlib.import_module(module), function)
+    kept.cache_clear()
+    with _comes_back():
+        out = kept(*map(_followed, args))
+        for value in out if out.__class__ is tuple else (out,):
+            if value.__class__ is Traced:
+                assert all(math.isfinite(v) for v in terms_of(value).values()) and abs(_slope(value, "x")) < 1e3
+    kept.cache_clear()
+
+
+def test_the_least_is_listed_for_every_kept_function():
+    kept = set()
+    for path in sorted((ROOT / "builder").rglob("*.py")):
+        module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+        kept |= {f"{module}.{m}" for m in re.findall(r"@number_cache\([^\n]*\n\s*def (\w+)\(", path.read_text(encoding="utf-8"))}
+    assert kept == set(LEAST)
+
+
+def test_a_chain_that_never_breaks_is_what_the_longest_ones_tend_to():
+    whole = (1 + models.DECEPTION_CAP, 1.0, 1 + models.DECEPTION_CAP)
+    with _comes_back():
+        assert models.deception_chain(3.0) == models.deception_chain(3.92) == whole
+        assert models.deception_chain(3.9200001) == pytest.approx(whole, rel=0.003)  # (cut off after 2,000 uses in one chain)
+        near = models.deception_chain(3.93)
+    assert near == pytest.approx(whole, rel=0.01) and models.deception_chain(4.1) < near
+    out = models.deception_factor(_read(4.1, "cooldown"))[0]
+    with _comes_back():
+        assert _slope(out, "cooldown") == pytest.approx(math.log(4.0 / float(out)) / math.log(0.95))
+
+
+def test_a_function_that_raises_under_its_least_is_held_fixed():
+    @number_cache(maxsize=8)
+    def rooted(a: float, b: float) -> float:
+        return b * (1 + math.sqrt(a - 4.0))
+    out = rooted(_read(4.0, "a"), _read(2.0, "b"))
+    assert out == 2.0 and _slope(out, "a") == 0.0 and _slope(out, "b") == pytest.approx(1.0)

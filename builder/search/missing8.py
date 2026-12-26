@@ -1502,7 +1502,8 @@ def _play_area(packs: tuple, life: float, hit: float, uses: float, targets: floa
     now = fight = gained = spent = bank = power = 0.0
     last, entry, use = -math.inf, gains.entry or math.inf, 0
     for part, pack in packs:
-        want, waiting, batch = int(targets) + (part < targets - int(targets)), [[r, lives[r]] for r in pack], []
+        # (at least one: under 1 target, where only number_cache's slope asks, some packs were hit by nobody and never fell: A67-676's class)
+        want, waiting, batch = max(int(targets) + (part < targets - int(targets)), 1), [[r, lives[r]] for r in pack], []
         while waiting or batch:
             if not stay or not batch:
                 while waiting and len(batch) < want:

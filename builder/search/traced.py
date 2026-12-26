@@ -242,11 +242,16 @@ def _bare(value: Any, moved: Any = None, by: float = 1.0) -> Any:
 
 
 def _through(value: float, kept: Any, asked: tuple, place: int | None, numbers: tuple) -> tuple:
-    """The product a simulation's answer moves like: for each number it was asked with, how far the answer moves with that one STEP lower."""
+    """The product a simulation's answer moves like: for each number it was asked with, how far the answer moves with that one STEP lower.
+    (AUDIT112, A67-676) That may be under the least its callers ever ask: a kept function must come back there too. One that raises an error
+    there is held fixed; one that never ends would hang the search (tests/test_train195_number_cache.py asks every one of them)."""
     powers: dict[tuple, float] = {}
     for number in numbers:
         args, named = _bare(asked, number, 1 - STEP)
-        after = kept(*args, **dict(named))
+        try:
+            after = kept(*args, **dict(named))
+        except (ArithmeticError, ValueError, IndexError):
+            continue
         after = after if place is None else after[place]
         if after * value > 0:  # (else it stops or turns there: held fixed)
             slope = min(max(math.log(after / value) / math.log(1 - STEP), -MOST_POWER), MOST_POWER)
