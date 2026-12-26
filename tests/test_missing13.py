@@ -309,6 +309,31 @@ def test_u210_primal_strikes_consumes_with_its_last_attack(monkeypatch):
         assert squire.consumes_in_fight(build, 2, "Summon Squire")["Primal Strikes"] == pytest.approx(0.5 * uses * share, rel=0.03)
 
 
+def test_u267_your_own_primal_strikes_consumes_with_its_last_attack(monkeypatch):
+    from builder.search import conditions, models
+
+    share = conditions.consumed_share
+    assert share(3.0, 0.0, extra=0.5) == pytest.approx((1 / 3) / (1 / 3 + 1 + 2))  # (as before: each Hit Consumes)
+    assert share(3.0, 0.0, extra=0.5, every=3) == pytest.approx((2 / 3) / (1 + 1 + 2))  # (of 3 Hits, 2 find it on average)
+    stats = {"Speed": 3.0, "HitChance": 100.0, "_consumes": {"Shock": "Primal Strikes"}, "_ailment_others": {"Shock": [("Arc", 1.0, 0.5, 8.0)]}}
+    assert conditions.ailment_uptime(stats, "Shock") == pytest.approx(share(3.0, 0.0, extra=0.5, every=3))
+    assert conditions.shock_share(stats) == pytest.approx(share(3.0, 0.0, extra=0.5, every=3))
+    other = {**stats, "_consumes": {"Shock": "a support of it"}}
+    assert conditions.shock_share(other) == pytest.approx(share(3.0, 0.0, extra=0.5))
+    # beside another main skill, pressed: one press in three
+    found = {}
+    for name in ("Primal Strikes", "Snap"):
+        beside = _SquireBeside()
+        beside.ctx = SimpleNamespace(all_gems={name: {"description": "can Consume Shock"}})
+        beside.call = lambda what, name=name, **kw: {
+            "groups": {"mainSocketGroup": 1, "groups": [{"index": 1, "gems": [{"name": "Spark"}]}, {"index": 2, "gems": [{"name": name}]}]},
+            "activeSkills": {"skills": [{"name": name, "group": 2, "consumes": {"Shock": True}}]}}.get(what, {"rates": [{"index": 2, "name": name}]})
+        with monkeypatch.context() as m:
+            m.setattr(models, "press_group_rate", lambda *a: (0.6, "chosen", "MEDIUM"))
+            found[name] = conditions.side_consumes(beside, "Spark", caps={})["Shock"][0]
+    assert found == pytest.approx({"Snap": 0.6, "Primal Strikes": 0.2})
+
+
 def test_u259_more_life_keeps_a_minion_alive_longer():
     from builder.search import missing13 as m13
 

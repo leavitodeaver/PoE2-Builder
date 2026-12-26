@@ -10911,7 +10911,7 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
     # (MECHB59: a Stag's landings come together, so it Ignites once: models.stag_burst's note)
     extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid"))) if ailment == "Ignite" else landed
     if ailment in (stats.get("_consumes") or {}):
-        return consumed_share(hits, chance, ground, extra=extra, kept=consume_reapply(stats, ailment))
+        return consumed_share(hits, chance, ground, extra=extra, kept=consume_reapply(stats, ailment), every=consume_every(stats, ailment))
     if ailment == "Ignite" and ailment not in (stats.get("_side_consumes") or {}) and gated is None:
         # (MECH81: a hit's chance is all the live Flammability on the boss, stacked_ignite_chance; a consumer beside the
         # main skill clears it with each Ignite it consumes, patch 0.3.0, so the per-hit chance stays there)
@@ -11226,19 +11226,28 @@ def until_next_hit(hits: float, duration: float = 0.0) -> float:
     return gap / 2 if duration <= 0 or duration >= gap else duration * (1 - duration / gap / 2)
 
 
-def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float = 0.0, kept: float = 0.0) -> float:
+def consume_every(stats: dict, ailment: str) -> int:
+    """(MISSING13, U267; an UNDERCOUNT) How many Hits of the main skill there are to each that Consumes `ailment`: 1, or a whole series
+    where only its last Strike does (squire.CONSUMES_LAST: Primal Strikes, whose first two attacks leave the Shock on)."""
+    by = (stats.get("_consumes") or {}).get(ailment)
+    return len(models.COMBO_SEQUENCES[by]) if by in squire.CONSUMES_LAST else 1
+
+
+def consumed_share(hits: float, chance: float, ground: float = 0.0, extra: float = 0.0, kept: float = 0.0, every: int = 1) -> float:
     """Share of the main skill's HITS that find an ailment it consumes on the boss (what its boxes scale; how long the boss carries
     another skill's Ignite, half as long, is until_next_hit's: consumed_ignite_scale): it lasts until the next hit (1 / hits), then
     the boss is immune for 1 s, then it waits to be reapplied: (1 - ground) / (hits x chance + extra) (a ground reapplies
     it at once the share of the time the boss stands in it; `extra`, other groups' applications a second, MECH75).
     `kept` (MECH85: Endless Circuit's "N% chance on Consuming a Shock on an Enemy to reapply it"): each consumption puts it
-    straight back with that chance, so it lasts 1 / (1 - kept) consuming hits on average before the gap."""
+    straight back with that chance, so it lasts 1 / (1 - kept) consuming hits on average before the gap.
+    `every` (consume_every): one Hit in so many Consumes; an ailment that comes at any of them is found by (every + 1) / 2 on average."""
     if hits <= 0:
         return 0.0
-    last = 1.0 / hits / max(1.0 - min(max(kept, 0.0), 0.99), 0.01)
+    whole = every / hits / max(1.0 - min(max(kept, 0.0), 0.99), 0.01)
+    last = whole * (every + 1) / 2 / every
     if chance > 0 or extra > 0:
-        return last / (last + models.CONSUME_IMMUNE + (1.0 - ground) / (hits * max(chance, 0.0) + extra))
-    return ground * last / (last + models.CONSUME_IMMUNE)
+        return last / (whole + models.CONSUME_IMMUNE + (1.0 - ground) / (hits * max(chance, 0.0) + extra))
+    return ground * last / (whole + models.CONSUME_IMMUNE)
 
 
 def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]:
@@ -11256,6 +11265,8 @@ def main_consumes(build, main_skill: str, main_gems: set[str]) -> dict[str, str]
     found = {ailment: (main_skill if ailment in typed or any(number(own.get(i)) for i in ids) else "a support of it")
              for ailment, ids in CONSUME_STATS.items()
              if ailment in typed or any(number(own.get(i)) or number(sup.get(i)) for i in ids)}
+    if main_skill in squire.CONSUMES_LAST:  # (U267: a support that Consumes does so with each of its Hits)
+        found.update({ailment: "a support of it" for ailment in found if any(number(sup.get(i)) for i in CONSUME_STATS[ailment])})
     if drain and main:  # (MECH77: Drain Ailments' consumed types, Bleeding and Poison too; the bridge's types lack Poison)
         for ailment in DRAIN_CONSUMES:
             found.setdefault(ailment, DRAIN_AILMENTS)
@@ -11405,6 +11416,8 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
                 uses, how, conf = models.press_group_rate(row, models.CADENCE_PACE if cadence else None,
                                                           caps.get(group), models.press_choice(row, choices))
                 uses *= models.press_fit_of(row, choices)  # (ROLES18: the presses the time and the pools grant)
+            if group not in his and name in squire.CONSUMES_LAST:  # (U267: its first attacks leave it on)
+                uses /= len(models.COMBO_SEQUENCES[name])
             if uses <= 0:
                 continue
             total += uses
@@ -15998,7 +16011,7 @@ def _shock_share_hits(stats: dict) -> float:
         chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
         return consumed_share(number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0, chance, ground,
                               extra=sum(h * c for _, h, c, _ in others),  # (MECH102: they reapply it too)
-                              kept=consume_reapply(stats, "Shock"))  # (MECH85: Endless Circuit)
+                              kept=consume_reapply(stats, "Shock"), every=consume_every(stats, "Shock"))  # (MECH85: Endless Circuit)
     if (stats.get("_side_consumes") or {}).get("Shock"):  # (consumed beside: on the combined share, the ground reapplying)
         hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
         chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
