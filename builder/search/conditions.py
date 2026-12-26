@@ -12703,6 +12703,27 @@ def withered_10_mods(texts: list[str], stacks: float, minion_only: bool,
     return mods, notes
 
 
+# Eternal Agony's other line, "Enemies Pinned by you deal 25% reduced Damage" (MISSING13, U239, an UNDERCOUNT of defences; PassiveSkills
+# physical_witch30, node 2967; stat pinned_enemies_have_damage_+% -25, checked: the live tree's lines with "Pinned", one carrier):
+# the boss's increased Damage falls by N x the share of the fight YOUR Pins hold him (models.immobilised_share "Pin", the build's
+# own buildup; no Pin: 0). Not on top of "Pinned enemies cannot perform actions" (bosses.pin_stops_actions): he deals nothing then
+# already. Spread evenly over the fight (MEDIUM-LOW, as the node's other line).
+PINNED_DEAL_LESS = re.compile(r"^(?:Enemies|Targets) Pinned by you deal (\d+(?:\.\d+)?)% reduced Damage$", re.I)
+
+
+def pinned_deals_less(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the note above."""
+    per = sum(float(m.group(1)) for t in texts if (m := PINNED_DEAL_LESS.match(t.strip())))
+    if per <= 0:
+        return [], []
+    share, how = models.immobilised_share(stats, "Pin")
+    if share > 0 and bosses.pin_stops_actions(stats):
+        share, how = 0.0, "a Pinned boss can't act at all here: his damage is out already"
+    note = {"label": "Eternal Agony: the Pinned boss deals less Damage*", "value": f"{per * share:.1f}% reduced",
+            "confidence": "MEDIUM-LOW", "basis": f"{per:g}% x {share:.0%} of the fight Pinned ({how or 'no Pin buildup: 0'})"}
+    return ([models.line("Nearby Enemies deal 1% reduced Damage", per * share)] if share > 0 else []), [note]
+
+
 # Dark Entropy (an anoint, DeliriumAnoint_DarkEntropy: withered_enemies_deal_+%_damage -1, "Withered also causes enemies to
 # deal 1% reduced Damage"; MECH87, an UNDERCOUNT of defences: PoB leaves it unparsed, ModCache). Per Withered stack
 # (RESEARCH30 R30-8 (1), MEDIUM: the line adds to the Withered debuff's own effect, which each of the up to 10 stacks

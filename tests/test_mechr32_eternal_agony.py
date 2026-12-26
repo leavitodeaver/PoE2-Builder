@@ -31,3 +31,17 @@ def test_no_pin_and_excluded_uses_unchanged():
 
 def test_line_matches():
     assert models.CURSE_PINNED_HOLD.search("Curses on Enemies Pinned by you do not expire")
+
+
+def test_u239_the_pinned_boss_deals_less(monkeypatch):
+    """(MISSING13, E2's U239) "Enemies Pinned by you deal 25% reduced Damage", for the share of the fight your Pins hold him; not
+    beside "Pinned enemies cannot perform actions", where he deals nothing then already."""
+    from builder.search import conditions
+
+    line = "Enemies Pinned by you deal 25% reduced Damage"
+    monkeypatch.setattr(models, "immobilised_share", lambda stats, kind: (stats.get("pinned", 0.0), "probe Pin"))
+    mods, notes = conditions.pinned_deals_less([line], {"pinned": 0.4})
+    assert [(m["line"], m["scale"]) for m in mods] == [("Nearby Enemies deal 1% reduced Damage", 10.0)] and "40%" in notes[0]["basis"]
+    assert conditions.pinned_deals_less([line], {})[0] == [] and conditions.pinned_deals_less(["Pinned"], {"pinned": 1.0}) == ([], [])
+    still = {"pinned": 0.4, "_texts": ["Pinned enemies cannot perform actions"]}
+    assert conditions.pinned_deals_less([line], still)[0] == []

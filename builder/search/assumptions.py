@@ -14097,6 +14097,8 @@ class Assumptions:
             de_mods, de_notes = conditions_mod.dark_entropy_mods(
                 texts, models.number(build.call("getConfig")["input"].get("multiplierWitheredStackCount")))
             hand_mods, hand_notes = hand_mods + de_mods, hand_notes + de_notes
+        m13_pin_mods, m13_pin_notes = conditions_mod.pinned_deals_less(texts, stats)  # (MISSING13, U239: Eternal Agony)
+        hand_mods, hand_notes = hand_mods + m13_pin_mods, hand_notes + m13_pin_notes
         if rules10.on():  # (R10 MECH147, 1.0.0 lines 568 / 830: Withered on DoT taken; Withering Disintegration)
             wd_gems = {g.get("name") for grp in build.groups() if grp.get("enabled")
                        for g in grp.get("gems") or [] if g.get("name")}

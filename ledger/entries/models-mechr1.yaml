@@ -1091,8 +1091,22 @@
     buildup; no Pin 0, unchanged), each curse lasts d / (1 - p) on average and a triggered one is up min(1, u / (1 - p))
     (its applications a second unchanged; the fight ramp reads the longer duration). Not applied to Withering Hex's lapse
     play, Hexblast's cycle, cursed areas, Blasphemy auras or a flat-assumed meta curse. Pins spread evenly (MEDIUM-LOW).
-    Its other line "Enemies Pinned by you deal 25% reduced Damage" is a defence line (not this lane). Pure tests only.
+    Its other line "Enemies Pinned by you deal 25% reduced Damage": model-missing13-pinned-deals-less. Pure tests only.
   sources: ["builder/search/models.py (CURSE_PINNED_HOLD, curse_pinned_hold)", "builder/search/conditions.py (curse_uses)"]
+  status: proposed
+- id: model-missing13-pinned-deals-less
+  title: '"Enemies Pinned by you deal N% reduced Damage" (Eternal Agony): the boss, for the share of the fight he is Pinned'
+  kind: model
+  model: pinned_deals_less
+  match: '^(?:Enemies|Targets) Pinned by you deal \d+(?:\.\d+)?% reduced Damage$'
+  stats: ['pinned_enemies_have_damage_+%']
+  skill: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING13, U239 (an UNDERCOUNT of defences). The boss's increased Damage falls by N x the build's own Pinned share
+    (models.immobilised_share "Pin"), as Dark Entropy's line per stack; 0 with no Pin buildup, and 0 beside "Pinned enemies
+    cannot perform actions", where his actions are out already. Pins spread evenly (MEDIUM-LOW).
+  sources: ["builder/search/conditions.py (PINNED_DEAL_LESS, pinned_deals_less)", "data/tree-1_0-1.0.1-client-27643583 node 2967"]
   status: proposed
 - id: model-mechr33-spectral-shades
   title: '"Your Shades are Spectral" (Veil Beyond Death): the Shades'' Echoes'' Physical as Chaos'
