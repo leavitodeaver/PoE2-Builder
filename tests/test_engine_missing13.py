@@ -155,11 +155,12 @@ def djinns(engine):
 def test_u234_a_djinn_commands_second_hit_is_counted_once(engine, djinns, command, second, ratio):
     """(E2's U234, and Kelari's Deception found with it) Path of Building's data gave the later stat set the first set's damage as well:
     twice the game's number. Both sets grow alike, so their hits stand as their effectiveness numbers do (GrantedEffectStatSets of
-    27643583); the clone's explosion is the blast's hit again (+ its own 17 to 25 at this level, left out)."""
+    27643583); the clone's explosion is the blast's hit again (+ its own 17 to 25 at this level, left out; PoB grew the pair it takes
+    over by the clone's own number, 0.30 of the blast at level 90)."""
     from builder.search import models
 
     row = next(c for c in models.DJINN_COMMANDS if c.name == command)
     index, active = djinns[row.djinn]
     one, two = (engine.call("minionSkillHit", index=index, active=active, skill=row.skill, statSet=n) for n in (1, second))
     print("PROBE", command, one.get("AverageHit"), two.get("AverageHit"), one.get("reason"))
-    assert one["AverageHit"] > 0 and two["AverageHit"] / one["AverageHit"] == pytest.approx(ratio, rel=2e-3)
+    assert one["AverageHit"] > 0 and two["AverageHit"] / one["AverageHit"] == pytest.approx(ratio, rel=4e-3)  # (whole numbers a hit)

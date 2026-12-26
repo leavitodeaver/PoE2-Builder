@@ -1679,18 +1679,26 @@ end
 -- Spell damage pair stands twice, both at the later set's effectiveness. In the first three the game ignores the first set's pair: one
 -- pair is left. The clone's set ignores nothing, but its own pair has the effectiveness 1 (the game's finished number at level 1: 3 to 5,
 -- not 16 to 23), so its explosion is the first set's hit + that: 19 to 28 at level 1 where PoB had 32 to 47, and from level 60 on under
--- 1% more than the first set's alone. That small part is left out. (checked: GrantedEffectStatSets, ...PerLevel of game 27643583; poe2db
+-- 1% more than the first set's alone. That small part is left out. The pair it takes over grows as the first set's does (0.25 a level):
+-- PoB grew it by the clone set's own 0.055. Real PoB at level 90 (POE2T39211 before, 39210 after): Ruzhan's Reckoning's wave 2,043 ->
+-- 1,021; Kelari's Brutality's eruption 359 -> 120, the hit before it again; the clone's explosion 324 -> 705, the blast again (an
+-- UNDERCOUNT at that level); Ruzhan's Trap 136 both times: its second pair is 0 in the level row PoB reads, so PoB counted it once
+-- already. So the FIRST pair stays and the later one goes. (checked: GrantedEffectStatSets, ...PerLevel of game 27643583; poe2db
 -- 26 Dec, Kelari's Deception "Deals 19 to 28", 25 Dec one set of numbers for the other three; every stat set of the data's Skills
 -- files: no other minion skill names a damage stat twice.) Left alone once PoB's data has the pair once. Only over the overlay.
 do
 	local doubled = { MeteorFireDjinn = 2, KnifeThrowSandDjinn = 2, FireRuneFireDjinn = 3, ExplosiveTeleportSandDjinn = 2 }
 	for id, at in pairs(BRIDGE_DATA10 and data and data.skills and doubled or { }) do
 		local set = data.skills[id] and data.skills[id].statSets and data.skills[id].statSets[at]
-		local first = { }
+		local times, dropped = { }, false
+		for _, name in ipairs(set and set.stats or { }) do
+			times[name] = (times[name] or 0) + 1
+		end
 		for i = #(set and set.stats or { }), 1, -1 do
 			local name = set.stats[i]
 			if type(name) == "string" and name:match("^spell_m[ai][nx]imum_base_%a+_damage$") then
-				if first[name] then  -- (from the end: the later set's own pair stays, the one taken over goes)
+				if times[name] > 1 then  -- (from the end: the later one goes)
+					times[name], dropped = times[name] - 1, true
 					table.remove(set.stats, i)
 					for _, row in pairs(set.levels or { }) do
 						table.remove(row, i)
@@ -1699,8 +1707,10 @@ do
 						end
 					end
 				end
-				first[name] = true
 			end
+		end
+		if dropped and id == "ExplosiveTeleportSandDjinn" then
+			set.incrementalEffectiveness = data.skills[id].statSets[1].incrementalEffectiveness
 		end
 	end
 end
