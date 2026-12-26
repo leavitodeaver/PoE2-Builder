@@ -12330,6 +12330,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                                      number(build.stats.get("LedgerAddedDPS")) if "LedgerAddedDPS" in build.stats
                                      else number(build.objective.added_dps))
     delivered_press = press_choices(build)  # (FINALIZE5: the delivered press split, FRESH_PRESS)
+    headline = build.objective.dps(build.stats)  # (MISSING13 U275: what the lists by source add up to)
     result = {
         **summary, "facts": facts, "code": code, "pob_code": pob_code,
         "pob_code_removed": [f"{where}: {line} ({what})" for where, line, what in pob_code_removed],
@@ -12344,8 +12345,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "recalc_failed": dict(getattr(build, "recalc_failed", None) or {}),  # (PARSE2: Build._recalc_failed, Run's row)
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
         "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
-        "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
-        "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
+        "dps_sources": dps_sources(build.objective, build.stats, added, headline),  # (SEARCH70: the boss DPS by source)
+        "involvement": involvement_report(build.objective, build.stats, headline),  # (SEARCH71: the named main's share)
         "alt_advice": advice.task_field(build.objective),  # (ADVICE1: the best named-main rule-breaker it saw)
         "main_cost_cut": main_cost_cut(search, facts.get("mainSkill")),  # (FINALIZE7: run.named_main_unpaid)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
@@ -12453,11 +12454,22 @@ def added_parts_complete(parts: dict[str, float], mods: list[dict], total: float
     return involvement_module.complete_parts(parts, involvement_module.added_named(mods), total)
 
 
-def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[dict]:
+def to_headline(rows: list[dict], headline: float | None) -> list[dict]:
+    """(MISSING13 U275; AUDIT113's A67-688) The rows by source brought to the headline: each DPS x headline / their sum. They hold each
+    source at its own full DPS and not what the headline takes off all of them alike (Shocked and Armour Broken at their share of the
+    fight, the Life and flask uptimes), so they added up to 1.17 to 1.69 times the headline in five of 15 results. Their shares stay.
+    Without a headline, or with nothing to share, as they are."""
+    total = sum(r["dps"] for r in rows if r["dps"] > 0)
+    if headline is None or headline <= 0 or total <= 0:
+        return rows
+    return [{**r, "dps": r["dps"] * headline / total} for r in rows]
+
+
+def dps_sources(objective: Any, stats: dict, added: dict[str, float], headline: float | None = None) -> list[dict]:
     """(SEARCH70; COV80's bt3 (k)) The boss DPS by source, largest first, each {name, dps, share}: PoB's Full DPS rows
     (SkillDPS, x their entry / press scales; on-death entries left out, as the headline leaves them) and each added
     source; outside Full DPS the main skill's own DPS. Shares of their sum (the headline's common factors: life,
-    uptime, whole scale, apply to all alike)."""
+    uptime, whole scale, apply to all alike); with `headline`, the boss DPS shown, the rows add up to it (to_headline)."""
     from builder.search import support_lead
     from builder.search.objective import main_dps
 
@@ -12473,21 +12485,22 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
     for name, dps in added.items():
         key = f"{name} (computed outside PoB)"
         rows[key] = rows.get(key, 0.0) + number(dps)
-    total = sum(v for v in rows.values() if v > 0)
-    return [{"name": n, "dps": round(v, 1), "share": round(v / total, 4) if total > 0 else 0.0}
-            for n, v in sorted(rows.items(), key=lambda x: -x[1]) if v > 0]
+    shown = to_headline([{"name": n, "dps": v} for n, v in sorted(rows.items(), key=lambda x: -x[1]) if v > 0], headline)
+    total = sum(r["dps"] for r in shown)
+    return [{"name": r["name"], "dps": round(r["dps"], 1), "share": round(r["dps"] / total, 4) if total > 0 else 0.0} for r in shown]
 
 
-def involvement_report(objective: Any, stats: dict) -> dict | None:
+def involvement_report(objective: Any, stats: dict, headline: float | None = None) -> dict | None:
     """(SEARCH71; THE USER 9 Dec) The named main's involved share of the boss DPS and each source's part
     (involvement.report), None with no main named. Never fails the finish: a reading error is a None and a note-free
-    result (the check row then isn't written)."""
+    result (the check row then isn't written). `headline`: as in dps_sources."""
     try:
         rows = objective.involved_rows(stats)
     except Exception:  # noqa: BLE001
         return None
     if not rows:
         return None
+    rows = to_headline(rows, headline)
     from builder.search import involvement
     mains = involvement.mains_of(objective)  # (MAINRULE2: the required skills)
     # (MAINRULE2; THE USER 19 Dec: one list, flag + variant) "skills": the share table by skill (skill_table: each

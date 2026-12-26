@@ -119,8 +119,8 @@ def partial_task(engine: Any, report: Any, payload: dict, skeleton: dict, state:
     clear = reading("clear estimate", lambda: objective.clear(build.stats))
     excluded, excluded_names = reading("on-death effects", lambda: objective.excluded(build.stats), (0.0, []))
     added = reading("damage outside PoB", objective.added_report, {})
-    sources = reading("DPS by source", lambda: inner.dps_sources(objective, build.stats, added), [])
-    involvement = reading("each skill's share", lambda: inner.involvement_report(objective, build.stats))
+    sources = reading("DPS by source", lambda: inner.dps_sources(objective, build.stats, added, objective.dps(build.stats)), [])
+    involvement = reading("each skill's share", lambda: inner.involvement_report(objective, build.stats, objective.dps(build.stats)))
     cost_cut = reading("the main skill's cost", lambda: inner.main_cost_cut(search, facts.get("mainSkill")))
     deltas = [dict(d) for d in objective.floor_deltas]
     press = inner.press_choices(build)
