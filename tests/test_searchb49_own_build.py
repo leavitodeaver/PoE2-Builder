@@ -34,28 +34,28 @@ def deliver(run, dps, short=(SPEED,)):
 
 
 def test_a_worse_result_says_so(run):
-    run.seed_start = start(243108.0)
-    deliver(run, 125028.0)
-    assert run.worse_note.startswith("WORSE THAN YOUR OWN BUILD") and "243,108" in run.worse_note and "125,028" in run.worse_note
+    run.seed_start = start(240000.0)
+    deliver(run, 120000.0)
+    assert run.worse_note.startswith("WORSE THAN YOUR OWN BUILD") and "240,000" in run.worse_note and "120,000" in run.worse_note
     assert "Keep your own build" in run.floor_check["worse"] and run.floor_check["compared"] is False
 
 
 def test_more_damage_that_leaves_a_required_skill_unused_is_worse_too(run):
     run.seed_start = start(80000.0)
-    deliver(run, 125028.0, (SPEED, UNUSED))
+    deliver(run, 120000.0, (SPEED, UNUSED))
     assert "Contagion (unused)" in run.worse_note
 
 
 def test_a_better_result_gives_both_numbers(run):
     run.seed_start = start(100000.0)
-    deliver(run, 125028.0)
+    deliver(run, 120000.0)
     assert run.worse_note is None and "worse" not in run.floor_check and run.floor_check["start_dps"] == 100000.0
-    assert run.notes[0].startswith("NOT COMPARED") and run.notes[0].endswith("it did 100,000 boss DPS; this result does 125,028.")
+    assert run.notes[0].startswith("NOT COMPARED") and run.notes[0].endswith("it did 100,000 boss DPS; this result does 120,000.")
 
 
 def test_a_reading_of_the_main_skill_alone_says_what_it_is(run):
     run.seed_start = start(200000.0, full=False)
-    deliver(run, 125028.0)
+    deliver(run, 120000.0)
     assert "200,000 boss DPS from its main skill alone" in run.worse_note
 
 

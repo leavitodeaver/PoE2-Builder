@@ -5540,12 +5540,12 @@ RAGE_REGEN_SHARE_KEY = "_rage_regen_share"
 RAGE_VAR = "multiplierRage"
 RAGE_EDGE_BAND = 0.5  # (a flip within half a Rage of the edge; 5f4e2f03ca's spans 0.05)
 RAGE_EDGE_TOL = 0.01
-# (SEARCHB51; the manager 25 Dec: THE USER's build read 302,115 and 304,396 in turn, settle after settle, since TRAIN193) THE
+# (SEARCHB51; the manager 25 Dec: a build read two DPS numbers 0.8% apart in turn, settle after settle, since TRAIN193) THE
 # RAGE SWING. Where Rage climbs for most of the fight (_rage_ramp), its average grows with the fight's length, and the fight's
 # length falls with the damage the Rage gives: more Rage, more damage, a shorter fight, less Rage. Each settle reads the Rage
 # from the fight of the settle before, so with strong "per Rage" lines the reading jumps past the point where the two agree by
-# as much as it was off (here 15.37 <-> 15.55 Rage: a gain of about -1), and never comes to rest. (It began with 5e5568835,
-# which rightly reads a weapon's "Grants 2 Rage on Hit"; this build's Rage climbs 1.28 a second to 30 in a 51 s fight.) The
+# as much as it was off (there by 0.18 Rage: a gain of about -1), and never comes to rest. (It began with 5e5568835,
+# which rightly reads a weapon's "Grants 2 Rage on Hit"; that build's Rage climbs to its cap for half the fight.) The
 # point between IS a fixed point here (a smooth reading, unlike the edge above), so once a settle takes back at least
 # RAGE_SWING_FROM of the last one's move, Conditions._rage_swing steps to where the last two readings say they meet (between
 # what PoB holds and the new reading, never outside them), and rests once a reading is within RAGE_SWING_REST of what PoB

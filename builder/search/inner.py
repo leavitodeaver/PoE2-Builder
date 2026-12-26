@@ -631,8 +631,8 @@ PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # costs. A skill the round already presses, or that something else uses, is left alone. =0: off.
 REQUIRED_PRESS = os.environ.get("POE2_SEARCH_REQUIRED_PRESS", "1") != "0"
 # (SEARCHB49; THE USER's own build, POE2T37322) A pressed skill with no cooldown and no duration of its own was used 0 times until
-# a press round had the time to choose its rate. On a heavy build none had: their build read 80,628 DPS as the search's start and
-# 125,028 delivered, 243,108 with its Archon pressed whenever its Glory is full. So such a skill now STARTS pressed, at the lowest
+# a press round had the time to choose its rate. On a heavy build none had: it was delivered with about half the damage it does with
+# its Archon pressed whenever its Glory is full. So such a skill now STARTS pressed, at the lowest
 # rate the press round tries: one the request requires (it has to be used), and in a build read from a code one that builds its own
 # meter (Glory: its uses are held to what the build's Glory pays for, models.PressCap). A start, not a rule: the press round still
 # tries every rate, 0 among them. The required ones that hold no meter take at most START_PRESS_TIME of the fight between them, the
@@ -751,9 +751,9 @@ PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
 # (8: a slide can run past 4 settles, c050647a8a POE2T11259: a Shockwave Totem trial read 18,596 after 4 and fell to
 # 1,495 four settles later ('not enough Rage'); a build at rest stops at 2, a cycle at 3-4, so only slides use them all)
 PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "8") or "8"))
-# (SEARCHB48 row 2; POE2T37281, THE USER's own build, PRIVATE) a press trial is one settle, so its reading holds part of the
-# trial before it: Gladiator's Prowess read 123,813 -> 160,585 DPS in its trials and was kept, while the same build at rest
-# reads 149,504 without it and 146,083 with it. PRESS_REST would settle every trial; this settles only a CHANGE: the pick and
+# (SEARCHB48 row 2; POE2T37281) a press trial is one settle, so its reading holds part of the
+# trial before it: a pressed skill read 30% more DPS in its trials and was kept, while the same build at rest
+# reads 2% less with it than without it. PRESS_REST would settle every trial; this settles only a CHANGE: the pick and
 # the rate it replaces are each read at rest (_rest_rescore), and the change is kept only if it still scores higher. The play
 # guide's "with it / without it" are then those readings. A pick that fails gives way to the next best trial, PRESS_CONFIRM_PICKS
 # of them at most (a time budget, LOW). POE2_SEARCH_PRESS_CONFIRM=0: off (as before).
