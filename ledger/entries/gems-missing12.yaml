@@ -73,9 +73,14 @@
   notes: >-
     MISSING12 (U188, an UNDERCOUNT). "Gains 30% of Damage as extra Damage of the corresponding type for each type of Elemental Ailment on
     it", counted for your own Bell (models.bell_ailment_bonus), now for his: his hits put the Ailments on it at their own chances against
-    the Bell's threshold, gone with each Bell. Your hits on his Bell aren't counted: "can be Hit by your skills" doesn't say whose for his
-    (U187, UNVERIFIED; the boss clip we know shows a player with no attack), so a row says what they would give at most.
-  sources: ["builder/search/squire_use.py section 5", "engine/bridge.lua (minionSkillHit's gain)", "TempestBellPlayer, game 27643583"]
+    the Bell's threshold, gone with each Bell. Your hits don't ring his Bell (U187, MEDIUM): its
+    text's "your skills" are its owner's, and in his gem the owner is he. The game's data keeps a Bell's owner (is_bell_owner_id), names
+    others where they count (Flame Wall, Frozen Locus), and lets a minion use its owner's objects by a stat of its own, which exists for
+    Windstorms only (checked: all Stats ids with bell or owner; the skill stat tables, 27643583); a player's guide says so too, and in
+    the one clip where a player's Area Hit goes off at a Bell's edge it stays quiet. No clip of seven shows a hit squarely on his Bell,
+    so a row says what yours would give at most.
+  sources: ["builder/search/squire_use.py section 5", "engine/bridge.lua (minionSkillHit's gain)", "TempestBellPlayer, game 27643583",
+            "https://www.youtube.com/watch?v=HTT606gN4j4", "https://www.youtube.com/watch?v=pRjHckVSGIc"]
   status: proposed
 - id: model-missing12-spectre-beast-flat-damage
   title: "Flat Attack damage on Spectres and tamed beasts is multiplied by the monster's own damage (1.0.0)"

@@ -111,7 +111,15 @@ def linked_kills(kills, taken: float, count: float):
 #   you), and takes nothing from your skills. Before, YOUR builder's Strikes were spent on it.
 # - A Bell of his: its shockwaves come from his Area Attacks' hits on it (as your own Bell's, models.tempest_bell_model):
 #   one per 0.3 s, a Bell gone after its Hits or its Duration, the quality's ramp from the Hits before; (MISSING12, U188) his
-#   Ignite, Chill and Shock on the Bell: 30% of its Physical damage as each Element. Not counted: your hits on his Bell.
+#   Ignite, Chill and Shock on the Bell: 30% of its Physical damage as each Element.
+#   YOUR HITS DON'T RING IT (MISSING12, U187; MEDIUM). Its text is "can be Hit by your skills", and in his gem the skill is his. The
+#   game's own data: the Bell keeps who made it (stat is_bell_owner_id); where a skill takes others' hits its text names them ("fired
+#   through the wall by you and Allies", Flame Wall; "can be damaged by you and enemies", Frozen Locus); and a minion needs a stat of
+#   its own to use its owner's objects as its own, which exists for Windstorms alone (minion_treats_windstorms_as_owned_by_owner, on
+#   Mirage Archer; checked: every Stats id with bell or owner in it, and the four skill stat tables, 27643583). A guide says the same
+#   ("struck by its user's own skills, so Bell setups for you are out", youtube HTT606gN4j4 6:28, before launch), and in the one clip
+#   where a player's own Area Hit goes off at the edge of a standing Bell of his, it stays quiet until his next spin (pRjHckVSGIc,
+#   84.35 s; no clip of seven shows a hit squarely on one). The other reading is a row (rotation's `filled`).
 # - ANCESTRAL SPIRITS (AUDIT112, an UNDERCOUNT): Ancestral Call I / II in his gem boosts his Strikes and his Tempest Bell. By the
 #   support's own data (game 27643583; the same in 27335028 and 27491293) it takes a Strike or SpecialAncestralBoost (the Bell) and
 #   leaves out NO_BOOST; its text says "Cannot Support Skills used by Minions", but his skills hold no type it leaves out
@@ -155,7 +163,7 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free; boost: {timer: the
     seconds between its Ancestral Boosts}; final: a series' last step is one. `spirits`: how many of a boost's two reach the
     boss (models.ANCESTOR_HITS_BOSS); `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
-    given; `filled` (MISSING12, U187's other reading): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used),
+    given; `filled` (the reading U187 found against): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used),
     needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
     used in the past 8 s), bell_puts (squire_use.bell_puts). "later": {name: the damage after its own hits, a second}; "kinds":
     how many different skills count; "lit": what the Ailments on his Bell add to a shockwave."""
@@ -458,7 +466,7 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
     yours = ""
     if got["waves"] > 0 and not any((m.get("wave") or {}).get("free") for m in moves):
         most = max(rotation(moves, filled=True)["dps"], got["dps"]) / counted
-        yours = (f' (its text: "can be Hit by your skills"; whose, no source says: if yours filled every Bell of his, x{most:.3f} at most)')
+        yours = (f" (only his own hits ring his Bell, by the game's data and a guide: MEDIUM; if yours did too, x{most:.3f} at most)")
     said = "; ".join(f"{m['name']} {got['uses'][m['name']]:.2f} uses a second"
                      + (" in a series of " + ", ".join(f"{sum(d for _, d in s['lands']):,.0f}" for s in m["steps"])
                         if m.get("steps") else

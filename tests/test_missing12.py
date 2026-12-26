@@ -545,7 +545,7 @@ def test_every_spirit_line_is_held():
 
 
 # --- U187, U190: what the clips and the game files say ----------------------------------------------------------------
-def test_your_hits_on_his_bell_are_a_row():
+def test_only_his_own_hits_ring_his_bell():
     spin = {**STRIKE, "name": "Whirling Assault", "hits": squire.HITS_A_USE["Whirling Assault"], "counted": 100.0}
     wave = {"hit": 60.0, "every": 0.3, "limit": 10, "lasts": 6.0, "allowed": 3, "ramp": 5.0}
     bell = {"name": "Tempest Bell", "hit": 250.0, "time": 0.5, "combo": 4.0, "area": True, "wave": wave}
@@ -555,6 +555,7 @@ def test_your_hits_on_his_bell_are_a_row():
     assert filled["dps"] == pytest.approx(alone + full * filled["uses"]["Tempest Bell"], rel=1e-6) and filled["dps"] > plain["dps"]
     mods, notes, got = squire.rotation_model("Summon Squire", 1, [spin, bell])
     assert got["dps"] == pytest.approx(plain["dps"]) and f"x{filled['dps'] / 100:.3f} at most" in notes[0]["basis"]
+    assert "only his own hits ring his Bell" in notes[0]["basis"] and "no source says" not in notes[0]["basis"]
 
 
 def test_a_weakness_is_open_by_the_bosss_life():
