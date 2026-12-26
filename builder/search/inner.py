@@ -31,7 +31,8 @@ from builder.request.schema import WeaponSwap, weapon_set_points
 from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
-    moving_candidates, sprint_stance,
+    moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach,
+    sprint_stance,
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
@@ -6590,6 +6591,12 @@ class Search:
         radius = number((self.build.call("stats", fields=["PresenceRadius"]) or {}).get("PresenceRadius")) / 10
         candidates = distance_candidates(lines, conditions.main_types, presence_radius=radius,
                                          skill=getattr(conditions, "main_skill", ""))
+        slash = slash_reach(self.build)[0]
+        if slash is not None:  # (MISSING13 U273: within Deadly Resolve's slash first, and standing back as without it)
+            far = nova_stand(natural_distance(conditions.main_types, getattr(conditions, "main_skill", "")),
+                             nova_reach(self.build, scored_boss(self.build))[0])
+            if (edge := nova_stand(far, slash)) < far:
+                candidates = list(dict.fromkeys([edge, far, *candidates[1:]]))
         before = conditions.distance
         if not candidates:
             conditions.distance = None
@@ -6609,6 +6616,8 @@ class Search:
         tried = ", ".join(f"{m:g} m {scores[m]:,.0f}" for m in candidates)
         if best <= MELEE_DISTANCE:
             why = "close range: the build leans into Presence, close-range or support lines"
+        elif slash is not None and best > slash:
+            why = "standing back: worth more here than Deadly Resolve's slashes, which don't reach this far"
         elif radius > 0 and best == math.floor(radius * 10) / 10:
             why = f"at the edge of its {radius:.1f} m Presence: \"in your Presence\" lines, the boss as far as it reaches"
         elif radius > 0 and best == math.ceil(radius * 10) / 10 + 0.5:

@@ -2746,6 +2746,51 @@ def nova_reach(build, boss: str | None = None) -> tuple[float | None, str]:
     boss_radius, _ = bosses.hit_radius({"_boss": boss} if boss else None)
     return nova_reach_of(main_types, radius, boss_radius, bool(main.get("byTotem")), moved)
 
+
+# (MISSING13 U273; AUDIT113's A67-685, an OVERCOUNT) Deadly Resolve's slash goes from you towards the enemy that Hit you and is 3 m long
+# (the slash skill's active_skill_base_area_of_effect_radius 30 and cone angle 120 in PoB's sup_str.lua; poe2db Deadly_Resolve, 26 Dec:
+# "Creates a deadly slash towards the target", "Slash radius is 3 metres"; that it starts at you is read from "towards", MEDIUM). It was
+# counted wherever the build stood, 5 m away for a ranged main skill, also with its area halved (Concentrated Area: about 2.1 m). Now:
+#   - a build that channels a skill with it stands where the slash reaches unless the search finds standing back worth more
+#     (evidence; Search.choose_distance tries both), as a Nova's user stands within the Nova;
+#   - out of its reach it counts 0 (models.deadly_resolve_model).
+# The reach: its radius with the build's area modifiers + the boss's hit radius, taken as at least MELEE_DISTANCE's 2 m: in melee you
+# stand beside the boss (as missing6's Shades). LOW: a build whose distance the search had already chosen for another reason (a Presence
+# edge) is tried with the support at that distance, 0 if out of reach (an UNDERCOUNT of the support there).
+SLASH_METRES = 3.0
+
+
+def scored_boss(build) -> str:
+    """The boss the build's request is scored on."""
+    return getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+
+
+def slash_reach(build, boss: str | None = None) -> tuple[float | None, str]:
+    """(metres from the boss's middle at which Deadly Resolve's slash still reaches it, how), or (None, "") when the main skill isn't
+    a channelled one that carries it (the note above)."""
+    from builder.search.context import skill_types_of
+
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    skills = (group or {}).get("skills") or []
+    at = next((i for i, s in enumerate(skills, 1) if s["name"] == models.DEADLY_RESOLVE), None)
+    if at is None or "Channel" not in skill_types_of(build.ctx, skills[min(group.get("mainActiveSkill") or 1, len(skills)) - 1]["name"]):
+        return None, ""
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[at]).get("rates") or []), None) or {}
+    radius = number(row.get("areaRadius")) / 10 or SLASH_METRES
+    wide, _ = bosses.hit_radius({"_boss": boss or scored_boss(build)})
+    reach = max(radius + wide, MELEE_DISTANCE)
+    return reach, (f"Deadly Resolve's slash goes {radius:.1f} m from you (the build's area modifiers in), so it reaches the boss "
+                   f"({wide:g} m hit radius) from {reach:.1f} m")
+
+
+def slash_place(build, main) -> tuple[float, float, str] | None:
+    """(MISSING13 U273) (metres you stand from the boss, the slash's reach, how) for models.deadly_resolve_model; None without it."""
+    from builder.search import missing6
+
+    reach, how = slash_reach(build)
+    return None if reach is None else (missing6.boss_metres(build, main), reach, how)
+
+
 # Lines that depend on standing still (PoB's conditionStationary). A build with one has standing still chosen by score
 # (Search.choose_stationary), unless its dodge rolls keep it moving more than 1 - UPTIME of the time.
 STATIONARY_LINE = re.compile(r"\bstationary\b|\bstand(?:ing)? still\b", re.I)
@@ -21071,6 +21116,9 @@ class Conditions:
         # PoB's nonstop hits whatever the cut: MECH98's hook reached only the readers between the two)
         # (MECH111) a self-centred Nova main skill's reach (nova_reach): the natural distance stands within it
         self.nova_reach = nova_reach(self.build, boss)
+        slash = slash_reach(self.build, boss)  # (MISSING13 U273: nor further than Deadly Resolve's slash goes)
+        if slash[0] is not None and (self.nova_reach[0] is None or slash[0] < self.nova_reach[0]):
+            self.nova_reach = slash
         stance = sprint_stance(self.build, self.main_skill) or self.distance  # (A67-663)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)

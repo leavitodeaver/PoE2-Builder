@@ -39759,11 +39759,12 @@ DEADLY_RESOLVE_STAGE_EVERY = 1.0  # seconds of channelling per stage
 DEADLY_RESOLVE_COOLDOWN = 0.3
 
 
-def deadly_resolve_model(skills: list[Skill], stats: dict, main: Skill | None,
-                         channelled: bool = True) -> tuple[list[dict], list[dict]]:
+def deadly_resolve_model(skills: list[Skill], stats: dict, main: Skill | None, channelled: bool = True,
+                         away: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """`channelled`: the main skill carries the Channel skill type (MECHB47, MECH94's find in GEM26's sweep: beside a
     Boneshatter PoB still scored the slash, 227 DPS; stages come only "while channelling", so a skill that isn't
-    channelled gives none: an OVERCOUNT, now 0)."""
+    channelled gives none: an OVERCOUNT, now 0). `away`: (metres you stand from the boss, the slash's reach, how)
+    (MISSING13 U273, conditions.slash_place; None: within reach)."""
     slashes = [s for s in skills if s.name == DEADLY_RESOLVE and s.triggered]
     if not slashes:
         return [], []
@@ -39780,6 +39781,13 @@ def deadly_resolve_model(skills: list[Skill], stats: dict, main: Skill | None,
             "label": "Deadly Resolve slashes per second", "value": 0,
             "basis": "its channelled skill isn't the main skill, so it isn't channelled through the fight: not counted",
             "confidence": "theory", "entry": "deadly-resolve-rate"}]
+    if away is not None and away[0] > away[1] + 1e-9:  # (MISSING13 U273: an OVERCOUNT before)
+        return trigger_rate(DEADLY_RESOLVE, 0.0), [{
+            "label": "Deadly Resolve slashes per second", "value": 0,
+            "basis": (f"{away[2]}, and this build stands {away[0]:g} m away: its slashes don't reach the boss, not counted (MEDIUM: that "
+                      "the slash starts at you is read from \"a deadly slash towards the target\")"),
+            "play": f"Stand within {away[1]:.1f} m of the boss for Deadly Resolve's slashes; from {away[0]:g} m they hit nothing.",
+            "confidence": "MEDIUM", "entry": "deadly-resolve-rate"}]
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
     # (MECHB6: red-flash hits always land; MECHC20: a gain, so the worst case reads the lowest real boss's landed hits)
     hits, landed_how = boss_hits.gain_hits({**stats, "EffectiveBlockChance": 0})  # (MECHB34: blocked hits count)
@@ -39794,8 +39802,10 @@ def deadly_resolve_model(skills: list[Skill], stats: dict, main: Skill | None,
                  "blocked hits count (MEDIUM, RESEARCH26 R26-33: the trigger is \"when an enemy Hits you\" and a Blocked hit "
                  "still Hits, only its damage is prevented, KeywordPopups Block; the user's Thorns ruling, 14 Nov)"
                  + (f"; if they didn't: {without:.3f}/s" if abs(without - rate) > 1e-9 else "")
-                 + f"; limited by {limit}. PoB alone counts it at its own use rate.",
-        "play": "Channel the supported skill through the fight and let the boss hit you; stepping out of its hits stops the slashes.",
+                 + f"; limited by {limit}. PoB alone counts it at its own use rate."
+                 + (f" {away[2]}; you stand {away[0]:g} m away (MISSING13 U273)." if away is not None else ""),
+        "play": ("Channel the supported skill through the fight and let the boss hit you; stepping out of its hits stops the slashes."
+                 + (f" Stand within {away[1]:.1f} m of the boss: the slash goes no further." if away is not None else "")),
         "confidence": "theory", "entry": "deadly-resolve-rate"}]
 
 

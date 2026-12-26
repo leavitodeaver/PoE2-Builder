@@ -12581,8 +12581,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + spirit_mods, hand_notes + spirit_notes
         sanguine_mods, sanguine_notes = models.sanguine_model(inputs, stats, self.life_flask_charges())             if inputs.has(models.SANGUINE) else ([], [])
         hand_mods, hand_notes = hand_mods + sanguine_mods, hand_notes + sanguine_notes
-        resolve_mods, resolve_notes = models.deadly_resolve_model(found, stats, main, "Channel" in main_types)             if "deadly-resolve-rate" not in forbidden else ([], [])
-        if "deadly-resolve-rate" not in forbidden:  # (MECHBB4: its rate for a support what-if, whatif_standing)
+        resolve_mods, resolve_notes = models.deadly_resolve_model(found, stats, main, "Channel" in main_types,
+                                                                  conditions_mod.slash_place(build, main))             if "deadly-resolve-rate" not in forbidden else ([], [])
+        if "deadly-resolve-rate" not in forbidden:  # (MECHBB4: its rate for a support what-if, whatif_standing; MISSING13 U273:
+            # as within its reach, where a build that takes it stands: conditions.slash_reach)
             resolve_mods = resolve_mods + models.whatif_standing(
                 models.DEADLY_RESOLVE, found, [main.group] if main is not None else [],
                 lambda s_: models.deadly_resolve_model(s_, stats, main, "Channel" in main_types)[0], attack=True)
