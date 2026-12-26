@@ -46,6 +46,36 @@ def test_fast_builders_keep_the_plain_combo_and_note_the_random_timing_reading()
     assert random < 1.0
 
 
+@pytest.mark.parametrize("idle, combo", [(0.0, 0.0), (0.25, 1.0), (1.0, 4.0)])
+def test_a_strike_nobody_presses_builds_combo_only_in_the_time_left_free(idle, combo):
+    """(MISSING13, U246: the weapon's own attack built up to 10 Combo a use for no time) The fastest one alone, in the idle share."""
+    main = _main()
+    skills = [main] + [Skill(name, i, attack=True, melee=True) for name, i in (("Mace Strike", 2), ("Boneshatter", 3))]
+    groups = {2: {"index": 2, "name": "Mace Strike", "speed": 1.0, "HitChance": 100},
+              3: {"index": 3, "name": "Boneshatter", "speed": 0.8, "HitChance": 100, "_press": None}}
+    stats = {"Speed": 0.25, "_groups": groups, "_skills": skills, models.COMBO_FACTS: {models.COMBO_IDLE: idle}}
+    held, why, _ = models.vruun_combo_share(main, stats, main)
+    assert held == pytest.approx(combo) and "overcount" not in why and "Boneshatter" not in why
+    assert ("nothing leaves time" in why) == (idle == 0.0)
+    groups[3]["_press"] = 0.5  # (one the search presses counts whatever is idle)
+    assert models.vruun_combo_share(main, stats, main)[0] == pytest.approx(combo + 0.4 / 0.25)
+
+
+def test_the_free_time_is_what_the_main_skill_and_the_presses_leave():
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import idle_share
+
+    def build(row, shares=None):
+        return SimpleNamespace(player_time_shares=shares, main_group=lambda: {"index": 1}, call=lambda name, **kw: {"rates": [row]})
+    nonstop = {"name": "Earthquake", "speed": 1.0, "castRate": 1.0}
+    held = {"name": "Leap Slam", "speed": 0.1, "cooldown": 10.0, "castRate": 0.5}  # (2 s a use, one use each 10 s)
+    assert idle_share(build(nonstop)) == 0.0 and idle_share(build(held)) == pytest.approx(0.8)
+    shares = {"lines": 0.05, "objective": 0.05, "main": 0.2, "free": False, "deducted": {"a": 0.1}, "charged": {}, "presses": {"b": 0.3}}
+    assert idle_share(build(held, shares)) == pytest.approx(0.3)
+    assert idle_share(build(held, {**shares, "free": True})) == pytest.approx(0.5)  # (its uses take none of your time)
+
+
 def test_a_builder_slower_than_the_decay_holds_one_combo_a_use():
     main = _main()
     skills = [main, Skill("Slow Strike", 2, attack=True, melee=True)]

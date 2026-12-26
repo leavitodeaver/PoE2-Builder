@@ -6903,6 +6903,21 @@ def hit_cut_share(build: Build, share: float) -> float:
     return share if cut is None else share * max(0.0, min(1.0, models.number(cut)))
 
 
+def idle_share(build: Build) -> float:
+    """(MISSING13, U246) The share of the fight that neither the main skill nor a press uses: what the player-time ledger's shares
+    leave (build.player_time_shares, a round behind), else (no press, no ledger) what a main skill held by its cooldown leaves
+    (models.main_need). 0 for one you can use nonstop."""
+    shares = getattr(build, "player_time_shares", None)
+    if isinstance(shares, dict):
+        taken = sum(number(shares.get(k)) for k in ("lines", "objective")) + (0.0 if shares.get("free") else number(shares.get("main")))
+        taken += sum(number(v) for k in ("deducted", "charged", "presses") for v in (shares.get(k) or {}).values())
+        return min(max(1.0 - taken, 0.0), 1.0)
+    group = build.main_group() if hasattr(build, "main_group") else None
+    rows = build.call("useRates", indices=[group["index"]]).get("rates") if group else None
+    need = models.main_need(next(iter(rows or []), None))
+    return 0.0 if need is None else 1.0 - need
+
+
 def combo_facts(build: Build, skills: list[models.Skill]) -> dict:
     """(GEM42) The Invoker's Combo lines for models.vruun_combo_share (models.COMBO_FACTS' note), read as usage.py reads
     them: {"any_attack": Martial Master, "gain": a builder hit's Combo (1 + Martial Adept + the build's extra-Combo chance,
@@ -6923,7 +6938,7 @@ def combo_facts(build: Build, skills: list[models.Skill]) -> dict:
     flow = min((number(s.support_stats.get(models.COMBO_FALLOFF_STAT)) for s in skills
                 if number(s.support_stats.get(conditions_mod.COMBO_MAX_STAT))), default=0.0)
     return {"any_attack": use.has_passive(usage_mod.MARTIAL_MASTER), "falloff": -slower + min(flow, 0.0),  # (GEM42, R59-8)
-            "gain": 1.0 + adept + min(chance, 100.0) / 100.0,
+            "gain": 1.0 + adept + min(chance, 100.0) / 100.0, models.COMBO_IDLE: idle_share(build),
             "groups": {g: 1.0 + adept + min(chance + use.group_combo_chance(g), 100.0) / 100.0 for g in groups}}
 
 

@@ -10506,6 +10506,7 @@ def _strike_skill(skill: Skill) -> bool:
 # chance stat's carriers (Mods, PassiveSkills, SoulCoreStats, Practiced Combo), as usage.py's list. Assumptions hands
 # them in as stats["_combo"] = {"any_attack": bool, "gain": a hit's Combo by default, "groups": {index: a hit's Combo}}.
 COMBO_FACTS = "_combo"
+COMBO_IDLE = "idle"  # (MISSING13, U246: vruun_combo_share's note) the share of the fight neither the main skill nor a press uses
 # (GEM42; RESEARCH59 R59-8, research/combo-falloff-r59.md) Combo falls off all at once after the delay (MEDIUM, kept), and
 # "Skills lose Combo N% slower" (combo_falloff_speed_+%, negative) lengthens the delay: D / (1 + speed / 100) (MEDIUM-LOW;
 # Flow's -60 would be x2.5), the row D x (1 - speed / 100) ("N% more time"). Carriers (R59-8, checked: Mods,
@@ -10559,6 +10560,16 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
     if -100 < falloff < 0:
         decay = decay / (1 + falloff / 100)
     hits, parts, unpressed, spacings, gains, combo_rate = 0.0, [], [], [], [], 0.0
+    # (MISSING13, U246; A67-675, AUDIT112 26 Dec, an OVERCOUNT) a Strike nobody presses (the weapon's own attack above all, on every
+    # two-handed weapon since U231) built Combo at PoB's nonstop rate for no time: up to 10 Combo a use, +60% area with Vruun's
+    # Inevitability, +30% or +40% damage with Culmination. It strikes in the time the main skill and the presses leave (COMBO_IDLE:
+    # assumptions.combo_facts; between a cooldown skill's uses there is some), the best of them alone. In the main skill's own time a
+    # Strike isn't worth it, so none is counted there; one the search presses on purpose pays its time and counts in full.
+    idle, free = min(max(number(facts.get(COMBO_IDLE, 1.0)), 0.0), 1.0), None
+    spare = [i for i in builders if groups.get(i) is not None and groups[i].get("_press") is None and not (main is not None and i == main.group)]
+    if COMBO_IDLE in facts and spare:
+        free = max(spare, key=lambda i: number(groups[i].get("speed")) * hit_fraction(groups[i])
+                   * (number((facts.get("groups") or {}).get(i)) or base_gain))
     for index in builders:
         gain = number((facts.get("groups") or {}).get(index)) or base_gain  # (GEM42: a hit's Combo)
         if main is not None and index == main.group:
@@ -10571,10 +10582,12 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
                 continue
             press = row.get("_press")
             if press is None:
-                unpressed.append(str(row.get("name")))
+                press = idle if free is None or index == free else 0.0
+                if press > 0:
+                    unpressed.append(str(row.get("name")))
             chance = hit_fraction(row)
             speed, cooldown = number(row.get("speed")), number(row.get("cooldown"))
-            rate = speed * chance * number(press if press is not None else 1.0)
+            rate = speed * chance * number(press)
             name = str(row.get("name"))
         if rate > 0:
             hits += rate
@@ -10583,7 +10596,8 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
             parts.append(f"{name} {rate:.2f} hits/s" + (f" x{gain:g} Combo" if abs(gain - 1) > 1e-9 else ""))
             spacings.append(max(1.0 / speed, cooldown))  # (GEM42: its shortest time between hits, used back to back)
     if hits <= 0:
-        return 0.0, "the build's other Strikes hit at no rate PoB gives: 0", VRUUN_PLAY + "."
+        return 0.0, ("the build's other Strikes hit at no rate PoB gives" + ("" if free is None else
+                     ", and nothing leaves time for the weapon's own attack or another Strike nobody presses") + ": 0"), VRUUN_PLAY + "."
     plain = min(cap, combo_rate / uses)
     chain = combo_chain_cap(spacings, decay)
     chain = None if chain is None else sum(gains)  # (one hit per builder, each its gain)
@@ -10595,7 +10609,8 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
               "assumed"))
     if unpressed:
         why += (f"; {', '.join(unpressed)} read at PoB's own rate, its time not taken from the supported skill (an "
-                f"overcount of Combo)")
+                f"overcount of Combo)") if free is None else (
+                f"; {', '.join(unpressed)}, which nothing presses, in the {idle:.0%} of the fight your skills leave free")
     if decay != base_decay:
         why += (f"; Combo kept {decay:.3g} s without a Strike ({base_decay:g} s, {-falloff:g}% slower: R59-8's longer "
                 f"delay, MEDIUM-LOW; read as {base_decay * (1 - falloff / 100):.3g} s, the row)")
