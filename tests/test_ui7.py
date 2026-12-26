@@ -1,7 +1,7 @@
 """UI7 (the manager, 10 Dec 15:08, LAUNCH-CRITICAL): the 1.0 classes in the request form. /api/options lists the classes
-as the search has them (builder/preview add_class: the Duelist with Master at Arms and the Knight, the Shadow with the
-Assassin and the Infiltrator, whatever the preview modules add), marks the added ones (preview_classes) for the 1.0
-asterisk, and the form's check (issues_of: the same preview data) accepts them. Pure: the real data, no PoB."""
+as the search has them (the live tree's own; on PoB 0.5's, builder/preview add_class: the Duelist with Master at Arms and the
+Knight, the Shadow with the Assassin and the Infiltrator, whatever the preview modules add), marks the added ones
+(preview_classes) for the 1.0 asterisk, and the form's check (issues_of: the same preview data) accepts them. Pure: the real data, no PoB."""
 
 from __future__ import annotations
 
@@ -24,7 +24,10 @@ def test_options_list_the_1_0_classes_marked():
     assert {"Master at Arms", "Knight"} <= set(opts["classes"]["Duelist"])
     assert {"Assassin", "Infiltrator"} <= set(opts["classes"]["Shadow"])
     marked = opts["preview_classes"]
-    assert set(marked["Duelist"]) == set(opts["classes"]["Duelist"]) and set(marked["Shadow"]) == set(opts["classes"]["Shadow"])
+    if web.data.tree.get("treeVersion") == "1_0":  # (the live tree holds both classes itself: nothing added, no asterisk)
+        assert marked == {}
+    else:
+        assert set(marked["Duelist"]) == set(opts["classes"]["Duelist"]) and set(marked["Shadow"]) == set(opts["classes"]["Shadow"])
     assert "Mercenary" not in marked and "Monk" not in marked  # (the hosts stay PoB's own)
     # generic: every class the preview data has is offered, and every 'preview' entry of it is marked
     shown = web.form_data()

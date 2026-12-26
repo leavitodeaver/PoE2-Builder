@@ -281,10 +281,12 @@ def test_master_at_arms_third_weapon_set():
     # another class, or Master at Arms banned, or swap 'never': the two-set error stays
     assert ("hands", "error") in _rules(**five, class_name=sorc)[0]
     req = BuildRequest(**five, banned_ascendancies=["Master at Arms"])
-    assert not legal.master_at_arms_possible(req, data, [])
-    assert legal.master_at_arms_possible(BuildRequest(**five), data, [])
-    assert legal.master_at_arms_possible(BuildRequest(**five, class_name="Duelist"), data, [])
-    assert not legal.master_at_arms_possible(BuildRequest(**five, class_name=sorc), data, [])
+    # (the live data lists it, so the rule asks the Ascendancies the request allows; PoB 0.5's doesn't, so it asks the request)
+    every = [a for ascs in data.classes.values() for a in ascs]
+    assert not legal.master_at_arms_possible(req, data, [a for a in every if a != "Master at Arms"])
+    assert legal.master_at_arms_possible(BuildRequest(**five), data, every)
+    assert legal.master_at_arms_possible(BuildRequest(**five, class_name="Duelist"), data, every)
+    assert not legal.master_at_arms_possible(BuildRequest(**five, class_name=sorc), data, data.classes[sorc])
     assert ("hands", "error") in _rules(**five, weapon_swap="never")[0]
     # more than three sets' worth: an error even then
     seven = {"require": {"uniques": shields + maces + [u["name"] for u in data.uniques if u.get("type") == "Wand"][:2]}, "level": 100}
