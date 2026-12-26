@@ -7139,7 +7139,7 @@ def test_shapeshift_every_second_strike_feeds_empowered_lines(monkeypatch):
     assert models.ancestral_boost_model(texts, {"Speed": 2.0}, [shred], shred, {"Attack", "Melee", "Strike"}) == ([], [])
     monkeypatch.delenv("POE2_RULES")  # (MECHB118, 1.0.0 line 864: both Ancestors at 50% less on the 50% boosted, R101-55)
     mods, _ = models.ancestral_boost_model(texts, {"Speed": 2.0}, [shred], shred, types)
-    assert models.raw_mod("Damage", "MORE", 50.0, "Shred") in mods
+    assert models.raw_mod("Damage", "MORE", 50.0, "Shred", tag="ancestral-boost") in mods  # (MISSING12, A67-649: the spirits' line says whose it is)
 
 
 def test_bond_limit_mods_hand_pob_the_doubled_limit_under_the_left_out_tag():
