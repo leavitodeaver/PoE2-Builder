@@ -19,7 +19,8 @@
     a side group scored on its plain set took none. Now its channel's share of the fight c = uses / PoB's Speed; each
     stance entry left by the main and the side groups before it enhances at most one window of the channel (at most
     c / window entries a second), Blood-and-Sand entries first, then Blood, then Sand; that share of its channel time
-    gets the added sets (ADD_EVERY: a blood wave every 0.62 s, a sand disk every 0.333 s; a wave one hit, a disk its
+    gets the added sets (ADD_EVERY: a blood wave every 0.62 s, over the build's Attack Speed modifiers since TRAIN195's
+    U213, a sand disk every 0.333 s; a wave one hit, a disk its
     path's hits as the main's headline, mechr1.side_disk_path, MECHR67). A DPS MORE for the hits and a Dot Damage MORE for the added ailments on its PoB entry. Not read:
     Blood-Soaked / Sand-Ingrained coats for a side channel (the lower reading). POE2_SIDE_CHANNEL_STANCE=0 leaves
     every side channel use plain (the old reading); the mods carry this id as their tag. A record only (no match /

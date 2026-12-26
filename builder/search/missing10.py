@@ -1259,11 +1259,13 @@ def channel_boost(build: Any, name: str | None, uses: float) -> list[tuple[float
 # What a stance or a Frenzy Charge adds to a use, as HITS for the readers that count each hit (decay_hits): a blood wave, a shockwave, a
 # sand disk, a sandstorm are the Skill's own Attack hits. A main's Sand Disks had a rate (build.sand_disks); its waves, and all of these
 # beside another main, had none. One hit a wave (the lower reading), a flying disk at its path's hits, as their damage is read.
-def stance_adds(name: str, shares: dict[str, float], speed: float, path_hits: dict[str, int] | None = None, disks: bool = False) -> float:
-    """Hits a use (a channel: a hit of its own) that `shares` of its uses by stance add; `disks`: with a main's Sand Disks too."""
+def stance_adds(name: str, shares: dict[str, float], speed: float, path_hits: dict[str, int] | None = None, disks: bool = False,
+                wave_speed: dict | None = None) -> float:
+    """Hits a use (a channel: a hit of its own) that `shares` of its uses by stance add; `disks`: with a main's Sand Disks too;
+    `wave_speed` (TRAIN195 U213): mechr1.add_every's useRates row."""
     from builder.search import mechr1
 
-    every, total = mechr1.ADD_EVERY.get(name, {}), 0.0
+    every, total = mechr1.add_every(name, wave_speed), 0.0
     for kind, (_, adds) in (mechr1.STANCE_VARIANTS.get(name) or {}).items():
         if kind == "sand" and not disks and (name in mechr1.VARIANT_DISKS or name in mechr1.WINDOW_DISK_S):
             continue

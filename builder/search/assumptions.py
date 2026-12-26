@@ -15743,8 +15743,11 @@ class Assumptions:
             if mr1sv_window:  # (MISSING10: a channel's disks were read over the whole fight; the others' uses are at its share)
                 mr7dp_vd[0] *= number(stats.get("_main_share", 1.0))
             build.sand_disks = (*mr7dp_vd, main.name)
+            t195w_row = None  # (TRAIN195 U213: a channel's blood waves at the build's Attack Speed modifiers)
+            if main.name in mechr1.ADD_EVERY and mr1sv_shares.get("blood", 0) + mr1sv_shares.get("both", 0) > 0:
+                t195w_row = next(iter(build.call("useRates", indices=[group["index"]], actives=[group.get("mainActiveSkill") or 1])["rates"]), None)
             missing10.note_added(build, group["index"], main.name, missing10.stance_adds(  # (U152: its waves' hits)
-                main.name, mr1sv_shares, number(stats.get("Speed")), mr7dp_path[0]))
+                main.name, mr1sv_shares, number(stats.get("Speed")), mr7dp_path[0], wave_speed=t195w_row))
             # (MECHR5 row 2: the Sand Stance entries the main spends, before coats; a channel spends every entry, LOW)
             mr5sp_raw = mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both)
             build.sand_spent = (mr1sv_sand if mr1sv_window else mr1sv_u * (mr5sp_raw["sand"] + mr5sp_raw["both"]),
@@ -15756,7 +15759,7 @@ class Assumptions:
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
                 path=mr7dp_path, dual=strikes.main_dual(build, main.name, group),
-                echo=missing10.spirits_held(self.mods, main.name, group["index"]))  # (MISSING12, U203)
+                echo=missing10.spirits_held(self.mods, main.name, group["index"]), wave_speed=t195w_row)  # (MISSING12, U203)
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in mechr1.CHARGED_SETS and rules10.on():
             # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
@@ -15908,10 +15911,11 @@ class Assumptions:
                     mr27ss_share = mechr1.take_stance_share(mr27ss_left, mr27ss_kind, mr27ss_u)
                     # (REFBUILD2: the Ready Stance entries these side uses spend, for ttr_tear, which reads after)
                     build.side_stance_taken = number(getattr(build, "side_stance_taken", 0.0)) + mr27ss_share * mr27ss_u
+                    t195w_side = mr27ss_rows[0] if mr27ss_rows else None  # (TRAIN195 U213)
                     mr27ss_path = mechr1.side_disk_path(mr27ss_skill, r10_models10.build_lines(build), self.spread_boss_radius())
                     missing10.note_added(build, mr27ss_i, mr27ss_skill, missing10.stance_adds(  # (U152: their hits)
                         mr27ss_skill, {mr27ss_kind: mr27ss_share}, number((mr27ss_rows[0] if mr27ss_rows else {}).get("speed")),
-                        mr27ss_path[0], disks=True))
+                        mr27ss_path[0], disks=True, wave_speed=t195w_side))
                     mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
                         mr27ss_skill, mr27ss_label,
                         build.call("setRates", index=mr27ss_i, active=mr27ss_act,
@@ -15921,7 +15925,7 @@ class Assumptions:
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
                         number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0,
                         mr27ss_path, more_disks=missing6.more_disks(build, mr27ss_skill),  # (MISSING6, U96: Sand Scour's 4th disk)
-                        echo=missing10.spirits_held(self.mods, mr27ss_skill, mr27ss_i))  # (MISSING12, U203)
+                        echo=missing10.spirits_held(self.mods, mr27ss_skill, mr27ss_i), wave_speed=t195w_side)  # (MISSING12, U203)
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
@@ -15953,6 +15957,7 @@ class Assumptions:
                     mr48sc_rows = build.call("useRates", indices=[mr48sc_i], actives=[mr48sc_act])["rates"]
                     mr48sc_u = (conditions_mod.skill_use_rate(mr48sc_rows[0], mr48sc_choices)[0]
                                 if mr48sc_rows else 0.0)
+                    t195w_side = mr48sc_rows[0] if mr48sc_rows else None  # (TRAIN195 U213)
                     mr48sc_had = dict(mr48sc_left)
                     mr48sc_sets = build.call("setRates", index=mr48sc_i, active=mr48sc_act,
                                              without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"]
@@ -15962,13 +15967,13 @@ class Assumptions:
                     mr67sw_all = {"blood": mr48sc_blood, "sand": mr48sc_sand}  # (its worth with every entry its own)
                     mr67sw_add = mechr1.side_channel_stance(mr48sc_skill, mr48sc_label, mr48sc_sets, mr67sw_all,
                                                             mechr1.both_entries(mr48sc_entering), mr48sc_u,
-                                                            path=mr67sw_path, echo=mr48sc_echo)[2]
+                                                            path=mr67sw_path, echo=mr48sc_echo, wave_speed=t195w_side)[2]
                     mr67sw_n = max(mr48sc_blood - mr67sw_all["blood"], mr48sc_sand - mr67sw_all["sand"])
                     mr48sc_mods, mr48sc_note, _mr48sc_added = mechr1.side_channel_stance(
                         mr48sc_skill, mr48sc_label, mr48sc_sets, mr48sc_left, mr48sc_both, mr48sc_u,
                         f"{mr48sc_had['blood']:.3f} Blood / {mr48sc_had['sand']:.3f} Sand Stance entries/s left "
                         f"({mr48sc_both:.3f} of them Blood-and-Sand) by the main skill and the side groups before it "
-                        f"({mr48sc_how or 'no entry source'})", mr67sw_path, mr48sc_echo)
+                        f"({mr48sc_how or 'no entry source'})", mr67sw_path, mr48sc_echo, t195w_side)
                     mr48sc_both = min(mr48sc_both, mr48sc_left["blood"], mr48sc_left["sand"])
                     mr67sw_took = max(mr48sc_had["blood"] - mr48sc_left["blood"], mr48sc_had["sand"] - mr48sc_left["sand"])
                     mr67sw_each = mr67sw_add / mr67sw_n if mr67sw_n > 0 else 0.0
@@ -15979,7 +15984,7 @@ class Assumptions:
                     if mr48sc_note:
                         missing10.note_added(build, mr48sc_i, mr48sc_skill, missing10.stance_adds(  # (U152: their hits)
                             mr48sc_skill, mr48sc_note["shares"], number((mr48sc_rows[0] if mr48sc_rows else {}).get("speed")),
-                            mr67sw_path[0], disks=True))
+                            mr67sw_path[0], disks=True, wave_speed=t195w_side))
                         hand_mods = hand_mods + mr48sc_mods
                         hand_notes = hand_notes + [mr48sc_note]
                         # (MAINRULE4 row 3; REFBUILD3's SEARCHB32 row (D), THE USER: Cyclone "does a ton when I'm in
@@ -16026,11 +16031,12 @@ class Assumptions:
                         mr48sc_o_both = mechr1.both_entries(mr48sc_other)
 
                         def mr48sc_gain(b, s_, both, skill=mr48sc_skill, label=mr48sc_label, i=mr48sc_i,
-                                        act=mr48sc_act, u=mr48sc_u, path=mr67sw_path, echo=mr48sc_echo):
+                                        act=mr48sc_act, u=mr48sc_u, path=mr67sw_path, echo=mr48sc_echo,
+                                        row=t195w_side):
                             got = mechr1.side_channel_stance(
                                 skill, label, build.call("setRates", index=i, active=act,
                                                          without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"],
-                                {"blood": b, "sand": s_}, both, u, path=path, echo=echo)
+                                {"blood": b, "sand": s_}, both, u, path=path, echo=echo, wave_speed=row)
                             return got[2]
 
                         mr48sc_value = max(mr48sc_gain(mr48sc_b0 + mr48sc_own, mr48sc_s0 + mr48sc_own,

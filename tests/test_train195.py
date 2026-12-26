@@ -162,3 +162,80 @@ def test_the_side_channel_hands_the_spirits_over():
 
     text = (Path(__file__).resolve().parents[1] / "builder/search/assumptions.py").read_text(encoding="utf-8")
     assert text.count("mechr1.side_channel_stance(") == 3 and text.count("echo=mr48sc_echo") + text.count("mr67sw_path, mr48sc_echo") == 3
+
+
+# --- U213: "Modifiers to Attack Speed also apply to wave creation rate" (Cyclone's blood waves; the disks have no such line) ---------------
+@pytest.mark.parametrize("speed_mod, wave", [(1.0, 0.62), (1.55, 0.4), (0.62, 1.0), (0.0, 0.62), (None, 0.62)])
+def test_the_waves_interval_falls_with_attack_speed_and_the_disks_does_not(speed_mod, wave):
+    for name in ("Cyclone", "Arctic Cyclone"):
+        assert mechr1.add_every(name) == mechr1.ADD_EVERY[name] and mechr1.add_every(name, {"speedMod": speed_mod}) == pytest.approx({"Blood-Enhanced": wave, "Sand-Enhanced": 0.333})
+    assert mechr1.add_every("Sword Slash", {"speedMod": speed_mod}) == {} and mechr1.ADD_EVERY["Cyclone"]["Blood-Enhanced"] == 0.62
+
+
+def test_the_main_cyclones_waves_come_at_its_attack_speed():
+    sets = [_set("Cyclone", 1000.0), _set("Blood-Enhanced", 300.0), _set("Sand-Enhanced", 150.0)]
+    fixed, (told,) = mechr1.stance_variant_model("Cyclone", "Cyclone", sets, BOTH, by_time=True)
+    fast, (note,) = mechr1.stance_variant_model("Cyclone", "Cyclone", sets, BOTH, by_time=True, wave_speed={"speedMod": 1.55})
+    assert _more(fixed) == pytest.approx(100 * 0.6 * (WAVES + DISKS) / 1000, rel=1e-3)
+    assert _more(fast) == pytest.approx(100 * 0.6 * (1.55 * WAVES + DISKS) / 1000, rel=1e-3)
+    assert "A blood wave every 0.4 s: 0.62 s at your Attack Speed modifiers x1.55" in note["basis"] and "blood wave every" not in told["basis"]
+    _, (sand,) = mechr1.stance_variant_model("Cyclone", "Cyclone", sets, {"plain": 0.4, "sand": 0.6}, by_time=True, wave_speed={"speedMod": 1.55})
+    assert "blood wave every" not in sand["basis"]  # (no blood wave flies: nothing to say)
+
+
+def test_a_side_cyclones_waves_come_at_its_attack_speed():
+    sets = [_set("Cyclone", 1000.0), _set("Blood-Enhanced", 300.0, bleed=40.0), _set("Sand-Enhanced", 150.0)]
+    left = {"blood": 0.05, "sand": 0.05}
+    args = ("Cyclone", "Cyclone", sets), (0.05, 1.0)
+    _, told, fixed = mechr1.side_channel_stance(*args[0], dict(left), *args[1])
+    mods, note, fast = mechr1.side_channel_stance(*args[0], dict(left), *args[1], wave_speed={"speedMod": 1.55})
+    assert _more(mods) == pytest.approx(100 * 0.6 * (1.55 * WAVES + DISKS) / 1000, rel=1e-3)
+    assert fast - fixed == pytest.approx(0.5 * 0.6 * 0.55 * WAVES)  # (half the fight, 60% of it enhanced; the plain set has no Bleed)
+    assert "a blood wave every 0.4 s (0.62 s at your Attack Speed modifiers x1.55), a sand disk every 0.333 s" in note["basis"]
+    assert "a blood wave every 0.62 s, a sand disk every 0.333 s" in told["basis"]
+
+
+def test_a_side_cyclone_scored_on_its_waves_set_reads_them_at_its_attack_speed():
+    sets = [_set("Cyclone", 1000.0), _set("Blood-Enhanced", 300.0), _set("Sand-Enhanced", 150.0)]
+    mods, note = mechr1.side_stance_more("Cyclone", "Blood-Enhanced", sets, 0.5, 1.0, wave_speed={"speedMod": 1.55})
+    assert _more(mods) == pytest.approx(100 * ((500 + 0.5 * 1.55 * 0.5 / 0.62 * 150) / 150 - 1), rel=1e-4)
+    assert "one every 0.4 s: 0.62 s at your Attack Speed modifiers x1.55" in note["value"]
+    disks = [mechr1.side_stance_more("Cyclone", "Sand-Enhanced", sets, 0.5, 1.0, wave_speed={"speedMod": x}) for x in (1.0, 1.55)]
+    assert disks[0] == disks[1]
+
+
+@pytest.mark.parametrize("hands, told", [("alternate", True), ("both", True), ("main", False), (None, False)])
+def test_the_gems_own_dual_wielding_line_slows_the_waves_and_the_other_reading_is_said(hands, told):
+    row = {"speedMod": 0.65, "weapons": hands}
+    assert mechr1.add_every("Cyclone", row)["Blood-Enhanced"] == pytest.approx(0.62 / 0.65)
+    words = mechr1.wave_speed_text("Cyclone", row)
+    assert words.startswith("0.62 s at your Attack Speed modifiers x0.65")
+    assert ("its own 35% less while Dual Wielding in it; if that line doesn't slow the waves, UNVERIFIED, one every 0.62 s" in words) == told
+    assert mechr1.wave_speed_text("Cyclone", {"speedMod": 1.0, "weapons": hands}) == "" == mechr1.wave_speed_text("Sword Slash", row)
+
+
+def test_the_waves_own_hits_follow_the_same_interval():
+    both = {"both": 0.5}
+    waves, disks = 0.5 / (0.62 * 2.5), 0.5 * 7 / (0.333 * 2.5)
+    assert missing10.stance_adds("Cyclone", both, 2.5, {"Sand-Enhanced": 7}, disks=True, wave_speed={"speedMod": 1.55}) == pytest.approx(1.55 * waves + disks)
+    assert missing10.stance_adds("Sword Slash", {"blood": 0.5}, 2.5, wave_speed={"speedMod": 1.55}) == pytest.approx(0.5)  # (one wave a use, no interval)
+
+
+def test_every_reader_of_the_interval_is_handed_the_speed():
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parents[1] / "builder/search"
+    text = (here / "assumptions.py").read_text(encoding="utf-8")
+    for call, times in (("missing10.stance_adds(", 3), ("mechr1.stance_variant_model(", 1), ("mechr1.side_stance_more(", 1), ("mechr1.side_channel_stance(", 3)):
+        parts = [p for p in text.split(call)[1:] if "mr4fv_sets" not in p[:120]]
+        assert len(parts) == times, call
+        for part in parts:  # (up to the call's own closing bracket)
+            depth, end = 1, 0
+            while depth:
+                depth += {"(": 1, ")": -1}.get(part[end], 0)
+                end += 1
+            assert "wave_speed=" in part[:end] or part[:end].endswith("t195w_side)"), call
+    assert not set(mechr1.FRENZY_VARIANTS) & set(mechr1.ADD_EVERY)  # (the Frenzy uses' own call: no interval there)
+    used = [line for f in ("mechr1.py", "missing10.py") for line in (here / f).read_text(encoding="utf-8").splitlines()
+            if "ADD_EVERY.get(" in line and not line.lstrip().startswith("#")]
+    assert len(used) == 2 and all("ADD_EVERY.get(name, {})" in line for line in used)  # (add_every and its words; every other reader asks add_every)

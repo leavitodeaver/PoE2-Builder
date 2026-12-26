@@ -425,6 +425,13 @@
     PoB gives them the spin's Speed (POE2T30112: 2.60 for all three). An enhanced second is now the spin plus one wave
     every 0.62 s / one disk every 0.333 s (mechr1.ADD_EVERY; a set's per-use damage read as one wave / disk, LOW);
     before, the added set alone at the spin's rate (the spin's own damage dropped, the wave rate wrong).
+    (TRAIN195 U213, an UNDERCOUNT before: a fixed 0.62 s) "Modifiers to Attack Speed also apply to wave creation rate" (the
+    game's statdescriptions/specific_skill_stat_descriptions/cyclone/statset_2.csd, 27643583, the stat
+    cyclone_blood_wave_scale_display_stat; poe2db.tw/us/Cyclone: the same line): the waves' 0.62 s over the build's Attack
+    Speed modifiers (PoB's increased x more for the skill, useRates' speedMod; not the gem's 330% of base, the weapon's own
+    rate or Action Speed), on the main, beside it, in Prowess' stances and in the hits the waves add (mechr1.add_every).
+    The disks have no such line: 0.333 s stays. While Dual Wielding the gem's own 35% less Attack Speed is one of those
+    modifiers by its words, so the waves come slower there; whether the game counts it for them is UNVERIFIED (a row says it).
   sources: ["builder/search/mechr1.py (STANCE_VARIANTS, stance_shares, stance_variant_model)", "builder/search/assumptions.py (after the combo-sequence block)"]
   status: proposed
 

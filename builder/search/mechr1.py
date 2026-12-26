@@ -2000,8 +2000,35 @@ def both_entries(entering: dict[str, tuple[float, float, str]]) -> float:
 
 # (A67-345) the added sets' spawn intervals, seconds (1.0 data: cyclone_blood_coating_wave_frequency_ms 620,
 # cyclone_sand_coating_disk_frequency_ms 333 on CyclonePlayer / ArcticCyclonePlayer, the overlay's act_str.lua; a set's
-# per-"use" damage taken as one wave / one disk, LOW; whether Attack Speed changes the interval UNVERIFIED: fixed)
+# per-"use" damage taken as one wave / one disk, LOW)
+# (TRAIN195 U213, an UNDERCOUNT before: the interval was fixed) the waves' interval falls with the build's Attack Speed, the disks' does
+# not. Two sources: the game's own text (27643583, statdescriptions .../cyclone/statset_2.csd, stat cyclone_blood_wave_scale_display_stat,
+# on both skills' Blood-Enhanced sets): "Modifiers to Attack Speed also apply to wave creation rate"; poe2db.tw/us/Cyclone: the same line
+# under "Sends out 1 wave every 0.62 seconds in a spiral". The disks' set has no such line (checked: statset_1.csd whole; poe2db's page).
+# The factor is PoB's own speed divisor for the skill (the bridge's useRates speedMod: increased x more), so what it leaves out isn't
+# counted: the gem's 330% of base, the weapon's own rate (a local "increased Attack Speed" is in that) and Action Speed. Our hand mods that
+# carry time lost as less Speed are in it, as they are in the spin's own rate: no wave leaves you while you don't spin.
+# While Dual Wielding both gems have "35% less Attack Speed" (active_skill_attack_speed_+%_final_while_dual_wielding -35, every set): a
+# modifier to Attack Speed by its words, so it's in; whether the game counts the gem's own line for the waves is UNVERIFIED, a row says it.
 ADD_EVERY = {m: {"Blood-Enhanced": 0.62, "Sand-Enhanced": 0.333} for m in ("Cyclone", "Arctic Cyclone")}
+AT_ATTACK_SPEED = frozenset({"Blood-Enhanced"})
+DUAL_WIELD_SPEED = {"Cyclone": 0.65, "Arctic Cyclone": 0.65}
+
+
+def add_every(name: str, speed: dict | None = None) -> dict[str, float]:
+    """ADD_EVERY's seconds for `name` at the build's Attack Speed modifiers: `speed`, the skill's useRates row (its speedMod; none read: x1)."""
+    x = float((speed or {}).get("speedMod") or 0.0)
+    return {a: s / x if a in AT_ATTACK_SPEED and x > 0 else s for a, s in ADD_EVERY.get(name, {}).items()}
+
+
+def wave_speed_text(name: str, speed: dict | None = None) -> str:
+    """The words for a row whose waves the build's Attack Speed moved; "" where nothing changed."""
+    base, now = ADD_EVERY.get(name, {}).get("Blood-Enhanced"), add_every(name, speed).get("Blood-Enhanced")
+    if not base or abs(now - base) < 1e-9:
+        return ""
+    own = DUAL_WIELD_SPEED.get(name) if (speed or {}).get("weapons") in ("both", "alternate") else None
+    return f"{base:g} s at your Attack Speed modifiers x{base / now:.2f}" + (
+        f", its own {1 - own:.0%} less while Dual Wielding in it; if that line doesn't slow the waves, UNVERIFIED, one every {now * own:.3g} s" if own else "")
 # (MECHR3, AUDIT99 A67-371, a possible UNDERCOUNT, LOW) a sand disk lives base_skill_effect_duration 1200 ms and hits
 # every sand_disk_hit_frequency_ms 150 (the Sand-Enhanced set's constantStats): up to 8 hits on a target it stays on.
 # The headline reads ONE hit a disk (PoB's set is one hit): how long a disk flying out stays on the boss is UNVERIFIED
@@ -2194,8 +2221,10 @@ def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
                          how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None,
-                         more_disks: float = 0.0, dual: bool = False, echo: float = 1.0) -> tuple[list[dict], list[dict]]:
-    """(MISSING12, U203: `echo`, what the ancestral spirits multiply its Hits by (missing10.spirits_held): not the parts a use sends out
+                         more_disks: float = 0.0, dual: bool = False, echo: float = 1.0,
+                         wave_speed: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(TRAIN195 U213: `wave_speed`, add_every's useRates row)
+    (MISSING12, U203: `echo`, what the ancestral spirits multiply its Hits by (missing10.spirits_held): not the parts a use sends out
     once, missing10.ONCE_A_USE)
     (MISSING6: `dual`, two weapons, for the Hits a use of Charged Slash's Readied Spin, strikes.count)
     (MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
@@ -2243,7 +2272,7 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         if w <= 0:
             continue
         use, adds, delta = _kind_sets(variants, kind, plain, rows)
-        every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
+        every = add_every(main or "", wave_speed)  # (A67-345: an added set at its own spawn rate, per use of `use`)
         k = {a: (rows[use][2] / every[a] if a in every else 1.0) * add_count(main or "", a, more_disks) for a in adds}
         times = strikes.count(main, use, dual)  # (MISSING6: the Readied Spin's three Hits; its ailments stay one Hit's)
         added = {a: rows[a][0] / (echo if a in once else 1.0) for a in adds}
@@ -2299,6 +2328,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
                   "from the skill's text (STANCE_VARIANTS)" + series_how
+                  + (f". A blood wave every {every['Blood-Enhanced']:.3g} s: {waves}"
+                     if shares.get("blood", 0) + shares.get("both", 0) > 0 and (waves := wave_speed_text(main or "", wave_speed))
+                     else "")
                   + (f". The ancestral spirits send out none of these again (an Echo is part of your use); row: if each sent its own, "
                      f"UNVERIFIED, x{(hit + spared + ail) / seconds / s_total:.3f} total" if spared > 0 and s_total > 0 else "")
                   + (f". The ancestral spirits' {' and '.join(sorted(whose))} are counted (the text gives them to the Hit or the slash, and "
@@ -4592,8 +4624,9 @@ def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
 
 def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = "",
                      duration_mod: float = 1.0, path: tuple[dict[str, int], str] | None = None, more_disks: float = 0.0,
-                     echo: float = 1.0) -> tuple[list[dict], dict | None]:
-    """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
+                     echo: float = 1.0, wave_speed: dict | None = None) -> tuple[list[dict], dict | None]:
+    """(TRAIN195 U213: `wave_speed`, add_every's useRates row)
+    (mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
     of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
     (SIDE_STANCE_ENTRY; probe POE2T32019: read with them, the plain set came back scaled to ~0 and the cut fed on itself).
     The hit part (TotalDPS + its ailments) a DPS MORE; the set's own non-stacking DoT (TotalDot: a ground, which PoB's DPS
@@ -4647,14 +4680,16 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
         if scored in adds:
             use_set = use_set if use_set in rows else plain
             u_hit = rows[use_set][0] if use_set in rows else 0.0
-            every = ADD_EVERY.get(name, {}).get(scored)
+            every = add_every(name, wave_speed).get(scored)
             k = ((1 / speeds[use_set]) / every if every and use_set in speeds else 1.0) * add_count(name, scored, more_disks)
             life = (STATIONARY_STORM.get(name) or {}).get(scored)
             n = stationary_hits(life, duration_mod) if life else 1
             held = max(echo, 1.0) if scored in missing10.ONCE_A_USE.get(name, ()) else 1.0
             one_hit = (s_hit - s_ail) / held + s_ail  # (its Ailments are held at your own already: missing10.spirit_mods)
             in_hit = u_hit + k * n * one_hit
-            add_note = f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({one_hit:,.0f})"
+            add_note = (f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({one_hit:,.0f})"
+                        + (f", one every {every:.3g} s: {waves}" if every and scored in AT_ATTACK_SPEED and (
+                            waves := wave_speed_text(name, wave_speed)) else ""))
             flies = max((path or ({}, ""))[0].get(scored, 1), 1)
             if flies > 1:  # (MECHR67: the disk's further hits, without its ailments)
                 in_hit += k * (flies - 1) * max(s_hit - s_ail, 0.0) / held
@@ -4767,13 +4802,14 @@ def side_disk_path(name: str, lines: list[str], boss_r: float) -> tuple[dict[str
 
 
 def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str, float], both: float, uses: float,
-                        how: str = "", path: tuple[dict[str, int], str] | None = None, echo: float = 1.0
-                        ) -> tuple[list[dict], dict | None, float]:
+                        how: str = "", path: tuple[dict[str, int], str] | None = None, echo: float = 1.0,
+                        wave_speed: dict | None = None) -> tuple[list[dict], dict | None, float]:
     """(mods for the side channel's PoB entry, its note, the DPS they add over the fight) for side `name` scored on its
     plain set `scored` (see above). `sets`: its setRates read without these mods; `left`: {"blood", "sand"} entries a
     second left for it (each Blood-and-Sand entry counted in both), changed in place by what it takes; `both`: the
     Blood-and-Sand entries a second among them; `uses`: its uses a second; `path` (MECHR67): side_disk_path, each
-    disk's hits on the boss (none: one); `echo` (A67-661): as stance_variant_model's. ([], None, 0.0) when nothing changes."""
+    disk's hits on the boss (none: one); `echo` (A67-661), `wave_speed` (U213): as
+    stance_variant_model's. ([], None, 0.0) when nothing changes."""
     from builder.search import missing10
 
     once = missing10.ONCE_A_USE.get(name, frozenset())
@@ -4799,7 +4835,7 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     t_sand = min(sand_l - bo, cap - t_both - t_blood)
     left["blood"] = max(blood_l - t_both - t_blood, 0.0)
     left["sand"] = max(sand_l - t_both - t_sand, 0.0)
-    every = ADD_EVERY.get(name, {})
+    every = add_every(name, wave_speed)
     adds = {}  # kind: (hit, ailments) added a second of channel time
     for kind, sets_k in (("blood", ("Blood-Enhanced",)), ("sand", ("Sand-Enhanced",)),
                          ("both", ("Blood-Enhanced", "Sand-Enhanced"))):
@@ -4838,7 +4874,8 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
                   f"{t_both + t_blood + t_sand:.3f} stance entries/s used (at most one each {window:g} s window of "
                   f"channel, {cap:.3f}/s; {how or 'no entry source'}): " + "; ".join(parts)
                   + f" of its channel time, the rest its {scored} set ({plain_hit:,.0f} hit + {plain_ail:,.0f} "
-                  f"ailment DPS); a blood wave every {every.get('Blood-Enhanced', 0):g} s, a sand disk every "
+                  f"ailment DPS); a blood wave every {every.get('Blood-Enhanced', 0):.3g} s"
+                  + (f" ({waves})" if (waves := wave_speed_text(name, wave_speed)) else "") + f", a sand disk every "
                   f"{every.get('Sand-Enhanced', 0):g} s, one hit each (LOW, as the main's)"
                   + (f" but the disks: {path_how}, their ailments at one hit a disk" if path_how else "")
                   + "; coats not read for a side "
