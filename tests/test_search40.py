@@ -38,12 +38,14 @@ def test_one_life_left_or_no_field_is_no_limit():
 
 def test_a_bear_builds_skills_have_their_types():
     """(Fix 3; GEM39) Maul and Molten Crash: PoB marks them fromItem, so Context.gems leaves them out; their types come
-    from any_gems now, so a reader keyed on Bear / Slam / Area sees them (before: [])."""
+    from any_gems now, so a reader keyed on Bear / Slam / Area sees them (before: []). (MISSING13 U270: under the 1.0 rules
+    Maul is offered, a Talisman's basic attack: granted_sources.TALISMAN_BASICS.)"""
+    from builder import rules10
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload, skill_types_of
 
     ctx = Context(make_payload(BuildRequest(main_skill="Spark")))
-    assert "Maul" not in ctx.gems and "Molten Crash" not in ctx.gems
+    assert ("Maul" in ctx.gems) == rules10.on() and "Molten Crash" not in ctx.gems
     assert {"Bear", "Attack", "Area", "Melee"} <= set(ctx.skill_types("Maul"))
     assert {"Bear", "Slam", "ConsumesRage"} <= set(ctx.skill_types("Molten Crash"))
     assert "Spell" in ctx.skill_types("Spark") and ctx.skill_types(None) == [] and ctx.skill_types("No Such Skill") == []
