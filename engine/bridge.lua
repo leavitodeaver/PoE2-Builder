@@ -11660,6 +11660,38 @@ local function installRadiusTransforms()
 		scaled:ScaleAddList(unscaled, math.max(0, 1 + net / 100))
 		return scaled
 	end
+	-- (MISSING13, U247; E2, 26 Dec, real PoB POE2T39007) PoB works a Time-Lost (or Timeless) jewel's "also grant" lines out
+	-- once and keeps them per socket (radiusJewelData, CalcSetup 167-185). When a what-if puts ANOTHER jewel into the
+	-- socket, CalcSetup 224-227 sees the other hash and works them out again, but the passive it stands on still reads the
+	-- copy it took before: the first passive of the circle got the last question's jewel, or nothing. Right for the
+	-- jewel really put in (its hash is known by then), wrong for nearly every jewel the search tries in a row. The kept
+	-- lists are dropped BEFORE PoB looks at them, on PoB's own condition, so its own line 215 works them out afresh
+	-- (their open pull request 2619 mends the same line).
+	local function dropOldRadiusLists(env, node)
+		local cached = GlobalCache.cachedData[env.mode]
+		local kept = cached and cached.radiusJewelData
+		if not kept or (node.type ~= "Normal" and node.type ~= "Notable") then
+			return
+		end
+		for _, rad in ipairs(env.radiusJewelList) do
+			if rad.type == "Other" and rad.nodes[node.id]
+					and (rad.item.baseName:find("Time%-Lost") or rad.item.baseName:find("Timeless Jewel")) then
+				local lists = kept[rad.nodeId]
+				if not lists or lists.hash ~= rad.jewelHash then
+					cached.radiusJewelData = nil
+					return
+				end
+			end
+		end
+	end
+	local pobsList = original
+	original = function(env, node, ...)
+		if #env.radiusJewelList == 0 or (node.type ~= "Normal" and node.type ~= "Notable") then
+			return pobsList(env, node, ...)
+		end
+		dropOldRadiusLists(env, node)
+		return pobsList(env, node, ...)
+	end
 	wrappedNodeModList = function(env, node, reuse, inc, ...)
 		local modList = original(env, node, reuse, inc, ...)
 		if modList then
