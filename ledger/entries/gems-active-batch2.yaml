@@ -31,7 +31,7 @@
   test_in_game: "Not needed for boss damage."
   status: proposed
 - id: gem-active-pob-not-melee
-  title: "Attacks that aren't Melee: PoB never gives these stat sets the melee flag"
+  title: "Attacks that aren't Melee: PoB gives most of these stat sets no melee flag, and our bridge takes it off the rest"
   kind: gem_stat
   match: '^attack_is_not_melee_override$'
   replace: []
@@ -45,8 +45,14 @@
     (CalcActiveSkill.lua 170-179), and none of these sets has melee = true (checked: every PoB stat set carrying the
     stat, 13 sets of 11 skills; SkillType.Melee absent from each skill's types too). So PoB gives them no Melee
     modifiers, as in the game.
+    (MISSING13, U242, 26 Dec: that was the 0.5 data. In game-27643583's, PoB's hand-written flag calls six player parts melee
+    which carry this stat: Charged Blades' beams (four Buried Blade skills), Charged Slash's Projectiles and Wind Dancer's Gale
+    Force; and Whirlwind Lance's Whirlwind, which the game marks as a projectile on a skill without the Melee type. Melee
+    Damage counted on them, an OVERCOUNT, and Projectile Damage didn't on the two projectiles. bridge.lua installAreaDamageFlag
+    takes the melee flag off every part with this stat or base_is_projectile.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 170-179, 527-541",
-           "vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's statSets baseFlags)"]
+           "vendor/PathOfBuilding-PoE2/src/Data/Skills (each skill's statSets baseFlags)",
+           "game-27643583 KeywordPopups Melee; GrantedEffectStatSets"]
   test_in_game: "Not needed for boss damage."
   status: proposed
 

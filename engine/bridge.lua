@@ -6676,6 +6676,26 @@ local function installAreaDamageFlag()
 				set.baseFlags = set.baseFlags or { }
 				set.baseFlags.projectile = true
 			end
+			-- (MISSING13, U242; E0, 25 Dec, real PoB POE2T38819; too high with Melee Damage, too low with Projectile Damage) PoB
+			-- reads a part as melee OR as a projectile, melee first, by flags written by hand. KeywordPopups Melee: "Any
+			-- Projectiles these attacks create do not count as Melee damage", and the game's data says it itself: a part it marks
+			-- as a projectile (base_is_projectile) or as no melee (attack_is_not_melee_override) isn't melee. (Player parts this
+			-- changes, a scan of game-27643583's: Whirlwind Lance's Whirlwind, whose skill has no Melee type either; Charged Slash's
+			-- Projectiles; Charged Blades' beams; Wind Dancer's Gale Force.) Charged Slash's Projectiles and the beams of
+			-- Charged Blades are no Area Damage either: those parts take back the is_area_damage of the part before them
+			-- (GrantedEffectStatSets' IgnoredStats: ChargedSlashReadyStanceBeamPlayer, TriggeredBladePillarZapPlayer).
+			if rules10_on() and set.baseFlags and set.baseFlags.melee then
+				local notMelee = false
+				for _, stat in ipairs(set.stats or { }) do
+					notMelee = notMelee or stat == "attack_is_not_melee_override"
+				end
+				if notMelee or projectile then
+					set.baseFlags.melee = nil
+					if notMelee and not area then
+						set.baseFlags.area = nil
+					end
+				end
+			end
 		end
 	end
 end

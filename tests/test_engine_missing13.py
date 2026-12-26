@@ -288,3 +288,20 @@ def test_u236_perforates_drill_with_a_two_handed_sword(rows):
     for label in one:
         a, b = (x[label].get("AreaOfEffectRadius") or 0 for x in (one, two))
         assert b == pytest.approx(a * (2 ** 0.5 if label == "Drill" else 1), rel=0.02), label
+
+
+@pytest.mark.parametrize("skill, weapon, of, part, melee_part", [
+    ("Whirlwind Lance", "Hardwood Spear", None, "Whirlwind", None), ("Charged Slash", "Keyblade", None, "Projectiles", "Base"),
+    ("Earthrend", "Keyblade", "Buried Blade", "Charged Blades", "Eruption")])
+def test_u242_a_part_the_game_marks_as_no_melee_is_not_melee(rows, skill, weapon, of, part, melee_part):
+    """(E0's U242) KeywordPopups Melee: "Any Projectiles these attacks create do not count as Melee damage"; the beams of Charged
+    Blades carry attack_is_not_melee_override as well."""
+    flat = "Adds 1000 to 1000 Physical Damage to Attacks\nYour hits can't be Evaded"  # (a hit of 1 is lost in PoB's rounding)
+    plain, melee, shot, area = (rows(skill, weapon, f"{flat}\n{line}", of) for line in (
+        "", "100% increased Melee Damage", "100% increased Projectile Damage", "100% increased Area Damage"))
+    ratio = lambda r, label=part: r[label]["AverageDamage"] / plain[label]["AverageDamage"]
+    print("PROBE", of or skill, [round(ratio(r), 3) for r in (melee, shot, area)], {k: round(plain[k]["AverageDamage"], 1) for k in plain})
+    assert ratio(melee) == pytest.approx(1, abs=2e-3)
+    assert ratio(shot) > 1.5 if of is None else ratio(shot) == pytest.approx(1, abs=2e-3)
+    if melee_part:  # (the part before it stays melee; the later one takes back its area mark)
+        assert ratio(melee, melee_part) > 1.5 and ratio(area) == pytest.approx(1, abs=2e-3)
