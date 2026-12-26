@@ -42,7 +42,8 @@ ENTRY = "lived-hits"  # (request.forbid_ledger_entries: every attack counts, as 
 OFF = "lived_hits_off"  # (the finish's reading "if you live through every hit": Build attribute)
 NEVER = 1e6  # (seconds: the pace of a build that can take no hit, about none a fight; finite, so no reader divides by infinity)
 DARKNESS_SECONDS = 5.0  # (poe2db Embrace_the_Darkness: the reservation of Darkness lasts 5 s; models.with_darkness)
-STEPS = 18  # (halvings: the pace to 1 part in 260,000)
+STEPS = 24  # (at most; it takes about 5 on the way to three digits: most_uses)
+CLOSE = 1e-4  # (two guesses this near each other, relative: the pace has its three digits)
 
 
 def _number(value: Any) -> float:
@@ -80,7 +81,12 @@ def loss(stats: dict, uses: float, ward: float = 0.0) -> float:
 
 def most_uses(stats: dict, seconds: float, ward: float = 0.0) -> float | None:
     """The most of the boss's attacks a second the build lives through over a fight of `seconds` (0 or less: no end to it, so what
-    it recovers alone); None: all of them. Ends at every input: a fixed count of halvings."""
+    it recovers alone); None: all of them. Ends at every input: STEPS at most.
+
+    The loss is close to a straight line in the pace (each hit costs the same; Recharge, Recoup and the caps bend it), so each guess is
+    where the line between the two ends crosses what it can spare (the end that stays put counts half, Illinois), with a halving
+    every fourth step for a bent or broken line. 18 halvings asked every recovery source 20 times a pass: 0.08 s of processor time on
+    top of a pass's 0.22 s (real PoB, POE2T39408)."""
     from builder.search import objective
 
     taken, hits, _ = objective.boss_taken(stats)
@@ -93,14 +99,22 @@ def most_uses(stats: dict, seconds: float, ward: float = 0.0) -> float | None:
         return 0.0
     spare = held / seconds if seconds > 0 else 0.0
     # (what the build loses with no boss at all, its own damage on itself, is for the sustain rows: here it only uses up recovery)
-    spare += max(loss(stats, 0.0, ward), 0.0)
-    if loss(stats, full, ward) <= spare:
+    idle = loss(stats, 0.0, ward)
+    spare += max(idle, 0.0)
+    over = loss(stats, full, ward) - spare
+    if over <= 0:
         return None
-    low, high = 0.0, full
-    for _ in range(STEPS):
-        at = (low + high) / 2
-        low, high = (at, high) if loss(stats, at, ward) <= spare else (low, at)
-    return float(f"{low:.3g}")
+    low, under, high, last, side = 0.0, idle - spare, full, None, 0
+    for step in range(1, STEPS + 1):
+        at = (low + high) / 2 if step % 4 == 0 else (low * over - high * under) / (over - under)
+        if last is not None and abs(at - last) <= CLOSE * at or high - low <= CLOSE * high:
+            break
+        last, value = at, loss(stats, at, ward) - spare
+        if value <= 0:
+            low, under, over, side = at, value, over / 2 if side < 0 else over, -1
+        else:
+            high, over, under, side = at, value, under / 2 if side > 0 else under, 1
+    return float(f"{at:.3g}")
 
 
 def ward_income(build: Any) -> float:

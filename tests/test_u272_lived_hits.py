@@ -92,6 +92,35 @@ def test_it_ends_at_every_input():
         assert uses is None or 0 <= uses <= 1 / stats["enemySkillTime"] + 1e-9
 
 
+def test_it_finds_the_pace_of_a_fine_halving_in_a_few_steps(monkeypatch):
+    """The same pace as 40 halvings to three digits, on straight, bent and capped losses, with the sources asked a third as often as the
+    18 halvings did (0.08 s a pass)."""
+    asked, plain = [], lived_hits.loss
+    monkeypatch.setattr(lived_hits, "loss", lambda *a: asked.append(1) or plain(*a))
+    rnd, seen = random.Random(272), []
+    for _ in range(400):
+        life = rnd.uniform(500, 9000)
+        stats = build(hit=rnd.uniform(50, life), life=life, regen=rnd.choice([0.0, rnd.uniform(0, 900)]), every=rnd.uniform(0.4, 4),
+                      LifeRecoup=rnd.choice([0.0, rnd.uniform(1, 90)]), LifeLeechRate=rnd.choice([0.0, rnd.uniform(1, 900)]),
+                      EnergyShield=(es := rnd.choice([0.0, rnd.uniform(100, 6000)])), Darkness=rnd.choice([0.0, 900.0]),
+                      EnergyShieldRecharge=rnd.uniform(0, 900) if es else 0.0, EnergyShieldRechargeDelay=rnd.uniform(0.5, 4),
+                      **{f"{t}TotalHitPool": life + es for t in TYPES})
+        seconds, ward = rnd.choice([0.0, 15.0, 155.0, 1400.0]), rnd.choice([0.0, 60.0])
+        asked.clear()
+        got = lived_hits.most_uses(stats, seconds, ward)
+        if got in (None, 0.0):
+            continue
+        seen.append(len(asked))
+        full, spare = 1 / stats["enemySkillTime"], lived_hits.pool(stats) / seconds if seconds else 0.0
+        spare += max(plain(stats, 0.0, ward), 0.0)
+        low, high = 0.0, full
+        for _ in range(40):
+            at = (low + high) / 2
+            low, high = (at, high) if plain(stats, at, ward) <= spare else (low, at)
+        assert got == pytest.approx(low, rel=6e-3), (got, low, stats)
+    assert len(seen) > 150 and sum(seen) / len(seen) < 9 and max(seen) <= lived_hits.STEPS + 2
+
+
 def test_the_gains_read_it_and_the_boss_keeps_its_own_pace():
     stats = build(every=0.7)
     held = {**stats, lived_hits.FIELD: 0.05}
