@@ -20,7 +20,7 @@ def pob_cadence(monkeypatch):
     """"When hit" benefits at the test's own enemySkillTime (0.7 s if none): these tests check their model at a given
     cadence; since MECHC11 the models read bosses.benefit_skill_time (one hit per boss skill use), tested on its own."""
     from builder.search import bosses
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: float((stats or {}).get("enemySkillTime") or 0.7))
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: float((stats or {}).get("enemySkillTime") or 0.7))
 
 
 def test_no_mercy_average_follows_the_hit_share():

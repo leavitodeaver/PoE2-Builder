@@ -5057,7 +5057,7 @@ def fight_rolls(build) -> tuple[float, float, str]:
                 "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or bosses_mod.DEFAULT}
     except Exception:  # (a stand-in build in a unit test)
         seen = {"_boss": bosses_mod.DEFAULT}
-    every = bosses_mod.benefit_skill_time(seen)
+    every = bosses_mod.benefit_skill_time(seen, stand=False)  # (MISSING13, U272: you roll away from the attack)
     if every <= 0:
         return 0.0, 0.0, "no boss hit rate (no rolls counted)"
     return share / every, every, f"{share:.0%} of {seen['_boss']}'s attacks, one every {every:.2f} s ({how})"
@@ -8036,7 +8036,7 @@ def magma_spray(build: Build, main: models.Skill | None, stats: dict) -> tuple[f
     presses = getattr(build, models.ITEM_PRESSES, None) or {}
     raised = missing7.raised_block_share(  # (MISSING7 2: 0 under "Cannot Block")
         main, presses, [e["text"] for e in build.call("sourceLines")["lines"]])
-    boss = 1 / bosses.benefit_skill_time(stats)
+    boss = 1 / bosses.benefit_skill_time(stats, stand=False)  # (MISSING13, U272: a raised shield costs no Life)
     rate, how = conditions_mod.magma_barrier_rate({**stats, "_raised_share": raised}, boss)
     # (GEM27, the manager 11:00: this group's own entry through MECHB45's tally, the share child_entry_cuts leaves)
     pob = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
@@ -11053,6 +11053,8 @@ class Assumptions:
         build.main_cost_cut_charged = Assumptions.held_cost_cut(getattr(self, "mods", None), main, charged=True)
         build.main_cost_cut_of = (main.name, main.group) if main is not None else (None, None)
         main_gems = {g["name"] for g in group["gems"]} if group else set()
+        from builder.search import lived_hits  # (MISSING13, U272: how many of the boss's attacks the build lives through)
+        build.lived_uses = (lived_hits.read(build, Assumptions.cap_stats(build)) or {}).get("uses")
         stats = build.call("stats", fields=models.MODEL_FIELDS)
         stats.update(models.dazed_stats(build))  # (MECH70: a Dazed boss's Stun Buildup, heavy_stun_rate)
         # (R10 MODEL18: COST_CUT_READERS) the cut for the pure models that read the main's uses off this Speed
@@ -11912,7 +11914,7 @@ class Assumptions:
             covp1_raised = missing7.raised_block_share(main, covp1_presses, texts)  # (MISSING7 2)
             covp1_mods, covp1_notes = models.towering_shield_model(
                 texts, covp1_raised, covp1_bosses.benefit_skill_time(packs_mod.when_hit_view(  # (R10 MAP3)
-                    build, {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss})),
+                    build, {**build.call("stats", fields=["enemySkillTime"]), "_boss": boss}), stand=False),  # (U272: raised)
                 forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
         if any(models.MAGNUM_LINE.match(t.strip()) for t in texts):  # (COVP1: models.MAGNUM_LINE's note)
@@ -13699,7 +13701,7 @@ class Assumptions:
         if any(models.FORTIFIED_ON_BLOCK.match(t.strip()) for t in texts):  # (PARSE21 r2: The Celestial Brace)
             from builder.search import boss_hits as fo_hits, bosses as fo_bosses
 
-            fo_every = fo_bosses.benefit_skill_time(light_read)
+            fo_every = fo_bosses.benefit_skill_time(light_read, stand=False)  # (MISSING13, U272: a raised shield costs no Life)
             fo_u, fo_e = fo_hits.shares(light_read)
             fo_raised = min(max(models.number(light_read.get("_raised_share")), 0.0), 1.0)
             if main is not None and main.name in recovery_mod.ACTIVE_BLOCK_CHANNELS:  # (a held block channel)
@@ -31100,7 +31102,7 @@ class Assumptions:
         request = getattr(getattr(build, "ctx", None), "request", None)
         if getattr(request, "boss", None):
             read["_boss"] = request.boss
-        every = bosses.benefit_skill_time(packs_mod.when_hit_view(build, read))  # (R10 MAP3: the packs' pace)
+        every = bosses.benefit_skill_time(packs_mod.when_hit_view(build, read), stand=False)  # (R10 MAP3: the packs' pace; U272: not you)
         return (1.0 / every if every > 0 else 0.0), (
             f"the boss's damaging uses, one every {every:.2f} s (bosses.benefit_skill_time, LOW), each taken to reach it "
             "(LOW: a Frozen Locus crystal at its feet, a Shield Wall between you)")
@@ -33781,7 +33783,7 @@ class Assumptions:
                          "gives (0)")
         hit = self.build.call("stats", fields=list(dict.fromkeys([*objective.RECOVERY_INPUTS, "WardRegenRecovery",
                                                                     "Ward", "Life", "EnergyShield"])))
-        every = objective.benefit_every(hit)
+        every = objective.benefit_every(hit, stand=False)  # (MISSING13, U272: Runic Reprieve Blocks it, the Ward pays)
         taken, landed, _ = objective.boss_taken(hit, every)
         per_hit = sum(taken.values()) / landed if landed > 0 else 0.0
         # (MECHC95; the coverage audit's open gem-stat row 12.0) rune_ward_block_%_damage_taken (25 at level 1, 21 at 20,
@@ -33868,7 +33870,11 @@ class Assumptions:
         red, rest = boss_hits.kind_land_parts({**stats, "_boss": boss}, source, per_use=reading != "every strike")
         dodge = 0.0 if reading != "headline" else boss_hits.ON_YOU_DODGE
         land = (red * boss_hits.hit_avoid_kept(stats) if reading == "every strike" else 0.0) + rest * (1 - dodge)
-        interval = every * slowed / min(1.0, count / damaging)
+        from builder.search import lived_hits
+
+        # (MISSING13, U272) of the attacks the build lives through; "every strike" stays the upper reading
+        pace = every * slowed if reading == "every strike" else lived_hits.capped(every * slowed, stats)
+        interval = pace / min(1.0, count / damaging)
         rate = land / interval if interval > 0 else 0.0
         share = 1.0 - math.exp(-4.0 * rate)
         cadence = ("one strike every" if reading == "every strike" else

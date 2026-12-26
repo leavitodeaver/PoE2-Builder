@@ -17,7 +17,7 @@ LINE = "50% increased Evasion Rating if you've Dodge Rolled Recently"
 
 
 def test_no_rolls_on_purpose_reads_only_the_fights_rolls(monkeypatch):
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 4.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: 4.0)
     fight = boss_hits.ON_YOU_DODGE / 4.0
     build = fake_build({"_boss": bosses.DEFAULT}, lines=[LINE], pace=assumptions.ROLL_PACE_NONE)
     assert assumptions.no_rolls_chosen(build) and assumptions.roll_pace(build) == math.inf

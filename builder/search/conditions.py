@@ -152,8 +152,9 @@ def hit_recently_share(stats: dict) -> float:
 
 def blocked_recently_share(stats: dict) -> float:
     """The share of the fight you've Blocked Recently (_blocked_recently's reading, as a share)."""
-    every = bosses.benefit_skill_time(stats)
-    return 1 - (1 - boss_hits.block_share(stats)) ** (RECENTLY / every) if every > 0 else 0.0
+    from builder.search import lived_hits
+
+    return lived_hits.recently(boss_hits.block_share(stats), RECENTLY, bosses.benefit_skill_time(stats))
 
 
 # (MECHR1, an UNDERCOUNT: PoB's conditionActiveBlockedRecently box was never filled) 1.0's "if you've Blocked a Hit with a
@@ -168,7 +169,7 @@ def blocked_recently_share(stats: dict) -> float:
 # successful Parries a second (Parry chosen as play). The box's share: 1 - (1 - q)^(4 s / every). No Blocking skill: 0.
 def active_blocked_recently_share(stats: dict) -> float:
     """(MECHR1) The share of the fight you've Blocked a Hit with a Blocking Skill Recently (see above)."""
-    every = bosses.benefit_skill_time(stats)
+    every = bosses.benefit_skill_time(stats, stand=False)  # (MISSING13, U272: a raised shield or a Parry costs no Life)
     if every <= 0:
         return 0.0
     u, e = boss_hits.shares(stats)
@@ -2127,7 +2128,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         return chance * corpses, (f"{chance:.0%} x {corpses:.3f} corpses/s (the boss preset's killed adds, one corpse "
                                   f"each, LOW; your own corpse sources not read: none on a lone boss)")
     if "with your shield raised" in full and "lava" in full:
-        rate, how = magma_barrier_rate(stats, boss)
+        rate, how = magma_barrier_rate(stats, 1 / bosses.benefit_skill_time(stats, stand=False))  # (U272: a raised shield costs no Life)
         return chance * rate, f"{chance:.0%} x {how}"
     if (support := ENDURANCE_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC53: ENDURANCE_SUPPORTS' note)
         return endurance_support_rate(support, stats)
@@ -9324,7 +9325,7 @@ def dazing_blocks(lines: list[str], stats: dict) -> list[tuple[str, tuple[float,
     from builder.search import bosses
 
     raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
-    every = bosses.benefit_skill_time(stats)
+    every = bosses.benefit_skill_time(stats, stand=False)  # (MISSING13, U272: a raised shield costs no Life)
     blocks = raised / every if every > 0 else 0.0
     return [(f"Dazing Blocks: {chance:g}% chance on Blocks with your shield raised",
              (min(chance, 100.0) / 100, blocks, "raised-shield Blocks" if blocks > 0 else
@@ -10258,7 +10259,7 @@ def wind_dancer_stages(lines: list[str], stats: dict) -> tuple[float, str]:
     every = number(stats.get("_wind_dancer"))
     if every <= 0:
         return 0.0, ""
-    landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
+    landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats, stand=False)  # (U272: a hit takes the stages, a harm)
     stages = sum(math.exp(-landed * k * every) for k in range(1, WIND_DANCER_STAGES + 1))
     # (BANK2; A47-16: unhit in the gap, the shortest one. BANK4: the whole gap, locks included: stages come by time alone
     # while unhit, a passive timer bank.USABLE's note reads as running through a locked intro)

@@ -15,6 +15,7 @@ from typing import Any
 
 from builder import clock
 from builder.pob.engine import PobError
+from builder.search import lived_hits  # (MISSING13, U272: the boss's attacks a build can stand in)
 from builder.search import squire  # (SQUIRE2: his items as PoB should read them)
 from builder.search import traced  # (MISSING11, U182: a skill's readings that remember whose they are)
 from builder.search.alloys import ALLOY_FIELD, alloy_key
@@ -783,6 +784,8 @@ class Build:
             result = traced.minion(result, kwargs)
         elif method == "stats":  # (and the build's own output)
             result = traced.output(result)
+            if (lived := getattr(self, "lived_uses", None)) is not None and "enemySkillTime" in result:
+                result = {**result, lived_hits.FIELD: lived}  # (MISSING13, U272: it goes where the boss's pace goes)
         if method == "loadXml" and getattr(self, "squire_gear", None):  # (ITEMS22: the bridge's load cleared them)
             for slot, option in sorted(self.squire_gear.items()):
                 self._dispatch("setSquireGear", {"slot": slot, "raw": squire.his_item(option.raw), "fields": []})
@@ -1946,6 +1949,8 @@ class Build:
         # applies it only while PoB's own requirement still reads that number (objective.with_req_overrides)
         if overrides := getattr(self, "req_overrides", None):
             own[REQ_OVERRIDES_FIELD] = {k: tuple(v) for k, v in overrides.items()}
+        if (lived := getattr(self, "lived_uses", None)) is not None:  # (MISSING13, U272: lived_hits' note)
+            own[lived_hits.FIELD] = lived
         return {**self.recovery_sources, **self.extra_stats, **self.boss_stats, **own}
 
     def alloy_product(self, skip: str | None = None) -> float:

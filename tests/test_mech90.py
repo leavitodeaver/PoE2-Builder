@@ -121,7 +121,7 @@ def test_crippling_toxins_maims_on_the_hits_against_a_poisoned_boss(monkeypatch)
     monkeypatch.setattr(conditions, "target_ailment_share", lambda stats, name: 0.5)
     monkeypatch.setattr(conditions.models, "hits_per_second", lambda stats: 2.0)
     monkeypatch.setattr(conditions.models, "duration_scale", lambda lines, verb: 1.0)
-    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats: 1.0)
+    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats, stand=True: 1.0)
     up, how = conditions._debuff_source(text, "conditionEnemyMaimed", [text], {})
     # 25% x 2 hits/s x 50% of the fight Poisoned x 4 s = 4 tries: 1 - 0.75^4
     assert up == pytest.approx(1 - 0.75 ** 4) and "poisoned boss" in how

@@ -26159,7 +26159,7 @@ def tailwind_model(texts: list[str], stats: dict, main: Skill | None, share: flo
         crits = min(1.0, crits_per_second(stats) * share)
         rate += crits
         parts.append(f"{crits:.2f} crits/s (at most 1)")
-    hits = (boss_hits.land_share(stats) + boss_hits.block_share(stats)) / bosses.benefit_skill_time(stats)
+    hits = (boss_hits.land_share(stats) + boss_hits.block_share(stats)) / bosses.benefit_skill_time(stats, stand=False)  # (lost when hit)
     if rate <= 0:
         stacks = 0.0
     elif hits <= 0:
@@ -26228,7 +26228,7 @@ def eldritch_empowerment_model(texts: list[str], stats: dict, main: Skill | None
     spent = casts * pool * cost / 100
     if pool <= 0 or spent <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "basis": "no Energy Shield to sacrifice: 0"}]
-    hits = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
+    hits = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats, stand=False)  # (U272: here a hit is a harm)
     regen, recharge = number(stats.get("EnergyShieldRegenRecovery")), number(stats.get("EnergyShieldRecharge"))
     delay = number(stats.get("EnergyShieldRechargeDelay"))
     if hits > 0:
@@ -35882,7 +35882,7 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     if not attack and not force:
         return ParryPlan(0.0, 0.0, f"{', '.join(names)}: Parried raises only Attack damage taken, and the main skill isn't an "
                                    "Attack: not used")
-    every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
+    every = bosses.benefit_skill_time(stats, stand=False)  # (one hit per boss skill use, MECHD4 / MECHC11; U272: a Parry costs no Life)
     wait = every / 2
     hps = hits_per_second(stats)
     keep = min(max(number(keep), 0.0), 0.99) if consumes else 0.0
@@ -66275,7 +66275,7 @@ def arctic_armour_stage_armour(stats: dict, cooldown: float, level_stats: dict) 
     per = number((level_stats or {}).get(ARCTIC_ARMOUR_ALT))
     if not per:
         return [], []
-    every = bosses.benefit_skill_time(stats)
+    every = bosses.benefit_skill_time(stats, stand=False)  # (U272: a hit takes a Stage, a harm here)
     landed = (boss_hits.land_share(stats) + boss_hits.block_share(stats)) / every if every > 0 else 0.0
     share, share_how = boss_melee_share(boss_hits.boss_name(stats), gain=True)
     top = number(level_stats.get(ARCTIC_STAGES_STAT)) or 5.0

@@ -261,7 +261,7 @@ def test_bloodbarrier_under_1_0_inflicts_twice_your_life_a_block_into_the_one_po
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.5)
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)
     pool = conditions.boss_pool(bosses.of({}).name)
     share = bosses.life_share_of_pool(bosses.of({}).name)
     stats = {"Life": 5000.0, "FullDPS": pool / 100}

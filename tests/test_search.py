@@ -30,7 +30,7 @@ def pob_cadence(monkeypatch):
     """"When hit" benefits at the test's own enemySkillTime (0.7 s if none): these tests check their model at a given
     cadence; since MECHC11 the models read bosses.benefit_skill_time (one hit per boss skill use), tested on its own."""
     from builder.search import bosses
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: float((stats or {}).get("enemySkillTime") or 0.7))
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: float((stats or {}).get("enemySkillTime") or 0.7))
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -3751,7 +3751,7 @@ def test_wind_dancer_stages_from_its_interval_against_the_boss_landed_hits(monke
     from builder.search import boss_hits, bosses, conditions
 
     monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)  # (0.25 landed hits/s)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)  # (0.25 landed hits/s)
     assert conditions.wind_dancer_stages([], {}) == (0.0, "")
     stages, how = conditions.wind_dancer_stages([], {"_wind_dancer": 1.2})
     assert stages == pytest.approx(sum(math.exp(-0.25 * k * 1.2) for k in (1, 2, 3))) and "0.25 landed hits/s" in how

@@ -375,11 +375,11 @@ def recoup(stats: dict, taken: dict[str, float], pool: str) -> float:
     return (typed + sum(taken.values()) * number(stats.get(f"{pool}Recoup"))) / 100
 
 
-def benefit_every(stats: dict) -> float:
+def benefit_every(stats: dict, stand: bool = True) -> float:
     """Seconds between the boss's damaging uses as a "when hit" BENEFIT reads them (MECHD4's bosses.benefit_skill_time,
-    the manager's 16:50 ruling: defences read the faster rate, PoB's enemySkillTime)."""
+    the manager's 16:50 ruling: defences read the faster rate, PoB's enemySkillTime; `stand`: there)."""
     from builder.search import bosses
-    return bosses.benefit_skill_time(stats)
+    return bosses.benefit_skill_time(stats, stand)
 
 
 def on_block(stats: dict, pool: str, every: float | None = None) -> float:

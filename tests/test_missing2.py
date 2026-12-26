@@ -680,7 +680,7 @@ def two_seconds(tens, monkeypatch):
 
     monkeypatch.setattr(boss_hits, "land_share", lambda s: 0.6)
     monkeypatch.setattr(boss_hits, "block_share", lambda s: 0.4)
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda s: 4.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda s, stand=True: 4.0)
     monkeypatch.setattr(bosses, "hit_radius", lambda s: (0.3, "the default boss"))
 
 

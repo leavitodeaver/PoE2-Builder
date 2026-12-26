@@ -356,7 +356,7 @@ def test_970_essence_drain_projectile_unchanged(rules10):
 # ---- RECHECK3B: Arctic Armour's 1.0 burst ratio by gem level (the 1.0 export, not level 20's at every level) ----
 def _arctic_bursting(monkeypatch, gem_level):
     from builder.search import boss_hits, bosses
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)
     monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
     monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.0)
     monkeypatch.setattr(models, "boss_melee_share", lambda boss, gain=True: (1.0, "a test share"))

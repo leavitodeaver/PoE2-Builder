@@ -36,7 +36,7 @@ from builder.search.conditions import (
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
-from builder.search import complements, granted_sources, import10, minion_counts
+from builder.search import complements, granted_sources, import10, lived_hits, minion_counts
 from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
@@ -1239,6 +1239,7 @@ def _guide_rows(search: "Search", fresh_base: bool | None = None) -> tuple[list[
         search.floors_held = False
     play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
     play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
+    play += search.lived_hits_rows()  # (MISSING13, U272: and the gains when hit, if you live through every hit)
     play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
     open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
     play += search.gems.open_socket_rows(open_sockets)
@@ -3170,6 +3171,35 @@ class Search:
             "confidence": "MEDIUM (each order settled and scored on the finished build)"}
         return {"pin": best, "changed": best != start_pin,
                 "readings": {str(p): {k: v for k, v in r.items() if k != "snap"} for p, r in readings.items()}}
+
+    def lived_hits_rows(self) -> list[dict]:
+        """(MISSING13, U272; the manager 26 Dec 14:00: "the uncapped number stays as a row") The build read once more with every
+        attack of the boss counted for the gains when hit, settled as ledger_compare's readings are, then put back. No row where
+        the build stands in all of them, or where that moves its DPS by under 0.5%."""
+        build = self.build
+        if getattr(build, "lived_uses", None) is None or not hasattr(build, "snapshot"):
+            return []
+        row = lived_hits.read(build, self.assumptions.cap_stats(build))
+        if row is None:
+            return []
+        dps, score, start = build.objective.dps(build.stats), build.score, build.snapshot()
+        try:
+            setattr(build, lived_hits.OFF, True)
+            for _ in range(DISTANCE_SETTLES):
+                if not self.settle():
+                    break
+            every_hit = build.objective.dps(build.stats)
+        finally:
+            build.restore(start)
+            setattr(build, lived_hits.OFF, False)
+            build.score = score
+        if every_hit <= dps * 1.005:
+            return []
+        said = lived_hits.note(row, dps, every_hit)
+        self.play_notes["livedHits"] = said
+        return [{"var": "fight:lived_hits", "label": "If you live through every hit of the boss*", "kind": play_guide.FIGHT, "counted": False,
+                 "play": said["play"], "dps_with": every_hit, "dps_without": dps,
+                 "change": (every_hit - dps) / dps if dps > 0 else 0.0, "confidence": "modelled"}]
 
     def settle_still(self) -> int:
         """Resolve until the conditions and assumptions stop moving (at most SETTLE_ROUNDS), as the search's own end

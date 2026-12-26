@@ -184,7 +184,7 @@ def test_hit_and_blocked_recently_are_boxes_with_a_share(monkeypatch):
     share = conditions.hit_recently_share({})
     assert share == pytest.approx(1 - 0.7 ** 2)  # 51%: before, under 90% the box was off all fight
     assert boxes["conditionBeenHitRecently"].stat({}) and boxes["conditionBeenHitRecently"].uptime_fn({}) == share
-    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)
     monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.25)
     assert conditions.blocked_recently_share({}) == pytest.approx(1 - 0.75 ** 2)
 

@@ -166,7 +166,7 @@ def test_active_blocked_recently_share_from_raised_shield_and_parries(monkeypatc
 
     box = {c.var: c for c in conditions.CONDITIONS}["conditionActiveBlockedRecently"]
     assert box.uptime_fn is conditions.active_blocked_recently_share
-    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)
     monkeypatch.setattr(boss_hits, "shares", lambda stats: (0.2, 0.0))  # 20% red flash: unblockable
     monkeypatch.setattr(boss_hits, "evade_block", lambda stats: (0.0, 0.3))
     # no Blocking skill: 0 (no flat rate)
@@ -273,7 +273,7 @@ def test_tailwind_model_counts_stealth_entries(monkeypatch):
     from builder.search import boss_hits, bosses, models
     monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
     monkeypatch.setattr(boss_hits, "block_share", lambda stats, evaded_first=True: 0.0)
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)
     # 1 Tailwind an entry at 0.5 entries/s, hits landing 0.25/s: climb 2 a gap, mean 1 stack
     mods, notes = models.tailwind_model([], {}, None, 1.0, None, stealth=(0.5, "t"))
     assert abs(notes[0]["value"] - 1.0) < 1e-9 and mods[0]["value"] == 1.0

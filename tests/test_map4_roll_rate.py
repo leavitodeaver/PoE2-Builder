@@ -29,7 +29,7 @@ def fake_build(boss_stats, gems=(), lines=(), pace=None, every=None):
 
 
 def boss_rate(monkeypatch, every=4.0):
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: every)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: every)
     return boss_hits.ON_YOU_DODGE / every
 
 
@@ -61,7 +61,7 @@ def test_the_fight_wins_where_it_rolls_more_often_than_the_pace(monkeypatch):
 
 
 def test_a_mapping_request_rolls_once_a_pack_at_the_builds_clear_not_the_pinnacles_pace(monkeypatch):
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: pytest.fail("a map reads no pinnacle pace"))
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: pytest.fail("a map reads no pinnacle pace"))
     monkeypatch.setattr(packs, "kill_stats", lambda build: {bosses.KILLS_STAT: 1.2, "_map_size": 6.0,
                                                             "_map_kills_how": "test clear"})
     build = fake_build(MAPPING)

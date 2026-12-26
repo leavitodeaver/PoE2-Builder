@@ -2783,7 +2783,10 @@ def gain_hits(stats: dict) -> tuple[float, str]:
     from builder.search import bosses
 
     def one(read: dict) -> tuple[float, str]:
-        rate = land_share(read) / bosses.benefit_skill_time(read)
+        every = bosses.benefit_skill_time(read)
+        rate, full = land_share(read) / every, land_share(read) / bosses.benefit_skill_time(read, stand=False)
+        if rate < full * (1 - 1e-9):  # (MISSING13, U272: lived_hits' note)
+            return rate, f"{rate:.2g} landed hits/s, those you live through (the boss lands {full:.2f})"
         return rate, f"{rate:.2f} landed hits/s"
 
     return gain_floor(stats, one)
@@ -2797,10 +2800,13 @@ def gain_hit_recently(stats: dict, seconds: float, uptime: float) -> bool:
 
 def hit_recently_share(stats: dict, seconds: float) -> float:
     """(POBAFIX3, POBA4C ranks 811 / 916) The share of the fight with a landed boss hit in the past `seconds`: 1 - (1 -
-    land)^(seconds / enemySkillTime) (the scored cadence); on the worst case the lowest real preset's (gain_floor)."""
+    land)^(seconds / enemySkillTime) (the scored cadence); on the worst case the lowest real preset's (gain_floor).
+    (MISSING13, U272) Of the attacks the build lives through (lived_hits.capped)."""
+    from builder.search import lived_hits
+
     def one(read: dict) -> tuple[float, str]:
-        every = number(read.get("enemySkillTime")) or 0.7
-        return 1 - (1 - land_share(read)) ** (seconds / every), ""
+        every = lived_hits.capped(number(read.get("enemySkillTime")) or 0.7, read)
+        return lived_hits.recently(land_share(read), seconds, every), ""
 
     return gain_floor(stats, one)[0]
 

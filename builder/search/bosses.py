@@ -394,10 +394,20 @@ def defence_hit_every(name: str | None = None) -> float:
     return min(POB_HIT_EVERY, HITS_EVERY[name or DEFAULT])
 
 
-def benefit_skill_time(stats: dict) -> float:
+def benefit_skill_time(stats: dict, stand: bool = True) -> float:
     """enemySkillTime as a "when hit" BENEFIT count may read it (Rage / charges / energy / buffs gained when hit):
     PoB's scored enemySkillTime (the defence cadence, the boss's Slow and Speed in it) rescaled to HIT_EVERY, one hit per
-    damaging use, the fewest hits the tables allow (LOW). Never faster than the scored figure. Not for defences."""
+    damaging use, the fewest hits the tables allow (LOW). Never faster than the scored figure. Not for defences.
+    (MISSING13, U272: an OVERCOUNT) Nor faster than the attacks the build lives through (lived_hits.capped). `stand` False: the
+    boss's own pace, for a reader where a hit is a harm or the attack costs you nothing (lived_hits' list)."""
+    from builder.search import lived_hits
+
+    every = _gain_pace(stats)
+    return lived_hits.capped(every, stats) if stand else every
+
+
+def _gain_pace(stats: dict) -> float:
+    """benefit_skill_time before the hits you live through."""
     if (stats or {}).get("_map_packs") and float(stats.get("enemySkillTime") or 0.0) > 0:
         # (R10 MAP2: packs.with_map_packs' stats, a mapping request: one map monster hit before avoidance, the packs'
         # pace at the build's clear; the callers that pass PoB's own stats still read the pinnacle, named)

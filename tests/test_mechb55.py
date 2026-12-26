@@ -90,7 +90,7 @@ def test_arctic_armour_bursts_at_the_bosss_landed_melee_hits(monkeypatch):
     """(MECHB55) bursts = landed hits x the melee share, capped by the cooldown and the stage gain; 0 with no melee."""
     from builder.search import boss_hits, bosses, models
 
-    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats, stand=True: 2.0)
     monkeypatch.setattr(boss_hits, "land_share", lambda stats: 0.5)
     monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.2)
     monkeypatch.setattr(models, "boss_melee_share", lambda boss, gain=True: (0.6, "a test share"))
