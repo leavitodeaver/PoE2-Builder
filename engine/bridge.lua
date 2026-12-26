@@ -6652,6 +6652,50 @@ function bridge.markRevivingMinions()
 		end
 	end
 end
+-- (MISSING13, U266; an OVERCOUNT with "increased Area Damage" and the area supports) PoB's area flag is written by hand. The game marks a
+-- part whose hits are Area Damage itself (is_area_damage: about 125 strike parts and 110 projectile parts of player skills); these parts
+-- PoB flags and the game does not mark, and their kind says why: each hits the target it touches or picks, not "every target in its
+-- area, rather than picking specific targets" (KeywordPopups AoESkill):
+--   - a projectile whose area is another part of the same skill (that one is marked, or has the radius) or whose skill has no Area type:
+--     Frostbolt's and Pestilent Volley's Projectiles, Perfect Squall's Arrow, Graven Stakes' Projectile, Maligaro's Blades, the
+--     Crossbow Shot. PoB leaves 25 such projectiles beside a marked explosion without the flag itself;
+--   - a strike: Eviscerate, Shadow Extraction's Backstab, Sandblast's first hit;
+--   - a chaining beam: Trap Conduit's, Voltaic Barrier's. PoB leaves the other chaining beams (Arc, Orb of Storms, ...) without it.
+-- (checked: a scan of all skill files of game-27643583, scratch/missing13/out/u266*.py; poe2db, 26 Dec, lists "is area damage [1]" part
+-- by part and agrees on Eviscerate, Frostbolt and Pestilent Volley.) A missing mark ALONE is no proof (Blade Conduit is a Nova without
+-- one), so novas, slams, dashes and pulses without it keep PoB's flag (UNVERIFIED), and so does damage over time.
+function bridge.hitsNoArea(effect, set, projectile)
+	local function holds(of, wanted)
+		for _, stat in ipairs(of.stats or { }) do
+			if stat:find(wanted) then
+				return true
+			end
+		end
+		for _, stat in ipairs(of.constantStats or { }) do
+			if tostring(stat[1]):find(wanted) and (stat[2] or 0) ~= 0 then
+				return true
+			end
+		end
+		return false
+	end
+	local types, flags = effect.skillTypes or { }, set.baseFlags or { }
+	if not (flags.attack or flags.spell) or holds(set, "^is_area_damage$") or holds(set, "damage_to_deal_per_minute") then
+		return false
+	end
+	if not projectile then
+		return (types[SkillType.Strike] or types[SkillType.Chains]) and true or false
+	end
+	if not types[SkillType.Area] then
+		return true
+	end
+	local radius = "^active_skill_base_area_of_effect_radius$"
+	for _, other in pairs(effect.statSets or { }) do
+		if other ~= set and (holds(other, "^is_area_damage$") or (holds(other, radius) and not holds(set, radius))) then
+			return true
+		end
+	end
+	return false
+end
 local function installAreaDamageFlag()
 	if not (data and data.skills) or data.ledgerAreaDamageFlag then
 		return
@@ -6709,6 +6753,9 @@ local function installAreaDamageFlag()
 						set.baseFlags.area = nil
 					end
 				end
+			end
+			if rules10_on() and set.baseFlags and set.baseFlags.area and bridge.hitsNoArea(effect, set, projectile) then
+				set.baseFlags.area = nil  -- (MISSING13, U266)
 			end
 		end
 	end

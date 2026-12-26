@@ -305,3 +305,29 @@ def test_u242_a_part_the_game_marks_as_no_melee_is_not_melee(rows, skill, weapon
     assert ratio(shot) > 1.5 if of is None else ratio(shot) == pytest.approx(1, abs=2e-3)
     if melee_part:  # (the part before it stays melee; the later one takes back its area mark)
         assert ratio(melee, melee_part) > 1.5 and ratio(area) == pytest.approx(1, abs=2e-3)
+
+
+@pytest.mark.parametrize("skill, weapon, of, part, area_part", [
+    ("Frostbolt", "Ashen Staff", None, "Projectile", "Explosion"), ("Pestilent Volley", "Simple Dagger", None, "Projectiles", "Hidden"),
+    ("Eviscerate", "Keyblade", None, "Eviscerate", None), ("Sandblast", "Keyblade", None, "Base", "Sand Disk"),
+    ("Shadow Extraction", "Simple Dagger", "Backstab", "Backstab", None)])
+def test_u266_a_projectile_or_strike_the_game_does_not_mark_is_no_area_damage(rows, skill, weapon, of, part, area_part):
+    """(from U242's scan; an OVERCOUNT) The game marks the parts whose hits are Area Damage (is_area_damage; poe2db lists the same mark
+    part by part); PoB's hand-written flag called these area as well."""
+    flat = "Adds 1000 to 1000 Physical Damage to Attacks\nYour hits can't be Evaded"
+    plain, area = (rows(skill, weapon, f"{flat}\n{line}", of) for line in ("", "100% increased Area Damage"))
+    ratio = lambda label: area[label]["AverageDamage"] / plain[label]["AverageDamage"]
+    print("PROBE", of or skill, {k: (round(v["AverageDamage"], 1), v.get("AreaOfEffectRadius")) for k, v in plain.items()},
+          {k: round(ratio(k), 3) for k in plain if plain[k]["AverageDamage"]})
+    assert plain[part]["AverageDamage"] > 0 and ratio(part) == pytest.approx(1, abs=2e-3)
+    if area_part and plain[area_part]["AverageDamage"]:  # (the part the game marks keeps it)
+        assert ratio(area_part) > 1.5
+
+
+@pytest.mark.parametrize("skill, part", [("Blade Conduit", "Blade Conduit"), ("Siege of Sands", "Siege of Sands"), ("Earthrend", "Earthrend")])
+def test_u266_a_missing_mark_alone_takes_nothing_away(rows, skill, part):
+    """A Nova, a dash and a fissure the game does not mark: PoB's flag stays (UNVERIFIED either way; the row says so)."""
+    flat = "Adds 1000 to 1000 Physical Damage to Attacks\nYour hits can't be Evaded"
+    plain, area = (rows(skill, "Keyblade", f"{flat}\n{line}")[part]["AverageDamage"] for line in ("", "100% increased Area Damage"))
+    print("PROBE", skill, plain, area)
+    assert plain > 0 and area / plain > 1.5
