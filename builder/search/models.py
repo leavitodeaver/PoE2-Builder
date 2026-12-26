@@ -40377,7 +40377,7 @@ def orbs_per_second(rates: list[dict], main_index: int | None, pressed: set[int]
 # A pressed Ward-cost skill is held to the uses Runic Ward recovery pays for (the Ward plan, ward_plan / MECHB13) only
 # AFTER the player-time ledger shared out the fight, so the ledger charged its ASKED uses: THE USER's Wardbound Minions
 # (no damage of its own, so paid first) asked 100% of the fight at its nonstop rate while Ward paid for 8.8% of it
-# (POE2T11460), and Eternal Hunt's Command (paying ~1.0M DPS a second of time) got none. Only the main skill got the
+# (POE2T11460), and Eternal Hunt's Command (which pays the most a second of time) got none. Only the main skill got the
 # unpaid time back (ward_freed_time, MECHB47), and a free main (persistent minions) takes none. Now press_model charges
 # the ledger only the share of a pressed Ward-cost group's uses the last round's Ward plan paid (WARD_PAID on its
 # useRates row: Assumptions.ward_paid_rows, a round behind, as every press input). Its press scale and the Ward plan are
@@ -40978,9 +40978,9 @@ def uses_fit(g: dict) -> float:
 # from only SOME of its asked uses: Gladiator's Prowess's Blood-and-Sand payoff on a side Cyclone comes from the uses that
 # find a Frenzy Charge, min(its asked presses, the Frenzy made: a twentieth of what is asked), while its Strike and its
 # Parried consume come from every use. The ledger priced every asked second of it at the average, so the whole ask paid
-# 8,561 a second of time, under Blade Conduit's 10,018, and got none of the fight: the charge-fed uses (worth ~110,000 a
-# second of time each) went with the rest, and the press round's kept rate ended at Prowess 0% (real PoB POE2T35366:
-# its 0.5/s trial read 100,085, kept 98,787). Now press_add can name the uses a second that carry its add
+# 15% less a second of time than Blade Conduit and got none of the fight: the charge-fed uses (worth some 11 times Blade
+# Conduit's a second of time) went with the rest, and the press round's kept rate ended at Prowess 0% (real PoB POE2T35366:
+# its 0.5/s trial read 1.3% more than what was kept). Now press_add can name the uses a second that carry its add
 # (Assumptions.press_add `uses`), and the ledger fills those uses' time as their own piece, priced with the add, before
 # the rest of the group's asked time, priced without it (as a storm's two pieces). The group's fit and granted uses are
 # the sum of both pieces, so the fed uses granted first are the ones the models read (charges_reaching at the granted
@@ -41634,8 +41634,8 @@ def lucky_surrounded_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # "Doubled inherent attribute bonuses" and "no Dexterity bonuses" lines keep working; minions' copy of your Accuracy,
 # CalcPerform 1073, reads it too). Not set where a line of the build already sets the per-point value ("Dexterity's
 # Accuracy Bonus instead grants +N to Accuracy Rating per Dexterity", ModParser 5686: that line wins). Tagged
-# DEX_ACCURACY_TAG, so a play-guide row can leave it out for PoB's +6 (MECH-C's). The user's 88-Dex character's 1080
-# Accuracy doesn't decide the per-point value (level, tree and gear add Accuracy too).
+# DEX_ACCURACY_TAG, so a play-guide row can leave it out for PoB's +6 (MECH-C's). The Accuracy a
+# character shows doesn't decide the per-point value (level, tree and gear add Accuracy too).
 DEX_ACCURACY_USER = 8.0  # the user's rate, 21 Nov 2026 (the game's tooltip)
 DEX_ACCURACY_POB = 6.0  # PoB's AccuracyPerDexBase (and 0.3.0's patch note): the row
 DEX_ACCURACY_TAG = "DexAccuracyUser"
@@ -44045,8 +44045,8 @@ COMMANDING_RAGE = re.compile(r"^every (five |\d+ )?rage also grants you (\d+(?:\
 # "Every Rage also grants you 1% increased Minion Damage" = MinionModifier Damage INC 1 per the player's
 # Multiplier:RageEffect (a tag read when the minion's damage is summed, after RageEffect is set: the comment above about
 # a tag reading 0 holds for OUR line, not for PoB's), and the tree hands it to PoB as its own line (TreeData 0_5 tree.lua
-# minion_attack5: two stats lines). Probe POE2T12133 (THE USER's Spirit Walker, raw PoB, 20 Rage): minion TotalDPS
-# 67,397 -> 69,362 with PoB's own line (x1.029) -> 71,326 with ours added too; ours alone 69,362: so the model added it a
+# minion_attack5: two stats lines). Probe POE2T12133 (a private build, raw PoB, at a fixed Rage): minion TotalDPS
+# x1.029 with PoB's own line -> x1.058 with ours added too; ours alone x1.029: so the model added it a
 # second time. Lines in COMMANDING_RAGE_POB are left to PoB (a note, no line); the Attack Speed line stays ours (PoB
 # can't parse it: ModCache 7427 nil, and the bridge refuses it: POE2T12133 arm D). POE2_COMMANDING_RAGE_POB=0: the old
 # reading (both lines ours: the double count), a row.
