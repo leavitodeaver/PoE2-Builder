@@ -578,7 +578,7 @@ TIED_TRIALS = os.environ.get("POE2_SEARCH_TIED_TRIALS", "0") == "1"
 # more read its whole damage, lost its real trial, and used up the round's few: 230 what-ifs and 32 s of supports left Ice
 # Shot at the 7.2 DPS it started with, Lightning Arrow at 5.3. Each support what-if of a capped main is now read at the
 # share its OWN cost and recovery would pay (`cap_factor`). It only orders the moves: a support still stays in on its
-# settled score. POE2_SEARCH_CAPPED_WHATIF=0: before.
+# settled score. (MISSING13, U258) So is every item, passive and rune what-if since 26 Dec. POE2_SEARCH_CAPPED_WHATIF=0: before.
 CAPPED_WHATIF = os.environ.get("POE2_SEARCH_CAPPED_WHATIF", "1") != "0"
 CAPPED_MIN = 0.01  # (LOW: a main held under one use in a hundred gives no figure to scale; COST_CAP_GAP steers those)
 
@@ -1024,7 +1024,7 @@ class Build:
             try:
                 read = self._scored(result["results"], fill_from_base, extras[start:start + DELTA_CHUNK],
                                     method, cases[start:start + DELTA_CHUNK])
-                scored += self._uncapped(read) if method == "gemDeltas" else read
+                scored += self._uncapped(read)
             finally:
                 setattr(self.objective, "alt_batch", False)
                 self._alt_offset = 0
@@ -1039,7 +1039,9 @@ class Build:
         return scored
 
     def _uncapped(self, scored: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
-        """(SEARCHB47, CAPPED_WHATIF) Support what-ifs of a main its costs hold back, each read at the pace it would pay."""
+        """(SEARCHB47, CAPPED_WHATIF) What-ifs of a main its costs hold back, each read at the pace it would pay. (MISSING13, U258;
+        A67-679, AUDIT112 26 Dec) Of every kind: it was the supports' alone, so on a build short of Mana an item, a passive or a rune
+        with 30% more speed read its whole x1.26 to x1.29 and gave nothing once settled, one with more Mana regeneration read +0."""
         from builder.search.models import mana_cap_scale
         from builder.search.objective import main_dps
 

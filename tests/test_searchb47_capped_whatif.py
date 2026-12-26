@@ -35,6 +35,22 @@ def test_the_share_a_case_pays():
     assert cap_factor(0.2, stats(100, 10.0, 15.0), stats(100, 5.0, 15.0)) == 1.0
 
 
+@pytest.mark.parametrize("method", ["gemDeltas", "itemDeltas", "nodeDeltas", "characterRuneDeltas"])
+def test_every_kind_of_what_if_is_read_at_the_pace_it_pays(method):
+    """(MISSING13, U258; A67-679: 30% more speed read x1.26 on an item and was x0.99 once settled)"""
+    now = stats(100, 100.0, 20.0)
+    faster, regen = stats(130, 130.0, 20.0), stats(100, 100.0, 26.0)
+    self = build(now, 0.2)
+    self.objective.fields, self.objective.full, self._gem_trial, self.evals = [], False, False, 0
+    self.objective.score = lambda s: math.log1p(s["CombinedDPS"])
+    self.objective.prepare = lambda s: s
+    self.added_stats, self.tick = dict, lambda *a, **k: None
+    self.call = lambda name, **kw: {"results": [dict(faster), dict(regen)]}
+    speed, mana = (score for score, _ in self._deltas(method, [{}, {}]))
+    assert speed == pytest.approx(math.log1p(100), abs=1e-6)  # (30% more uses it can't pay for)
+    assert mana == pytest.approx(math.log1p(130), abs=1e-6)  # (30% more Mana: 30% more uses)
+
+
 def test_capped_cases_are_reordered_and_uncapped_ones_left_alone(monkeypatch):
     now = stats(100, 100.0, 20.0)
     dearer, cheaper = stats(130, 140.0, 20.0), stats(100, 50.0, 20.0)
