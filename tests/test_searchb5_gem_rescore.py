@@ -10,6 +10,7 @@ best few support cases by what-if and the model-valued ones a real trial (group 
 from __future__ import annotations
 
 import faulthandler
+import math
 
 import pytest
 
@@ -68,7 +69,11 @@ def test_gem_rescore(engine, monkeypatch):
     assert build.model_gem is not None and build.gem_settle is not None  # (the hooks Search sets)
     main = build.main_group()
     index = main["index"]
-    offered = [n for n in search.gems.candidates(index, build.groups()) if n not in {g["name"] for g in main["gems"]}]
+    # (TRAIN195: a few supports get a real trial whatever the switch says, state.MODEL_HOOKED_SUPPORTS and MODEL_ADDED_SUPPORTS and those that
+    # make a skill wait: none of them among the plain cases)
+    groups = {g["index"]: g for g in build.groups()}
+    offered = [n for n in search.gems.candidates(index, build.groups()) if n not in {g["name"] for g in main["gems"]}
+               and not build._hooked_picks([{"group": index, "slot": 2, "gem": n}], groups, {0: n}, [(math.inf, {})])]
     assert len(offered) >= 8
     # Two supports in, so there is something to take out
     build.set_group(index=index, gems=[*state.Build._group_gems(main), {"name": offered[0]}, {"name": offered[1]}])
@@ -79,11 +84,12 @@ def test_gem_rescore(engine, monkeypatch):
     cases = [{"group": index, "slot": slot, "gem": n} for n in offered[2:8]]
     cases.append({"group": index, "slot": slot - 1, "remove": True})  # (offered[1] out)
     flagged = offered[7]
+    born, rows = build.gem_rescored, len(build.gem_rescore_log)  # (what the setup's own steps tried isn't this test's)
 
     # Off (the default): plain what-ifs, no trial
     monkeypatch.delenv(state.GEM_RESCORE_SWITCH, raising=False)
     off = [s for s, _ in build.gem_deltas(cases)]
-    assert build.gem_rescored == 0
+    assert build.gem_rescored == born
 
     # On, with only `flagged` model-valued and one best-what-if trial: those two (and the removal if it ranks best)
     monkeypatch.setenv(state.GEM_RESCORE_SWITCH, "1")
@@ -91,17 +97,17 @@ def test_gem_rescore(engine, monkeypatch):
     build.model_gem = lambda name: name in (flagged, offered[1])
     # The time guards: no share of the task's time left, or the hard stop fired: no trial
     monkeypatch.setattr(state, "GEM_RESCORE_SHARE", 0.0)
-    assert [s for s, _ in build.gem_deltas(cases)] == pytest.approx(off) and build.gem_rescored == 0
+    assert [s for s, _ in build.gem_deltas(cases)] == pytest.approx(off) and build.gem_rescored == born
     monkeypatch.setattr(state, "GEM_RESCORE_SHARE", 1e9)
     build.stopped = True
-    assert [s for s, _ in build.gem_deltas(cases)] == pytest.approx(off) and build.gem_rescored == 0
+    assert [s for s, _ in build.gem_deltas(cases)] == pytest.approx(off) and build.gem_rescored == born
     build.stopped = False
     on = [s for s, _ in build.gem_deltas(cases)]
     assert build.gem_rescore_seconds > 0
-    tried = {row["gem"]: row for row in build.gem_rescore_log}
+    tried = {row["gem"]: row for row in build.gem_rescore_log[rows:]}
     assert flagged in tried and tried[flagged]["model"] and "real" in tried[flagged]
     assert offered[1] in tried and tried[offered[1]]["remove"]  # (a model-valued support's removal gets one too)
-    assert build.gem_rescored == len(tried) <= 3
+    assert build.gem_rescored - born == len(tried) <= 3
     # Untried cases keep their what-if
     for i, case in enumerate(cases):
         name = case.get("gem") or offered[1]
