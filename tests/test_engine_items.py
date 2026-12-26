@@ -417,20 +417,12 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
         return optimize(self, deadline, *args, **kwargs)
 
     monkeypatch.setattr(Gems, "optimize_supports", sweep_starts)
-    # (TRAIN195, POE2T38732) which supports the step asked about on Full DPS: SEARCHB49's first fill ranks every free one for the open
-    # socket before anything else, fills the sockets from that and leaves it as the next rounds' shortlist, so the full sweep of every slot
-    # comes last and no longer inside this short finish. What this test is for holds either way: the search's shortlist (Fork) binds nothing
-    from builder.search.state import Build
+    # (TRAIN195, POE2T38732; A67-681) SEARCHB49's first fill ranks every free support for the open sockets before anything else and leaves that
+    # as the next rounds' shortlist, so the search's own (Fork) would be gone whatever finalize does with it. Off here: the case of a main
+    # skill whose sockets are full, where only finalize's own clearing of the shortlist brings the sweep
+    from builder.search import gems
 
-    asked: set[str] = set()
-    deltas = Build.gem_deltas
-
-    def asks(self, cases, *args, **kwargs):
-        if getattr(self, "phase", None) == "supports" and self.objective.full:
-            asked.update(c["gem"] for c in cases if c.get("gem"))
-        return deltas(self, cases, *args, **kwargs)
-
-    monkeypatch.setattr(Build, "gem_deltas", asks)
+    monkeypatch.setattr(gems, "FIRST_FILL", False)
     # (PERF189; PBEXPORT11's POE2T35404: 15-24 min a run) with no hard_end finalize has no hard end and every step ran
     # whole (PERF188's POE2T35434: 723 s, 603,800 PoB calls, no single culprit). The product always passes the hard end
     # run.finalize_hard_seconds gives (seconds + grace): so does the test (POE2T35437: ~265 s). Past it finalize skips the
@@ -451,8 +443,9 @@ def test_finalize_sweeps_supports_on_full_dps_despite_the_search_shortlist(engin
 
     monkeypatch.setattr(inner, "reapply_drift", drift_with_fresh)
     out = finalize_task(engine, None, payload, skeleton, state, seconds, hard_end=finalize_hard_seconds(seconds, 0.0))
-    print("SUPPORTS ASKED ON FULL DPS", len(asked), "census", {k: out["support_census"].get(k) for k in ("sweeps", "swept_cases", "offered", "usable")})
-    assert len(asked) > 50 and "Fork" in asked  # (whole rankings, not moves within the shortlist it was handed)
+    # (counted over finalize's rounds: a sweep that finds a move is followed by shortlist rounds, which the census's
+    # last-round fields describe)
+    assert out["support_census"]["sweeps"] >= 1 and out["support_census"]["swept_cases"] > 50
     # (SEARCH32) a plain Spark build is settled: applying the same state again moves nothing (inner.reapply_drift), the
     # same state re-settled and its code scored fresh
     drift = out["reapply_drift"]
