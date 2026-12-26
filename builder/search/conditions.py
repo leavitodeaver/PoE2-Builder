@@ -1969,6 +1969,10 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         return 0.0, RADIUS_EQUAL_NOTE
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     chance *= float(m.group("count") or 1)  # ("Gain 3 Power Charges on use": three per event; MECH48, was one)
+    if kind == "Power" and (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:
+        # (MECHC54: POWER_SUPPORTS' note; TRAIN195: before the event is read, for 1.0's Ailith's Chimes names its event in front and
+        # ends with the gain, which below means "on every hit")
+        return power_support_rate(support, stats)
     when = m.group(3).lower()
     hits = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
     hits *= _main_share(stats)  # (MECHC44: MAIN_SHARE's note)
@@ -2124,8 +2128,6 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         return chance * rate, f"{chance:.0%} x {how}"
     if (support := ENDURANCE_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC53: ENDURANCE_SUPPORTS' note)
         return endurance_support_rate(support, stats)
-    if (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC54: POWER_SUPPORTS' note)
-        return power_support_rate(support, stats)
     if wording10.contains(full, "destroyed by an enemy will drop a remnant"):
         # (MECHC54; PBEXPORT7, THE USER's 13 Dec ruling "from the build", replacing the 9 Nov flat copy every 5 s)
         # Lingering Illusion's Power Charge Remnants, as assumptions.remnant_supply reads them (GEM's Empowered Sparks

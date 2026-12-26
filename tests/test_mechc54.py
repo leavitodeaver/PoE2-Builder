@@ -83,6 +83,9 @@ def test_the_two_lineage_supports_gain_where_they_work(monkeypatch):
             block = src[src.index(f'name = "{name}"'):]
             found[re.search(r'description = "([^"]*)"', block).group(1).strip()] = name
     assert found == conditions.POWER_SUPPORT_TEXT
+    # (each text reaches its own reader: no rule in front of it takes the line for a gain on hit)
+    for text, name in found.items():
+        assert name in conditions._charge_rate(text, "Power", STATS)[1], text
     ailith, guat = (next(t for t, n in conditions.POWER_SUPPORT_TEXT.items() if n == name)
                     for name in (conditions.AILITH, conditions.GUATELITZI))
     assert conditions._charge_rate(ailith, "Power", STATS)[0] == 0  # not on the main skill
