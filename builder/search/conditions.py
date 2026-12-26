@@ -2170,7 +2170,14 @@ POWER_SUPPORT_TEXT = {
     "Supports Offering Skills. Supported Skills Sacrifice a portion of your life on use. While Offering spikes from "
     "Supported Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, "
     "Regenerate a percentage of your maximum Life and Mana per second based on the duration the Offering persisted.":
-        GUATELITZI}
+        GUATELITZI,
+    # (TRAIN195; an UNDERCOUNT under 1.0, as MECHR29's for the Endurance Charge supports: neither 1.0 text matched, so
+    # Guatelitzi's Ablation gave no charge and Ailith's Chimes was read as one per hit of the main skill) the live data's
+    # descriptions (game-27643583 sup_dex.lua / sup_int.lua; the second gem's 4000 ms is unchanged there)
+    "Supports Skills which can expend Combo. On expending Combo with Supported Skills, you gain a Power Charge": AILITH,
+    "Supports Offering Skills, causing them to Sacrifice a portion of your life. While Offering spikes from Supported "
+    "Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, you Regenerate a "
+    "percentage of your maximum Life and Mana per second based on the duration the Offering persisted.": GUATELITZI}
 
 
 def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
