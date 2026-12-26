@@ -158,10 +158,11 @@ def baited(move: dict, on_him: tuple[float, str]) -> dict:
             "other": [("used just before each of those Hits", {"time": move["time"], "every": 1 / rate})]}
 
 
-def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | None = None, move: float = 1.0) -> dict:
+def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | None = None, move: float = 1.0,
+          gems: set[str] = frozenset()) -> dict:
     """What `rotation` needs of a skill's later parts (sections 2 and 4): "hit", "time", "hits", "wants", "steps_want", "leaves",
     "sets_off". `level`: the gem's numbers; `stay`: the chance, each second, that the boss still stands where he stood; `move`:
-    his movement speed multiplier. "how" and "other" (a reading's words, what it changes) are for the note."""
+    his movement speed multiplier; `gems`: the names in his gem's group. "how" and "other" (a reading's words, what it changes) are for the note."""
     from builder.search import bosses, models
 
     by = label_sets(sets)
@@ -176,8 +177,15 @@ def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | N
     if name in models.HAZARD_REACH_ROWS and hit_of(by, "Explosion") > 0:
         n, _ = models.hazards_on_boss(SimpleNamespace(name=name), {**(stats or {}), **sets[0]})
         early = number(level.get(EARLY_STAT)) or -80.0
+        if models.CONTROLLED_HAZARD in gems:  # (A67-658: past the first 0.5 s, so no loss, if the boss is still there by then)
+            there = stay ** models.CONTROLLED_HAZARD_ARMING
+            return {"hit": n * hit_of(by, "Explosion") * there,
+                    "how": f"{n:.1f} spears under the boss, {models.CONTROLLED_HAZARD_ARMING:g} s later (Controlled Hazard), "
+                           f"when it still stands there {there:.0%} of the time"}
+        # Delayed Reaction's go off "immediately after creation" under the boss, so early too (models.delayed_reaction_plan)
         return {"hit": n * hit_of(by, "Explosion") * (1 + early / 100),
-                "how": f"{n:.1f} spears under the boss, {-early:g}% less damage as it sets them off at once"}
+                "how": f"{n:.1f} spears under the boss, {-early:g}% less damage as it sets them off at once"
+                       + ("; Delayed Reaction's later ones aren't counted" if models.DELAYED_REACTION in gems else "")}
     if name == models.SLAM:
         impact, after = (hit_of(by, label) for label in models.SLAM_SETS)
         return {"hit": impact + after, "time": max(models.SLAM_MIN, SLAM_STAGE) + models.SLAM_END} if impact > 0 else {}

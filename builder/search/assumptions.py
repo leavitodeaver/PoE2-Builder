@@ -10552,24 +10552,38 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
     sets = {x.get("label"): x for x in build.call("setRates", index=index, active=spot)["sets"] or []}
     row = next((sets[k] for k in models.ICE_CRYSTAL_SETS.get(name, ()) if k in sets), {})
     radius = number(row.get("AreaOfEffectRadius")) / 10 or 2.0
-    # (MISSING12, U121) wider where a Freeze consumer shatters them; a Vruun's Aftermath Warcry "explodes" them: the plain area
+    # (MISSING12, U121) wider where a Freeze consumer shatters them; a Vruun's Aftermath Warcry "explodes" them: the plain area.
+    # (A67-649) by the game's type: a skill that Consumes Freeze (ICE_SHATTERERS, "Freeze consumers"), at its share of the breaks;
+    # Gelid Palm and Embrace The Fall "destroy" them (the same destroy_frost_wall_segment_on_hit): the plain area, wider a row
     wide = number((got.get("levelStats") or {}).get(models.CRYSTAL_SHATTER_AREA_STAT))
-    shattered = (wide > 0 and models.ICE_WARCRY_SUPPORT not in names
-                 and (bool(breakers_named) if breakers is None else any(r > 0 for _, _, r, _ in breakers)))
-    radius *= math.sqrt(1 + wide / 100) if shattered else 1.0
+    broken_by = {n: 1.0 for n in breakers_named} if breakers is None else {}
+    for n, s, r, _ in breakers or ():
+        broken_by[n] = broken_by.get(n, 0.0) + max(r, 0.0) * max(s, 1.0)
+    could = wide > 0 and models.ICE_WARCRY_SUPPORT not in names and sum(broken_by.values()) > 0
+    typed = sum(w for n, w in broken_by.items() if n == "Freeze consumers" or n.removeprefix("Load ") in models.ICE_SHATTERERS)
+    shattered = typed / sum(broken_by.values()) if could else 0.0
+    if breakers is None:  # (their rates not read: only where each of them does)
+        shattered = float(shattered >= 1)
     seconds = number(row.get("Duration")) or models.FROST_WALL_SECONDS
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
-    stay, stay_how = bosses.stay_share(boss, radius, seconds)
-    if shattered:
-        stay_how += f"; Shattered by a skill that Consumes Freeze: {wide:g}% more area"
-    reach = radius + bosses.hit_radius(boss)[0]
     rated, uses = None, 0.0
     if breakers is not None:
         rated = [(s, r, w) for _, s, r, w in breakers]
         uses = number(next(iter(build.call("useRates", indices=[index])["rates"] or []), {}).get("speed"))
-    count, how = models.crystal_explosions_a_use(name, wall_pct, segments, whole, stay, reach, circle, rated, uses,
-                                                 seconds, end, length=length)
+
+    def counted(part: float) -> tuple[float, str, str]:  # (`part` of the breaks at the wider area)
+        r = radius * math.sqrt(1 + wide / 100 * part)
+        stay, stay_how = bosses.stay_share(boss, r, seconds)
+        return (*models.crystal_explosions_a_use(name, wall_pct, segments, whole, stay, r + bosses.hit_radius(boss)[0], circle, rated,
+                                                 uses, seconds, end, length=length), stay_how)
+    count, how, stay_how = counted(shattered)
+    if shattered > 0:
+        stay_how += (f"; Shattered by a skill that Consumes Freeze: {wide:g}% more area"
+                     + (f" on {shattered:.0%} of the breaks" if shattered < 1 else ""))
+    if could and shattered < 1:
+        stay_how += (f"; if {', '.join(sorted(n for n in broken_by if n != 'Freeze consumers' and n not in models.ICE_SHATTERERS))} "
+                     f"Shatters them too (UNVERIFIED: the text says it destroys them) x{counted(1.0)[0]:.2f}")
     if breakers is not None:
         who = ", ".join(f"{n} {r:.2f}/s" for n, _, r, _ in breakers) or "the build's own hits (one)"
     else:
@@ -13992,8 +14006,10 @@ class Assumptions:
         parried_payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan)
         parry_src = models.parry_sourced(found, {"_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)})  # (MECHR4: or Greentusk's Engage)
         if main is not None and group and main.name in models.PARRIED_SETS and parry_src:
+            # (MISSING12, U203: one Parried makes one Explosion, whatever the spirits repeat; conditions' plan reads it too)
+            build.parried_echo = missing10.spirits_held(self.mods, main.name, group["index"])
             parried_payoff = models.parried_payoff(main.name, build.call(
-                "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
+                "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"], build.parried_echo)
         from builder.search import r10_gemr1  # (R10 GEMR1: Ancestral Advantage's Boost weighed by the plan)
         aa_payoff = r10_gemr1.advantage_payoff(build, main, group) if any(
             s.name in models.PARRY_SKILLS for s in found) else 0.0
@@ -15739,7 +15755,8 @@ class Assumptions:
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
-                path=mr7dp_path, dual=strikes.main_dual(build, main.name, group))
+                path=mr7dp_path, dual=strikes.main_dual(build, main.name, group),
+                echo=missing10.spirits_held(self.mods, main.name, group["index"]))  # (MISSING12, U203)
             hand_mods, hand_notes = hand_mods + mr1sv_mods, hand_notes + mr1sv_notes
         if main is not None and group and main.name in mechr1.CHARGED_SETS and rules10.on():
             # (MECHR14, the manager 01:47 row 1: a charged Blades set needs the build's own Chaining Lightning beams)
@@ -15903,7 +15920,8 @@ class Assumptions:
                         f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
                         number((mr27ss_rows[0] if mr27ss_rows else {}).get("durationMod")) or 1.0,
-                        mr27ss_path, more_disks=missing6.more_disks(build, mr27ss_skill))  # (MISSING6, U96: Sand Scour's 4th disk)
+                        mr27ss_path, more_disks=missing6.more_disks(build, mr27ss_skill),  # (MISSING6, U96: Sand Scour's 4th disk)
+                        echo=missing10.spirits_held(self.mods, mr27ss_skill, mr27ss_i))  # (MISSING12, U203)
                     if mr27ss_note:
                         hand_mods = hand_mods + mr27ss_mods
                         hand_notes = hand_notes + [mr27ss_note]
@@ -16035,7 +16053,7 @@ class Assumptions:
                 main.name, main.stat_set, mr4fv_sets, mr4fv_shares,
                 f"Frenzy Charges reaching it {mr4fv_f:.3f}/s ({mr4fv_fh or 'none'}) for its {mr4fv_u:.2f} uses/s: "
                 f"{mr4fv_shares['frenzy']:.0%} of its uses fire {3 + mr4fv_disks:g} Sand Disks", path=mr7fv_path,
-                more_disks=mr4fv_disks)
+                more_disks=mr4fv_disks, echo=missing10.spirits_held(self.mods, main.name, group["index"]))  # (MISSING12, U203)
             hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
@@ -16730,8 +16748,9 @@ class Assumptions:
         if main is not None and group and main.name in models.PARRIED_SETS:  # (GEM19: a part only on a Parried boss)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.PARRIED_SETS[main.name][3]))["sets"]
+            pa_echo = missing10.spirits_held(self.mods, main.name, group["index"])  # (MISSING12, U203)
             plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s, models.PARRY_PLAY: models.parry_play_on(build)}, main.attack, True,
-                                     parry_stun, refute_stun, models.parried_payoff(main.name, sets),
+                                     parry_stun, refute_stun, models.parried_payoff(main.name, sets, pa_echo),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
             pa_share, pa_how = plan.box, plan.how or "no Parry or Refutation in the build"
             if main.name in mechr1.FRENZY_EXPLOSION:  # (MECHR3: Bloodied Blade explodes on a spent Frenzy Charge too)
@@ -16741,8 +16760,10 @@ class Assumptions:
             # (MISSING6: Bloodied Blade's two Strikes a use, three with two swords)
             pa_dual = strikes.main_dual(build, main.name, group)
             pa_hits = strikes.count(main.name, models.PARRIED_SETS[main.name][0], pa_dual)
+            # (U203: the uses that spend a Frenzy Charge explode "from every target Hit", the spirits' too; the Parried ones once)
+            pa_spent = (pa_share - plan.box) / (1 - plan.box) if plan.box < 1 else 0.0
             pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, pa_share, pa_how, forbidden,
-                                                       previous=self.mods, hits=pa_hits)
+                                                       previous=self.mods, hits=pa_hits, echo=pa_echo, eaten=pa_share - pa_spent)
             if pa_hits > 1 and pa_notes and main.stat_set == models.PARRIED_SETS[main.name][0]:
                 hand_mods = hand_mods + strikes.spread(main.name, pa_hits, number(stats.get("Speed")), pa_dual)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, plan.box, "of its hits Consume the Parried Debuff"))
@@ -16859,8 +16880,10 @@ class Assumptions:
                     spc_x = next(iter(build.call("useRates", indices=[spc_i], actives=[spc_at],
                                                  statSets=[spc_labels.index(spc_extra) + 1])["rates"]), None) or {}
                     spc_speed = number(spc_x.get("speed"))
+                    # (MISSING12, U203 / A67-646: nor is the spirits', one Consumed Parried makes one Explosion)
+                    spc_echo = missing10.spirits_held(self.mods, spc_name, spc_i)
                     spc_hit = (number(spc_x.get("totalDPS") or spc_x.get("TotalDPS")) / spc_speed / strikes.held(self.mods, spc_name)
-                               if spc_speed > 0 else 0.0)  # (MISSING6: the two Strikes' line isn't the Explosion's)
+                               / spc_echo if spc_speed > 0 else 0.0)  # (MISSING6: the two Strikes' line isn't the Explosion's)
                     # the takes read the consumer's ASKED uses (skill_use_rate, as side_parried_consumes): the headline
                     # counts the explosions at the presses the player-time ledger GRANTS (its press scale x PoB's speed x
                     # hit chance), the ledger's pay records them at the asked uses (as press_add would, which keeps a 0
@@ -16876,7 +16899,7 @@ class Assumptions:
                             spc_adds[spc_key2] = spc_adds.get(spc_key2, 0.0) + spc_take * spc_hit
                         spc_take = min(spc_take, spc_granted)
                     mr67fz_boomed[(spc_i, spc_name)] = spc_take
-                    spc_boom.append((f"{spc_name} (group {spc_i})", spc_take, spc_hit))
+                    spc_boom.append((f"{spc_name} (group {spc_i})", spc_take, spc_hit, spc_echo))
                 spc_added, spc_note = mechr1.side_explosion_note(spc_boom)
                 if spc_added > 0:
                     hand_mods = hand_mods + [models.added_input("SideParriedExplosions", spc_added)]

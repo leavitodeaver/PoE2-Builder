@@ -83,7 +83,9 @@
     crystals are cast at the boss and PoB scores one explosion hit (the wall's own part); how many crystals' explosions
     overlap one boss isn't counted by PoB or us (UNVERIFIED whether several reach it: an undercount at most). Since GEM74 / GEM75
     the crystals that reach the boss are counted by that radius: MISSING12 (U121, an UNDERCOUNT) widens it by the 50% area where a
-    skill that Consumes Freeze breaks them (KeywordPopups IceCrystalShatter), models.CRYSTAL_SHATTER_AREA_STAT. Not on maps, whose
+    skill that Consumes Freeze breaks them (KeywordPopups IceCrystalShatter), models.CRYSTAL_SHATTER_AREA_STAT. By type (A67-649): the
+    skills of the game's type SkillConsumesFreeze and those made to Consume Freeze, by their share of the breaks; other Hits that take
+    a Freeze (Gelid Palm's, Embrace The Fall's) break them at the plain area, the wider one as a row (UNVERIFIED). Not on maps, whose
     clear score reads the plain area (the low side).
   sources: ["data/game-26650308/tables/GrantedEffectStatSets.json (GlacialBoltWallPlayer)", "builder/search/models.py (VRUUN_MAKERS note)"]
   test_in_game: "Glacial Bolt's wall shattered beside a large boss: count the explosion hits."

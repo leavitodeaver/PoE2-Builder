@@ -1053,12 +1053,28 @@ def spirit_mods(name: str, more: float, tag: str = SPIRITS_ENTRY) -> list[dict]:
                            keywords=["Ignite", "Bleed", "Poison"])]
 
 
+BOOST_SPIRITS = "ancestral-boost"  # (models.ancestral_boost_model's own spirit_mods line)
+# (MISSING12, U203 / A67-646) the parts a stance or a Frenzy Charge adds to a use as such: Sword Slash "Fires a shockwave if used in Ready
+# Stance, a blood wave from Blood Stance, or a sand disk from Sand Stance"; Sand Scour "Consumes a Frenzy Charge if possible to additionally
+# fire Sand Disks"; Worldcutter "Using this Skill from Blood or Sand Stances creates ... a damaging wall of wind". One use, one of them.
+# Left as they are: Perforate's ("the drill's first Hit against each enemy"), Charged Slash's ("a spinning slash that creates" them) and
+# Cyclone's ("fly out for the first few seconds of Channelling"): the texts give them to the Hit or the channel, not to the use.
+ONCE_A_USE = {"Sword Slash": frozenset({"Shockwave", "Blood Wave", "Sand Disk"}), "Sand Scour": frozenset({"Sand Disks"}),
+              "Gladiator's Prowess": frozenset({"Sand Disks"}), "Worldcutter": frozenset({"Sand-Enhanced"})}
+
+
 def spirits_held(mods: list[dict] | None, name: str, group: int | None = None) -> float:
     """What spirit_mods' own line in `mods` (the last pass's) multiplies `name`'s Hits by: for a reader of a part the spirits don't repeat.
     (TRAIN194A) Gladiator's Prowess "send[s] out Sand Disks on use", and an Echo "is part of the same Skill use" (KeywordPopups Echo): one use,
-    one set of disks, as added_hits counts them for the Decay. Its Blood explosions come "on Hit", and an Echo's Hits are yours: doubled."""
-    return math.prod(1 + float(m.get("value") or 0.0) / 100 for m in mods or () if m.get("tag") == SPIRITS_ENTRY and m.get("name") == "Damage"
-                     and m.get("type") == "MORE" and m.get("skill") == name and m.get("group") in (None, group))
+    one set of disks, as added_hits counts them for the Decay. Its Blood explosions come "on Hit", and an Echo's Hits are yours: doubled.
+    (MISSING12) The spirits of an Ancestral Boost and of Ancestral Advantage too: their lines come with spirit_mods' Ailment line (a
+    boosted Slam's own "more" doesn't)."""
+    from builder.search import r10_gemr1
+
+    mine = [m for m in mods or () if m.get("type") == "MORE" and m.get("skill") == name and m.get("group") in (None, group)
+            and m.get("tag") in (SPIRITS_ENTRY, BOOST_SPIRITS, r10_gemr1.ADVANTAGE_ENTRY)]
+    echoes = {SPIRITS_ENTRY} | {m["tag"] for m in mine if m.get("name") == "AilmentMagnitude"}
+    return math.prod(1 + float(m.get("value") or 0.0) / 100 for m in mine if m.get("name") == "Damage" and m["tag"] in echoes)
 
 
 def spirits_for(name: str, sources: list[tuple[str, float, float]], already: float = 0.0

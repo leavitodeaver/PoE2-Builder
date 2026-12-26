@@ -417,7 +417,7 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -
             "time": max(1 / rate if rate > 0 else 1.0, number(used.get("HitTime"))),  # (A67-647: its shortest channel)
             "cooldown": cooldown, "wave": wave, **parts,
             **boosts_of(getattr(build, "ctx", None), r["name"], gems, his_texts),
-            **squire_use.later(r["name"], sets, own.get("levelStats") or {}, stay, seen, number(told.get("movement"))), **need,
+            **squire_use.later(r["name"], sets, own.get("levelStats") or {}, stay, seen, number(told.get("movement")), gems), **need,
             **(squire_use.charged(r["name"], sets, rate) if need.get("needs") else {}),
             "sets_off": squire_use.sets_off(r["name"], types), "each": each, "twice": bool(twice and parts.get("steps")),
             "crit": number(used.get("CritChance")) / 100, "bell_puts": squire_use.bell_puts(used, threshold),

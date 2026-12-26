@@ -21493,7 +21493,8 @@ class Conditions:
             payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan as assumptions do)
             if self.main_skill in models.PARRIED_SETS and (group := self.build.main_group()):
                 payoff = models.parried_payoff(self.main_skill, self.build.call(
-                    "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
+                    "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"],
+                    number(getattr(self.build, "parried_echo", None)) or 1.0)  # (MISSING12, U203: as assumptions' plan)
             eats = bool(({self.main_skill} | main_gems) & models.PARRY_CONSUMERS)
             self.build.parried_seconds = mecha2.parried_seconds(self.build)  # (R10 MECHAB1, 1.0.0 line 1713)
             # (MECHR4, an UNDERCOUNT before: the swords' / runes' / Greentusk's / Master at Arms' added Parried seconds)

@@ -16,6 +16,9 @@
     Activation). Elemental Sundering's explosions need an Ailment each ("The pulse itself deals no damage"), Shield Wall a Slam, Warcry or
     Shield Charge, Frozen Locus his Glacial Cascade. A gem with only such skills and no source deals 1% of Path of Building's
     number, with a note that says why.
+    Duplicity (A67-650, an OVERCOUNT) answers a Hit: at most once for each Hit of the boss on HIM (the boss preset's Hits x the share
+    of the boss's attention minions take, the same share his own life is read by). He is taken to hold it until the next Hit comes;
+    "used just before each of those Hits" is a row (which of the two he does is UNVERIFIED).
     Also (U201, an OVERCOUNT): with a two-handed weapon he uses no shield skill (Shield Charge gave damage beside a Greatclub); with a one-handed one
     his other slot takes a shield. A gem of his that he can't use with what he holds is no longer counted as yours. (U202) Supercharged
     Slam in his gem stopped the whole build (Path of Building reads a stage box his copy hasn't got): now one stage.
@@ -45,12 +48,19 @@
   confidence: LOW-MEDIUM
   notes: >-
     MISSING12 (U191, an UNDERCOUNT). Read as your own skill's readers have it: Shield Charge's Collision, Stampede's Slam, footsteps and
-    patches, Earthquake's Aftershock 4 s later while the boss still stands there, one Aftershock of Supercharged Slam (one stage), five
+    patches (A67-648: a use takes him what yours takes, the Slam alone or a run-up and the walk back, whichever does more; a run-up
+    without the walk back is a row), Earthquake's Aftershock 4 s later while the boss still stands there, one Aftershock of Supercharged Slam (one stage), five
     of Glacial Cascade's bursts, Siphoning Strike and Primal Strikes on a Shocked boss, Rapid Assault's spearheads with a Detonator
     skill, Earthshatter's pillars and Forge Hammer's fissures with a Warcry. Crescendo's second Final Strike only where it lowers his
     damage (whether he does it is UNVERIFIED). Not counted, named in the note: what needs a Parried, Heavy Stunned or Bleeding boss,
     Charged Slash's Ready Stance, Sunder's second to fourth area.
-  sources: ["builder/search/squire_use.py section 4", "stat sets of each skill, game 27643583"]
+    A use lasts at least Path of Building's own hit time (A67-647, an OVERCOUNT of mine: Shield Charge 1.3 s, not his Attack time). A
+    part whose text says "This skill deals no damage" itself (base_deal_no_damage) gives none, on his side as on yours (A67-651).
+    Spearfield and Bonespear Field: the spears under the boss, each at the skill's own 80% less, no longer the whole of it; with
+    Controlled Hazard they go off 3 s later, so in full if the boss still stands there (A67-658). With Delayed Reaction those under the
+    boss go off at once all the same, as on your own field; its later ones aren't counted (a small undercount).
+    What he Consumes isn't taken off YOUR Shock, Ignite or Freeze yet (MISSING_LIST U210, a small overcount of your part).
+  sources: ["builder/search/squire_use.py sections 4 and 6", "stat sets of each skill, game 27643583", "real Path of Building, POE2T39110 and POE2T39111"]
   status: proposed
 - id: model-missing12-squire-bell-ailments
   title: "Ignite, Chill and Shock on a companion's Bell"
@@ -96,4 +106,23 @@
     "Consumes" all of it. Two readers weren't told and let it last three: Snap's (assumptions.snap_stats) and an opening Freeze's
     (conditions.opening_blow_frozen).
   sources: ["builder/search/conditions.py (takes_whole)", "SupportFrostfirePlayer, game 27643583"]
+  status: proposed
+- id: model-missing12-one-parried-one-explosion
+  title: "With the ancestral spirits, one Consumed Parried makes one explosion, and a wave or disk comes once a use"
+  kind: model
+  model: spirits
+  match: '^$'
+  stats: []
+  skill: [Gladiator's Prowess, Bloodied Blade, Engage, Fangs of Frost, Sword Slash, Sand Scour, Worldcutter]
+  confidence: MEDIUM
+  notes: >-
+    MISSING12 (U203 = A67-646, an OVERCOUNT of up to x2 on that part alone). The spirits' Damage lines multiply all a Strike's Hits, so
+    they also multiplied what isn't a Hit of theirs. An Echo "is part of the same Skill use" (KeywordPopups Echo) and a Parried is
+    gone once Consumed, so its explosion counts once a use, for a main and a side skill alike; so do Sword Slash's Shockwave, Blood
+    Wave and Sand Disk, Sand Scour's and Gladiator's Prowess' Sand Disks and Worldcutter's sand part. Row: if each spirit made its own
+    (UNVERIFIED, no source read says it for a spirit). The same now holds for the spirits of Ancestral Boost and Ancestral Advantage. Left
+    with the Hits, because their texts give the part to the Hit or the channel: Perforate, Charged Slash, Cyclone, and Bloodied Blade's
+    Frenzy uses.
+  sources: ["builder/search/missing10.py (spirits_held, ONCE_A_USE)", "builder/search/models.py (parried_payoff)", "KeywordPopups Echo and AncestralBoost, 27643583"]
+  test_in_game: "Parry, then Gladiator's Prowess with Ancestral Call II ready: one Parried explosion on the boss, or three?"
   status: proposed

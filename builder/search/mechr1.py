@@ -2194,14 +2194,19 @@ def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, 
 
 def stance_variant_model(main: str | None, scored: str | None, sets: list[dict], shares: dict[str, float],
                          how: str = "", by_time: bool = False, path: tuple[dict[str, int], str] | None = None,
-                         more_disks: float = 0.0, dual: bool = False) -> tuple[list[dict], list[dict]]:
-    """(MISSING6: `dual`, two weapons, for the Hits a use of Charged Slash's Readied Spin, strikes.count)
+                         more_disks: float = 0.0, dual: bool = False, echo: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(MISSING12, U203: `echo`, what the ancestral spirits multiply its Hits by (missing10.spirits_held): not the parts a use sends out
+    once, missing10.ONCE_A_USE)
+    (MISSING6: `dual`, two weapons, for the Hits a use of Charged Slash's Readied Spin, strikes.count)
     (MECHR1) The main skill's average over its uses (or, `by_time`, its channel time) by stance (see above): DPS
     MORE for the hits, an added input for a rise in its ailments, against the scored set. `path` (MECHR7,
     disk_path_model): each moving disk's hits on the boss for the headline; None: one hit a disk."""
     path_hits, path_how = path or ({}, "")
-    from builder.search import strikes
+    from builder.search import missing10, strikes
     from builder.search.models import added_input
+
+    once = missing10.ONCE_A_USE.get(main or "") or frozenset() if echo > 1 else frozenset()
+    spared = 0.0  # (U203: what the spirits would add if each sent out its own)
 
     variants = STANCE_VARIANTS.get(main or "") or FRENZY_VARIANTS.get(main or "")
     if not rules10.on() or not variants:
@@ -2239,7 +2244,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         every = ADD_EVERY.get(main or "", {})  # (A67-345: an added set at its own spawn rate, per use of `use`)
         k = {a: (rows[use][2] / every[a] if a in every else 1.0) * add_count(main or "", a, more_disks) for a in adds}
         times = strikes.count(main, use, dual)  # (MISSING6: the Readied Spin's three Hits; its ailments stay one Hit's)
-        h = (times * rows[use][0] + sum(k[a] * rows[a][0] for a in adds)
+        added = {a: rows[a][0] / (echo if a in once else 1.0) for a in adds}
+        h = (times * rows[use][0] + sum(k[a] * added[a] for a in adds)
              + sum(rows[d][0] - rows[plain][0] for d in delta))
         a_ = rows[use][1] + sum(k[a] * rows[a][1] for a in adds) + sum(rows[d][1] - rows[plain][1] for d in delta)
         t = rows[use][2]
@@ -2247,11 +2253,12 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         extra_n = {a: max(DISK_MAX_HITS.get(main or "", {}).get(a, 1),
                           path_hits.get(a, 1) if a in STATIONARY_STORM.get(main or "", {}) else 1) - 1
                    for a in adds}  # (A67-371; MECHR7: every disk; MECHR30: a storm lengthened past DISK_MAX_HITS)
-        hit_max += weight * (h + sum(n * k[a] * rows[a][0] for a, n in extra_n.items()))
+        hit_max += weight * (h + sum(n * k[a] * added[a] for a, n in extra_n.items()))
         ail_max += weight * (a_ + sum(n * k[a] * rows[a][1] for a, n in extra_n.items()))
         hit_one, ail_one = hit_one + weight * h, ail_one + weight * a_
         more_n = {a: min(max(path_hits[a], 1), extra_n.get(a, 0) + 1) - 1 for a in adds if a in path_hits}
-        h += sum(n * k[a] * rows[a][0] for a, n in more_n.items())
+        h += sum(n * k[a] * added[a] for a, n in more_n.items())
+        spared += weight * sum(k[a] * (1 + more_n.get(a, 0)) * (rows[a][0] - added[a]) for a in adds)
         a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         parts.append(f"{w:.0%} {kind} (" + (f"{times:g} x " if times != 1 else "") + use + "".join(f" + {x}" for x in adds)
@@ -2288,6 +2295,8 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                   + f": {avg_hit:,.0f} hit + {avg_ail:,.0f} ailment DPS against PoB's {scored} set alone "
                   f"({s_hit:,.0f} + {s_ail:,.0f}). Shares: {how or 'the Ready Stance model'}. LOW: each variant read "
                   "from the skill's text (STANCE_VARIANTS)" + series_how
+                  + (f". The ancestral spirits send out none of these again (an Echo is part of your use); row: if each sent its own, "
+                     f"UNVERIFIED, x{(hit + spared + ail) / seconds / s_total:.3f} total" if spared > 0 and s_total > 0 else "")
                   + (f". Sand disks: {path_how}; rows: ONE hit a disk x{(hit_one + ail_one) / seconds / s_total:.3f} "
                      f"total, every disk's hits landing (up to "
                      f"{max(DISK_MAX_HITS.get(main or '', {}).values(), default=1)}) "
@@ -4441,14 +4450,16 @@ def side_parried_takes(parries: float, main_eaten: float, hits: list[float]) -> 
     return out
 
 
-def side_explosion_note(parts: list[tuple[str, float, float]]) -> tuple[float, dict | None]:
+def side_explosion_note(parts: list[tuple]) -> tuple[float, dict | None]:
     """(added DPS, note or None) for the side consumers' Explosions: `parts` [(label, consumes a second, the Explosion
-    set's damage a hit)]."""
-    total = sum(max(t, 0.0) * max(h, 0.0) for _, t, h in parts)
+    set's damage a hit, and what its ancestral spirits multiply its Hits by (MISSING12, U203: the row))]."""
+    parts = [(*p, 1.0)[:4] for p in parts]
+    total = sum(max(t, 0.0) * max(h, 0.0) for _, t, h, _ in parts)
     if total <= 0:
         return 0.0, None
     rows = "; ".join(f"{label}: {t:.3f} Parried consumed a second x {h:,.0f} an Explosion = {t * h:,.1f}"
-                     for label, t, h in parts)
+                     + (f" (one a Parried, whatever its ancestral spirits repeat; if each spirit made its own, UNVERIFIED, x{echo:.2f})"
+                        if echo > 1 else "") for label, t, h, echo in parts)
     return total, {
         "label": "Side Parried consumers' Explosions*", "value": f"{total:,.1f} DPS", "confidence": "MEDIUM-LOW",
         "entry": SIDE_EXPLOSION_ENTRY,
@@ -4573,8 +4584,8 @@ def take_stance_share(left: dict[str, float], kind: str, uses: float) -> float:
 
 
 def side_stance_more(name: str, scored: str, sets: list[dict], share: float, uses: float = 0.0, how: str = "",
-                     duration_mod: float = 1.0, path: tuple[dict[str, int], str] | None = None, more_disks: float = 0.0
-                     ) -> tuple[list[dict], dict | None]:
+                     duration_mod: float = 1.0, path: tuple[dict[str, int], str] | None = None, more_disks: float = 0.0,
+                     echo: float = 1.0) -> tuple[list[dict], dict | None]:
     """(mods for the side skill's PoB entry, its note) for a side `name` scored on the stance-only set `scored`, `share`
     of its `uses` a second in that set's stance (see above). `sets`: its setRates read WITHOUT these mods
     (SIDE_STANCE_ENTRY; probe POE2T32019: read with them, the plain set came back scaled to ~0 and the cut fed on itself).
@@ -4589,7 +4600,9 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
     (MECHR30, the manager 17 Dec 13:58 item 5; an UNDERCOUNT before) a side Worldcutter's sandstorm (STATIONARY_STORM)
     lands every hit over its life x `duration_mod` (the side group's useRates durationMod), as the main's
     disk_path_model; the one-hit reading stays in the note. `path` (MECHR67, side_disk_path's note): a flying disk's hits.
-    ([], None) where PoB gives the sets no speed or damage."""
+    `echo` (MISSING12, U203): as stance_variant_model's. ([], None) where PoB gives the sets no speed or damage."""
+    from builder.search import missing10
+
     rows: dict[str, tuple[float, float, float, float]] = {}  # label: (hit a use, DoT, duration, ailments a use)
     speeds: dict[str, float] = {}
     for s in sets or ():
@@ -4631,17 +4644,22 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             k = ((1 / speeds[use_set]) / every if every and use_set in speeds else 1.0) * add_count(name, scored, more_disks)
             life = (STATIONARY_STORM.get(name) or {}).get(scored)
             n = stationary_hits(life, duration_mod) if life else 1
-            in_hit = u_hit + k * n * s_hit
-            add_note = f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({s_hit:,.0f})"
+            held = max(echo, 1.0) if scored in missing10.ONCE_A_USE.get(name, ()) else 1.0
+            one_hit = (s_hit - s_ail) / held + s_ail  # (its Ailments are held at your own already: missing10.spirit_mods)
+            in_hit = u_hit + k * n * one_hit
+            add_note = f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({one_hit:,.0f})"
             flies = max((path or ({}, ""))[0].get(scored, 1), 1)
             if flies > 1:  # (MECHR67: the disk's further hits, without its ailments)
-                in_hit += k * (flies - 1) * max(s_hit - s_ail, 0.0)
+                in_hit += k * (flies - 1) * max(s_hit - s_ail, 0.0) / held
                 add_note += f", {(path or ({}, ''))[1]}"
+            if held > 1:
+                add_note += (f" (once a use, whatever its ancestral spirits repeat; if each spirit sent its own, UNVERIFIED, x{held:.2f} on "
+                             f"the {scored}'s hits)")
             if n != 1:
                 add_note += (f" x {n} hits a sandstorm (it stays where it forms, {life:g} s x"
                              f"{float(duration_mod or 1.0):.3g} Skill Effect Duration, a hit every {DISK_TICK_S:g} s; "
                              f"MEDIUM-LOW, RESEARCH125 B4, RE-CHECK; one hit a storm: "
-                             f"{share * (u_hit + k * s_hit) + (1 - share) * p_hit:,.0f} a use)")
+                             f"{share * (u_hit + k * one_hit) + (1 - share) * p_hit:,.0f} a use)")
         avg = share * in_hit + (1 - share) * p_hit
         # (MECHR28 row 3) the Dot MORE below also reaches the set's ailments (PoB's ailment cfg carries ModFlag.Dot,
         # CalcOffence 5211), which the DPS MORE already weighs per use: they'd be cut twice. The DPS MORE is lifted so
