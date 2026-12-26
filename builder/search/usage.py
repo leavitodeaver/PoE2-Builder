@@ -329,6 +329,10 @@ def builder_uses(build, row: dict) -> float:
 # Now the main skill builds a side skill's Combo when it Strikes and its Combo doesn't run out between two of them (its uses
 # happen anyway); else the builder's Strikes cost the player's time: Usage.combo_seconds, the seconds a use that no press of
 # the builder's own pays yet, go into models.PressCap.moving, as a travel skill's walk does (Assumptions.press_caps).
+# (MISSING13, U245; A67-674, AUDIT112 26 Dec, an OVERCOUNT) the main skill was read Striking nonstop, whatever share of the fight the other
+# presses leave it and its Mana pays: Wind Blast at 0.15 Strikes a second built 0.49 a second for a side Tempest Bell (POE2T37536), 3 times
+# too many Bells. Now its Strikes are those of the time and Mana it really has (Usage.main_strikes, a round behind); a Bell the search
+# presses more often than they pay takes the rest from the build's fastest other Strike, in the player's time (combo_split).
 # POE2_SIDE_COMBO_TIME=0: before.
 SIDE_COMBO_TIME = os.environ.get("POE2_SIDE_COMBO_TIME", "1") != "0"
 
@@ -688,8 +692,10 @@ class Usage:
         mine = self.combo_groups(name)
         if not builders or not mine or mine[0].get("index") is None:
             return None
+        self.combo_struck = 0.0  # (U245: combo_seconds' answer where the main skill builds it)
         rates = self.build.call("useRates", indices=sorted({mine[0]["index"]} | {i for i, _ in builders}))["rates"]
-        own = next((number(r.get("speed")) for r in rates if r["index"] == mine[0]["index"]), 0.0)
+        side = next((r for r in rates if r["index"] == mine[0]["index"]), {})
+        own = number(side.get("speed"))
         rates = [{**r, "speed": self.strikes(r), "atWill": number(r.get("speed"))}
                  if r["index"] != mine[0]["index"] else r for r in rates]  # (GEMR44)
         builder = max((r for r in rates if r["index"] != mine[0]["index"]), key=lambda r: number(r.get("speed")),
@@ -699,11 +705,19 @@ class Usage:
         adept = 1.0 if self.has_passive(MARTIAL_ADEPT) else 0.0
         chance = self.combo_chance()
         gain = lambda r: 1.0 + adept + min(chance + self.group_combo_chance(r["index"]), 100.0) / 100
-        fit = [r for r in rates if r["index"] != mine[0]["index"] and number(r.get("speed")) > 0
-               and not combo_decayed(name, amount, number(r.get("speed")), gain(r), self.combo_slower())]
-        main = self.main_index()
-        if SIDE_COMBO_TIME and main is not None and mine[0]["index"] != main:  # (its note: the main skill's uses happen anyway)
-            fit = [r for r in fit if r["index"] == main] or fit
+        main = self.main_index()  # (SIDE_COMBO_TIME's note: beside the main skill, whose uses happen anyway)
+        first = next((r for r in rates if r["index"] == main != mine[0]["index"]), None) if SIDE_COMBO_TIME else None
+        share, room, paid = self.main_strikes(first, side) if first else (1.0, 1.0, 1.0)
+        pace = lambda r: number(r.get("speed")) * (share * paid if r is first else 1.0)
+        fit = [r for r in rates if r["index"] != mine[0]["index"] and pace(r) > 0
+               and not combo_decayed(name, amount, pace(r), gain(r), self.combo_slower())]
+        if first is not None and any(r is first for r in fit):
+            other = max((number(r.get("speed")) * gain(r) for r in fit if r is not first), default=0.0)
+            uses, self.combo_struck = combo_split(amount, own, room, number(first["speed"]) * paid * gain(first), other,
+                                                  self.chosen_rate(side))
+            self.combo_pick = (name, amount, uses, mine[0]["index"], first, gain(first))
+            held = 1.0 - self.finality_share()[0] if finality else 1.0  # (MECHB76, as below)
+            return uses * held, uses / own * held, first["name"]
         builder = max(fit, key=lambda r: number(r.get("speed")) * gain(r), default=None)
         if builder is None:  # (every builder's Strikes too far apart to keep its Combo: the decay check)
             return None
@@ -711,6 +725,27 @@ class Usage:
         self.combo_pick = (name, amount, uses, mine[0]["index"], builder, gain(builder))  # (combo_seconds)
         cut = 1.0 - self.finality_share()[0] if finality else 1.0  # (MECHB76: no Combo gained while Finality lasts)
         return uses * cut, share * cut, builder["name"]
+
+    def main_strikes(self, main: dict, side: dict) -> tuple[float, float, float]:
+        """(U245: SIDE_COMBO_TIME's note) (the main skill's share of the fight; that with the time the presses of `side` and its
+        Strikes take now; the part of its uses its pools pay), a round behind. 1 each before the first round and for a stand-in
+        build. `main`, `side`: their useRates rows."""
+        from builder.search import assumptions as asm  # (assumptions imports usage)
+
+        if not callable(getattr(getattr(self.build, "objective", None), "busy", None)):
+            return 1.0, 1.0, 1.0
+        skill = type("Main", (), {"name": main.get("name")})
+        share = asm.main_time_share(self.build, skill, hits=False, cost=False)
+        paid = asm.main_time_share(self.build, skill, hits=False) / share if share > 0 else 1.0
+        presses = (getattr(self.build, "player_time_shares", None) or {}).get("presses") or {}
+        return share, min(share + number(presses.get(f"{side.get('name')} (group {side.get('index')})")), 1.0), paid
+
+    def chosen_rate(self, side: dict) -> float | None:
+        """The uses a second the search chose for a side skill's useRates row (a play strategy); None: none chosen."""
+        from builder.search import assumptions as asm
+        from builder.search.models import press_choice
+
+        return press_choice(side, asm.unheld_press_choices(self.build))
 
     def main_index(self) -> int | None:
         """The main group's index (None: no main group, or a stand-in build without one)."""
@@ -720,8 +755,9 @@ class Usage:
     def combo_seconds(self, name: str, amount: float) -> float:
         """(SIDE_COMBO_TIME's note) The seconds of the player's time a use of the side Combo skill `name` takes in Strikes
         that nothing else pays: 0 for the main skill itself (its rotation holds them: Assumptions.main_cap), when the main
-        skill builds it, and when the builder uses itself (triggered, a totem's); else the Strikes a use needs, less those
-        the builder's own presses make (assumptions.side_uses, as combo_builder_owed reads them), at its time a Strike."""
+        skill builds it (U245: but the Strikes it has no time or Mana for, combo_split), and when the builder uses itself
+        (triggered, a totem's); else the Strikes a use needs, less those the builder's own presses make (assumptions.side_uses,
+        as combo_builder_owed reads them), at its time a Strike."""
         if not SIDE_COMBO_TIME:
             return 0.0
         if getattr(self, "combo_pick", (None, None))[:2] != (name, amount):
@@ -731,8 +767,10 @@ class Usage:
         if rate <= 0:
             return 0.0
         main = self.main_index()
-        if main is None or main in (index, row["index"]) or row.get("triggered") or row.get("byTotem"):
+        if main is None or main == index or row.get("triggered") or row.get("byTotem"):
             return 0.0
+        if main == row["index"]:
+            return self.combo_struck
         from builder.search import assumptions as asm  # (assumptions imports usage)
         from builder.search import press_charge
 
@@ -983,6 +1021,21 @@ def combo_rotation(amount: float, builder_speed: float, speed: float, gain: floa
     cycle = amount / (gain * builder_speed) + 1.0 / speed
     uses = 1.0 / cycle
     return uses, uses / speed
+
+
+def combo_split(amount: float, own: float, room: float, main: float, other: float, chosen: float | None) -> tuple[float, float]:
+    """(U245: SIDE_COMBO_TIME's note) (uses a second, seconds a use of Strikes that aren't the main skill's) of a side skill needing
+    `amount` Combo a use, `own` uses a second at will, in the `room` of the fight that the main skill, this one and its Strikes share.
+    The main skill builds `main` Combo a second of its time (what its Mana pays), the build's fastest other Strike `other`. The main
+    skill alone pays room / (amount / main + 1 / own) uses. Where the search `chosen` more, the other Strike fills in: at u uses,
+    x + y = room - u / own (their seconds in a second) and main x + other y = amount u, solved outright (no round feeds another)."""
+    if amount <= 0:
+        return own, 0.0
+    alone = room / (amount / main + 1.0 / own)
+    if chosen is None or chosen <= alone or other <= main:
+        return alone, 0.0
+    uses = min(chosen, room / (amount / other + 1.0 / own))
+    return uses, max(amount * uses - main * (room - uses / own), 0.0) / (other - main) / uses
 
 
 def travel_seconds(distance: float, movement: float = 1.0, rolls: bool = False) -> float:

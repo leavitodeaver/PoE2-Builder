@@ -51,6 +51,40 @@ def test_a_main_skill_that_strikes_builds_the_side_skills_combo_for_nothing():
     assert got.combo_seconds(BELL, 4) == 0.0
 
 
+def _busy(build, share, bell, paid=1.0):
+    """The last round's shares on a stand-in build: the main skill's, the Bell's presses' (with their Strikes) and what its Mana pays."""
+    build.objective.press_scales, build.objective.busy = {WIND: share}, lambda: 0.0
+    build.player_time_shares = {"presses": {f"{BELL} (group 2)": bell}, "uses": {}}
+    build.main_cost_cut, build.main_cost_cut_charged = paid, paid
+    return build
+
+
+def test_the_main_skill_builds_only_with_the_strikes_it_has_time_and_mana_for():
+    """(MISSING13, U245; A67-674: 0.15 Strikes a second were read as 0.49)"""
+    speeds = {WIND: 0.6, BELL: 1.0}
+    whole = Usage(Build(WIND, speeds), None).combo_rate(BELL, 4)[0]
+    held = Usage(_busy(Build(WIND, speeds), 0.5, 0.1), None)
+    uses = held.combo_rate(BELL, 4)[0]
+    assert uses == pytest.approx(0.6 * whole) and held.combo_seconds(BELL, 4) == 0.0  # (60% of the fight is theirs)
+    poor = Usage(_busy(Build(WIND, speeds), 0.9, 0.1, 0.5), None).combo_rate(BELL, 4)[0]
+    assert poor == pytest.approx(1 / (4 / 0.3 + 1))  # (half its uses paid: half the Strikes)
+    # its Strikes too far apart: the weapon's own attack builds it, or nothing does
+    assert Usage(_busy(Build(WIND, speeds), 0.2, 0.0), None).combo_rate(BELL, 4) is None
+    assert Usage(_busy(Build(WIND, {**speeds, OWN: 0.8}), 0.2, 0.0), None).combo_rate(BELL, 4)[2] == OWN
+
+
+@pytest.mark.parametrize("chosen", [0.08, 0.11, 0.14, 0.5])
+def test_a_bell_pressed_more_often_pays_the_missing_strikes(chosen):
+    """The Strikes add up to 4 a Bell and the seconds to the room they share, whatever the search asks."""
+    got = Usage(_busy(Build(WIND, {WIND: 0.6, BELL: 1.0, OWN: 1.2}, {BELL: chosen}), 0.7, 0.2), None)
+    uses, _, builder = got.combo_rate(BELL, 4)
+    paid = got.combo_seconds(BELL, 4) * uses  # (seconds a second of the weapon's own attack)
+    alone, most = 0.9 / (4 / 0.6 + 1), 0.9 / (4 / 1.2 + 1)
+    assert builder == WIND and uses == pytest.approx(min(max(chosen, alone), most))
+    assert 0.6 * (0.9 - uses - paid) + 1.2 * paid == pytest.approx(4 * uses) and paid >= 0.0
+    assert (paid > 0) == (chosen > alone)
+
+
 def test_a_main_slam_leaves_the_strikes_to_the_weapon_and_they_take_time(monkeypatch):
     got = Usage(Build(FIST, {FIST: 1.0, BELL: 1.0, OWN: 0.8}), None)
     uses, _, builder = got.combo_rate(BELL, 4)
