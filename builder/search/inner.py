@@ -36,7 +36,7 @@ from builder.search.conditions import (
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
-from builder.search import complements, import10, minion_counts
+from builder.search import complements, granted_sources, import10, minion_counts
 from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
@@ -1696,6 +1696,7 @@ class Search:
             swap = (SlotSpec(sk.swap_weapon, sk.swap_sub) if sk.swap_weapon else None,
                     SlotSpec(held[0], None, held[1:]) if held else None)
         self.gear = Gear(self.build, weapon, offhand, self.rng, swap)
+        self.gear.hold_suffixes(granted_sources.suffix_slots(self.ctx, sk) or {})  # (U270)
         # (SEARCH45, SEARCHB12's anoint confirm, the manager's ruling: accuracy first) the gear round's confirms re-weigh
         # the part-time effects as a fresh fair scoring does (put + settle + reweigh: Marked for Sickness read x1.004
         # over without it); gear.py reads it where it has no reach into the search (Gear.reweigh, SEARCHB12's aaee8d2e)
@@ -1856,6 +1857,7 @@ class Search:
         self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
                                          + ([sk.requires_unique] if sk.requires_unique else []),
                                          *([self.item_grants()] if self.item_grants() else []))
+        self.problems += self.gear.put_suffixes()  # (U270: a required skill that a rare's suffix gives)
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3: a required Jewel into a socket; Gear.setup has no jewel slots)
         self.tree.choose_default_attribute(sk.main_skill)
@@ -2014,6 +2016,15 @@ class Search:
                 continue
             gear.put(slot, built)
             back.append(what)
+        for slot, row in getattr(gear, "held_rows", {}).items():  # (U270) the item a required skill's suffix sits on
+            worn = build.equipped.get(slot)
+            if worn is not None and granted_sources.carries(worn.raw, row):
+                continue
+            if (built := gear.build_rare(slot, clock.now() + PICK_REBUILD_SECONDS)) is not None:
+                gear.put(slot, built)
+            else:
+                self.problems += [p for p in gear.put_suffixes([slot]) if p not in self.problems]
+            back.append(f"the rare in {slot} that gives {row['pob_gems'][0]}")
         return back
 
     def place_required_augment(self, name: str, report: bool = True) -> bool:
@@ -2236,6 +2247,10 @@ class Search:
                                    fullDPS=True)["index"]
             notes.append(f"added {sk.main_skill} as the main skill (your code doesn't have it)")
         notes += fold_granted_twins(build)  # (GEM59, A51-20)
+        if (gone := self.drop_sourceless()):  # (U270: a skill no gem gives, held as a gem)
+            notes += gone
+            if main is not None and (found := main_group_of(build.groups(), sk.main_skill)) is not None:
+                build.set_group(index=found[0], main=True, fullDPS=True, mainActiveSkill=found[1], enabled=True)
         usable_gems.fit_character(self)  # (SEARCHB46 row 6)
         cap = ctx.request.max_buttons
         for group in usable_gems.buttons_off(build.groups(), ctx, sk.main_skill, set(ctx.request.require.skills), cap):
@@ -2761,6 +2776,30 @@ class Search:
                     build.set_group(index=group["index"], main=True, fullDPS=True, mainActiveSkill=position)
                     return
         raise NoMainSkill("; ".join([f"{skill} didn't appear after taking {source}", *self.problems]))
+
+    def sourceless(self) -> list[dict]:
+        """(MISSING13, U270) The build's own groups that hold a skill no gem gives (granted_sources.sourceless)."""
+        return granted_sources.sourceless(self.build.groups(), [{"type": o.type} for o in self.build.equipped.values() if o is not None])
+
+    def drop_sourceless(self) -> list[str]:
+        """(U270) A pasted build that holds, as a gem, a skill only an item, a passive or a rare's suffix gives: the gem goes out,
+        and the skill counts only from what the build really has. Returns what it did, for the notes."""
+        build, ctx = self.build, self.ctx
+        groups = {g["index"]: g for g in build.groups()}
+        items = [{"type": item.get("type")} for item in build.call("facts", fields=[]).get("items") or []]
+        notes, rows = [], granted_sources.sourceless(list(groups.values()), items)
+        for index in sorted({row["index"] for row in rows}, reverse=True):
+            out = [row for row in rows if row["index"] == index]
+            names = {row["skill"] for row in out}
+            kept = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in groups[index]["gems"] if g["name"] not in names]
+            if any(not g["support"] and g["name"] not in names for g in groups[index]["gems"]):
+                build.set_group(index=index, gems=kept)
+            else:
+                build.remove_group(index)
+            notes += [f"took {row['skill']} out of your code's gems: no gem gives it, it comes from "
+                      f"{granted_sources.describe(ctx, row['skill'])}" + (", and that copy stays" if row["worn"] else
+                                                                         ", and your code has none of that") for row in out]
+        return notes
 
     def main_missing(self) -> str | None:
         """(SEARCHB48) Why the skill the setup is built around isn't in the build (yet), None when it is or can't be told.
@@ -8169,6 +8208,7 @@ class Search:
         from builder.search import trial_pick
 
         build, reading, gone = self.build, self.required_reading(), self.main_missing()
+        lone = self.sourceless()  # (U270: such a build ranks behind every one a player can have; Run.result refuses it)
         halves = getattr(self, "halves", None)
         return {
             "skeleton": self.skeleton.as_dict(), "label": self.skeleton.label, "score": build.score,
@@ -8180,7 +8220,8 @@ class Search:
             "goal": build.objective.goal.value,
             "deficits": [{"label": label, "amount": amount, "hard": hard}
                          for label, amount, hard in build.objective.deficits(build.stats)] + self.unused_required(reading)
-                        + trial_pick.main_deficit(self.skeleton.main_skill, gone),
+                        + trial_pick.main_deficit(self.skeleton.main_skill, gone)
+                        + [{"label": f"{granted_sources.LABEL}: {row['skill']}", "amount": 1.0, "hard": True} for row in lone],
             "required_use": reading, "main_missing": gone,  # (SEARCHB48)
             "evals": build.evals, "commits": build.commits, "seconds": clock.now() - build.started,
             "kicks": self.kicks, "kicks_kept": self.kicks_kept, "kick_kinds": dict(self.kick_kinds), "skipped": dict(self.skipped),

@@ -32,6 +32,7 @@ from builder.search import alloys, anoints, base_variants, cultivated, desecrate
 from builder.search import unique_line_variants  # (ITEMS17: one-of-N optional unique lines)
 from builder.search import pool_uniques  # (ITEMS19: uniques rolling a few lines from a pool)
 from builder.search import afford  # (ITEMS30: a unique the budget can't pay for)
+from builder.search import granted_sources  # (U270: where a skill that is no gem comes from)
 from builder.search import missing9  # (O10: a required item dearer than the whole budget)
 
 SUPPORT_SLOTS = 5  # support sockets on a fully socketed skill gem
@@ -194,6 +195,12 @@ GONE_GEMS_10: dict[str, str] = {
         ("Refutation", 1044))},
     "Catharsis": _GONE_10_DELETED.format(1205),
     "Volatility": _GONE_10_DELETED.format(1371),
+    # (MISSING13, U270) offered by name with nothing in the game giving them: a skill the game's own files mark unused, and two
+    # supports of our 0.5-era preview whose final names differ (checked: BaseItemTypes of 27643583 holds "Galvanising Blades I"
+    # and "II" and "Impaling Blade I" to "III", neither of these two names; SkillGemChargedBladeBolts has no source in live.json)
+    "[DNT-UNUSED] ChargedBladeBolts": "marked unused in the game's own files, and nothing gives it",
+    "Galvanising Blades": "the preview's name; the 1.0 game has Galvanising Blades I and II",
+    "Rending Blade": "the preview's name; the 1.0 game has Impaling Blade I to III",
     # (THE USER 14 Dec, the search recommended it: "inexorable crit ... which I don't think exists anymore") The 1.0.0
     # notes, lines 1277 / 1278: "Inexorable Critical I / II: Can no longer be obtained". The 1.0 files keep the same gems
     # (SupportGemInevitableCritical / ...Two) under new names (renames_1_0.yaml, GAP3), and PoB's 1.0 data overlay offers
@@ -325,6 +332,7 @@ LEAGUE_GEMS = {name: "runeforged (Runes of Aldur, core since 0.5.5)" for name in
 # Context.granted_by finds no base, unique or passive granting it, so before this nothing offered it: an UNDERCOUNT. The
 # official 0.3.0 notes, pathofexile.com forum 3826682: "Living Bomb and Solar Orb have swapped places." / "Living Bomb is
 # now a tier 3 Elemental Skill Gem"; poe2db's current page https://poe2db.tw/us/Living_Bomb; COV25's research.md.)
+# (MISSING13, U270) A Talisman's basic attacks (granted_sources.TALISMAN_BASICS) are offered here too, under the 1.0 rules.
 ITEM_SKILL_GEMS = {
     "Living Bomb": "a tier 3 skill gem since 0.3.0 (the 0.3.0 notes, PoB's Tier = 3 and the game's SkillGems row agree)",
 }
@@ -775,9 +783,9 @@ class Context:
         under the 1.0 rules, GONE_GEMS_10: gone_gems()). PoB's item-granted skills are left out, except the
         ITEM_SKILL_GEMS the game now gives as gems (Living Bomb)."""
         gems = {}
-        gone = gone_gems()
+        gone, given = gone_gems(), {**ITEM_SKILL_GEMS, **(granted_sources.TALISMAN_BASICS if _rules10_on() else {})}
         for gem in self.data.gems:
-            if (gem.get("fromItem") and gem["name"] not in ITEM_SKILL_GEMS) or gem.get("fromTree") \
+            if (gem.get("fromItem") and gem["name"] not in given) or gem.get("fromTree") \
                     or (gem.get("legacy") and gem["name"] not in LIVE_LEGACY) or gem["name"] in gone:
                 continue
             if (gem.get("levelRequirement") or 0) > self.level:
@@ -860,7 +868,8 @@ class Context:
         unique ("unique") or every base of an item type ("base", the type: every Spear's implicit grants
         Spear Throw, which PoB gives any Spear main hand, CalcSetup's default attacks) grants. A skill
         only some bases of a type grant (a Withered Wand's Chaos Bolt; granting_bases names them) is listed as
-        "bases" with the type: the gear search keeps that slot to those bases (inner.Search, SlotSpec.bases)."""
+        "bases" with the type: the gear search keeps that slot to those bases (inner.Search, SlotSpec.bases). (U270) A skill
+        that only a rare's suffix gives is listed as "mod" with the suffix's row id (granted_sources)."""
         grants: dict[str, list[tuple[str, str, str | None]]] = {}
         pattern = re.compile(r"Grants Skill: (?:Level \S+ )?(.+?)\s*$")
         for (kind_of, skill), names in sorted(self._base_grants.items()):
@@ -896,6 +905,8 @@ class Context:
             if gem and gem["name"] != name and gem["name"] not in self.gems:
                 own = grants.setdefault(gem["name"], [])
                 own += [e for e in entries if e not in own]
+        if _rules10_on():
+            granted_sources.add_sources(self, grants)  # (U270: default attacks, an item a passive gives, a rare's suffix)
         return grants
 
     @cached_property

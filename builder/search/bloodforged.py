@@ -42,8 +42,9 @@ VIALS = {"jewellery": "Bloodvial of Rithva", "belt": "Bloodvial of Eldra", "armo
          "weapon": "Bloodvial of Komaki"}
 
 
-UNSCORED = frozenset({"Toxic Pustules", "Moonbeams", "Flesh Chunks", "Impaling Blade", "Skittering Stone",
-                      "Buried Blade"})  # (triggered skills no model reads on this branch: the docstring)
+# (MISSING13, U270) GEMR19 (r10_gemr1.bloodforged_model, 17 Dec) scores five of the six the docstring names from their own triggers;
+# Engulf in Darkness (a Dagger's suffix, in PoB's data since the 1.0 export) has no trigger model, and Buried Blade no known base
+UNSCORED = frozenset({"Buried Blade", "Engulf in Darkness"})
 
 
 def unscored_note(lines: tuple[str, ...]) -> str:

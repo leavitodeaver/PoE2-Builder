@@ -1447,6 +1447,20 @@ do
 	end
 end
 
+-- Maligaro's Extraction (MISSING13, U270): the Infiltrator's option Maligaro's Perfection reads "Grants Item: Maligaro's
+-- Perfection", an arm whose own skill this is (the game's ItemInherentSkills; the node's GrantedSkill is empty), and PoB reads no
+-- such line, so the skill reached a build only as a gem that doesn't exist. The line grants it as "Grants Skill: Izaro's
+-- Prototype" on the next option does; its level is PoB's getGrantedSkillLevel (the arm's item level: infiltrator's level rows).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		if type(line) == "string" and data.skills.MaligarosPerfectionPlayer and line:lower() == "grants item: maligaro's perfection" then
+			return { modLib.createMod("ExtraSkill", "LIST", { skillId = "MaligarosPerfectionPlayer", level = 1 }) }, nil
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- Empowered Sparks II (GEM28; RESEARCH36 R36-16: obtainable in 0.5, MEDIUM-HIGH: SkillGems 1101, CraftingTypes [11] as
 -- I's, CraftingLevel 4, poe2db "From: Uncut Support Gem", Tier 4, no legacy marker): PoB has no such gem (checked: PoB
 -- src Data/Gems.lua and Data/Skills/*.lua hold "Empowered Sparks I" only; the game's BaseItemTypes 5034
@@ -13002,7 +13016,13 @@ function bridge.heldGemLevel(gemData, level, granted)
 	return level
 end
 
+-- (MISSING13, U270) A Talisman's basic attack for each form (granted_sources.TALISMAN_BASICS: Maul, Shred, Rend) is no gem, so
+-- it has no quality: Rend's 20% gave 10% of its damage gained as Lightning (an OVERCOUNT; qualityStats 0.5 a point)
+bridge.NO_QUALITY = { BearMaulPlayer = true, WolfShredPlayer = true, WyvernRendPlayer = true }
 local function gemInstance(gemData, level, quality)
+	if bridge.NO_QUALITY[gemData.grantedEffectId] and rules10_on() then
+		quality = 0
+	end
 	local instance = {
 		level = level or gemData.naturalMaxLevel, quality = quality or 0, count = 1, enabled = true,
 		enableGlobal1 = true, enableGlobal2 = true, gemId = gemData.id, nameSpec = gemData.name,

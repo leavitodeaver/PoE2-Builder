@@ -243,7 +243,9 @@
    "lines": [
     "Trigger Engulf In Darkness on Hit with Chaos Skills"
    ],
-   "pob_gems": []
+   "pob_gems": [
+    "Engulf in Darkness"
+   ]
   },
   {
    "id": "ConquerorsDaggerAmbushingCorruptedBlood1",

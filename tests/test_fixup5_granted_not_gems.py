@@ -19,13 +19,15 @@ BASIC = {"status": "live", "sources": ["weapon basic skill"]}
 BASE = {"status": "live", "sources": ["base item: Dark Staff"]}
 
 
-def test_only_ascendancy_or_unique_sources_stop_the_gem_offer():
+def test_only_a_gem_source_makes_a_gem():
     assert not data10.is_cut_gem(PASSIVE_ONLY) and not data10.is_cut_gem(UNIQUE_ONLY)
     assert not data10.is_cut_gem({"status": "live", "sources": PASSIVE_ONLY["sources"] + UNIQUE_ONLY["sources"]})
     for gem in (DROPS_TOO, SUPPORT, RECIPE):  # a gem source wins
         assert data10.is_cut_gem(gem)
-    # not narrowed: Context.granted_by has no entry for these (they'd be unreachable): kept as before, labelled
-    for kept in (ROLLABLE, BASIC, BASE, None, {}, {"status": "live"}):
+    # (MISSING13, U270) no gem source at all: a base item's, a weapon's or a suffix's own skill is no gem either
+    for item in (ROLLABLE, BASIC, BASE):
+        assert not data10.is_cut_gem(item)
+    for kept in (None, {}, {"status": "live"}):
         assert data10.is_cut_gem(kept)
 
 

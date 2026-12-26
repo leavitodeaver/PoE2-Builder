@@ -128,10 +128,13 @@ def test_spear_throw_comes_from_any_spear():
     """Every Spear's implicit grants Spear Throw (PoB gives it to any Spear main hand, CalcSetup's default attacks):
     besides the 10 unique spears that name it, a skeleton takes it from any Spear the gear search picks. Only a
     skill every base of a type grants is listed so (a Withered Wand's Chaos Bolt needs that base kept)."""
+    from builder.search.granted_sources import DEFAULT_ATTACKS
+
     ctx = context(main_skill="Spear Throw", ascendancies=["Amazon"])
     assert [g for g in ctx.granted_by["Spear Throw"] if g[0] == "base"] == [("base", "Spear", None)]
-    assert not any(k == "base" for grants in ctx.granted_by.values() for k, _, _ in grants
-                   if grants is not ctx.granted_by["Spear Throw"])
+    # (MISSING13, U270: and each weapon type's own basic attack, the game's CharacterMeleeSkills; no gem gives those)
+    assert {name: tuple(source for kind, source, _ in grants if kind == "base") for name, grants in ctx.granted_by.items()
+            if any(kind == "base" for kind, _, _ in grants)} == DEFAULT_ATTACKS
     skeletons, problems = enumerate_skeletons(ctx, ["Spear Throw"])
     base = [s for s in skeletons if s.granted_by == "base:Spear"]
     assert base and all(s.weapon == "Spear" for s in base) and not problems
@@ -301,11 +304,14 @@ def test_armour_pieces_respect_the_defence_style():
 
 def test_legacy_and_granted_gems_are_not_socketable():
     from builder.search.context import ITEM_SKILL_GEMS, LIVE_LEGACY
+    from builder.search.granted_sources import TALISMAN_BASICS
 
     ctx = context(main_skill="Ice Shot")
     assert "Ice Shot" in ctx.gems
-    # (COV26: an item-granted skill the game now gives as a gem, ITEM_SKILL_GEMS: Living Bomb, is socketable)
-    assert all((not g.get("fromItem") or g["name"] in ITEM_SKILL_GEMS) and not g.get("fromTree")
+    # (COV26: an item-granted skill the game now gives as a gem, ITEM_SKILL_GEMS: Living Bomb, is socketable; MISSING13, U270:
+    # a Talisman's basic attacks are offered too, since any Talisman gives them: granted_sources.TALISMAN_BASICS)
+    offered = {*ITEM_SKILL_GEMS, *TALISMAN_BASICS}
+    assert all((not g.get("fromItem") or g["name"] in offered) and not g.get("fromTree")
                and (not g.get("legacy") or g["name"] in LIVE_LEGACY) for g in ctx.gems.values())
 
 

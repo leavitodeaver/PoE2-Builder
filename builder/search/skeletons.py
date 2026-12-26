@@ -15,6 +15,7 @@ from builder.request.schema import Offhand, WeaponSwap
 from builder.search import djinn_main, models, required_items
 from builder.search.context import Context
 from builder.search import afford  # (ITEMS30)
+from builder.search import granted_sources  # (U270: where a skill that is no gem comes from)
 
 # Weapons a spell or minion caster might hold: (item type, sub-type; "" = plain caster staff)
 CASTER_WEAPONS = [("Wand", None), ("Sceptre", None), ("Staff", "")]
@@ -53,7 +54,7 @@ class Skeleton:
     offhand: str | None  # the off hand's item class: Shield, Focus, Quiver, Sceptre, One Hand Mace, ... or None
     # "passive:<name>", "unique:<name>", "base:<item type>" (every base of the type grants it: Spear Throw) or
     # "bases:<item type>" (some bases of it do: a Withered Wand's Chaos Bolt; that slot keeps to them) for skills only
-    # those grant
+    # those grant, or "mod:<row id>" (a rare's suffix does: granted_sources, U270)
     granted_by: str | None = None
     # Weapon set 2 (weapon swap): its main hand, sub-type and off hand, like the fields above
     swap: bool = False
@@ -74,7 +75,7 @@ class Skeleton:
     @property
     def label(self) -> str:
         kind, _, name = (self.granted_by or "").partition(":")
-        source = f" (from any {name})" if kind == "base" else f" (from a {name} that grants it)" if kind == "bases"             else f" (from {name})" if self.granted_by else ""
+        source = " (from a rare's suffix)" if kind == granted_sources.MOD else f" (from any {name})" if kind == "base" else f" (from a {name} that grants it)" if kind == "bases"             else f" (from {name})" if self.granted_by else ""
         hands = _hands(self.weapon, self.weapon_sub, self.offhand)
         if self.requires_passive:
             hands += f" (with {self.requires_passive})"
@@ -185,7 +186,8 @@ def main_hands(ctx: Context, skill: str, weapon_unique: str | None = None, swap:
         weapon_unique = weapon_unique or (None if swap else request.weapon_unique)
     forbidden = ctx.compiled.filters.forbidden_item_classes
     problems: list[str] = []
-    types = gem.get("weaponTypes") or []
+    types = granted_sources.DEFAULT_ATTACKS.get(skill) if granted_sources.on() else None  # (U270: several gems share the name)
+    types = list(types or gem.get("weaponTypes") or [])
     attack = "Attack" in gem["skillTypes"]
     # (SEARCH28; MECHB37's finding) a skill that lists weapon types needs one of them whether or not it is an Attack:
     # PoB disables a skill whose main hand isn't among them (CalcActiveSkill, "Skill requires a compatible main hand
@@ -706,6 +708,10 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
         ctx.all_gems[skill].get("weaponTypes") or ()))
     if found:
         return None, found
+    if any(row["skill"] == skill and not row["worn"] for row in granted_sources.sourceless(facts["skillGroups"], facts["items"])):
+        # (U270: the code holds it as a gem; the setups that really have it are the open search's)
+        return None, [f"your PoB code uses {skill} as a gem, but no gem gives it: it comes from "
+                      f"{granted_sources.describe(ctx, skill)}, which your code doesn't have"]
     granted_by = None
     if skill not in ctx.gems:
         source = ctx.skill_source(skill, ascendancy)
@@ -940,6 +946,8 @@ def skill_problems(ctx: Context, skill: str, default_ok: bool = False) -> list[s
         if weapon_default(ctx, skill):  # (a TRUE refusal: never "no passive or unique grants it" for these)
             return [f"{skill} is the default attack its weapon type gives; the search doesn't build around a default "
                     "attack yet"]
+        if skill in granted_sources.NO_KNOWN_BASE and granted_sources.on():  # (U270)
+            return [f"{skill} {granted_sources.NO_KNOWN_BASE[skill]}"]
         return [f"{skill} isn't a gem a level {ctx.level} character can socket, and no passive or unique grants it"]
     if skill in ctx.compiled.filters.forbidden_gems:
         return [f"{skill} is banned by the request"]
@@ -951,7 +959,7 @@ def skill_problems(ctx: Context, skill: str, default_ok: bool = False) -> list[s
     for name in ctx.request.require.skills:
         gem = ctx.gems.get(name)
         if gem is None:
-            if ctx.skill_source(name) is None and not base_grants(ctx, name):
+            if ctx.skill_source(name) is None and not base_grants(ctx, name) and not granted_sources.suffix_grant(ctx, name):
                 return [f"required skill {name} isn't a gem, and no allowed passive, unique or weapon base grants it"]
             continue  # it comes with its source, and granted skills aren't buttons
         if is_button(gem) and name not in socketed:
@@ -996,11 +1004,15 @@ def slot_bases(ctx: Context, skeleton: Skeleton) -> tuple[tuple[str, ...], tuple
     for name in ctx.request.require.skills:
         # (MECHR61: this ascendancy's sources: Exsanguinate comes from a Blood Mage's passive, from a Wand on anyone else)
         if name != skeleton.main_skill and name not in ctx.gems and ctx.skill_source(name, skeleton.ascendancy) is None:
+            if granted_sources.suffix_grant(ctx, name):
+                continue  # (U270: a rare's suffix gives it, suffix_slots below)
             grants = base_grants(ctx, name)
             held = [g for g in grants if g[1] in (skeleton.weapon, skeleton.offhand)]
             if not held:
                 return None
             needs.append((name, *held[0]))
+    if granted_sources.suffix_slots(ctx, skeleton) is None:  # (U270: no item of this setup can carry the suffix)
+        return None
     hands: list[set[str] | None] = [None, None]
     for skill, kind, item_type in needs:
         hand = grant_hand(kind, item_type, skeleton.weapon)
@@ -1094,6 +1106,12 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                 archetypes = [a for a in archetypes if a[0 if grant_hand(kind, source, a[0]) == 0 else 2] == source]
                 if not archetypes:
                     unheld.append(f"{skill} comes from a {source}, which no allowed weapon setup holds")
+            if kind == granted_sources.MOD:  # (U270: the setups whose items can carry the suffix)
+                kinds = granted_sources.suffix_types(ctx, granted_sources.row_of(source))
+                if not kinds & {k for k, _ in granted_sources.ARMOUR_SLOTS}:
+                    archetypes = [a for a in archetypes if a[0] in kinds or a[2] in kinds]
+                if not archetypes:
+                    unheld.append(f"{skill} comes from {granted_sources.describe(ctx, skill)}, which no allowed setup can hold")
             usable = [a for a in ascendancies if source_ascendancy in (None, a)
                       or kind == "passive" and a in (ctx.passive_homes(source, source_ascendancy) or ())]
             if not usable:
@@ -1103,7 +1121,7 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
                 for weapon, sub, offhand in archetypes:
                     skeletons.append(Skeleton(ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand,
                                               f"{kind}:{source}"))
-                if kind in ("base", "bases"):
+                if kind in ("base", "bases", granted_sources.MOD):
                     continue
                 for weapon, sub, offhand, passive in passive_offhand_archetypes(
                         ctx, skill, ascendancy, source if kind == "unique" and _is_weapon(ctx, source) else None,
@@ -1120,6 +1138,8 @@ def enumerate_skeletons(ctx: Context, skills: list[str], lazy: bool = False) -> 
         held = [f"{skill} (from {unique})" for skill, unique in required_holders(ctx)]
         held += [f"{n} (from a {' or '.join(t for _, t in base_grants(ctx, n))})" for n in ctx.request.require.skills
                  if n not in ctx.gems and ctx.skill_source(n) is None and base_grants(ctx, n)]
+        held += [f"{n} (from {granted_sources.describe(ctx, n)})" for n in ctx.request.require.skills
+                 if n not in ctx.gems and granted_sources.suffix_grant(ctx, n)]  # (U270)
         problems.append(f"no weapon setup for the main skill can also hold {', '.join(held)}")
     # (SEARCHB48 row 2) a setup that can't use a required skill in either weapon set (the request forbids swapping, or no
     # single set holds the weapons) goes when another setup can: two Swords for Gladiator's Prowess, not the Sceptre beside

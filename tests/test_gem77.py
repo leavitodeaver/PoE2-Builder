@@ -27,10 +27,11 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
     # (+ the 1.0 files' names of Inexorable Critical I / II, THE USER 14 Dec; + Ballistics and Armour Break, the 1.0 names
-    # of Projectile Acceleration III and Armour Break I, MAINFIX1 / A67-311 15 Dec)
-    assert len(GONE_GEMS_10) == 54
+    # of Projectile Acceleration III and Armour Break I, MAINFIX1 / A67-311 15 Dec; + three names of the 1.0 files with no
+    # source at all, MISSING13's U270 26 Dec)
+    assert len(GONE_GEMS_10) == 57
     new_10 = {"Frantic Rapid Attacks", "Inexorable Critical", "Avowed Inexorable Critical", "Ballistics",
-              "Armour Break"}  # (1.0 names: not in the 0.5 data)
+              "Armour Break", "[DNT-UNUSED] ChargedBladeBolts", "Galvanising Blades", "Rending Blade"}  # (1.0 names: not in the 0.5 data)
     assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
     # (RECHECK1: the 1.0 export's SkillGems.CraftingTypes) Branching Fissures II is gone; Alignment I / II stay cuttable

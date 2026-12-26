@@ -41,6 +41,7 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
 from builder.search import required_items  # (SEARCHD3)
 from builder.search import afford  # (ITEMS30)
 from builder.search import missing9  # (O10)
+from builder.search import granted_sources  # (U270: the last check of a delivered build)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
 from builder.search import djinn_main  # (SEARCHB49: a djinn's Command a request names)
@@ -2453,6 +2454,12 @@ class Run:
 
     def result(self, final: dict, problems: list[str]) -> dict:
         facts = final["facts"]
+        # (MISSING13, U270; AUDIT113's A67-683: 5 of 493 results held one) the last check, whatever put a skill there: each one
+        # comes from a gem, or from something the build really has. A build that fails it isn't delivered: nobody could make it
+        if lone := granted_sources.sourceless(facts.get("skillGroups") or [], facts.get("items") or []):
+            result = self._base("infeasible")
+            result.update(feasible=False, reasons=[granted_sources.refusal(self.ctx, lone)], sourceless=lone)
+            return result
         checks = [c.__dict__ for c in self.ctx.compiled.check(facts)]
         spent = final["spent"]
         budget = self.ctx.budget

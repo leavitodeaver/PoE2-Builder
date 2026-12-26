@@ -108,6 +108,8 @@ def test_trial_ssf_and_low_level(monkeypatch):
 
 def test_unscored_triggered_skills_are_said():
     """AUDIT100 NIT (17 Dec): a row granting a triggered skill no model reads says so in its craft note."""
-    pustule = bloodforged.lines(_row("ConquerorsGrantsTriggerToxicPustuleOnPoison1"))
-    assert "Toxic Pustules isn't scored" in bloodforged.unscored_note(pustule)
+    engulf = bloodforged.lines(_row("ConquerorsDaggerEngulfInDarknessChaosSkills1"))
+    assert "Engulf in Darkness isn't scored" in bloodforged.unscored_note(engulf)
+    # (MISSING13) GEMR19 (r10_gemr1.bloodforged_triggers) scores the Pustules from the build's own Poisons
+    assert bloodforged.unscored_note(bloodforged.lines(_row("ConquerorsGrantsTriggerToxicPustuleOnPoison1"))) == ""
     assert bloodforged.unscored_note(bloodforged.lines(_row("ConquerorsBeltPurityOfFire1"))) == ""

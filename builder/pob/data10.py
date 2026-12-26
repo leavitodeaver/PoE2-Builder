@@ -416,12 +416,11 @@ def live_status(name: str, folder: Path | None = None) -> str:
 # (Kelari's Judgement socketed without its ascendancy), and a regeneration with the 1.0 tree would add 17 more
 # (Blades of the Blackguard, the Standards, the Covenants, Sand Blink: scratch/fixup5/live_diff_summary.md).
 # The gem sources (liveness.py 226-238): an uncut-gem tier, a lineage support, the support weight, a Runeshape recipe.
-# NOT narrowed (kept offered as gems, as before; an OVERCOUNT of the same kind, labelled): stubs whose only sources are a
-# base item, a weapon's basic skill, a rollable / essence mod or another skill. Context.granted_by has no entry for the
-# rollable-mod skills (Blood Nova, Impaling Blade's trigger, Moonbeams, ...), the weapon basics (Sword Slash, ...) or
-# Maligaro's Extraction, so dropping their gem offer would leave them unreachable (an UNDERCOUNT; checked:
-# scratch/fixup5/still_granted.py, 17 of 50 with no skeleton). FOR the search lane: give those a granted_by source first.
-GRANTED_ONLY = ("passive: ", "unique: ")
+# (MISSING13, U270; AUDIT113's A67-683, an OVERCOUNT) The same for every other source that is no gem: a base item, a weapon's
+# own attack, a rare's or an essence's mod, another skill. FIXUP5 left those offered as gems, because the search knew no way
+# to their items: the Ice Shot request was delivered as a Crushing Earth build with a bow, and that skill is the Druidic
+# Staff's own. builder/search/granted_sources.py holds the missing sources now, so each stays choosable through its item
+# (checked: tests/test_u270_granted_sources.py, every such skill of game 27643583's live.json).
 GEM_SOURCES = ("drops (uncut gem tier", "lineage support", "support the game offers", "crafted from Expedition Remnants")
 
 
@@ -443,13 +442,20 @@ def _live_gems(path: str, stamp: int) -> dict:
 
 
 def is_cut_gem(entry: dict | None) -> bool:
-    """False only when every live.json source of the entry is an ascendancy node or a unique (GRANTED_ONLY) and none is
-    a gem source (GEM_SOURCES): then the skill comes through its source, not as a gem. True when the entry or its
+    """False when the entry has live.json sources and none is a gem source (GEM_SOURCES): then the skill comes through its
+    source (a passive, a unique, a base item, a weapon, a mod, another skill), not as a gem. True when the entry or its
     sources are unknown or empty (the status rule decides alone, as before)."""
     sources = [str(s) for s in (entry or {}).get("sources") or [] if s]
-    if not sources or any(s.startswith(GEM_SOURCES) for s in sources):
-        return True
-    return not all(s.startswith(GRANTED_ONLY) for s in sources)
+    return not sources or any(s.startswith(GEM_SOURCES) for s in sources)
+
+
+def no_gem(name: str, folder: Path | None = None) -> str | None:
+    """(U270) What gives the skill <name> when no gem does ("base item: Druidic Staff"), else None: a gem, a skill our game data
+    doesn't know, or no overlay."""
+    if folder is None and not active():
+        return None
+    entry = live_entry(name, folder)
+    return None if is_cut_gem(entry) else "; ".join(str(s) for s in entry["sources"])[:160]
 
 
 def stub_gems_not_live(folder: Path | None = None) -> dict[str, str]:

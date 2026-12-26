@@ -3441,10 +3441,20 @@ def fold_granted_twins(build: Build) -> list[str]:
     notes = []
     for off, kept in granted_twins(groups, socketable, main):
         full = by_index[off].get("fullDPS") or by_index[kept].get("fullDPS")
-        build.set_group(index=kept, fullDPS=bool(full), **({"main": True} if off == main else {}))
-        build.set_group(index=off, enabled=False, fullDPS=False)
         name = next(g["name"] for g in by_index[kept]["gems"] if not g.get("support"))
-        notes.append(f"{name}: group {off} switched off, the same granted skill as group {kept} (one skill in game)")
+        level = {}
+        if by_index[off].get("fromItem") and not by_index[kept].get("fromItem"):
+            # (MISSING13, U270; THE USER 30 Nov) the written copy stands for the item's, so it has the item's level and no gem's
+            # quality: a code may write a skill its item gives at level 11 at 20 / 20 (an OVERCOUNT)
+            bare = next((g for g in by_index[off]["gems"] if g.get("name") == name), {})
+            same = lambda g: g["name"] != name or all(g.get(k) == bare.get(k) for k in ("level", "quality") if bare.get(k) is not None)  # noqa: E731
+            if not all(same(g) for g in by_index[kept]["gems"]):
+                level = {"gems": [{**g, "level": bare.get("level", g.get("level")), "quality": bare.get("quality", 0)} if g["name"] == name
+                                  else g for g in ({k: g[k] for k in ("name", "level", "quality") if k in g} for g in by_index[kept]["gems"])]}
+        build.set_group(index=kept, fullDPS=bool(full), **({"main": True} if off == main else {}), **level)
+        build.set_group(index=off, enabled=False, fullDPS=False)
+        notes.append(f"{name}: group {off} switched off, the same granted skill as group {kept} (one skill in game)"
+                     + (f"; it counts at the level what grants it gives, {bare.get('level')}" if level else ""))
     return notes
 
 

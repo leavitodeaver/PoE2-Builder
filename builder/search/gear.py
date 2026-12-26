@@ -1262,6 +1262,7 @@ class Gear:
         self.confirm_rows: list[dict] = []  # (SEARCHB11) one row per confirmed anoint step: for probes and tests
         self.pick_groups: dict[str, tuple[str, ...]] = {}  # (SLOTS1) slot -> the mod groups its picked rare must carry
         self.pick_mins: dict[str, dict[str, float]] = {}  # (SLOTS2) slot -> {group: its minimum} (PickMod.min)
+        self.held_rows: dict[str, dict] = {}  # (U270) slot -> the Bloodforged row its rare must carry (hold_suffixes)
         self.apply_picks()
 
     def apply_picks(self) -> None:
@@ -1280,6 +1281,44 @@ class Gear:
             if rare.get("groups"):
                 self.pick_groups[slot] = tuple(rare["groups"])
                 self.pick_mins[slot] = dict(rare.get("mins") or {})
+
+    def hold_suffixes(self, rows: dict[str, dict]) -> None:
+        """(MISSING13, U270) A required skill that only a rare's Bloodforged suffix gives (granted_sources.suffix_slots): that
+        slot takes only a non-unique base that can roll the suffix, and every rare built for it carries it (_build_rare), whatever
+        the suffix scores; its plain bases are no candidates."""
+        for slot, row in rows.items():
+            if (spec := self.slots.get(slot)) is not None:
+                self.slots[slot] = dataclasses.replace(spec, non_unique=True)
+                self._options.pop(slot, None)
+                self.held_rows[slot] = row
+
+    def held_row(self, slot: str) -> dict | None:
+        """The suffix row this slot's own item must carry (not the Squire's item in his copy of the slot)."""
+        return None if getattr(self, "_squire_slot", None) == slot else getattr(self, "held_rows", {}).get(slot)
+
+    def takes_row(self, base_name: str, row: dict | None) -> bool:
+        return row is None or bool(rares.pool_tags(self.ctx.bases_by_name[base_name]) & set(row["tags"]))
+
+    def put_suffixes(self, slots: list[str] | None = None) -> list[str]:
+        """(U270) Each held suffix on its slot's item, a rare with that suffix alone to start from (the gear rounds build the
+        rest around it): the skill has to be there before the build is set up around it. Returns problems."""
+        problems = []
+        for slot in slots if slots is not None else list(self.held_rows):
+            row, worn = self.held_rows[slot], self.build.equipped.get(slot)
+            bases = [o for o in self.options(slot) if not o.unique and self.takes_row(o.base, row)]
+            if slot in self.build.locked_slots or not bases:
+                problems.append(f"no item in {slot} can carry the Bloodforged suffix \"{row['lines'][-1]}\", which a required skill "
+                                "comes from" + (f": {worn.name} is there" if worn is not None else ""))
+                continue
+            option = next((o for o in bases if worn is not None and o.base == worn.base), None) or max(bases, key=lambda o: o.level)
+            base, affix = self.ctx.bases_by_name[option.base], self.suffix_affix(row)
+            level = max(self.pools.item_level, bloodforged.LEVEL)
+            self.put(slot, self.bloodforged_option(slot, base, option, level, [affix], len(bloodforged.pool(rares.pool_tags(base), level))))
+        return problems
+
+    def suffix_affix(self, row: dict) -> Affix:
+        return Affix(row["id"], row["group"], "Suffix", 1, tuple(roll(line, self.pools.roll) for line in bloodforged.lines(row)),
+                     level=bloodforged.LEVEL)
 
     def pick_rules(self, slot: str) -> list[Callable[[Affix], bool]]:
         """(SLOTS1) One build_rare rule per picked mod group of this slot. (SLOTS2) A group with a minimum (PickMod.min)
@@ -1590,8 +1629,8 @@ class Gear:
         return FLOORS_FIRST_SHARES * left / (1 + empty)
 
     def candidates(self, slot: str) -> list[ItemOption]:
-        if slot in self.pick_groups:  # (SLOTS1: a plain base lacks the picked mods; the round adds the built rare)
-            return []
+        if slot in self.pick_groups or self.held_row(slot) is not None:  # (SLOTS1: a plain base lacks the picked mods; the
+            return []  # round adds the built rare)
         build = self.build
         current = build.equipped.get(slot)
         left = self.left_for(slot)
@@ -2050,11 +2089,13 @@ class Gear:
         bases = [o for o in self.options(slot) if not o.unique and (base_name is None or o.base == base_name)]
         if not bases or clock.now() > deadline:
             return None
-        magic = is_flask_slot(slot)
+        magic, held_suffix = is_flask_slot(slot), self.held_row(slot)
         scored = self.deltas(slot, [o.raw for o in bases])
         base = None
         for _, option in sorted(zip((s for s, _ in scored), bases), key=lambda x: -x[0]):
             candidate = self.ctx.bases_by_name[option.base]
+            if not self.takes_row(option.base, held_suffix):  # (U270)
+                continue
             pools = self.magic_pools[candidate["type"]] if magic else self.pools
             if required is None or all(any(r(a) for a in pools.pool(candidate["name"])) for r in requires(required)):
                 base_option, base = option, candidate
@@ -2132,7 +2173,7 @@ class Gear:
                 and getattr(self, "_squire_slot", None) != slot and (worn is None or is_normal(worn))):
             chosen, current = self.fill_utility(slot, base, level, pools, limits, [], current, left, deadline)
             ranked_filled = bool(chosen)
-        if not chosen:
+        if not chosen and held_suffix is None:
             return None
         # (SEARCHD1 hook) the rare keeps the affixes it has either way; a cut one is said in the result, a finished one
         # clears its slot's row
@@ -2151,6 +2192,8 @@ class Gear:
         if paid:  # (ITEMS30, D98: the best tiers for the money, line by line)
             chosen, current = self.tier_mix(slot, base, level, pools, chosen, held, current, left, deadline)
             utility = chosen[len(chosen) - len(utility):]
+        if held_suffix is not None:  # (U270: this item is worn for its suffix; no other craft is tried on it: an UNDERCOUNT)
+            return self.bloodforged_trial(slot, base, base_option, level, limits, chosen, current, deadline, held_suffix)
         if not magic and aldur_enabled() and aldur_weapon(base):  # (SEARCHC2: an Aldur rune's element transform)
             transformed = self.aldur_trial(slot, base, base_option, level, pools, limits, shortlist, chosen, current,
                                            left, deadline)
@@ -3427,22 +3470,27 @@ class Gear:
     BLOODFORGED_KEEP = 3  # Bloodforged rows (by a screen what-if) fully tried (ITEMS22; a search budget)
 
     def bloodforged_trial(self, slot: str, base: dict, base_option: ItemOption, level: int, limits: dict,
-                          chosen: list, current: float, deadline: float) -> ItemOption | None:
+                          chosen: list, current: float, deadline: float, held: dict | None = None) -> ItemOption | None:
         """(ITEMS22) The rare with one Bloodforged suffix (bloodforged.py: a Bloodvial's Bloodmark in place of a suffix,
         Reforged), in place of each suffix or where the suffixes have room, if it beats the plain rare `chosen` (score
         `current`). Only without a budget cap or in SSF (the caller): no Bloodvial / Reforge price exists, so the item is
-        priced at the plain rare's market price, a lower bound, labelled "price unknown"."""
+        priced at the plain rare's market price, a lower bound, labelled "price unknown". `held` (U270): the item must carry this
+        row, so the best rare with it comes back whatever it scores (and with a budget too: the request named its skill)."""
+        level = level if held is None else max(level, bloodforged.LEVEL)  # (a held suffix's item is one that can carry it)
         rows = bloodforged.pool(rares.pool_tags(base), level)
         vial = bloodforged.vial(base["type"], desecrated.family(base["type"]))
-        if not rows or vial is None or "Suffix" not in limits or clock.now() > deadline:
+        if not rows or vial is None or "Suffix" not in limits or (held is None and clock.now() > deadline):
             return None
-        fresh = [Affix(r["id"], r["group"], "Suffix", 1, tuple(roll(line, self.pools.roll) for line in bloodforged.lines(r)),
-                       level=bloodforged.LEVEL) for r in rows if bloodforged.lines(r)]
-        if not fresh:
-            return None
-        screen = self.deltas(slot, [rare_text(slot, base, level, chosen + [a]) for a in fresh])
-        top = [a for s, a in sorted(((s, a) for (s, _), a in zip(screen, fresh)), key=lambda x: -x[0])
-               if s > current + EPSILON][:self.BLOODFORGED_KEEP]
+        if held is None:
+            fresh = [self.suffix_affix(r) for r in rows if bloodforged.lines(r)]
+            if not fresh:
+                return None
+            screen = self.deltas(slot, [rare_text(slot, base, level, chosen + [a]) for a in fresh])
+            top = [a for s, a in sorted(((s, a) for (s, _), a in zip(screen, fresh)), key=lambda x: -x[0])
+                   if s > current + EPSILON][:self.BLOODFORGED_KEEP]
+        else:
+            top = [self.suffix_affix(held)]
+            chosen = [x for x in chosen if x.group != top[0].group]
         trials = []
         for a in top:
             if sum(1 for x in chosen if x.type == "Suffix") < limits["Suffix"]:
@@ -3450,26 +3498,29 @@ class Gear:
             else:
                 variants = [[x for x in chosen if x is not out] for out in chosen if out.type == "Suffix"]
             trials += [kept + [a] for kept in variants if a.group not in held_keys(kept)]
-        if not trials or clock.now() > deadline:
+        if not trials or (held is None and clock.now() > deadline):
             return None
         scored = self.deltas(slot, [rare_text(slot, base, level, t) for t in trials])
         value, i = max(((s, i) for i, (s, _) in enumerate(scored)), key=lambda x: x[0])
-        if value <= current + EPSILON:
+        if held is None and value <= current + EPSILON:
             return None
-        affixes = trials[i]
-        affix = affixes[-1]
+        return self.bloodforged_option(slot, base, base_option, level, trials[i], len(rows))
+
+    def bloodforged_option(self, slot: str, base: dict, base_option: ItemOption, level: int, affixes: list, count: int) -> ItemOption:
+        """The rare whose last affix is its Bloodforged suffix, one of the `count` its base can roll, with its price and route."""
+        affix, vial = affixes[-1], bloodforged.vial(base["type"], desecrated.family(base["type"]))
         ssf = self.ctx.ssf
         stand_in = (f"; \"Grants Skill: Level {bloodforged.GRANT_LEVEL} ...\" is a stand-in so PoB builds the skill (the "
                     f"game gives no level; assumed {bloodforged.GRANT_LEVEL})" if any(
                         line.startswith("Grants Skill: Level") for line in affix.lines) else "")
         note = (f"one Bloodforged suffix ({affix.lines[0]}): a {vial} Bloodmarks a suffix, then Reforging turns it into one "
-                f"of this base's {len(rows)} Bloodforged suffixes at random (fractured, one per item); a miss can't be "
-                f"marked again, so 1 in {len(rows)} rares hits{stand_in}{bloodforged.unscored_note(affix.lines)}")
-        steps = (f"buy or craft the rare without this suffix (its other affixes as listed), {len(rows)} copies on average",
+                f"of this base's {count} Bloodforged suffixes at random (fractured, one per item); a miss can't be "
+                f"marked again, so 1 in {count} rares hits{stand_in}{bloodforged.unscored_note(affix.lines)}")
+        steps = (f"buy or craft the rare without this suffix (its other affixes as listed), {count} copies on average",
                  f"apply a {vial} on a suffix, then Reforge the item; repeat on a fresh rare until it rolls this one")
         return ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"),
                           rare_text(slot, base, level, affixes), False, None if ssf else rare_price(slot, affixes[:-1]),
-                          "ssf" if ssf else f"price unknown (the plain rare's market price only: {len(rows)} tries of "
+                          "ssf" if ssf else f"price unknown (the plain rare's market price only: {count} tries of "
                           f"the rare + a {vial} + the Reforge aren't priced; Bloodforged craft)", base_option.level,
                           rare=True, affixes=tuple(line for a in affixes for line in a.lines), craft_route=(note, *steps))
 

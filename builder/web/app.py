@@ -392,7 +392,9 @@ def granted_skill_names(game) -> set[str]:
     from builder.preview import new_nodes  # (MAINRULE3: the 1.0 virtual nodes, Herald of the Dreamer's Herald of Chayula)
 
     names |= {skill for _node, skill, _ascendancy in new_nodes.grants()}
-    return names
+    from builder.search import granted_sources  # (U270: a weapon's own attack, a rare's suffix, an item a passive gives)
+
+    return names | (granted_sources.names(game) if granted_sources.on() else set())
 
 
 def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
