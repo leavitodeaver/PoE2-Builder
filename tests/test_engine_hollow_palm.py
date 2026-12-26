@@ -43,7 +43,10 @@ def monk(engine, keystone=True, *items):
     if keystone:
         engine.call("allocate", add=[KEYSTONE], fields=[])
     engine.call("addSkillGroup", text=SKILL, main=True, fullDPS=True)
-    return stats(engine, "Speed", "CritChance", "EvasionOnAllArmourItems", "EnergyShieldOnAllArmourItems")
+    # (Path of Building's CritChance is what is left after your chance to hit: 79% here, so 5.0 read 3.95; before it, as the line gives it)
+    speed, crit, hit, evasion, shield = stats(engine, "Speed", "CritChance", "AccuracyHitChance", "EvasionOnAllArmourItems",
+                                              "EnergyShieldOnAllArmourItems")
+    return speed, crit / (hit / 100), evasion or 0, shield or 0
 
 
 def body(engine, base, stat, line, wanted):
@@ -69,7 +72,7 @@ def test_500_item_energy_shield_is_5_percent_critical_hit_chance(engine):
     _, crit, _, shield = monk(engine, True, robe)
     _, mid, _, _ = monk(engine, True, half)
     assert not none and 500 <= shield < 510
-    assert crit - plain >= 5.0 - 0.01 and crit - plain == pytest.approx(2 * (mid - plain), rel=0.02)  # (+0.1% each 10, times your increased Chance)
+    assert crit - plain == pytest.approx(shield // 10 / 10, abs=0.01) and crit - plain == pytest.approx(2 * (mid - plain), rel=0.02)
 
 
 def test_without_the_keystone_the_same_coat_gives_no_speed(engine):
@@ -84,8 +87,12 @@ def test_an_item_that_grants_the_keystone_gives_both(engine):
     coat = body(engine, COAT, "Evasion", "+{} to Evasion Rating", 1500)
     plain, with_coat = monk(engine, False, gloves), monk(engine, False, gloves, coat)
     more = 1 + (with_coat[2] // 75) / 100
-    assert plain[0] > 0 and more >= 1.2
+    assert plain[0] > 0 and more >= 1.2 and plain[2] < 1500
     assert with_coat[0] / plain[0] == pytest.approx(more / (1 + (plain[2] // 75) / 100), abs=0.002)
+    # ... and its Critical Hit Chance, from an Energy Shield robe
+    robe = body(engine, ROBE, "EnergyShield", "+{} to maximum Energy Shield", 500)
+    with_robe = monk(engine, False, gloves, robe)
+    assert with_robe[1] - plain[1] == pytest.approx((with_robe[3] // 10 - plain[3] // 10) / 10, abs=0.01) and with_robe[3] >= 500
 
 
 def test_a_bullet_under_another_heading_still_counts_for_nothing_alone(engine):
