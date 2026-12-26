@@ -14,6 +14,8 @@ from builder.preview import master_at_arms as maa
 from builder.preview import shadow
 from builder.request.schema import BuildRequest
 
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (the Shadow's classes as previews: the old tree alone has them so)
+
 
 def test_the_shadow_joins_the_classes_on_the_monks_start():
     data = maa.add_class(GameData())

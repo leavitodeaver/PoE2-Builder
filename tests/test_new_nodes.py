@@ -12,6 +12,8 @@ from builder.data import GameData
 from builder.preview import new_nodes as nn
 from builder.request.schema import BuildRequest, Choices
 
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (1.0's new Ascendancy passives as previews: the old tree alone has them so)
+
 
 class _Build:
     def __init__(self, ascendancy="Infernalist", passives=("Loyal Hellhound",), taken=(), fire=0.0, chaos=0.0):

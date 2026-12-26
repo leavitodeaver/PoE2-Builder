@@ -17,6 +17,8 @@ from builder.preview import knight
 from builder.preview import master_at_arms as maa
 from builder.request.schema import BuildRequest
 
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (the Knight as a preview: the old tree alone has them so)
+
 
 @pytest.fixture(autouse=True)
 def _card_level(request, monkeypatch):

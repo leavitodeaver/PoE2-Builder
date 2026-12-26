@@ -171,9 +171,10 @@ def test_payload_of_a_pob_tree_is_unchanged():
 def test_tree_switch(monkeypatch, tmp_path):
     from builder.data import DATA_ROOT, tree_file_override
 
-    monkeypatch.delenv("POE2_TREE", raising=False)
+    monkeypatch.setenv("POE2_TREE", "0.5")
     monkeypatch.delenv("POE2_TREE_FILE", raising=False)
     assert tree_file_override() is None
+    monkeypatch.delenv("POE2_TREE")
     own = tmp_path / "tree.json"
     monkeypatch.setenv("POE2_TREE_FILE", str(own))
     assert tree_file_override() == own

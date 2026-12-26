@@ -78,6 +78,7 @@ def test_side_hits_leave_out_totems_spells_and_the_other_weapon_set():
     assert follow_ups.side_hits(SimpleNamespace()) == []
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_a_side_strike_makes_honourbounds_waves(monkeypatch):
     monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {
         "_boss_in_presence": True, "_boss_presence_how": "test: inside"})
@@ -94,6 +95,7 @@ def test_a_side_strike_makes_honourbounds_waves(monkeypatch):
     assert wave({"Boneshatter": {"cooldown": 2.0, "speed": 1.5, "HitChance": 100.0}}) > 0
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_side_slams_erupt_blades_and_share_the_trigger(monkeypatch):
     from builder.search import bosses
 

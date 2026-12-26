@@ -17,6 +17,8 @@ from builder.preview import master_at_arms as maa
 from builder.search import inner
 from builder.search.state import Build
 
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (the classes as previews: the old tree alone has them so)
+
 
 class FakeEngine:
     """PoB's side: the class it was sent, an XML holding only that, facts reading it back."""

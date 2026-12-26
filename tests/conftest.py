@@ -440,6 +440,22 @@ def pytest_terminal_summary(terminalreporter):
 
 
 @pytest.fixture
+def old_tree(monkeypatch):
+    """(MISSING13, U255) One test on Path of Building's OLD tree (0.5). POE2_TREE unset means the live tree now, and a test that is
+    about the old one has to say so: the 1.0 classes as previews (on the live tree they are Path of Building's own: test_newd5_tree10,
+    test_news4_tree10, test_ggg3_choices), or a count or a rule of the old tree itself."""
+    monkeypatch.setenv("POE2_TREE", "0.5")
+
+
+@pytest.fixture(scope="module")
+def old_tree_file():
+    """(old_tree's note) The same for a whole file, its engine included."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("POE2_TREE", "0.5")
+        yield
+
+
+@pytest.fixture
 def arbiter_default(monkeypatch):
     """Score against the Arbiter of Ash where no boss is named, as before MECHD5 made the invented worst-case pinnacle
     the default (the user's decision, 12 Nov 2026): for tests whose expected numbers were worked out from the Arbiter's

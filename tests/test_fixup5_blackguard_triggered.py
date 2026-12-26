@@ -10,6 +10,8 @@ import pytest
 
 from builder.preview import master_at_arms as maa
 
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (the Master at Arms as a preview: the old tree alone has them so)
+
 
 def _run(monkeypatch, types):
     from builder.search import bosses

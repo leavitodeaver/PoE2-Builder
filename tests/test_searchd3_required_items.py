@@ -5,6 +5,9 @@ skeleton chooser, the seed's re-plan, the game-rule reasons and the item-class c
 
 from __future__ import annotations
 
+import pytest
+
+from builder.data import GameData
 from builder.request.constraints import compile_request
 from builder.request.schema import BuildRequest
 from builder.search import required_items
@@ -33,6 +36,7 @@ def test_the_users_three_uniques_get_a_wand_main_hand():
     assert all(not required_items.unheld(ctx, s) for s in found)
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_a_main_skill_that_needs_another_weapon_puts_the_wand_in_weapon_set_2_only_when_ticked():
     # (SLOTS1; THE USER 11 Dec: a required item is part of THE BUILD) set 2 only with the 'may go in weapon swap' tick
     ctx, found, problems = skeletons(main_skill="Lightning Arrow", weapon_swap_items=["Liminal Coil"])
@@ -47,6 +51,7 @@ def test_a_main_skill_that_needs_another_weapon_puts_the_wand_in_weapon_set_2_on
     assert "tick 'may go in weapon swap' on Liminal Coil" in text and "closest build is delivered" in text
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_no_swap_allowed_says_which_game_rule_stops_it():
     ctx, found, problems = skeletons(main_skill="Lightning Arrow", weapon_swap="never")
     print(problems)
@@ -55,6 +60,17 @@ def test_no_swap_allowed_says_which_game_rule_stops_it():
     assert "Liminal Coil (Wand)" in text and "a Wand goes only in the main hand" in text
     assert "forbids weapon swap" in text and "closest build is delivered" in text
     assert "fits no slot" not in text
+
+
+def test_on_the_live_tree_a_bow_and_the_required_wand_go_together_by_arcane_archery():
+    """(MISSING13, U255) The live tree has a rule the old one hasn't: Arcane Archery lets a Bow and a Wand be worn together, so a bow
+    skill holds the required Liminal Coil in its own weapon set and nothing is left to report."""
+    if not GameData().tree["treeVersion"].startswith("1_"):
+        pytest.skip("the live tree")
+    for swap in (dict(weapon_swap_items=["Liminal Coil"]), dict(weapon_swap="never")):
+        ctx, found, problems = skeletons(main_skill="Lightning Arrow", **swap)
+        assert found and not problems and all(s.weapon == "Bow" and "Wand (with Arcane Archery)" in s.label for s in found)
+        assert all(not required_items.unheld(ctx, s) for s in found)
 
 
 def test_a_two_hander_and_a_shield_take_giants_blood_or_report_the_rule():

@@ -31,6 +31,7 @@ def _vaal(monkeypatch, plunge):
     return build, next(n for n in notes if n["label"].startswith("Bannerlord")), added
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_the_vaal_fields_add_only_beyond_blade_plunges_ground(monkeypatch):
     build, row, _ = _vaal(monkeypatch, None)
     dot, up = build.vaal_blood_ground

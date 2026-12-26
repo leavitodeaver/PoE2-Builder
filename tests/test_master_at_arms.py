@@ -22,6 +22,8 @@ def _card_level(request, monkeypatch):
         monkeypatch.setattr(maa, "granted_level_of", lambda build: 15)
 from builder.request.schema import BuildRequest
 
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (the Master at Arms as a preview: the old tree alone has them so)
+
 
 def test_the_duelist_joins_the_classes_on_the_mercenarys_start():
     data = maa.add_class(GameData())

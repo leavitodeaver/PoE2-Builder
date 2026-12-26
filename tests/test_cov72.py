@@ -18,6 +18,7 @@ def test_pobs_alternate_quality_stats_and_their_stat_map_are_read_from_its_skill
     assert coverage.pob_stat_map_names("no_such_stat_cov72", "ArcPlayer") is None
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_class_switch_options_are_the_switchable_nodes_lines_only():
     options = coverage.class_switch_options()
     # COVU4's count (scratch/covu4/options.py): 95 lines; attribute nodes' +5 choices left out. (TRAIN 172: COV77 4a275b8ed

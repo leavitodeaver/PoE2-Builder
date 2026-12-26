@@ -24,6 +24,7 @@ def _overlay(folder: Path, checks: dict | None = None) -> Path:
 def env(monkeypatch, tmp_path):
     for name in ("POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_RULES", "POE2_TREE"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("POE2_TREE", "0.5")  # (MISSING13, U255: unset is the live tree now, whose tag carries the tree's own part)
     monkeypatch.setattr(data10, "OUT_DIR", tmp_path)
     replay._TAG_MEMO.clear()
     yield monkeypatch

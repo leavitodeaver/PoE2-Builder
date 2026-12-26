@@ -583,6 +583,7 @@ def test_1_0_totems_share_your_cooldown(rules10):
     assert spend["Mana"] == pytest.approx(5.0) and "your cooldown" in how
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_1_0_harmony_within_cheapens_totem_skills(rules10):
     class Inp:
         def has(self, name):

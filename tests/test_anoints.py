@@ -24,6 +24,7 @@ def option(name: str, base: str, item_type: str, raw: str, unique: bool = False)
                       confidence="high", level=1)
 
 
+@pytest.mark.usefixtures("old_tree")
 def test_recipes_cover_every_anointable_notable():
     recipes = anoints.recipes("0_5")
     assert len(recipes) == 875  # 874 three-emotion recipes on notables plus Zarokh's Gift (left out, labelled)

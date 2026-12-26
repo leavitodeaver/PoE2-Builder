@@ -292,7 +292,15 @@ def test_flask_used_tree_lines_drop_pobs_parse():
     found = pm.wrong_tree_lines(data.tree["nodes"])
     life = {f["id"] for f in found if f["entry"] == "passives-wrong-life-flask-used-10s"}
     mana = {f["id"] for f in found if f["entry"] == "passives-wrong-mana-flask-used-recently"}
-    assert 35809 in life and 46972 in mana
+    assert 35809 in life
+    # (MISSING13, U255) Arcane Mixtures says "Recently" on the old tree and "in the past 8 seconds" on the live one, which PoB doesn't
+    # parse: nothing to drop there, and flask_used_model counts the line at its own window
+    arcane = next(n["stats"] for n in data.tree["nodes"] if n["id"] == 46972)
+    if any("Recently" in s for s in arcane):
+        assert 46972 in mana
+    else:
+        mods, _ = pm.flask_used_model(arcane, {"Mana": (0.05, "x")})
+        assert [(m["line"], m["scale"]) for m in mods] == [("1% increased Cast Speed", pytest.approx(10 * 0.05 * 8))]
     assert all(f["lines"] == [] for f in found if f["entry"].startswith("passives-wrong-") and "flask" in f["entry"])
     from builder.ledger import wrong
     # (on an item it's switched off too since COV11, item_off: flask_used_model reads item lines as well)

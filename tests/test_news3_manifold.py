@@ -5,7 +5,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from builder.preview import master_at_arms as maa
+
+pytestmark = pytest.mark.usefixtures("old_tree_file")  # (the Master at Arms' Manifold Method as a preview: the old tree alone has them so)
 
 
 def bare(**kw) -> dict:
