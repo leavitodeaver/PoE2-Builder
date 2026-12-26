@@ -1731,8 +1731,8 @@ UNIQUE_TEXT_10 = {
     #   model-read-lose-tailwind-when-hit) adds nothing, since models.tailwind_model already drops every stack at each
     #   boss hit by the keyword's own rule (KeywordPopups Tailwind).
     # - Bloodbarrier: every live item (733) has "Deal Physical damage equal to 5% of target's Corrupted Blood when
-    #   inflicting Parried" (UniqueParryDealsPercentOfCorruptedBloodDamage1, 5): added (PoB reads none of it, POE2T31650:
-    #   FOR PARSE, a reader; until then 0, an UNDERCOUNT named here).
+    #   inflicting Parried" (UniqueParryDealsPercentOfCorruptedBloodDamage1, 5): added (PoB reads none of it, POE2T31650;
+    #   MISSING13 U238: missing13.blood_parry reads it, from the build's own Blocks and Parries).
     "Apron of Emiran": ("ITEMS23 live 17 Dec", [("(40-60)% reduced Duration of Bleeding on You", None)], []),
     "The Eternal Spark": ("ITEMS23 live 17 Dec", [("40% increased Mana Regeneration Rate while stationary",
                                                    "100% more Mana Recovery from Flasks")], []),

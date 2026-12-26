@@ -49,6 +49,7 @@ from builder.search import r10_tread_b  # (R10 TREAD2: the 1.0 tree's 8 s consum
 from builder.search import squire  # (SQUIRE2: the Squire, and what reaches any Linked or Banner-near minion)
 from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothing read)
+from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
 from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
@@ -12642,6 +12643,28 @@ class Assumptions:
                 lucky_rate, lucky_how, lucky_already=lucky_on and number(lucky_seen.get("DeflectChance")) > 0,
                 all_sources=lucky_all)
             hand_mods, hand_notes = hand_mods + lucky_mods, hand_notes + lucky_notes
+        build.m13_bastion = None  # (MISSING13, U235: Bastion of Light the skill; its ground: consecrated_ground)
+        if any(s.name == missing13.BASTION for s in found) and missing13.BASTION_ENTRY not in forbidden:
+            build.m13_bastion = missing13.bastion(build, lambda: fight_moves(build, *roll_shares(self)))
+        if build.m13_bastion:
+            hand_mods, hand_notes = hand_mods + build.m13_bastion["mods"], hand_notes + [build.m13_bastion["note"]]
+        if any(missing13.RESTED_DEFLECT.match(e["text"].strip()) for e in source_lines):  # (MISSING13, U219: Bait and Switch)
+            from builder.search import boss_hits as m13_hits, objective as m13_obj
+
+            m13_base = [m for m in self.mods or [] if m.get("tag") != missing13.RESTED_DEFLECT_TAG]
+            m13_fields = ["DeflectChance", "DeflectionRating"]
+            m13_seen = build.call("setAssumptions", mods=m13_base, fields=m13_fields + list(m13_obj.RECOVERY_INPUTS))["stats"]
+            m13_ref = None
+            if number(m13_seen.get("DeflectChance")) <= 0 or number(m13_seen.get("DeflectionRating")) <= 0:
+                m13_probe = build.call("setAssumptions", mods=m13_base + [models.raw_mod(
+                    "DeflectionRating", "BASE", 1000.0, tag=missing13.RESTED_DEFLECT_TAG)], fields=m13_fields)["stats"]
+                m13_ref = (number(m13_probe.get("DeflectChance")), number(m13_probe.get("DeflectionRating")))
+            build.call("setAssumptions", mods=self.mods or [], fields=[])  # (back to what PoB held)
+            build.m13_rested_deflect = (number(m13_seen.get("DeflectChance")), m13_hits.landing_hits({**stats, **m13_seen}))
+            m13_mods, m13_notes = missing13.rested_deflect(
+                [e["text"] for e in source_lines], build.m13_rested_deflect[0], number(m13_seen.get("DeflectionRating")),
+                build.m13_rested_deflect[1], m13_ref)
+            hand_mods, hand_notes = hand_mods + m13_mods, hand_notes + m13_notes
         if any(models.MAGIC_BARRIER_GAIN.match(e["text"].strip()) or models.MAGIC_BARRIER_DEFLECT.match(e["text"].strip())
                for e in source_lines):  # (PARSE16: Stalwart Ode's Magic Barrier)
             from builder.search import boss_hits as mb_hits, objective as mb_obj
@@ -13179,6 +13202,11 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + m7_mods, hand_notes + m7_notes
         build.m7_side_totems = missing7.side_totems_for(  # (MISSING7 15: "while you have a Totem", one beside the main)
             build, texts, found, main, lambda out: totem_deaths(build, found, main, stats, texts, out), forbidden)
+        build.m13_totem_onslaught = missing13.totem_onslaught_for(  # (MISSING13, U217: Ramako's Solstice)
+            build, texts, found, main, lambda out: totem_deaths(build, found, main, stats, texts, out),
+            lambda: (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                     or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                                         main.name if main is not None else "")))
         m7_mods, m7_up, m7_notes = missing7.per_totem_mods(
             texts, build.m7_side_totems, main.name if main is not None else None,
             getattr(self, "ledger_switch", {}).get(missing7.PER_TOTEM_FLOOR_KEY, True) is False, forbidden)
@@ -13611,6 +13639,7 @@ class Assumptions:
                       "_raised_share": min(1.0, models.number(shield_taps[0]) * recovery_mod.RAISED_TAP_SECONDS)
                       if shield_taps and not missing7.cannot_block(texts) else 0.0,  # (MISSING7 2: no Active Block)
                       "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
+                      "_bastion_share": (getattr(build, "m13_bastion", None) or {}).get("up", 0.0),  # (MISSING13, U235)
                       "_reprieve_share": (models.number(getattr(build, "reprieve_share", 0.0))
                                           if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
         # (PARSE21) "Cannot be Light Stunned while Channeling": no Light Stun in the share you channel (recovery's note)
@@ -15631,10 +15660,16 @@ class Assumptions:
             seis_quality = max((number(x.get("quality")) for g_ in build.groups() if g_.get("enabled") is not False
                                 for x in g_.get("gems") or [] if x.get("name") == models.SEISMIC_CRY
                                 and x.get("enabled", True)), default=0.0)
+            m13_types = gem.get("skillTypes") or missing13.TOTEM_OWN_SLAMS.get(name) or []
+            m13_grown = missing13.overgrown_totem(  # (MISSING13, U225: Tawhoa's Overgrowth)
+                build, [e["text"] for e in source_lines], found, main, m13_types,
+                lambda out: totem_deaths(build, found, main, stats, texts, out))
             shock_mods, shock_notes = models.aftershock_model(
-                texts, stats, main, set(gem.get("skillTypes") or []), group["gems"] if group else [],
-                set(gem.get("weaponTypes") or []), models.cast_by_totem(found, main), forbidden, empowered=seismic,
-                empowered_more=seis_quality * models.SEISMIC_QUALITY_PER_POINT, empowered_any=any_empowered)
+                texts, stats, main, set(m13_types), group["gems"] if group else [],
+                set(gem.get("weaponTypes") or []), models.cast_by_totem(found, main) or main.name in missing13.TOTEM_OWN_SLAMS,
+                forbidden, empowered=seismic,
+                empowered_more=seis_quality * models.SEISMIC_QUALITY_PER_POINT, empowered_any=any_empowered,
+                overgrown=m13_grown)
             hand_mods, hand_notes = hand_mods + shock_mods, hand_notes + shock_notes
             hit_cut(build, shock_mods, main.name)  # (MECHB57: the Aftershocks' hits a slam, models.HIT_CUT_PER_USE)
             slam_hits = next((number(m.get(models.HIT_CUT_PER_USE)) for m in shock_mods
@@ -18015,6 +18050,17 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes))
         hand_mods += [models.added_input("SevirasMalice", gemr5_sm_gain)] if gemr5_sm_gain > 0 else []
         hand_notes += gemr5_sm_notes
+        if rules10.on() and any(missing13.BLOOD_PARRY.match(e["text"].strip()) for e in source_lines):  # (MISSING13, U238)
+            m13_plan, m13_boss = stun_bar_plan(build, found, main), bosses.of(stats).name
+            m13_pool, m13_part = conditions_mod.boss_pool(m13_boss), bosses.life_share_of_pool(m13_boss)
+            m13_blood, m13_blood_notes = missing13.blood_parry(
+                [e["text"] for e in source_lines],
+                sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes + gemr5_sm_notes),
+                models.number(stats.get("FullDPS")), m13_pool * m13_part, m13_pool * (1 - m13_part),
+                models.number(getattr(m13_plan, "parries", 0.0)) if m13_plan is not None else 0.0,
+                models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
+            hand_mods += [models.added_input("BloodbarrierParry", m13_blood)] if m13_blood > 0 else []
+            hand_notes += m13_blood_notes
         gemr11_gb, gemr11_gb_notes, gemr11_gb_held = gemr5_sm.greatwolfs_bane(  # (R10 GEMR11: Bloodmoon Beams)
             build, main, stats, [e["text"] for e in source_lines],
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes + gemr5_sm_notes),
@@ -24531,10 +24577,11 @@ class Assumptions:
             sources.append(share)
             parts.append(f"{holyflame_how}: {holyflame:.3f} hits/s x {missing1.HOLYFLAME_GROUND_SECONDS:g} s = {share:.0%}")
         build.consecrated_ground = None
+        m13_ground = getattr(build, "m13_bastion", None) or {}  # (MISSING13, U235: you stand in it already, no 75% on it)
         # (MISSING7 8: Emergent Vigour's "no Critical Damage Bonus while on Consecrated Ground" at the share below)
         m7_floors = getattr(self, "ledger_switch", {}).get(missing7.CONSECRATED_CRIT_FLOOR_KEY, True) is False
         (getattr(self, "ledger_part_time", None) or {}).pop(missing7.CONSECRATED_CRIT_FLOOR_KEY, None)
-        if not sources:
+        if not sources and not m13_ground:
             return missing7.consecrated_crit(texts, 0.0)
         stationary = any(CONSECRATED_STATIONARY.match(t) for t in texts)
         if stationary and build.call("getConfig")["input"].get("conditionStationary"):
@@ -24546,6 +24593,10 @@ class Assumptions:
             laid *= 1 - share
         laid = 1 - laid
         up = laid * CONSECRATED_STAND
+        if m13_ground:
+            up = 1 - (1 - up) * (1 - m13_ground["ground"])
+            laid = 1 - (1 - laid) * (1 - m13_ground["up"])
+            parts.append(f"{missing13.BASTION}: you stand in its ground {m13_ground['ground']:.0%} of the fight")
         effect = 1 + sum(float(m.group(1)) for t in texts if (m := CONSECRATED_EFFECT.match(t))) / 100
         build.consecrated_ground = (up, laid, effect, "; ".join(parts))  # (play_guide.consecrated_row: inside / outside)
         note = {"label": "Consecrated Ground: you stand in your own*", "value": f"{up:.0%} of the fight",

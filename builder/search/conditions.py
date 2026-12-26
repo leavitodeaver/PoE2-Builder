@@ -1587,8 +1587,10 @@ def _charge_rate(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
 
 def _charge_rate_shared(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the share of a line naming several kinds (MECHC101)."""
-    from builder.search import parse8_lines, r10_models10
+    from builder.search import missing13, parse8_lines, r10_models10
 
+    if missing13.RESTED_FRENZY.match(text.strip()):  # (MISSING13, U219: Bait and Switch)
+        return missing13.rested_frenzy(stats) if kind == "Frenzy" else None
     if parse8_lines.FLAME_FRENZY.match(text.strip()):  # (PARSE8: Oro's, only while at the maximum Sacrificial Flame)
         return parse8_lines.flame_frenzy_rate(text, stats) if kind == "Frenzy" else None
     if m := PROSPERO_REFEED.match(text.strip()):  # (MECHR34: PROSPERO's note)
@@ -7263,6 +7265,9 @@ def onslaught_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
             continue
         down *= 1 - r[0]
         how.append(f"{text[:60]} ({r[1]})")
+    if (m13_totem := stats.get("_m13_totem_onslaught")) is not None:  # (MISSING13, U217: missing13.totem_onslaught)
+        down *= 1 - m13_totem[0]
+        how.append(f"beside a Totem Summoned 4 s ago or more ({m13_totem[1]}: {m13_totem[0]:.0%})")
     if any(SATIATED_ONSLAUGHT.match(t.strip()) for t in lines):  # (MECHR20: Vampiric Embrace)
         sat = number(stats.get("_satiated_max"))
         down *= 1 - min(1.0, sat)
@@ -21022,7 +21027,7 @@ class Conditions:
         stance = sprint_stance(self.build, self.main_skill) or self.distance  # (A67-663)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
+                 "_gem_names": set(gem_types), "_roll_none": assumptions_roll_none(self.build), **({"_lingering_chance": models.lingering_chance(self.build)} if "Lingering Illusion" in gem_types else {}), "_boss": boss, "_m7_side_totems": getattr(self.build, "m7_side_totems", None), "_m13_totem_onslaught": getattr(self.build, "m13_totem_onslaught", None), "_m13_rested_deflect": getattr(self.build, "m13_rested_deflect", None), "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_rage_spend_bear": rage_spend_bear, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_power_remnants": getattr(self.build, "power_remnants", None), "_shade_flow": getattr(self.build, "shade_flow", None), "_satiated_max": getattr(self.build, "satiated_max", 0.0),  # (MECHR34: PROSPERO; MECHR20: Satiated; ITEMS13: Powertread)
                  "_power_leylines": self._power_leyline_stats(),  # (ITEMS13: r10_models10.POWER_LEYLINES' note)
                  "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": stance, "_nova_reach": self.nova_reach,

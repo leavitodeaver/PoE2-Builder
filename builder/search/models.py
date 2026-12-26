@@ -11445,8 +11445,7 @@ def corrupted_blood_held(inflict: float, dps: float, life: float, shield: float)
 # gain: corrupted_blood_extra with every source less without it). Blocks a second: the boss's hits you Block, as
 # Lycosidae's Block Poison reads them (boss_hits.block_share over bosses.benefit_skill_time). PoB's 0.5 DoT never reached
 # the score (Assumptions UNTICK_SKILLS unticks the Bloodbarrier skill from Full DPS). Line 217's parry damage (5% of the
-# target's Corrupted Blood, new items only) is a separate damage line: corrupted_blood_held gives its pool, not counted
-# here (no parry rate in this model: said).
+# target's Corrupted Blood, new items only) is a separate damage line: missing13.blood_parry, on corrupted_blood_held's pool.
 BLOODBARRIER_TEXT = re.compile(r"^Inflict Corrupted Blood (?:for \d+ seconds on Block, dealing \d+% of your maximum Life as "
                                r"Physical damage per second|equal to (\d+)% of your maximum Life when you Block)$", re.I)
 BLOODBARRIER_LIFE_10 = 2.0  # (line 216: 200% of your maximum Life a Block)
@@ -11480,7 +11479,7 @@ def bloodbarrier_10(texts: list[str], stats: dict, other_inflict: float = 0.0) -
         "basis": (f"1.0.0 line 216: {share:.0%} of your {number(stats.get('Life')):,.0f} maximum Life a Block, "
                   f"{blocks:.3f} Blocks a second (the boss's hits you Block): {inflict:,.0f} a second"
                   + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
-                  + f"; {how}. Not counted: line 217's parry damage (5% of the target's Corrupted Blood)")}]
+                  + f"; {how}. Line 217's parry damage (5% of the target's Corrupted Blood): missing13.blood_parry")}]
 
 
 def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
@@ -47336,11 +47335,13 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
                      weapon_types: set[str], totem: bool = False, forbidden: set[str] = frozenset(),
                      translate: Callable[[str], tuple | None] | None = None,
                      empowered: tuple[float, str] = (0.0, ""), empowered_more: float = 0.0,
-                     empowered_any: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
+                     empowered_any: tuple[float, str] | None = None,
+                     overgrown: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """The main slam's Aftershocks (see above): a DPS "more" bringing its hits to 1 + A against the ledger's, and each
     one-slot ailment's duration "more" bringing its applications to p (1 + A - A p). ([], []) for a non-slam.
     `empowered_any` (PARSE15): the share of the slams Empowered by ANY of the build's skills, for the 1.0 maces'
-    "chance for Empowered Slams" implicit (EMPOWERED_AFTERSHOCK); None: Seismic Cry's `empowered` share, as before."""
+    "chance for Empowered Slams" implicit (EMPOWERED_AFTERSHOCK); None: Seismic Cry's `empowered` share, as before.
+    `overgrown` (MISSING13, U225): (the chance in % an Overgrown Totem's Slams have on top, how); the ledger gives none of it."""
     if main is None or "Slam" not in main_types or not main.attack:
         return [], []
     if translate is None:
@@ -47350,6 +47351,9 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
     shapeshift = any("Shapeshift" in t for t in main_types)
     speed = number(stats.get("Speed"))
     total, why = aftershock_chance(texts, group_gems, yourself, mace, shapeshift, 1 / speed if speed > 0 else 0.0)
+    if overgrown[1]:
+        total += max(number(overgrown[0]), 0.0)
+        why.append(f"{number(overgrown[0]):.1f}% ({overgrown[1]})")
     damage, dps = ledger_slam_mores(texts, forbidden, mace, shapeshift, translate)
     parts = support_part_scale(main, "aftershocks")[0]
     tremors = {k: min(1.0, max(0.0, number(parts.get(name)) / 100)) for name, k in TREMORS_PARTS.items()}

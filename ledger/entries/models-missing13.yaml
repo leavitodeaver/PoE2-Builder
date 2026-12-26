@@ -1,0 +1,77 @@
+# MISSING13's models (rows of scratch/manager/MISSING_LIST.md nothing read)
+- id: model-missing13-rested-deflect
+  title: '"Deflect Hits you take if you haven''t Deflected Recently" (Bait and Switch): certain after 4 s without a Deflect'
+  kind: model
+  model: rested_deflect
+  match: '^Deflect (?:Hits|the next Hit) you take if you haven''t Deflected Recently$'
+  stats: [always_deflect_if_you_havent_been_hit_recently]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING13, U219 (an UNDERCOUNT of defences). Of the boss's hits that land (boss_hits.landing_hits, taken as random), one
+    4 s or more after your last Deflected hit is Deflected for certain, the others at your own chance; given to PoB as the
+    Deflection Rating its own formula turns into that share. PoB's largest hit survived reads Deflection only at 100%, so it
+    doesn't move. The passive's other line, "Deflecting grants a Frenzy Charge if you haven't Deflected Recently", is a Frenzy
+    Charge source at the rate of those rested Deflects (rested_frenzy).
+  sources: ["builder/search/missing13.py (rested_deflect)", "KeywordPopups Recently (4 seconds)", "data/tree-1_0-1.0.1-client-27643583 node 25284"]
+  status: proposed
+- id: model-missing13-totem-onslaught
+  title: '"Your Totems grant Onslaught to allies in their Presence if they have been Summoned for 4 seconds" (Ramako''s Solstice)'
+  kind: model
+  model: totem_onslaught
+  match: '^Your Totems grant Onslaught to allies in their Presence if they have been Summoned for \d+(?:\.\d+)? seconds?$'
+  stats: [totems_grant_onslaught_to_allies_in_presence_after_X_ms]
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING13, U217 (an UNDERCOUNT). You are your Totem's ally (KeywordPopups Totem, Allies), so you have Onslaught for the
+    share of the fight one of your Totems is older than 4 s and you stand within its 4 m Presence: from each Totem skill's
+    own placements, duration and deaths to the boss (assumptions.totem_deaths, missing7.side_totems). A Melee Totem stands at
+    the boss, any other beside you. Joins the other Onslaught sources as independent. Not counted: your Minions' Onslaught
+    beside the Totem. Not seen in game.
+  sources: ["builder/search/missing13.py (totem_onslaught)", "data/tree-1_0-1.0.1-client-27643583 node 62609"]
+  status: proposed
+- id: model-missing13-overgrown-totem
+  title: 'Tawhoa''s Overgrowth: the Slams of your Overgrown Melee Totems have 25% chance to cause an additional Aftershock'
+  kind: model
+  model: overgrown_totem
+  match: '^(?:Your Melee Totems can be Overgrown|Skills used by Overgrown Totems have:?|\W*Slams have \d+(?:\.\d+)?% chance to cause an additional Aftershock)$'
+  stats: ['melee_totems_can_be_overgrown']
+  skill: []
+  confidence: LOW-MEDIUM
+  notes: >-
+    MISSING13, U225 (an UNDERCOUNT for a Melee Totem main). The chance joins models.aftershock_model's sum at the share of its
+    life the Totem is Overgrown: after the first Thunderstorm on it, or your first Flask use beside it with Spring Forest; 0
+    with neither. READING: a Totem that can be Overgrown takes both as a Plant does. Not counted: a Fissure's extra Branch, a
+    Strike's Splash (nothing on a lone boss), a Totem beside the main skill, "Plants have a N% chance to immediately Overgrow".
+  sources: ["builder/search/missing13.py (overgrown_totem)", "data/tree-1_0-1.0.1-client-27643583 node 23557"]
+  status: proposed
+- id: model-missing13-bastion-of-light
+  title: 'Bastion of Light (Obern''s Bastion): its Buff and Consecrated Ground, from how long the build stands still'
+  kind: model
+  model: bastion
+  match: '^Grants Skill: Level (?:\(\d+-\d+\)|\d+) Bastion of Light$'
+  stats: ['base_bastion_of_light_buildup_permyriad_per_second']
+  skill: ['Bastion of Light']
+  confidence: MEDIUM-LOW
+  notes: >-
+    MISSING13, U235 (an UNDERCOUNT of defences; its Life Regeneration counted all fight, a small OVERCOUNT). 2 s of standing
+    still lay the ground (2 m) and give the Buff for 8 s. The stands come from the fight's own moves (fight_moves), taken as
+    random; a move starts the 2 s again (READING: the lower one). The Buff's share: Life Regeneration, Movement Speed, no Light
+    Stun, Elemental Ailments avoided. The ground's share, from the 2 s until you move, joins consecrated_ground.
+  sources: ["builder/search/missing13.py (bastion, bastion_shares)", "game 27643583 GrantedEffectStatSets BastionOfLightPlayer", "poe2db Bastion of Light, From: Obern's Bastion"]
+  status: proposed
+- id: model-missing13-blood-parry
+  title: 'Bloodbarrier: "Deal Physical damage equal to 5% of target''s Corrupted Blood when inflicting Parried"'
+  kind: model
+  model: blood_parry
+  match: '^Deal Physical damage equal to \d+(?:\.\d+)?% of target''s Corrupted Blood when inflicting Parried$'
+  stats: ['on_parry_hit_target_for_%_corrupted_blood_as_phys_damage']
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    MISSING13, U238 (an UNDERCOUNT). 5% of the Corrupted Blood held on the boss on average (models.corrupted_blood_held, every
+    source of the build) at the build's own successful Parries a second, less the boss's Physical Damage Reduction; 0 without
+    a Parry or without Corrupted Blood. Raise Shield's and Refutation's Parried aren't counted (an UNDERCOUNT).
+  sources: ["builder/search/missing13.py (blood_parry)", "game 27643583 Mods UniqueParryDealsPercentOfCorruptedBloodDamage1", "patch 1.0.0 line 217"]
+  status: proposed

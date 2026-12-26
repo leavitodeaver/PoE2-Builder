@@ -567,6 +567,8 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     channels (`_reprieve_share`, the Blockable hits none)."""
     rate, how = _light_stuns(read, cadence)
     refute = min(max(_num(read.get("_refute_share")), 0.0), 1.0)
+    bastion = min(max(_num(read.get("_bastion_share")), 0.0), 1.0)  # (MISSING13, U235: Bastion of Light's Buff, a window as it)
+    refute = 1.0 - (1.0 - refute) * (1.0 - bastion)
     chan = min(max(_num(read.get("_channel_immune_share")), 0.0), 1.0 - refute)
     raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute - chan)
     reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - chan - raised)
@@ -596,7 +598,8 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
                      f"Blocked, which doesn't Light Stun while channelling (its skill text; {bubble * 60:.1f} a minute "
                      "there, the hits it can't Block)")
     if refute > 0:
-        parts.append(f"the {refute:.0%} of the fight under Refutation's buff: no Light Stun (its skill text)")
+        parts.append(f"the {refute:.0%} of the fight under {'Bastion of Light' if bastion > 0 else 'Refutation'}'s buff: no Light Stun "
+                     "(its skill text)")
     if chan > 0:
         parts.append(f"the {chan:.0%} of the fight you channel: no Light Stun (Cannot be Light Stunned while Channeling)")
     return blended, how + "; " + "; ".join(parts) + f" ({rate * 60:.1f} a minute without)"

@@ -298,7 +298,7 @@
   title: "Desecrated \"N% of Physical Damage taken as Lightning while your Shield is raised\" at the share of the fight the shield is raised (models.shield_lightning_mods)"
   kind: model
   model: shield_lightning_mods
-  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% of Physical Damage taken as Lightning while your Shield is raised$'
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% of Physical Damage taken as Lightning(?: damage)? while (?:your Shield is raised|Blocking)$'
   confidence: MEDIUM-LOW
   notes: >-
     PoB's ModCache reads the line as PhysicalDamageTaken BASE N with "as Lightning while your Shield is raised" left over

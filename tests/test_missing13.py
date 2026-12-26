@@ -20,3 +20,152 @@ def test_u243_a_third_of_eleven_is_no_whole_number():
     line = "11% of Chaos Damage from Hits taken as Damage of a random Element"
     assert ledger.translate(line)[1] == [f"3.67% of Chaos Damage from Hits taken as {e} Damage" for e in ("Fire", "Cold", "Lightning")]
     assert ledger.translate(line.replace("11", "15"))[1][0].startswith("5% of ")
+
+
+def test_u219_a_certain_deflect_after_four_seconds_without_one():
+    """(E0's U219) Bait and Switch: worth the most at a low Deflect chance and few hits, nothing at 100%."""
+    from builder.search import missing13 as m13
+
+    assert m13.rested_deflect_chance(0, 0.5) == pytest.approx(100 / 3)  # (4 s, then the next hit: 1 of 3 hits at one in 2 s)
+    assert m13.rested_deflect_chance(1e-7, 0.5) == pytest.approx(100 / 3, rel=1e-6)
+    assert m13.rested_deflect_chance(50, 1.2) == pytest.approx(52.38, abs=0.01)  # (a 400,000-hit simulation: 52.48)
+    assert m13.rested_deflect_chance(100, 1) == pytest.approx(100) and m13.rested_deflect_chance(30, 0) == 30
+    for line in ("Deflect Hits you take if you haven't Deflected Recently",
+                 "Deflect the next Hit you take if you haven't Deflected Recently"):
+        mods, notes = m13.rested_deflect([line], 20, 1000, 0.5)
+        assert mods[0]["name"] == "DeflectionRating" and mods[0]["value"] > 0 and "20% -> 43%" in notes[0]["value"]
+        got = 150 - 150 / (1 + (1 + mods[0]["value"] / 1000) * (150 / 130 - 1))
+        assert got == pytest.approx(m13.rested_deflect_chance(20, 0.5))
+        assert m13.rested_deflect([line], 0, 0, 0.5, (20, 1000))[0][0]["value"] > 0  # (none of its own: PoB's probe)
+        assert m13.rested_deflect([line], 0, 0, 0.5)[0] == [] and m13.rested_deflect([line], 100, 5000, 1)[0] == []
+    assert m13.rested_deflect(["Deflect Hits"], 20, 1000, 0.5) == ([], [])
+
+
+def test_u219_a_rested_deflect_grants_a_frenzy_charge():
+    """The same passive's other line: it was read as a Charge source with no rate, 0."""
+    from builder.search import conditions, missing13 as m13
+
+    line = "Deflecting grants a Frenzy Charge if you haven't Deflected Recently"
+    rate = lambda chance, hits, kind="Frenzy": conditions._charge_rate(line, kind, {m13.RESTED_DEFLECT_KEY: (chance, hits)})
+    assert rate(0, 0.5)[0] == pytest.approx(1 / 6)  # (4 s, then the next hit 2 s later)
+    assert rate(20, 0.5)[0] == pytest.approx(0.6703 * 0.5 * 0.4313, abs=1e-4)
+    assert rate(100, 5)[0] == pytest.approx(0, abs=1e-6) and conditions._charge_rate(line, "Frenzy", {})[0] == 0
+    assert rate(20, 0.5, "Power") is None
+
+
+@pytest.mark.parametrize("line, entry", [
+    ("35% of Physical damage taken as Lightning damage while Blocking", "model-cov77-shield-raised-lightning"),
+    ("You take 12% of damage from Blocked Hits while Blocking", "model-read-raised-shield-block-taken")])
+def test_u218_the_shield_suffixs_new_words_are_known(line, entry):
+    """(E0's U218) Both lines count since 17 December (test_mechr23_wording_sweep); our own list of read lines said they don't."""
+    from builder.ledger import coverage
+
+    assert coverage.ignored_line_status(line, False)[:2] == ("model", entry)
+
+
+def test_u217_a_totem_older_than_four_seconds_gives_you_onslaught():
+    """(E0's U217) Ramako's Solstice: from the Totems' own lives and where you stand."""
+    from builder.search import conditions, missing13 as m13
+
+    def totem(**kw):
+        return {"name": "Shockwave Totem", "up": 1.0, "life": 12.0, "duration": 12.0, "melee": False, **kw}
+
+    assert m13.totem_onslaught(4, [totem()], 5)[0] == pytest.approx(2 / 3)
+    assert m13.totem_onslaught(4, [totem(up=0.5)], 5)[0] == pytest.approx(1 / 3)
+    assert m13.totem_onslaught(4, [totem(up=2.0)], 5)[0] == pytest.approx(8 / 9)
+    assert m13.totem_onslaught(4, [totem(life=3.0, periodic=True)], 5)[0] == 0  # (re-placed each 3 s: none gets that old)
+    assert m13.totem_onslaught(4, [totem(melee=True)], 5)[0] == 0 and m13.totem_onslaught(4, [totem(melee=True)], 1)[0] > 0
+    assert m13.totem_onslaught(4, [], 1)[0] == 0 and m13.totem_onslaught(4, [totem(life=0.0)], 1)[0] == 0
+    random_ends = m13.older_share(4, 6.0, 12.0)  # (k = 0.1328: (e^-4k - e^-12k) / k / 6)
+    assert random_ends == pytest.approx(0.4828, abs=1e-4) and m13.older_share(4, 1e-6, 12.0) == pytest.approx(0, abs=1e-6)
+    line = "Your Totems grant Onslaught to allies in their Presence if they have been Summoned for 4 seconds"
+    assert m13.TOTEM_ONSLAUGHT.match(line) and conditions.onslaught_uptime([line], {}) == (0.0, "")
+    got = conditions.onslaught_uptime([line], {"_m13_totem_onslaught": (0.6, "probe")})
+    assert "60%" in got[1] and "Totem" in got[1]
+
+
+def test_u225_an_overgrown_totems_life_after_the_first_storm():
+    """(TRAIN194A's U225) Tawhoa's Overgrowth: the share of a Totem's life after something Overgrew it."""
+    from builder.search import missing8, missing13 as m13
+
+    assert m13.after_first(0, 5, 12) == 0 and m13.after_first(0.1, 5, 0) == 0
+    assert m13.after_first(0.2, 5, 12) == 1  # (a storm always up)
+    for uses in (0.05, 0.1, 0.3):  # (drinks: as Spring Forest's Plants)
+        assert m13.after_first(uses, 0, 12) == pytest.approx(missing8.flask_overgrow_share(uses, 12))
+    # a 5 s storm each 10 s on a 12 s life: half the Totems at once, the others after 2.5 s on average
+    assert m13.after_first(0.1, 5, 12) == pytest.approx(0.5 + 0.5 * (12 - 2.5) / 12)
+
+
+def test_u225_the_aftershock_joins_the_slams_sum():
+    from builder.search import missing13 as m13, models
+
+    main = models.Skill(name="Ancestral Slam", attack=True, melee=True, by_totem=True)
+
+    def said(grown):
+        return models.aftershock_model([], {"Speed": 1.0}, main, {"Slam", "Melee", "Attack"}, [], {"Two Hand Mace"}, True,
+                                       translate=lambda t: None, overgrown=grown)[0]
+
+    assert said((0.0, "")) == [] and said((20.0, "probe"))[0]["value"] == pytest.approx(20.0)
+    # the Shockwave Totem's own Slam: what the ledger gave it for the Slams you use yourself comes off again
+    own = models.Skill(name="Shockwave Slam", attack=True, melee=True, by_totem=True)
+    line = "25% Surpassing chance for Slam Skills you use yourself to cause an Aftershock"
+    off = models.aftershock_model([line], {"Speed": 1.0}, own, set(m13.TOTEM_OWN_SLAMS[own.name]), [], set(), True)[0]
+    assert off[0]["value"] == pytest.approx(100 / 1.25 - 100)
+    lines = ["Your Melee Totems can be Overgrown", "Skills used by Overgrown Totems have:",
+             "\u2022Slams have 25% chance to cause an additional Aftershock"]
+    assert m13.TOTEM_OVERGROWN_SLAM.search(lines[2]).group(1) == "25"
+    assert m13.overgrown_totem(None, lines, [main], None, [], None) == (0.0, "")
+    assert m13.overgrown_totem(None, ["Slams"], [main], main, ["Slam", "Melee"], None) == (0.0, "")
+
+
+@pytest.mark.parametrize("moves, roll", [(0.3, 0.7), (0.1, 0.5), (1.0, 0.7), (0.05, 0.0)])
+def test_u235_bastion_of_light_from_how_long_you_stand(moves, roll):
+    """(E2's U235) Bastion of Light's two shares against a plain replay of random moves."""
+    import random
+
+    from builder.search import missing13 as m13
+
+    dice, end, up, inside, clock, cover = random.Random(5), 200_000.0, 0.0, 0.0, 0.0, 0.0  # (cover: the Buff is up until then)
+    while clock < end:
+        stand = dice.expovariate(moves)
+        if stand >= 2.0:
+            charged, leaves = clock + 2.0, clock + stand
+            up += max(min(cover, charged) - clock, 0.0) + (leaves - charged)
+            inside += leaves - charged
+            cover = leaves + 8.0
+        else:
+            leaves = clock + stand
+            up += max(min(cover, leaves) - clock, 0.0)
+        clock = leaves + roll
+        up += max(min(cover, clock) - leaves, 0.0)
+    got = m13.bastion_shares(moves, roll)
+    assert got[0] == pytest.approx(up / clock, abs=0.012) and got[1] == pytest.approx(inside / clock, abs=0.012)
+
+
+def test_u235_bastions_ends_and_its_light_stuns():
+    from builder.search import missing13 as m13, recovery
+
+    assert m13.bastion_shares(0, 0.7) == (1.0, 1.0) and m13.bastion_shares(50, 0.7) == (0.0, 0.0)
+    assert all(0 <= x <= 1 for m in (1e-6, 0.01, 2.0, 5.0, 10.0) for x in m13.bastion_shares(m, 0.7))
+    import unittest.mock as mock
+    with mock.patch.object(recovery, "_light_stuns", lambda read, cadence: (0.5, "probe")):
+        assert recovery._light_stuns_raised({"_bastion_share": 0.6})[0] == pytest.approx(0.2)
+        assert recovery._light_stuns_raised({"_bastion_share": 0.6, "_refute_share": 0.5})[0] == pytest.approx(0.1)
+
+
+def test_u238_a_parry_hits_for_the_corrupted_blood_on_the_boss():
+    """(E2's U238) Bloodbarrier's second line."""
+    from builder.search import missing13 as m13, models
+
+    line = "Deal Physical damage equal to 5% of target's Corrupted Blood when inflicting Parried"
+    held = models.corrupted_blood_held(20_000, 100_000, 5e6, 2e6)[0]
+    assert held > 0
+    added, notes = m13.blood_parry([line], 20_000, 100_000, 5e6, 2e6, 0.25, 20)
+    assert added == pytest.approx(0.05 * models.corrupted_blood_held(20_000, 100_000 + added, 5e6, 2e6)[0] * 0.8 * 0.25) and notes
+    assert 0.9 * 0.05 * held * 0.2 < added < 0.05 * held * 0.2
+    # a weak build: its damage counts in the fight's length, so it can't feed on a fight of hours
+    weak, _ = m13.blood_parry([line], 170, 10, 13.4e6, 1.1e6, 0.2, 0)
+    assert 0 < weak < 0.2 * 0.05 * models.corrupted_blood_held(170, 10, 13.4e6, 1.1e6)[0] / 2
+    assert all(m13.blood_parry([line], i, d, 5e6, s, r, 0)[0] >= 0 for i in (0, 1, 1e9) for d in (0, 1e-9, 1e12) for s in (0, 1e6) for r in (0, 9))
+    assert m13.blood_parry([line], 20_000, 100_000, 5e6, 2e6, 0.0, 20)[0] == 0 == m13.blood_parry([line], 0, 100_000, 5e6, 2e6, 1, 0)[0]
+    assert m13.blood_parry(["Deal Physical damage"], 20_000, 100_000, 5e6, 2e6, 1, 0) == (0.0, [])

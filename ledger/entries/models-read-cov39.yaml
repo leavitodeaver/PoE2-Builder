@@ -23,7 +23,7 @@
   title: '"You take N% of damage from Blocked Hits with a raised Shield" (recovery.raised_block_taken, MECHC35)'
   kind: pob_gap
   model: raised_block_taken
-  match: '^You take (\(\d+-\d+\)|\d+(?:\.\d+)?)% of damage from Blocked Hits with a raised Shield$'
+  match: '^You take (\(\d+-\d+\)|\d+(?:\.\d+)?)% of damage from Blocked Hits (?:with a raised Shield|while Blocking)$'
   replace: []
   confidence: theory
   notes: >-
