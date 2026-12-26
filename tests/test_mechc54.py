@@ -120,6 +120,55 @@ def test_u229_the_two_supports_are_read_by_their_live_descriptions(monkeypatch):
     assert side[0] == pytest.approx(0.3) and "Tempest Bell" in side[1]
     assert conditions._charge_rate(ailith, "Power", {**on, "_ailith_side": (0.3, "Tempest Bell")})[0] == pytest.approx(
         STATS["Speed"] + 0.3)
+    # (its Combo built 0.4 times a second: no more Charges than that, on the main skill too)
+    assert conditions._charge_rate(ailith, "Power", {**on, "_ailith_main_cap": 0.4})[0] == pytest.approx(0.4)
+    none = conditions._charge_rate(ailith, "Power", {**STATS, "_ailith_side": (0.0, "Tempest Bell 0.00/s: no Strike")})
+    assert none[0] == 0 and "no Strike" in none[1]
+
+
+@pytest.mark.parametrize("gems,own,cap,combo,uses", [
+    (["Tempest Bell", conditions.AILITH], 0.66, 0.11, None, 0.11),  # (POE2T39410: 0.66 Bells a second from 0.45 Strikes)
+    (["Tempest Bell", conditions.AILITH], 0.05, 0.11, None, 0.05),  # (pressed less often than the Combo allows)
+    (["Tempest Bell", conditions.AILITH], 0.66, 0.0, None, 0.0),  # (no skill Strikes to build it)
+    (["Ice Strike", "Culmination I", conditions.AILITH], 0.5, None, 0.3, 0.3),  # (any Combo: at most one use a Combo)
+    (["Ice Strike", "Culmination I", conditions.AILITH], 0.5, None, 2.0, 0.5),
+    (["Ice Strike", "Culmination I", conditions.AILITH], 0.5, None, 0.0, 0.0),
+])
+def test_u229_a_side_skill_expends_no_more_combo_than_is_built(monkeypatch, gems, own, cap, combo, uses):
+    """(MISSING13, U229) A use can give a Power Charge only when the build's Strikes built its Combo: the cap its own damage has."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, models, usage
+
+    group = {"index": 3, "enabled": True, "gems": [{"name": n, "support": i > 0} for i, n in enumerate(gems)]}
+    build = SimpleNamespace(groups=lambda: [{"index": 1, "gems": []}, group],
+                            call=lambda name, **kw: {"rates": [{"index": i, "speed": 5.0} for i in kw["indices"]]})
+    monkeypatch.setattr(models, "press_choices", lambda b: {})
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices=None: (own, "its group's rate", False))
+    monkeypatch.setattr(assumptions, "Assumptions", lambda b: SimpleNamespace(
+        press_caps=lambda groups, at: {} if cap is None else {3: models.PressCap(cap, "Combo: 4 Ice Strike Strikes a use")}))
+    monkeypatch.setattr(usage.Usage, "combo_rate", lambda self, name, amount: (combo, 1.0, "Ice Strike") if combo else None)
+    me = SimpleNamespace(build=build)
+    me._combo_cap = lambda g, names: conditions.Conditions._combo_cap(me, g, names)
+    got, how = conditions.Conditions._ailith_side(me, {3: gems})
+    assert got == pytest.approx(uses) and how.startswith(f"{gems[0]} {uses:.2f}/s: ")
+
+
+def test_u229_the_squires_combo_is_his(monkeypatch):
+    """A Combo skill in the Squire's gem: at his own uses (LOW), never at the pace you summon him."""
+    from types import SimpleNamespace
+
+    from builder.search import models, squire, usage
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    group = {"index": 2, "enabled": True, "gems": [{"name": "Summon Squire"}, {"name": "Tempest Bell"}, {"name": "Ice Strike"}]}
+    build = SimpleNamespace(groups=lambda: [group], call=lambda name, **kw: {"rates": []})
+    monkeypatch.setattr(models, "press_choices", lambda b: {})
+    monkeypatch.setattr(squire, "consumes_in_fight", lambda b, at, name: {"Tempest Bell": 0.08, "Ice Strike": 0.5})
+    monkeypatch.setattr(usage, "usage_rules", lambda b: {"Tempest Bell": {
+        "stats": {"active_skill_required_number_of_combo_stacks": 4}}})
+    got, how = conditions.Conditions._ailith_side(SimpleNamespace(build=build), {2: ["Summon Squire", "Tempest Bell"]})
+    assert got == pytest.approx(0.08) and "Tempest Bell 0.08/s" in how and "Ice Strike" not in how
 
 
 def test_mist_raven_culls_at_the_builds_kills_and_lingering_illusion_at_the_users_5_s():
@@ -164,6 +213,33 @@ def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine):
     assert held is not None and "one per 4 s" not in held[1]
     assert f"{conditions.AILITH}: 1.0: a Power Charge each use that expends Combo" in held[1]
     assert f"{conditions.GUATELITZI}: one every 4 s" in held[1] and "Pain Offering" in held[1]
+
+
+def test_u229_a_side_bell_gives_no_more_charges_than_its_strikes_pay_for(engine):
+    """(MISSING13, U229) Real PoB: a Tempest Bell with Ailith's Chimes beside Ice Strike gave 0.66 Power Charges a second, once per
+    its own duration, from 0.45 Strikes a second (POE2T39410); it needs several Combo a use, one a Strike."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+    from builder.search.usage import requirements, usage_rules
+
+    payload = make_payload(BuildRequest(main_skill="Ice Strike", ascendancies=["Invoker"]))
+    skeleton = enumerate_skeletons(Context(payload), ["Ice Strike"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[{"name": "Tempest Bell", "level": 20, "quality": 0},
+                                 {"name": conditions.AILITH, "level": 1, "quality": 0}], fields=[])
+    at = next(g["index"] for g in build.groups() if any(x["name"] == "Tempest Bell" for x in g["gems"]))
+    need = next(n.amount for n in requirements("Tempest Bell", usage_rules(build)["Tempest Bell"]) if n.kind == "combo")
+    strikes = build.call("useRates", indices=[build.main_group()["index"]])["rates"][0]["speed"]
+    uses, how = search.conditions._ailith_side({at: ["Tempest Bell", conditions.AILITH]})
+    print("PROBE side bell", uses, how, "| Combo a use", need, "| Strikes a second", strikes)
+    assert need > 1 and 0 < uses <= strikes / need + 1e-6 and "Combo" in how
+    held = search.conditions.evidence().get("overridePowerCharges")
+    print("PROBE held", held)
+    assert held is None or "Tempest Bell" in held[1]
 
 
 def test_charged_staff_gives_no_buff_with_a_talisman_equipped(engine):

@@ -2163,7 +2163,8 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
 #   when expending Combo with Supported Skills per Combo expended": 0.25 charges a Combo the main skill spends (its
 #   Combo on use, stats["_combo_on_use"], x its uses a second) when the support is on the main skill; on another
 #   skill: 0, said (that skill's Combo isn't read here: an undercount there). 1.0 (r10_mechc2.ailith_charges): one a use
-#   that expends Combo, and (MISSING13, U229) on another skill too: that skill's uses a second (stats["_ailith_side"]).
+#   that expends Combo, and (MISSING13, U229) on another skill too: that skill's uses a second, no more often than the
+#   build's Strikes build the Combo it needs (stats["_ailith_side"], Conditions._ailith_side's note).
 # - Guatelitzi's Ablation (supported_offerings_grant_you_a_powercharge_every_x_ms 4000): "While Offering spikes from
 #   Supported Skills persist, you are periodically granted a Power Charge": one every 4 s while a supported Offering is
 #   up, taken as kept up by a build that takes the support (PoB counts an Offering's buff as up; MEDIUM).
@@ -2186,14 +2187,7 @@ POWER_SUPPORT_TEXT = {
     "Supports Offering Skills. Supported Skills Sacrifice a portion of your life on use. While Offering spikes from "
     "Supported Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, "
     "Regenerate a percentage of your maximum Life and Mana per second based on the duration the Offering persisted.":
-        GUATELITZI,
-    # (TRAIN195; an UNDERCOUNT under 1.0, as MECHR29's for the Endurance Charge supports: neither 1.0 text matched, so
-    # Guatelitzi's Ablation gave no charge and Ailith's Chimes was read as one per hit of the main skill) the live data's
-    # descriptions (game-27643583 sup_dex.lua / sup_int.lua; the second gem's 4000 ms is unchanged there)
-    "Supports Skills which can expend Combo. On expending Combo with Supported Skills, you gain a Power Charge": AILITH,
-    "Supports Offering Skills, causing them to Sacrifice a portion of your life. While Offering spikes from Supported "
-    "Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, you Regenerate a "
-    "percentage of your maximum Life and Mana per second based on the duration the Offering persisted.": GUATELITZI}
+        GUATELITZI}
 
 
 def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
@@ -2201,16 +2195,18 @@ def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
     {name: how} for the ones Conditions.evidence found where they work."""
     where = (stats.get("_power_supports") or {}).get(name)
     side, on = stats.get("_ailith_side") or (0.0, "")
-    if name == AILITH and rules10.on() and number(side) > 0:  # (U229: another skill's uses, each expends its Combo)
+    if name == AILITH and rules10.on() and on:  # (U229: another skill's uses, each expends its Combo)
         own = power_support_rate(name, {**stats, "_ailith_side": None}) if where is not None else (0.0, "")
         return own[0] + side, (f"{own[1]} + " if own[1] else f"{AILITH}: 1.0: a Power Charge each use that expends Combo "
-                               "(1.0.0 line 1168): ") + f"{on} x {side:.2f} uses/s (its group's rate)"
+                               "(1.0.0 line 1168): ") + f"{on} ({side:.2f} uses/s)"
     if where is None:
         return 0.0, (f"{name} isn't on the main skill: 0 (another skill's Combo isn't read here)" if name == AILITH
                      else f"{name} supports no enabled Offering: 0")
     if name == AILITH:
         combo, how = stats.get("_combo_on_use") or (0.0, "")
         uses = number(stats.get("Speed")) * _main_share(stats)
+        if (cap := stats.get("_ailith_main_cap")) is not None:  # (U229: no more often than its Combo is built)
+            uses = min(uses, number(cap))
         from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1168, one a Combo expend)
         rate, rate_how = r10_mechc2.ailith_charges(number(combo), uses, AILITH_CHANCE)
         return rate, f"{AILITH}: {rate_how} ({how or 'the main skill spends no Combo as read'})"
@@ -7098,6 +7094,7 @@ COMBO_REQUIRED_STATS = ("active_skill_required_number_of_combo_stacks",
 COMBO_MAX_STAT = "skill_maximum_number_of_combo_stacks"
 COMBO_GEMS = ("Tempest Bell", "Mantra of Destruction", "Combo Finisher I", "Combo Finisher II", "Culmination I",
               "Culmination II", "Vruun's Inevitability")
+COMBO_ANY = {"Culmination I", "Culmination II", "Vruun's Inevitability"}  # (they need no count: they spend what is there)
 # (R10 MECH147, 1.0.0 line 1260, routed from MECHCB1: "Garukhan's Resolve: Is now in the Combo Finisher Family. It now
 # requires 12 Combo to use Supported Skills": a Combo gem under 1.0, so its main skill's Combo on use is read; MECHCB1's
 # 529cf7578 holds the requirement in usage's 1.0 overlay)
@@ -18019,6 +18016,52 @@ class Conditions:
         by_index = {r.get("index"): skill_use_rate(r, choices)[0] for r in raw}
         return {n: by_index[i] for n, i in where.items() if i in by_index}
 
+    def _ailith_side(self, held: dict[int, list[str]]) -> tuple[float, str]:
+        """(MISSING13, U229; an OVERCOUNT of its first version, found on real PoB, POE2T39410: 0.66 Tempest Bells a second from 0.45
+        Strikes a second) (uses a second that expend Combo, how) of the skills beside the main one in `held`, {group: its gems}.
+        - A skill that needs Combo: its group's rate (skill_use_rate), no more often than the build's Strikes build that Combo
+          (Assumptions.press_caps, the cap its own damage has: 0 with no Strike to build it).
+        - Culmination and Vruun's Inevitability spend what is there, at least one: no more often than one Combo is built.
+        - A companion's own skill (the Squire's) spends HIS Combo, at his own uses (squire.consumes_in_fight). LOW: that "you gain a
+          Power Charge" means you then, and not him, is only its wording (UNVERIFIED)."""
+        from builder.search.usage import requirements, usage_rules
+
+        groups = {g["index"]: g for g in self.build.groups() if g.get("index") in held}
+        his, choices = squire.companion_groups(list(groups.values())), models.press_choices(self.build)
+        rows = {r.get("index"): r for r in self.build.call("useRates", indices=sorted(held))["rates"]}
+        total, parts = 0.0, []
+        for at, gems in sorted(held.items()):
+            if at in his:
+                rules = usage_rules(self.build)
+                uses = {n: u for n, u in squire.consumes_in_fight(self.build, at, his[at]).items()
+                        if any(need.kind == "combo" for need in requirements(n, rules.get(n) or {}))}
+                total += sum(uses.values())
+                parts.append(f"{his[at].removeprefix('Summon ')}'s own Combo skills "
+                             f"{', '.join(f'{n} {u:.2f}/s' for n, u in uses.items()) or 'none'} (LOW)")
+                continue
+            each, how, _ = skill_use_rate(rows.get(at) or {}, choices)
+            most, why = self._combo_cap(groups[at], gems)
+            if most is not None and most < each:
+                each, how = most, why
+            total += each
+            parts.append(f"{gems[0]} {each:.2f}/s: {how}")
+        return total, "; ".join(parts)
+
+    def _combo_cap(self, group: dict, gems: list[str]) -> tuple[float | None, str]:
+        """(U229, _ailith_side's note) (the most uses a second the build's Strikes build the group's Combo for, why); (None, "")
+        where nothing caps them."""
+        from builder.search.assumptions import Assumptions
+        from builder.search.usage import Usage
+
+        cap = Assumptions(self.build).press_caps([group], {group["index"]}).get(group["index"])
+        most, why = (cap.uses, cap.how) if cap is not None else (None, "")
+        for name in sorted(COMBO_ANY & set(gems)):
+            found = Usage(self.build, None).combo_rate(name, 1.0)
+            uses = found[0] if found else 0.0
+            if most is None or uses < most:
+                most, why = uses, f"one Combo of {found[2]} a use" if found else "no skill of the build Strikes to build Combo"
+        return most, why
+
     def _side_hits_a_use(self, rows: dict, groups: list[dict], hitters: set[str], skills: list[dict], every: dict,
                          main_index) -> None:
         """(MECH124, A48-17) side_hits_a_use for each hitting group's useRates row, put on the row as "hitsPerUse" (and
@@ -21210,7 +21253,7 @@ class Conditions:
         if counts:
             stats["_endurance_text_count"] = counts
         power_supports = {}  # (MECHC54: POWER_SUPPORTS' note)
-        ailith_on: set[str] = set()  # (MISSING13, U229: the skills beside the main one Ailith's Chimes supports)
+        ailith_on: dict[int, list[str]] = {}  # (MISSING13, U229: the groups beside the main one it supports: their gems)
         for each in self.build.groups():
             if each.get("enabled") is False:
                 continue
@@ -21218,18 +21261,18 @@ class Conditions:
             names = {g["name"] for g in gems}
             if AILITH in names and each.get("main"):
                 power_supports[AILITH] = f"on the main skill {self.main_skill}"
+                if rules10.on() and names & set(combo_gems()):
+                    stats["_ailith_main_cap"] = self._combo_cap(each, sorted(names))[0]
             elif AILITH in names:
                 if names & set(combo_gems()):  # (a skill that needs Combo itself, or is used with a Combo support)
-                    ailith_on |= {g["name"] for g in gems if not g.get("support")}
+                    ailith_on[each["index"]] = [g["name"] for g in sorted(gems, key=lambda g: bool(g.get("support")))]
             if GUATELITZI in names and (offerings := sorted(
                     g["name"] for g in gems if not g.get("support") and "Offering" in gem_types.get(g["name"], ()))):
                 power_supports[GUATELITZI] = f"supporting {', '.join(offerings)}"
         if power_supports:
             stats["_power_supports"] = power_supports
         if ailith_on and rules10.on():
-            used = self._group_uses(self.build.call("groups")["groups"], ailith_on)
-            if (uses := sum(used.values())) > 0:
-                stats["_ailith_side"] = (uses, ", ".join(sorted(used)))
+            stats["_ailith_side"] = self._ailith_side(ailith_on)
         for kind, (ids, key) in NO_GEN_STATS.items():
             # a main skill that "cannot generate <kind> Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
             # skill or a support of it; MECHC3; GEMR21: NO_GEN_STATS' family): its hits feed no line of it (_charge_rate)
