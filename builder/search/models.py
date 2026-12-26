@@ -39753,7 +39753,8 @@ CONSUME_TO_USE = {"Snap"}
 @dataclass
 class PressCap:
     """The most uses a second the build can feed a skill (MECHB5, COVC6 / COVC7: usage.py's combo_rate, travel_rate and
-    throw_rate), why, and the seconds spent walking before each use (the travel requirement)."""
+    throw_rate), why, and the seconds spent before each use walking (the travel requirement) or, for a side Combo skill,
+    Striking with a builder nobody else pays (usage.combo_seconds)."""
     uses: float
     how: str
     moving: float = 0.0
@@ -40518,6 +40519,8 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
             "basis": f"PoB's Full DPS counts it used nonstop ({speed:.2f}/s); it's pressed {how}, {real:.2f} uses/s, "
                      + (f"each taking {action:.2f} s from the main skill" if mine is None else
                         f"{charge:.2f} of them charged here at {action:.2f} s each")
+                     + (f", after {cap.moving:.2f} s of the Strikes that build its Combo"
+                        if cap is not None and cap.moving > 0 and cap.how.startswith("Combo:") else "")
                      + (f"; the player's time counts only the {paid:.1%} of those uses Runic Ward pays for (the last "
                         "round's Ward plan: the rest are never pressed)" if paid < 1.0 else "")
                      + (f". Its ailments, where it's their best source in Full DPS, at the stacks those presses keep "

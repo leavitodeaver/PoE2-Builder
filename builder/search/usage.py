@@ -196,6 +196,7 @@ Persistent type counts as Persistent.
 from __future__ import annotations
 
 import math
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -321,6 +322,15 @@ def builder_uses(build, row: dict) -> float:
     pays = (getattr(build, "glory_pays", None) or {}).get(row.get("name"))
     return builder_speed(row) if pays is None else min(builder_speed(row), max(number(pays), 0.0))
 
+
+# (TRAIN195, AUDIT112's A67-667, an OVERCOUNT) a SIDE Combo skill's Strikes were free: the builder was the build's fastest
+# Strike and nobody paid its time, so once a two-handed weapon's own attack was back (U231) a side Tempest Bell took 76% of
+# the fight in Quarterstaff Strikes at no cost (POE2T37536: Wind Blast kept 81.9% of the fight; with them charged 5.8%).
+# Now the main skill builds a side skill's Combo when it Strikes and its Combo doesn't run out between two of them (its uses
+# happen anyway); else the builder's Strikes cost the player's time: Usage.combo_seconds, the seconds a use that no press of
+# the builder's own pays yet, go into models.PressCap.moving, as a travel skill's walk does (Assumptions.press_caps).
+# POE2_SIDE_COMBO_TIME=0: before.
+SIDE_COMBO_TIME = os.environ.get("POE2_SIDE_COMBO_TIME", "1") != "0"
 
 COMBO_DECAY = {"Tempest Bell": 8.0, "Mantra of Destruction": 8.0, "Combo Finisher I": 4.0, "Combo Finisher II": 4.0}
 
@@ -680,7 +690,8 @@ class Usage:
             return None
         rates = self.build.call("useRates", indices=sorted({mine[0]["index"]} | {i for i, _ in builders}))["rates"]
         own = next((number(r.get("speed")) for r in rates if r["index"] == mine[0]["index"]), 0.0)
-        rates = [{**r, "speed": self.strikes(r)} if r["index"] != mine[0]["index"] else r for r in rates]  # (GEMR44)
+        rates = [{**r, "speed": self.strikes(r), "atWill": number(r.get("speed"))}
+                 if r["index"] != mine[0]["index"] else r for r in rates]  # (GEMR44)
         builder = max((r for r in rates if r["index"] != mine[0]["index"]), key=lambda r: number(r.get("speed")),
                       default=None)
         if builder is None or own <= 0 or number(builder.get("speed")) <= 0:
@@ -688,14 +699,55 @@ class Usage:
         adept = 1.0 if self.has_passive(MARTIAL_ADEPT) else 0.0
         chance = self.combo_chance()
         gain = lambda r: 1.0 + adept + min(chance + self.group_combo_chance(r["index"]), 100.0) / 100
-        builder = max((r for r in rates if r["index"] != mine[0]["index"] and number(r.get("speed")) > 0
-                       and not combo_decayed(name, amount, number(r.get("speed")), gain(r), self.combo_slower())),
-                      key=lambda r: number(r.get("speed")) * gain(r), default=None)
+        fit = [r for r in rates if r["index"] != mine[0]["index"] and number(r.get("speed")) > 0
+               and not combo_decayed(name, amount, number(r.get("speed")), gain(r), self.combo_slower())]
+        main = self.main_index()
+        if SIDE_COMBO_TIME and main is not None and mine[0]["index"] != main:  # (its note: the main skill's uses happen anyway)
+            fit = [r for r in fit if r["index"] == main] or fit
+        builder = max(fit, key=lambda r: number(r.get("speed")) * gain(r), default=None)
         if builder is None:  # (every builder's Strikes too far apart to keep its Combo: the decay check)
             return None
         uses, share = combo_rotation(amount, number(builder["speed"]), own, gain(builder))
+        self.combo_pick = (name, amount, uses, mine[0]["index"], builder, gain(builder))  # (combo_seconds)
         cut = 1.0 - self.finality_share()[0] if finality else 1.0  # (MECHB76: no Combo gained while Finality lasts)
         return uses * cut, share * cut, builder["name"]
+
+    def main_index(self) -> int | None:
+        """The main group's index (None: no main group, or a stand-in build without one)."""
+        main = self.build.main_group() if hasattr(self.build, "main_group") else None
+        return main.get("index") if main else None
+
+    def combo_seconds(self, name: str, amount: float) -> float:
+        """(SIDE_COMBO_TIME's note) The seconds of the player's time a use of the side Combo skill `name` takes in Strikes
+        that nothing else pays: 0 for the main skill itself (its rotation holds them: Assumptions.main_cap), when the main
+        skill builds it, and when the builder uses itself (triggered, a totem's); else the Strikes a use needs, less those
+        the builder's own presses make (assumptions.side_uses, as combo_builder_owed reads them), at its time a Strike."""
+        if not SIDE_COMBO_TIME:
+            return 0.0
+        if getattr(self, "combo_pick", (None, None))[:2] != (name, amount):
+            self.combo_pick = (name, amount, 0.0, None, {}, 1.0)
+            self.combo_rate(name, amount, finality=False)
+        _, _, rate, index, row, gain = self.combo_pick
+        if rate <= 0:
+            return 0.0
+        main = self.main_index()
+        if main is None or main in (index, row["index"]) or row.get("triggered") or row.get("byTotem"):
+            return 0.0
+        from builder.search import assumptions as asm  # (assumptions imports usage)
+        from builder.search import press_charge
+
+        at_will, strikes = number(row.get("atWill")), number(row.get("speed"))
+        if at_will <= 0 or strikes <= 0:
+            return 0.0
+        plain, shares = {**row, "speed": at_will}, getattr(self.build, "player_time_shares", None) or {}
+        granted = shares.get("uses") if isinstance(shares, dict) else None
+        own, _how = asm.side_uses(plain, asm.unheld_press_choices(self.build), granted if isinstance(granted, dict) else None,
+                                  asm.model_press_rates(self.build), press_charge.rates(self.build))
+        uses = builder_uses(self.build, plain)  # (a Glory builder's uses, fewer than its Strikes: Usage.strikes)
+        if uses <= 0:
+            return 0.0
+        needed = amount / gain * uses / strikes  # (its uses for one use of `name`)
+        return max(needed - max(own, 0.0) / rate, 0.0) / at_will
 
     def strikes(self, row: dict) -> float:
         """(MECHR66, an OVERCOUNT) A Combo builder's gains a second from its useRates row: builder_speed, and a skill that needs

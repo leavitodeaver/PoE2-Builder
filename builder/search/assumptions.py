@@ -20851,7 +20851,9 @@ class Assumptions:
                     usage = usage or Usage(self.build, None)
                     if need.kind == "combo":
                         found = usage.combo_rate(name, need.amount)
-                        cap = (models.PressCap(found[0], f"Combo: {need.amount:g} {found[2]} Strikes a use", 0.0, "MEDIUM")
+                        # (TRAIN195, A67-667: usage.SIDE_COMBO_TIME's note) the Strikes of a side skill's builder take time
+                        struck = usage.combo_seconds(name, need.amount) if found and not group.get("main") else 0.0
+                        cap = (models.PressCap(found[0], f"Combo: {need.amount:g} {found[2]} Strikes a use", struck, "MEDIUM")
                                if found else models.PressCap(0.0, f"Combo: no skill of the build Strikes to build its "
                                                                   f"{need.amount:g} Combo", 0.0, "MEDIUM"))
                     elif need.kind == "travel" and hasattr(usage, "travel_rate"):
