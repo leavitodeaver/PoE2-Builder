@@ -344,7 +344,11 @@ class RingBuild:
                     todo.append(n)
         return seen - {START}
 
+    locked = ()
+
     def call(self, name):
+        if name == "lockedPassives":
+            return {"ids": sorted(self.locked)}
         assert name == "allocatedNodes"
         return {"nodes": [{"id": n, "depends": sorted(self.nodes - self.reached(self.nodes - {n}))} for n in sorted(self.nodes)]}
 
@@ -533,6 +537,17 @@ def test_the_way_to_a_required_passive_avoids_banned_ones(banned, way):
     checks say the ban is broken)"""
     tree = _banning(*banned)
     assert tree.allocate_required("Monk") == [] and tree.build.nodes == way and tree.required == {KEYSTONE}
+
+
+def test_the_way_round_a_ban_skips_passives_that_are_still_locked():
+    """(MISSING13, U233; POE2T37535: a way laid through a passive the Oracle alone can take was joined by Path of Building's own short
+    one, over the ban) The way through it is no way; the next longer one is taken."""
+    links = {(START, 1), (1, KEYSTONE), (START, 2), (2, KEYSTONE), (START, 3), (3, 4), (4, KEYSTONE)}
+    for locked, way in (((), {2, KEYSTONE}), ((2,), {3, 4, KEYSTONE})):
+        tree = _banning(1, links=links)
+        tree.build.near = lambda node: [b if a == node else a for a, b in sorted(links) if node in (a, b)]
+        tree.build.locked = locked
+        assert tree.allocate_required("Monk") == [] and tree.build.nodes == way
 
 
 def test_a_required_passive_put_back_goes_round_a_banned_one_too():

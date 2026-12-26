@@ -11327,6 +11327,23 @@ end
 -- that grants another class's start: startGrantedTo), or be a node a socketed
 -- jewel lets the tree take without a connection. Nodes reached only that way don't carry a path
 -- on. Returns the nodes that break the rule; with `prune`, deallocates them and recalculates.
+-- (MISSING13, U233; A67-666, AUDIT112 25 Dec) The passives nobody can take yet: each hangs on others that aren't allocated (PoB's
+-- unlockConstraint, the rule of its own path finding, PassiveSpec GetAllocationPath: the Oracle's The Unseen Path for "the Paths
+-- Not Taken"). The dumped tree doesn't carry the constraint, so the search asks here before it lays a path of its own.
+function bridge.lockedPassives()
+	local nodes, ids = build.spec.nodes, { }
+	for id, node in pairs(nodes) do
+		for _, needed in ipairs(node.unlockConstraint and node.unlockConstraint.nodes or { }) do
+			if not (nodes[needed] and nodes[needed].alloc) then
+				ids[#ids + 1] = id
+				break
+			end
+		end
+	end
+	table.sort(ids)
+	return { ids = ids }
+end
+
 function bridge.treeCheck(args)
 	args = args or { }
 	local spec = build.spec

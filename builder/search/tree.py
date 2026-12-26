@@ -457,8 +457,10 @@ class Tree:
 
     def way_round(self, target: int, held: set[int]) -> list[int]:
         """(A67-662) The shortest way from `held` (the class start with it) to `target`, in order, over no passive the request bans; []
-        where there is none. Path of Building's own rules for a path: not through a class start, an ascendancy or a picture."""
-        banned = self.forbidden - {target}
+        where there is none. Path of Building's own rules for a path: not through a class start, an ascendancy or a picture, nor
+        (MISSING13, U233: the ban was broken and 7 to 12 points more spent, POE2T37535) through a passive still locked, such as
+        those the Oracle alone can take: Path of Building joined a way laid through one by its own short one, over the ban."""
+        banned = (self.forbidden - {target}) | set(self.build.call("lockedPassives")["ids"])
         nodes = self.ctx.nodes
         start = next((c["startNode"] for c in self.ctx.data.tree["classes"] if c["name"] == self.class_name), None)
         from_: dict[int, int | None] = {i: None for i in sorted(held | {start} - {None}) if i in nodes}
