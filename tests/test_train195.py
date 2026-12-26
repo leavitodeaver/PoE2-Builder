@@ -556,3 +556,37 @@ def test_a_request_without_bans_asks_nothing_more_of_path_of_building():
     tree.build.call = lambda name, plain=tree.build.call: asked.append(name) or plain(name)
     tree.allocate_required("Monk")
     assert asked == []
+
+
+# --- U214: your own Souls are eaten where the boss's Life opens a Weakness --------------------------------------------------------
+
+def _souls(monkeypatch, hits, fight, on_map=False, share=0.41):
+    from builder.search import assumptions, bosses, conditions, missing4
+
+    lines = ["Eat a Soul when you Hit an enemy with an Open Weakness", "Reveal Weaknesses against Rare and Unique enemies"]
+    answers = {"sourceLines": {"lines": [{"text": x} for x in lines]}, "getConfig": {"input": {}},
+               "stats": {"Speed": hits, "HitChance": 100, "FullDPS": bosses.PRESETS[bosses.DEFAULT].life / fight}}
+    a = assumptions.Assumptions(SimpleNamespace(call=lambda name, **kw: dict(answers[name])))
+    monkeypatch.setattr(a, "main_skill", lambda: None)
+    monkeypatch.setattr(conditions, "open_weakness_up", lambda build: (share, "read"))
+    monkeypatch.setattr(missing4, "map_facts", lambda build: {"rare_time": 0.5} if on_map else None)
+    note = a.soul_eater()[1][0]
+    return float(note["value"].split()[0]), note["basis"]
+
+
+def test_your_own_souls_follow_the_bosss_life_as_the_squires_do(monkeypatch):
+    from builder.search import assumptions, squire
+
+    souls, basis = _souls(monkeypatch, 8.0, 60.0)
+    pieces = [assumptions.soul_eater_average(60.0, spans, 8.0, 0.0) for spans in squire.open_stretches(60.0, 0.41)]
+    even = [assumptions.soul_eater_average(60.0, assumptions.even_segments(60.0, 0.41, k), 8.0, 0.0) for k in (3, 4)]
+    assert souls == pytest.approx(sum(pieces) / 2, abs=0.06) and 1.0 < sum(even) / 2 - souls < 8.0  # (an OVERCOUNT before)
+    assert "three marked pieces" in basis and "Olroth" in basis and "even spacing" not in basis
+
+
+def test_on_a_map_the_spacing_stays_even(monkeypatch):
+    from builder.search import assumptions
+
+    souls, basis = _souls(monkeypatch, 8.0, 60.0, on_map=True)
+    even = [assumptions.soul_eater_average(1800.0, assumptions.even_segments(1800.0, 0.41, k), 8.0, 0.0) for k in (3, 4)]
+    assert souls == pytest.approx(sum(even) / 2, abs=0.06) and "even spacing assumed" in basis

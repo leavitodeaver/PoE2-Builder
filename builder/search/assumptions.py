@@ -24427,12 +24427,19 @@ class Assumptions:
                 share, how = 0.45, "COV33's 45% (the weak segments are 45% of the boss's Life)"
             else:
                 how = "nothing reveals the boss's weaknesses"
-            parts.append(f"each hit on an Open Weakness eats one ({hits:.2f} hits/s) while the boss has one, "
-                         f"{share:.0%} of the fight ({how}), in 3 or 4 segments (poe2wiki; even spacing assumed)")
+            parts.append(f"each hit on an Open Weakness eats one ({hits:.2f} hits/s) while the boss has one, {share:.0%} of the fight ({how}), "
+                         + ("in 3 or 4 segments (poe2wiki; even spacing assumed)" if m4_map is not None else
+                            "while its Life is inside one of three marked pieces of the bar: the mean over the two bosses whose pieces were "
+                            "timed (Xesht, Olroth: squire.WEAK_PLACES; another's may stand elsewhere, MEDIUM)"))
         def averaged(start: int) -> tuple[float, float]:
-            """(average souls, share of the fight holding one: PARSE11) from `start` souls."""
-            runs = [(seg, {}) for seg in ([even_segments(fight, share, k) for k in SOUL_SEGMENTS]
-                                          if weak and share > 0 else [None])]
+            """(average souls, share of the fight holding one: PARSE11) from `start` souls. (U214, an OVERCOUNT of 3 to 5 Souls mostly) On a
+            boss the Weakness opens where its Life is, as for the Squire's Souls (squire.open_stretches): pieces of unlike length, the first
+            only after a quarter of the bar, eat fewer than even ones. On a map (one Rare after another) even ones stay."""
+            from builder.search import squire
+
+            open_when = [None] if not weak or share <= 0 else (squire.open_stretches(fight, share) if m4_map is None else
+                                                               [even_segments(fight, share, k) for k in SOUL_SEGMENTS])
+            runs = [(seg, {}) for seg in open_when]
             got = [soul_eater_average(fight, seg, max(hits, always) if seg is not None else always, always, cap,
                                       start=start, out=o) for seg, o in runs]
             return sum(got) / len(got), sum(o["held"] for _, o in runs) / len(runs)
