@@ -6652,49 +6652,55 @@ function bridge.markRevivingMinions()
 		end
 	end
 end
--- (MISSING13, U266; an OVERCOUNT with "increased Area Damage" and the area supports) PoB's area flag is written by hand. The game marks a
--- part whose hits are Area Damage itself (is_area_damage: about 125 strike parts and 110 projectile parts of player skills); these parts
--- PoB flags and the game does not mark, and their kind says why: each hits the target it touches or picks, not "every target in its
--- area, rather than picking specific targets" (KeywordPopups AoESkill):
---   - a projectile whose area is another part of the same skill (that one is marked, or has the radius) or whose skill has no Area type:
---     Frostbolt's and Pestilent Volley's Projectiles, Perfect Squall's Arrow, Graven Stakes' Projectile, Maligaro's Blades, the
---     Crossbow Shot. PoB leaves 25 such projectiles beside a marked explosion without the flag itself;
---   - a strike: Eviscerate, Shadow Extraction's Backstab, Sandblast's first hit;
---   - a chaining beam: Trap Conduit's, Voltaic Barrier's. PoB leaves the other chaining beams (Arc, Orb of Storms, ...) without it.
--- (checked: a scan of all skill files of game-27643583, scratch/missing13/out/u266*.py; poe2db, 26 Dec, lists "is area damage [1]" part
--- by part and agrees on Eviscerate, Frostbolt and Pestilent Volley.) A missing mark ALONE is no proof (Blade Conduit is a Nova without
--- one), so novas, slams, dashes and pulses without it keep PoB's flag (UNVERIFIED), and so does damage over time.
-function bridge.hitsNoArea(effect, set, projectile)
-	local function holds(of, wanted)
-		for _, stat in ipairs(of.stats or { }) do
-			if stat:find(wanted) then
-				return true
-			end
+-- (MISSING13, U266; an OVERCOUNT with "increased Area Damage" and Concentrated Area) A part whose hits the game does not mark as Area
+-- Damage (is_area_damage) is not: PoB's area flag, written by hand, called 32 such parts of player skills area: Frostbolt's and Pestilent
+-- Volley's projectiles, Eviscerate, Backstab, but also novas, slams and dashes (Blade Conduit, Molten Forge, Siege of Sands, Queen's
+-- Procession). The mark is the switch itself, not a label: GGG's notes of 0.3.0c, "the following skills were not scaling with modifiers
+-- to area damage" (Toxic Growth, Magma Barrier, Whirlwind Lance's whirlwind, Freezing, Voltaic and Bloodhound's Mark), and of 0.3.0b
+-- (Resonating Shield, Shield Wall, Fortifying Cry's shockwaves): PoB's exports before and after each patch differ in is_area_damage on
+-- exactly those nine, plain explosions and novas among them. (checked: every part PoB flags, joined with the game's own stat set
+-- tables of 27643583, scratch/missing13/out/join266.py; poe2db, 26 Dec, lists "is area damage [1]" part by part and agrees on the
+-- seven skills read.) The area's SIZE stays as it was: PoB's flag stays on the part and is taken away only while the skill's damage
+-- flags are set (bridge.installNoAreaDamage). Damage over time is left as it is: no source read for it. The call noAreaParts lists
+-- the parts.
+function bridge.noAreaParts()
+	return { parts = data.ledgerNoAreaParts or { } }
+end
+function bridge.installNoAreaDamage()
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerNoAreaDamage or not calcs.buildActiveSkillModList then
+		return
+	end
+	calcs.ledgerNoAreaDamage = true
+	local plain = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local effect = activeSkill.activeEffect
+		local from = effect and (env.mode == "CALCS" and effect.statSetCalcs or effect.statSet)
+		local flags = from and from.skillFlags
+		if not (flags and flags.ledgerNoAreaDamage) then
+			return plain(env, activeSkill, ...)
 		end
-		for _, stat in ipairs(of.constantStats or { }) do
-			if tostring(stat[1]):find(wanted) and (stat[2] or 0) ~= 0 then
-				return true
-			end
-		end
+		flags.area = nil  -- (CalcActiveSkill 601: ModFlag.Area on every damage line it asks for)
+		plain(env, activeSkill, ...)
+		flags.area = true  -- (CalcOffence 1541: the area's size)
+	end
+end
+function bridge.hitsNoArea(effect, set)
+	local flags = set.baseFlags or { }
+	if not (flags.area and (flags.attack or flags.spell) and (effect.skillTypes or { })[SkillType.Hit]) then
 		return false
 	end
-	local types, flags = effect.skillTypes or { }, set.baseFlags or { }
-	if not (flags.attack or flags.spell) or holds(set, "^is_area_damage$") or holds(set, "damage_to_deal_per_minute") then
-		return false
-	end
-	if not projectile then
-		return (types[SkillType.Strike] or types[SkillType.Chains]) and true or false
-	end
-	if not types[SkillType.Area] then
-		return true
-	end
-	local radius = "^active_skill_base_area_of_effect_radius$"
-	for _, other in pairs(effect.statSets or { }) do
-		if other ~= set and (holds(other, "^is_area_damage$") or (holds(other, radius) and not holds(set, radius))) then
-			return true
+	for _, stat in ipairs(set.stats or { }) do
+		if stat == "is_area_damage" or stat:find("damage_to_deal_per_minute") then
+			return false
 		end
 	end
-	return false
+	for _, stat in ipairs(set.constantStats or { }) do
+		if (stat[1] == "is_area_damage" and (stat[2] or 0) ~= 0) or tostring(stat[1]):find("damage_to_deal_per_minute") then
+			return false
+		end
+	end
+	return true
 end
 local function installAreaDamageFlag()
 	if not (data and data.skills) or data.ledgerAreaDamageFlag then
@@ -6702,7 +6708,8 @@ local function installAreaDamageFlag()
 	end
 	data.ledgerAreaDamageFlag = true
 	bridge.markRevivingMinions()  -- (MECHR67)
-	for _, effect in pairs(data.skills) do
+	data.ledgerNoAreaParts = { }  -- (MISSING13, U266)
+	for id, effect in pairs(data.skills) do
 		for _, set in pairs(type(effect) == "table" and effect.statSets or { }) do
 			local area = false
 			for _, stat in ipairs(set.stats or { }) do
@@ -6754,8 +6761,9 @@ local function installAreaDamageFlag()
 					end
 				end
 			end
-			if rules10_on() and set.baseFlags and set.baseFlags.area and bridge.hitsNoArea(effect, set, projectile) then
-				set.baseFlags.area = nil  -- (MISSING13, U266)
+			if rules10_on() and bridge.hitsNoArea(effect, set) then  -- (MISSING13, U266)
+				set.baseFlags.ledgerNoAreaDamage = true
+				table.insert(data.ledgerNoAreaParts, tostring(id) .. ": " .. tostring(set.label))
 			end
 		end
 	end
@@ -9620,6 +9628,7 @@ local function installDerived()
 	bridge.installItemAuras10()  -- (MISSING1: Transience's and Warmth's aura stats)
 	bridge.installMinionBanners()  -- (SQUIRE2, U150: your Banners reach your minions)
 	installAreaDamageFlag()
+	bridge.installNoAreaDamage()  -- (MISSING13, U266)
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
 	installAttackSetFlags()
