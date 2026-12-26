@@ -79,8 +79,8 @@ def test_the_two_lineage_supports_gain_where_they_work(monkeypatch):
         src = (root / file).read_text(encoding="utf-8")
         block = src[src.index(f'name = "{name}"'):]
         found.add(re.search(r'description = "([^"]*)"', block).group(1).strip())
-    assert found == set(conditions.POWER_SUPPORT_TEXT)
-    ailith, guat = (next(t for t, n in conditions.POWER_SUPPORT_TEXT.items() if n == name)
+    assert found <= set(conditions.POWER_SUPPORT_TEXT)  # (MISSING13, U229: beside 1.0's two)
+    ailith, guat = (next(t for t in found if conditions.POWER_SUPPORT_TEXT[t] == name)
                     for name in (conditions.AILITH, conditions.GUATELITZI))
     assert conditions._charge_rate(ailith, "Power", STATS)[0] == 0  # not on the main skill
     assert conditions._charge_rate(guat, "Power", STATS)[0] == 0  # no Offering supported
@@ -88,6 +88,32 @@ def test_the_two_lineage_supports_gain_where_they_work(monkeypatch):
           "_power_supports": {conditions.AILITH: "on the main skill", conditions.GUATELITZI: "supporting Pain Offering"}}
     assert conditions._charge_rate(ailith, "Power", on)[0] == pytest.approx(0.25 * 4 * 2.0)
     assert conditions._charge_rate(guat, "Power", on)[0] == pytest.approx(0.25)
+
+
+def test_u229_the_two_supports_are_read_by_their_live_descriptions(monkeypatch):
+    """(MISSING13, U229) 1.0 reworded both, so neither rule ran on live data: Ailith's Chimes counted a Power Charge on
+    every hit of the main skill, wherever it sat, and Guatelitzi's Ablation none. The live gems' own words
+    (GameData, the live tree) are read by the two rules, on both patches' rules."""
+    from builder.data import GameData
+
+    live = {g["name"]: g["description"].strip() for g in GameData().gems
+            if g["name"] in (conditions.AILITH, conditions.GUATELITZI)}
+    assert {conditions.POWER_SUPPORT_TEXT.get(t): n for n, t in live.items()} == {n: n for n in live} and len(live) == 2
+    ailith, guat = live[conditions.AILITH], live[conditions.GUATELITZI]
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert conditions._charge_rate(ailith, "Power", STATS)[0] == 0  # (before: the main skill's hits a second)
+    assert conditions._charge_rate(guat, "Power", STATS)[0] == 0  # no Offering supported
+    assert conditions._charge_rate(ailith, "Frenzy", STATS) is None
+    on = {**STATS, "_combo_on_use": (4.0, "Tempest Bell at 4 Combo"),
+          "_power_supports": {conditions.AILITH: "on the main skill", conditions.GUATELITZI: "supporting Pain Offering"}}
+    uses = conditions._charge_rate(ailith, "Power", on)
+    assert uses[0] == pytest.approx(STATS["Speed"]) and "1.0.0 line 1168" in uses[1]
+    assert conditions._charge_rate(guat, "Power", on)[0] == pytest.approx(0.25)
+    # on another skill: that skill's own uses, a Charge each (0 before U229's rule: said as not read)
+    side = conditions._charge_rate(ailith, "Power", {**STATS, "_ailith_side": (0.3, "Tempest Bell")})
+    assert side[0] == pytest.approx(0.3) and "Tempest Bell" in side[1]
+    assert conditions._charge_rate(ailith, "Power", {**on, "_ailith_side": (0.3, "Tempest Bell")})[0] == pytest.approx(
+        STATS["Speed"] + 0.3)
 
 
 def test_mist_raven_culls_at_the_builds_kills_and_lingering_illusion_at_the_users_5_s():
@@ -104,10 +130,10 @@ def test_mist_raven_culls_at_the_builds_kills_and_lingering_illusion_at_the_user
     assert rate == pytest.approx(models.lingering_illusion_rate(STATS)[0]) and rate > 0 and "from the build" in how
 
 
-def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine, monkeypatch):
+def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine):
     """Real PoB: Ailith's Chimes on a Tempest Bell main skill and Guatelitzi's Ablation on a Pain Offering group reach
-    the Power Charge basis through their description lines, at their own events (before: one per 4 s each)."""
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: Ailith's Chimes' 0.5 25% a Combo; 1.0's in test_r10_mechc2)
+    the Power Charge basis through their description lines, at their own events (before: one per 4 s each). (MISSING13,
+    U229, the live data: a Power Charge each use that expends Combo, 1.0.0 line 1168; was 25% a Combo)"""
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -130,7 +156,7 @@ def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine, monkey
     print("PROBE power", sorted(s for s in sources if s.startswith("gem:")), held)
     assert f"gem:{conditions.AILITH}" in sources and f"gem:{conditions.GUATELITZI}" in sources
     assert held is not None and "one per 4 s" not in held[1]
-    assert f"{conditions.AILITH}: 25% a Combo expended" in held[1]
+    assert f"{conditions.AILITH}: 1.0: a Power Charge each use that expends Combo" in held[1]
     assert f"{conditions.GUATELITZI}: one every 4 s" in held[1] and "Pain Offering" in held[1]
 
 

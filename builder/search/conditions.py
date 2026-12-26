@@ -1952,6 +1952,10 @@ def _side_sum(stats: dict, melee: bool = False, per: str = "one") -> tuple[float
 def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str] | None:
     """_charge_rate before the line's own "no more than once every N seconds" cap."""
     m = re.search(CHARGE_SOURCE.format(kind=kind), text, re.I)
+    if m and (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:
+        # (MECHC54: POWER_SUPPORTS' note; MISSING13, U229: asked before the hit reader, which took 1.0's "On expending
+        # Combo with Supported Skills, you gain a Power Charge" for a Charge on every hit of the main skill)
+        return power_support_rate(support, stats)
     if m and (m10_name := missing10.killer_of(text)):  # (MISSING10 U69: a Charge for each enemy the skill itself kills)
         if missing10.KILLERS[m10_name][0] != kind:
             return None
@@ -2124,8 +2128,6 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         return chance * rate, f"{chance:.0%} x {how}"
     if (support := ENDURANCE_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC53: ENDURANCE_SUPPORTS' note)
         return endurance_support_rate(support, stats)
-    if (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC54: POWER_SUPPORTS' note)
-        return power_support_rate(support, stats)
     if wording10.contains(full, "destroyed by an enemy will drop a remnant"):
         # (MECHC54; PBEXPORT7, THE USER's 13 Dec ruling "from the build", replacing the 9 Nov flat copy every 5 s)
         # Lingering Illusion's Power Charge Remnants, as assumptions.remnant_supply reads them (GEM's Empowered Sparks
@@ -2156,7 +2158,8 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
 # - Ailith's Chimes (chance_%_to_gain_power_charges_per_combo_spent 25): "{0}% Surpassing chance to gain a Power Charge
 #   when expending Combo with Supported Skills per Combo expended": 0.25 charges a Combo the main skill spends (its
 #   Combo on use, stats["_combo_on_use"], x its uses a second) when the support is on the main skill; on another
-#   skill: 0, said (that skill's Combo isn't read here: an undercount there).
+#   skill: 0, said (that skill's Combo isn't read here: an undercount there). 1.0 (r10_mechc2.ailith_charges): one a use
+#   that expends Combo, and (MISSING13, U229) on another skill too: that skill's uses a second (stats["_ailith_side"]).
 # - Guatelitzi's Ablation (supported_offerings_grant_you_a_powercharge_every_x_ms 4000): "While Offering spikes from
 #   Supported Skills persist, you are periodically granted a Power Charge": one every 4 s while a supported Offering is
 #   up, taken as kept up by a build that takes the support (PoB counts an Offering's buff as up; MEDIUM).
@@ -2164,7 +2167,16 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
 # pickup" stays at 0 (no_event_rate): how often a boss destroys a copy is the game's (UNVERIFIED; research question).
 AILITH, AILITH_CHANCE = "Ailith's Chimes", 0.25
 GUATELITZI, GUATELITZI_EVERY = "Guatelitzi's Ablation", 4.0
+# (MISSING13, U229; both too high and too low) 1.0 reworded both descriptions (game-27643583's sup_dex.lua / sup_int.lua),
+# so neither rule ran on live data: Ailith's Chimes read as a Power Charge on EVERY HIT of the main skill, wherever the
+# support sat, and Guatelitzi's Ablation as 0. The stats are the same two in the live files
+# (chance_%_to_gain_a_power_charge_per_combo_spent 100, whose text at 100 is "Gain a Power Charge when expending Combo with
+# Supported Skills"; supported_offerings_grant_you_a_powercharge_every_x_ms 4000). Both wordings are keys.
 POWER_SUPPORT_TEXT = {
+    "Supports Skills which can expend Combo. On expending Combo with Supported Skills, you gain a Power Charge": AILITH,
+    "Supports Offering Skills, causing them to Sacrifice a portion of your life. While Offering spikes from Supported "
+    "Skills persist, you are periodically granted a Power Charge. When spikes from Supported Skills die, you Regenerate a "
+    "percentage of your maximum Life and Mana per second based on the duration the Offering persisted.": GUATELITZI,
     "Supports Skills which can expend Combo. On expending Combo with Supported Skills, you have a chance to gain Power "
     "Charges based on the amount of Combo expended.": AILITH,
     "Supports Offering Skills. Supported Skills Sacrifice a portion of your life on use. While Offering spikes from "
@@ -2177,6 +2189,11 @@ def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
     """(Power Charges a second, how) for a POWER_SUPPORTS support (see above); stats["_power_supports"] holds
     {name: how} for the ones Conditions.evidence found where they work."""
     where = (stats.get("_power_supports") or {}).get(name)
+    side, on = stats.get("_ailith_side") or (0.0, "")
+    if name == AILITH and rules10.on() and number(side) > 0:  # (U229: another skill's uses, each expends its Combo)
+        own = power_support_rate(name, {**stats, "_ailith_side": None}) if where is not None else (0.0, "")
+        return own[0] + side, (f"{own[1]} + " if own[1] else f"{AILITH}: 1.0: a Power Charge each use that expends Combo "
+                               "(1.0.0 line 1168): ") + f"{on} x {side:.2f} uses/s (its group's rate)"
     if where is None:
         return 0.0, (f"{name} isn't on the main skill: 0 (another skill's Combo isn't read here)" if name == AILITH
                      else f"{name} supports no enabled Offering: 0")
@@ -21070,6 +21087,7 @@ class Conditions:
         if counts:
             stats["_endurance_text_count"] = counts
         power_supports = {}  # (MECHC54: POWER_SUPPORTS' note)
+        ailith_on: set[str] = set()  # (MISSING13, U229: the skills beside the main one Ailith's Chimes supports)
         for each in self.build.groups():
             if each.get("enabled") is False:
                 continue
@@ -21077,11 +21095,18 @@ class Conditions:
             names = {g["name"] for g in gems}
             if AILITH in names and each.get("main"):
                 power_supports[AILITH] = f"on the main skill {self.main_skill}"
+            elif AILITH in names:
+                if names & set(combo_gems()):  # (a skill that needs Combo itself, or is used with a Combo support)
+                    ailith_on |= {g["name"] for g in gems if not g.get("support")}
             if GUATELITZI in names and (offerings := sorted(
                     g["name"] for g in gems if not g.get("support") and "Offering" in gem_types.get(g["name"], ()))):
                 power_supports[GUATELITZI] = f"supporting {', '.join(offerings)}"
         if power_supports:
             stats["_power_supports"] = power_supports
+        if ailith_on and rules10.on():
+            used = self._group_uses(self.build.call("groups")["groups"], ailith_on)
+            if (uses := sum(used.values())) > 0:
+                stats["_ailith_side"] = (uses, ", ".join(sorted(used)))
         for kind, (ids, key) in NO_GEN_STATS.items():
             # a main skill that "cannot generate <kind> Charges" (Ferocity's skill_cannot_generate_frenzy_charges, on the
             # skill or a support of it; MECHC3; GEMR21: NO_GEN_STATS' family): its hits feed no line of it (_charge_rate)
