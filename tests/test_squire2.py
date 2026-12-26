@@ -420,12 +420,12 @@ def test_his_souls_need_a_weakness_to_hit():
     mods, notes = squire.own_souls("Summon Squire", 2, SOUL_LINES, 6.0, 150.0)
     speed, more = mods
     assert (speed["name"], speed["type"], speed["minion"]) == ("Speed", "INC", True) and 20 < speed["value"] < 50
-    assert more["value"] == pytest.approx(9.0)  # (20% more for the 45% his gloves reveal)
+    assert more["value"] == pytest.approx(100 * (1 / (0.45 / 1.2 + 0.55) - 1))  # (U190: 8.1, 45% of the Life, not of the time: 9.0)
     assert squire.own_souls("Summon Squire", 2, SOUL_LINES[:1], 6.0, 150.0) == ([], [])  # (nothing reveals one: 0)
     yours, _ = squire.own_souls("Summon Squire", 2, SOUL_LINES[:1], 6.0, 150.0, yours=0.45)
     assert [m["name"] for m in yours] == ["Speed"]  # (you reveal it: he eats, the 20% is yours)
     on_map, _ = squire.own_souls("Summon Squire", 2, SOUL_LINES, 6.0, 1800.0, rares=0.2)
-    assert on_map[1]["value"] == pytest.approx(1.8)
+    assert on_map[1]["value"] == pytest.approx(0.2 * more["value"], rel=1e-4)
 
 
 class _LinkBuild:

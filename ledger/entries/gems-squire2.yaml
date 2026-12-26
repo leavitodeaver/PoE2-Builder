@@ -74,13 +74,16 @@
   model: squire_souls
   match: '^$'
   skill: [Summon Squire]
-  confidence: LOW-MEDIUM
+  confidence: MEDIUM
   notes: >-
     SQUIRE2 (U149, an UNDERCOUNT). "Eat a Soul when you Hit an enemy with an Open Weakness" on his gear, read as your own Souls are
-    (soul_eater_average) at his hits a second over the revealed 45% of the boss's Life; and 20% more damage from the one who reveals
-    it, for that 45%. On a map only Rares have a Weakness. How long a Weakness stays open is in no source read (U190, MISSING12: the
-    one boss clip we know lasts 12 s and its marks can't be read): the note says what one open all the time would give.
-  sources: ["builder/search/squire.py section 3", "KeywordPopups SoulEater, Weakness, RevealWeakness"]
+    (soul_eater_average) at his hits a second while a Weakness is open; and 20% more damage from the one who reveals it then. On a map
+    only Rares have a Weakness. MISSING12 (U190, settled, HIGH): a Weakness is open while the boss's Life is inside a marked piece of
+    its bar, 45% of it in all, not for a time: read off the bar in three players' clips (Xesht twice, the same three places; Olroth,
+    three others). At 20% more damage that is 41% of the time (45% before: 9% more damage, now 8.1%), and his Souls go by those places.
+  sources: ["builder/search/squire.py section 3", "KeywordPopups SoulEater, Weakness, RevealWeakness",
+            "https://www.youtube.com/watch?v=o3aPJFx4dM8", "https://www.youtube.com/watch?v=jo8DoVRLFX8",
+            "https://www.youtube.com/watch?v=cKEbtoItkh0"]
   status: proposed
 - id: model-squire2-link-fire
   title: "Holyflame Link: Fire damage on the Linked minion's Attacks"

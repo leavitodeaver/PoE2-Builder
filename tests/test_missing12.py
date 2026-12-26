@@ -544,7 +544,7 @@ def test_every_spirit_line_is_held():
     assert missing10.spirits_held(slam, name, 1) == 1.0
 
 
-# --- U187, U190: the readings no source settles are rows ----------------------------------------------------------------
+# --- U187, U190: what the clips and the game files say ----------------------------------------------------------------
 def test_your_hits_on_his_bell_are_a_row():
     spin = {**STRIKE, "name": "Whirling Assault", "hits": squire.HITS_A_USE["Whirling Assault"], "counted": 100.0}
     wave = {"hit": 60.0, "every": 0.3, "limit": 10, "lasts": 6.0, "allowed": 3, "ramp": 5.0}
@@ -557,10 +557,19 @@ def test_your_hits_on_his_bell_are_a_row():
     assert got["dps"] == pytest.approx(plain["dps"]) and f"x{filled['dps'] / 100:.3f} at most" in notes[0]["basis"]
 
 
-def test_his_souls_say_what_an_open_weakness_all_the_time_gives():
+def test_a_weakness_is_open_by_the_bosss_life():
+    share = conditions.open_weakness_share(1 / 1.2)
+    xesht, olroth = squire.open_stretches(48.0, share)
+    spent = 48.0 / (0.45 / 1.2 + 0.55)  # (seconds for the whole Life outside a Weakness)
+    assert xesht[0] == pytest.approx((0.256 * spent, (0.256 + 0.09 / 1.2) * spent))  # (o3aPJFx4dM8: its first piece starts at 74.4%)
+    assert [round(b - a, 1) for a, b in xesht] == [3.9, 11.7, 3.9] and [round(b - a, 1) for a, b in olroth] == [7.8, 3.9, 7.8]
+    for spans in (xesht, olroth):
+        assert sum(b - a for a, b in spans) == pytest.approx(48.0 * share) and spans[-1][1] < 48.0
     texts = ["Eat a Soul when you Hit an enemy with an Open Weakness", "Reveal Weaknesses against Rare and Unique enemies"]
-    _, notes = squire.own_souls("Summon Squire", 1, texts, 8.0, 40.0)
-    assert notes and "open all the time he would hold" in notes[0]["basis"]
+    (speed, more), (note,) = squire.own_souls("Summon Squire", 1, texts, 8.0, 40.0)
+    assert more["value"] == pytest.approx(100 * (1 / (0.45 / 1.2 + 0.55) - 1))  # (the fight's real average)
+    assert speed["value"] == pytest.approx((31.2 + 35.5) / 2, abs=0.2)  # (38.8 before: 45% of the time, evenly spread)
+    assert "not for a time" in note["basis"] and "all the time" not in note["basis"]
 
 
 # --- U201: a shield skill of his with both hands full --------------------------------------------------------------------

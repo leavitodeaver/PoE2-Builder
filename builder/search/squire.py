@@ -559,16 +559,25 @@ def his_lines(build) -> list[str]:
 # - Souls (KeywordPopups SoulEater: 1% increased Skill Speed each, 50 at most, one lost each 0.5 s after 4 s without
 #   eating): "Eat a Soul when you Hit an enemy with an Open Weakness" on his gear, with "Reveal Weaknesses against Rare and
 #   Unique enemies" (his, or yours: Build.open_weakness_up): assumptions.soul_eater_average, the reader of your own Souls, at
-#   his hits a second, the revealed 45% of the boss's Life in 3 or 4 segments.
+#   his hits a second, while a Weakness is open.
+# - HOW LONG ONE IS OPEN (MISSING12, U190; HIGH): not for a time but while the boss's LIFE is inside a marked piece of its bar,
+#   45% of it in all (KeywordPopups RevealWeakness). Timed on the bar in three players' clips: Xesht (youtube o3aPJFx4dM8: the
+#   pieces 14-23, 35-62 and 65-74% of Life = 45.0%, open three times for 9 to 10 s of a 48 s fight; jo8DoVRLFX8: the same
+#   three places) and Olroth (cKEbtoItkh0: 10-28, 34-43 and 64-82%). So its share of the TIME is 45% of the Life at 20% more
+#   damage: conditions.open_weakness_share, 41%, the least it can be (as if he dealt all the damage; the more is yours, the
+#   nearer 45%). Before: 45% of the time. WEAK_PLACES are those two bosses' pieces, the only ones measured; another boss's may
+#   stand elsewhere (MEDIUM), so his Souls are the mean over the two (evenly spread pieces gave 5 to 15% more Souls).
 # - The Weakness itself: "Enemies with an Open Weakness you can see take 20% more damage from you" (KeywordPopups Weakness):
-#   for the 45% his own gloves reveal, on his hits (MEDIUM-LOW: "you" read as the one who reveals it).
+#   for that share of the time his own gloves reveal, on his hits (MEDIUM-LOW: "you" read as the one who reveals it).
 # On a map a Rare has the Weakness, not the pack: missing4.map_facts' share of the time on Rares.
 # Caveats checked: "maximum Rage" / "eaten souls" lines on his items are read; a Rage support in his gem is
 # Assumptions.minion_rage_supports' (its model already holds him near the maximum: his items then add nothing here).
 HIS_RAGE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage on (?:Melee |Attack )?Hit$", re.I)
 HIS_RAGE_MAX = re.compile(r"^([+-]\d+) to maximum Rage$", re.I)
 RAGE_CAP, RAGE_GAP, REVIVE = 30.0, 0.5, 8.0  # Rage; s between two gains; s he is dead at least (KeywordPopups Reviving)
-OPEN_SHARE, OPEN_MORE = 0.45, 20.0  # (KeywordPopups RevealWeakness; Weakness)
+OPEN_SHARE, OPEN_MORE = 0.45, 20.0  # (KeywordPopups RevealWeakness: of the boss's Life; Weakness)
+# (from, to) in % of the boss's Life, each clip's pieces: Xesht, Olroth
+WEAK_PLACES = (((14.3, 23.3), (34.7, 61.7), (65.4, 74.4)), ((10.2, 28.2), (33.6, 42.6), (63.8, 81.8)))
 RAGE_ENTRY, SOULS_ENTRY = "model-squire2-his-rage", "model-squire2-his-souls"
 
 
@@ -603,35 +612,49 @@ def own_rage(name: str, group: int | None, texts: list[str], hits: float, stretc
               "play": f"{name} builds Rage by hitting: about {held:.0f} on average, {held:.0f}% more Attack damage."}])
 
 
+def open_stretches(stretch: float, share: float) -> list[list[tuple[float, float]]]:
+    """For each boss of WEAK_PLACES, [(from, to)] in seconds of `stretch` when a Weakness of its is open: `share` of the time in
+    all, as its Life falls evenly through the pieces and evenly through the rest."""
+    out = []
+    for pieces in WEAK_PLACES:
+        inside = sum(high - low for low, high in pieces)
+        now, life, spans = 0.0, 100.0, []
+        for low, high in sorted(pieces, reverse=True):
+            now += (life - high) / (100 - inside) * (1 - share) * stretch
+            spans.append((now, now + (high - low) / inside * share * stretch))
+            now, life = spans[-1][1], low
+        out.append(spans)
+    return out
+
+
 def own_souls(name: str, group: int | None, texts: list[str], hits: float, stretch: float, yours: float = 0.0,
               rares: float = 1.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes) of the Souls his items let him eat; `yours`: the share of the fight your own build shows the boss's
     Weakness; `rares`: the share of the time his target can have one (1 on a boss)."""
-    from builder.search import assumptions as a, models
+    from builder.search import assumptions as a, conditions, models
 
     if not any(a.SOUL_OPEN_WEAKNESS.match(t) for t in texts):
         return [], []
-    his = OPEN_SHARE if any(a.SOUL_REVEAL.match(t) for t in texts) else 0.0
+    his = conditions.open_weakness_share(1 / (1 + OPEN_MORE / 100), OPEN_SHARE) if any(a.SOUL_REVEAL.match(t) for t in texts) else 0.0
     share = max(his, yours) * rares
     if share <= 0 or stretch <= 0:
         return [], []
     cap = max([int(m.group(1)) for t in texts if (m := a.SOUL_MAX_SET.match(t))] or [a.SOUL_MAX]) \
         + sum(int(m.group(1)) for t in texts if (m := a.SOUL_MAX_PLUS.match(t)))
-    runs = [a.soul_eater_average(stretch, a.even_segments(stretch, share, k), hits, 0.0, cap) for k in a.SOUL_SEGMENTS]
+    runs = [a.soul_eater_average(stretch, spans, hits, 0.0, cap) for spans in open_stretches(stretch, share)]
     souls = sum(runs) / len(runs)
-    full = a.soul_eater_average(stretch, a.even_segments(stretch, 1.0, 1), hits, 0.0, cap)  # (MISSING12, U190: the other reading's row)
     mods = [models.raw_mod("Speed", "INC", souls, name, minion=True)]
     if his:
         mods.append(models.raw_mod("Damage", "MORE", OPEN_MORE * his * rares, name, minion=True))
     return models.in_group(mods, group, {name}), [{
-        "label": f"{name}: the Souls he eats*", "value": f"{souls:.1f} Souls on average", "confidence": "LOW-MEDIUM",
+        "label": f"{name}: the Souls he eats*", "value": f"{souls:.1f} Souls on average", "confidence": "MEDIUM",
         "entry": SOULS_ENTRY,
         "basis": (f"each of his {hits:.1f} hits a second eats a Soul while the boss has an Open Weakness, {share:.0%} of the "
-                  f"fight in 3 or 4 even stretches, {cap} at most, 1% increased Skill Speed each"
+                  f"fight in 3 stretches, {cap} at most, 1% increased Skill Speed each"
                   + (f"; and {OPEN_MORE:g}% more damage to the boss while it is open, {his * rares:.0%} of the time: "
                      f"+{OPEN_MORE * his * rares:.0f}%" if his else "")
-                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row). How long a Weakness stays open is an estimate: "
-                  f"open all the time he would hold {full:.1f} Souls" + (f" and deal {OPEN_MORE:g}% more" if his else "")),
+                  + f"; from 0 again after each death ({stretch:.0f} s of fighting in a row). A Weakness is open while the boss's "
+                  f"Life is in a marked piece of its bar, {OPEN_SHARE:.0%} of it in all (timed in three boss clips), not for a time"),
         "play": f"{name} speeds up as he hits the boss's Open Weakness: about {souls:.0f} Souls on average."}]
 
 
