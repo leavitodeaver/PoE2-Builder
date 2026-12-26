@@ -11333,12 +11333,16 @@ def consumed_ignite_scale(potential: float, hits: float, chance: float, duration
 # u / (1 + u x r x (1 s + w)) (a renewal: each consumption adds 1 s + w off). Not when the main skill consumes it itself
 # (its own next hit ends it first: consumed_share).
 def side_consumes(build, main_skill: str, groups: dict | None = None,
-                  caps: dict | None = None) -> dict[str, tuple[float, str, str]]:
+                  caps: dict | None = None, companions: bool = True) -> dict[str, tuple[float, str, str]]:
     """{ailment: (consumptions per second, how, confidence)} from skills beside the main one that consume it. `groups`:
     the bridge's groups (read when not given). A pressed consumer consumes at the rate its own damage is counted at
     (models.press_group_rate: its cooldown, else its duration, else the search's chosen rate, else 0; held to Cadence's pace
     and to `caps`, Assumptions.press_caps, computed here when not given; MECH54, CLAUDE.md's flat-rate rule: one rate
-    for both sides); a triggered one at PoB's trigger rate, as Full DPS counts it."""
+    for both sides); a triggered one at PoB's trigger rate, as Full DPS counts it.
+    (MISSING13, U210; AUDIT112's note, 25 Dec; an OVERCOUNT) A skill in the Squire's group is HIS, and he uses it: Elemental
+    Sundering, Siphoning Strike and Primal Strikes ended nobody's Shock, Ignite or Freeze, being "disabled" for YOU. At his
+    own uses a second (squire.consumes_in_fight). `companions` False: without his, for his own model, which Consumes in its
+    rotation (squire_use.boss_state)."""
     groups = groups or build.call("groups")
     choices = models.press_choices(build)  # (the search's chosen press rates, MECH55)
     main_index = groups.get("mainSocketGroup")
@@ -11356,8 +11360,15 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
     every = [stat for ids in CONSUME_STATS.values() for stat in ids]
     raw = build.call("activeSkills", levelStats=names, supportStats=every)
     consumers: dict[str, list[tuple[str, int, bool | str]]] = {}
+    his = squire.companion_groups([g for g in groups["groups"] if g["index"] in candidates])  # (U210)
+    his_uses: dict[int, dict[str, float]] = {}
     for skill in raw["skills"]:
-        if skill.get("disabled") or skill.get("group") not in candidates:  # (MECHR47: by group, not the main's name)
+        if skill.get("group") not in candidates:  # (MECHR47: by group, not the main's name)
+            continue
+        if skill["group"] in his:
+            if not companions or skill["name"] == his[skill["group"]]:
+                continue  # (a skill in his gem is always "disabled" for YOU: his rotation says what he uses, 0 for the rest)
+        elif skill.get("disabled"):
             continue
         own, sup = skill.get("levelStats") or {}, skill.get("supportStats") or {}
         typed = _type_consumes(skill, minion=False)
@@ -11380,7 +11391,11 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
         total, parts, confidence = 0.0, [], "MEDIUM"
         for name, group, triggered in found:
             row = rates.get(group) or {}
-            if triggered == "minion":
+            if group in his:
+                if group not in his_uses:
+                    his_uses[group] = squire.consumes_in_fight(build, group, his[group])
+                uses, how, conf = his_uses[group].get(name, 0.0), f"your {his[group].removeprefix('Summon ')}'s own pace", "MEDIUM"
+            elif triggered == "minion":
                 uses, how, conf = number(row.get("minionSpeed")), "PoB's rate for the minion's skill", "MEDIUM"
             elif triggered:
                 uses, how, conf = number(row.get("speed")), "PoB's trigger rate", "MEDIUM"

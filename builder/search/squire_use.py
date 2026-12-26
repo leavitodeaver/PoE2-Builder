@@ -275,7 +275,7 @@ def boss_state(build) -> dict:
     Consumes end a Freeze (assumptions.snap_found's readers, for your main skill and your other groups)."""
     from builder.search import assumptions as a, models
 
-    stats = a.snap_stats(build)
+    stats = a.snap_stats(build, companions=False)  # (what he Consumes himself: Ground.found)
     rates = a.snap_reapply_rates(stats)
     ups = {"Ignite": a.ailment_uptime(stats, "Ignite"), "Shock": a.shock_share(stats),
            "Freeze": models.immobilised_share(stats, "Freeze")[0]}

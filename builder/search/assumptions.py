@@ -577,7 +577,7 @@ def with_snap_press(build, present: dict[str, dict]) -> dict[str, dict]:
     return {**present, **{n: {**present[n], SOURCE_FIT: fit} for n, fit in fits.items()}} if fits else present
 
 
-def snap_stats(build) -> dict:
+def snap_stats(build, companions: bool = True) -> dict:
     """The main skill's stats for snap_found, with the other groups' Ignites Conditions.evidence found
     (build.ailment_others, MECH75; none before evidence() has run)."""
     stats = build.call("stats", fields=list(HIT_REMNANT_FIELDS))
@@ -606,7 +606,8 @@ def snap_stats(build) -> dict:
             stats = {**stats, "_consumes": consumes}
             if whole := conditions_mod.takes_whole(main_gems, consumes):  # (MISSING12, U195: Frostfire, an OVERCOUNT)
                 stats["_consumes_whole"] = whole
-        if side := conditions_mod.side_consumes(build, SNAP, caps={}):  # (the main group is never a side consumer)
+        # (MISSING13, U210: `companions` False for the Squire's own model, whose Consumes are in his rotation already)
+        if side := conditions_mod.side_consumes(build, SNAP, caps={}, **({} if companions else {"companions": False})):
             stats = {**stats, "_side_consumes": side}
     return stats
 

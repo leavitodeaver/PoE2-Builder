@@ -162,7 +162,7 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     between uses of a Warcry or Mark), hits (when each lands), lands (the same with each one's own damage), steps (a
     series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free; boost: {timer: the
     seconds between its Ancestral Boosts}; final: a series' last step is one. `spirits`: how many of a boost's two reach the
-    boss (models.ANCESTOR_HITS_BOSS); `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
+    boss (models.ANCESTOR_HITS_BOSS); "ends": {name: how often a second a series reaches its last step}; `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
     given; `filled` (the reading U187 found against): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted
     uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used), needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
     used in the past 8 s), bell_puts (squire_use.bell_puts); first (s before its first use, half its `every`: then whole cycles are
@@ -191,7 +191,7 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     if cycle := max((m["every"] for m in can if m.get("first")), default=0.0):
         fight = cycle * max(round(fight / cycle), 1)
     uses, boosts = {m["name"]: 0 for m in moves}, {m["name"]: 0 for m in moves}
-    owed, afters = dict.fromkeys(uses, 0.0), dict.fromkeys(uses, 0.0)
+    owed, afters, ends = dict.fromkeys(uses, 0.0), dict.fromkeys(uses, 0.0), {}
     bells: list[dict] = []
     while now < fight:
         move = next((m for m in waits if ready[m["name"]] <= now + 1e-9 and combo + 1e-9 >= (m.get("combo") or 0.0)
@@ -211,7 +211,10 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
         different = sum(at > now - squire_use.WINDOW for at in last_used.values())
         size, kinds = (1 + each * different) / (1 + each * len(moves)), kinds + different * took
         rings = bells if move.get("area") and not move.get("wave") else []
-        last_step = bool(move.get("final") and move.get("steps")) and (step + 1) % len(move["steps"]) == 0
+        at_end = bool(move.get("steps")) and (step + 1) % len(move["steps"]) == 0
+        if at_end:
+            ends[move["name"]] = ends.get(move["name"], 0) + 1
+        last_step = bool(move.get("final")) and at_end
         embodied = move.get("kaom") if now < kaom else None  # (U192: Ancestral Cry's)
         boosted = 1.0 if last_step or embodied == "strike" else shares.get(move["name"], 0.0)
         boosts[move["name"]] += boosted
@@ -269,7 +272,7 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     span = max(now, 1e-9)
     return {"dps": damage / span, "uses": {n: k / span for n, k in uses.items()}, "hits": hits / span, "waves": waves / span,
             "boosts": {n: k / span for n, k in boosts.items() if k}, "later": {n: k / span for n, k in afters.items() if k},
-            "kinds": kinds / span, "lit": lit / max(waves, 1)}
+            "kinds": kinds / span, "lit": lit / max(waves, 1), "ends": {n: k / span for n, k in ends.items()}}
 
 
 def due_share(uses: float) -> float:
@@ -553,6 +556,27 @@ def with_uses(build, rows: list[dict]) -> list[dict]:
     held = companion_groups(build.groups()) if rows else {}
     return [{**r, "companionUses": rotation(moves_of(build, r["index"], his_lines(build)))["uses"]}
             if r.get("index") in held else r for r in rows]
+
+
+# (MISSING13, U210) A skill that Consumes with its series' last Strike alone: "The first two attacks conjure a charging Wildwood spirit
+# if they Hit a Shocked enemy and refresh Shock duration. The third attack ... can Consume Shock" (ActiveSkills primal_strikes, 27643583).
+CONSUMES_LAST = ("Primal Strikes",)
+
+
+def consumes_in_fight(build, index: int, name: str) -> dict[str, float]:
+    """(MISSING13, U210) {skill: how often a second it could Consume} of the companion `name` of group `index`, over the whole fight: its
+    rotation's uses (CONSUMES_LAST: the series it ends), in the share of the fight it is alive (Build.minion_alive, the pass before's;
+    not worked out yet: all of it)."""
+    from builder.search import models
+
+    alive = number(models.copy_get(getattr(build, "minion_alive", None) or {}, name, index, 1.0))
+    moves = moves_of(build, index, his_lines(build) if name == "Summon Squire" else [])
+    got = rotation(moves)
+    out = {k: v * alive for k, v in got["uses"].items()}
+    for m in moves:
+        if m["name"] in CONSUMES_LAST:  # (no steps, because PoB gave no number for one: a third of its uses)
+            out[m["name"]] = alive * got["ends"].get(m["name"], 0.0) if m.get("steps") else out[m["name"]] / len(models.COMBO_SEQUENCES[m["name"]])
+    return out
 
 
 def his_item(raw: str | None) -> str | None:

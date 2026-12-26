@@ -1,10 +1,11 @@
 """MISSING13's small faults that need no Path of Building."""
 from __future__ import annotations
 
+from types import SimpleNamespace
 
 import pytest
 
-from builder import ledger
+from builder import ledger, rules10
 
 
 @pytest.mark.parametrize("line, right", [
@@ -254,6 +255,60 @@ def test_u251_two_timeless_lines_read_the_builds_tribute():
 
 
 # --- U210: what the Squire Consumes ends your Shock, Ignite and Freeze ----------------------------------------------------------
+class _SquireBeside:
+    """A Shock main in group 1; the Squire's group 2 with Siphoning Strike (Consumes Shock) and a plain Strike."""
+
+    def __init__(self, alive=None):
+        self.ctx = SimpleNamespace(all_gems={"Siphoning Strike": {"description": "Consumes Shock on the enemy to release a shockwave"}})
+        self.objective = SimpleNamespace(press_choices={})
+        self.minion_alive = alive
+
+    def call(self, what, **kw):
+        if what == "groups":
+            return {"mainSocketGroup": 1, "groups": [
+                {"index": 1, "gems": [{"name": "Spark"}]},
+                {"index": 2, "gems": [{"name": "Summon Squire"}, {"name": "Siphoning Strike"}, {"name": "Boneshatter"}]}]}
+        if what == "activeSkills":
+            return {"skills": [{"name": "Summon Squire", "group": 2, "minionConsumes": {"skill": "Siphoning Strike", "Shock": True}},
+                               {"name": "Siphoning Strike", "group": 2, "consumes": {"Shock": True}, "disabled": True},
+                               {"name": "Boneshatter", "group": 2, "disabled": True}]}
+        return {"rates": [{"index": 2, "name": "Summon Squire", "minionSpeed": 2.0}]}
+
+
+def test_u210_the_squires_consumes_at_his_own_pace(monkeypatch):
+    from builder.search import conditions, squire
+
+    if not rules10.on():
+        pytest.skip("the Squire is 1.0's")
+    monkeypatch.setattr(squire, "moves_of", lambda build, index, lines=(): [
+        {"name": "Siphoning Strike", "hit": 100.0, "time": 1.0, "strike": True}, {"name": "Boneshatter", "hit": 100.0, "time": 1.0, "strike": True}])
+    pace = squire.rotation(squire.moves_of(None, 2))["uses"]["Siphoning Strike"]
+    assert 0 < pace < 1.5
+    got = conditions.side_consumes(_SquireBeside(), "Spark", caps={})["Shock"]
+    assert got[0] == pytest.approx(pace) and "Squire's own pace" in got[1]  # (before: his first skill alone, at PoB's 2 a second)
+    half = conditions.side_consumes(_SquireBeside({("Summon Squire", 2): 0.5}), "Spark", caps={})["Shock"]
+    assert half[0] == pytest.approx(pace / 2)
+    assert conditions.side_consumes(_SquireBeside(), "Spark", caps={}, companions=False) == {}  # (his own model's reading)
+    shocked = {"_side_consumes": {"Shock": got}}
+    assert conditions.side_consumed(0.8, shocked, "Shock", 5.0, 0.5) == pytest.approx(0.8 / (1 + 0.8 * pace * (1 + 1 / 2.5)))
+
+
+def test_u210_primal_strikes_consumes_with_its_last_attack(monkeypatch):
+    from builder.search import squire
+
+    if not rules10.on():
+        pytest.skip("the Squire is 1.0's")
+    stab = {"time": 1.0, "lands": [(1.0, 100.0)]}
+    primal = {"name": "Primal Strikes", "hit": 100.0, "time": 1.0, "strike": True}
+    build = SimpleNamespace(minion_alive={("Summon Squire", 2): 0.5})
+    monkeypatch.setattr(squire, "his_lines", lambda build: [])
+    for moves, share in (([{**primal, "steps": [stab] * 3}], 1 / 3), ([primal], 1 / 3),
+                         ([{**primal, "steps": [stab] * 3}, {**primal, "name": "Boneshatter"}], 0.0)):  # (by turns with another Strike)
+        monkeypatch.setattr(squire, "moves_of", lambda build, index, lines=(): moves)
+        uses = squire.rotation(moves)["uses"]["Primal Strikes"]
+        assert squire.consumes_in_fight(build, 2, "Summon Squire")["Primal Strikes"] == pytest.approx(0.5 * uses * share, rel=0.03)
+
+
 def test_u259_more_life_keeps_a_minion_alive_longer():
     from builder.search import missing13 as m13
 
