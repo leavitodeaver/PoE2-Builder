@@ -4,9 +4,19 @@ and what it does after its first hit. builder/search/squire.py's rotation plays 
 1. WHAT HE CAN'T PAY FOR (U197, U192, an OVERCOUNT). The rotation read one need, Combo. A skill that needs anything else was used
    in every other turn: Hammer of the Gods ("Build Glory by Heavy Stunning enemies"), Sandblast (Glory by Attack Hits), Ancestral Cry
    (Glory by Ignites), Eviscerate and Wind Serpent's Fury ("Consume all Frenzy Charges").
-   - Glory: whether a companion gains it is in no source we read (checked: KeywordPopups Glory, "actions taken against enemies will
-     generate Glory equal to the monster's Power", has no word on minions; two web searches found no guide or patch note that says).
-     The lower reading counts: he gains none, so those skills aren't used; Sandblast's other reading is a row (AS_YOURS).
+   - Glory (U192; with_glory): he builds it himself, by his own Heavy Stuns, Ignites or Attack Hits as each skill's text says, at your
+     numbers (models.GLORY_SKILLS). MEDIUM: the game's data has monsters that do so on their own skills (SpearOfSolarisRogueExileHuntress2
+     and RainOfSteelRogueExile carry active_skill_requires_X_glory and the stat that generates it), gives companions a script of their
+     own for all three skills (Monsters/Companions/AIScripts: HammerOfTheGods, WarcryAncestralCry, Sandblast; what they aren't to use
+     has NeverUsed), and he uses your gem's own skill (uses_owners_skill_gems). No clip or guide shows him use one (checked: 28 clips'
+     words, six web searches, the forum's bug threads), so "he gains none" is a row. One use each time the Glory is full, none gained
+     while the skill lasts, 2 lost a second after 15 s without a gain (KeywordPopups Glory), from 0 at the start and after each death
+     (READING, the lower one). Heavy Stuns: from his
+     Hits' own buildup (models.heavy_stun_rate, the reader of yours; yours and other minions' share of the bar aren't counted, nor a
+     blow he can only strike by them: the low side). Hammer of the Gods falls 2.5 s later, if the boss still stands there. Ancestral
+     Cry: "Melee Strikes and Slams you use are Ancestrally Boosted" for its 8 s: a Strike has the two spirits (squire.py section 2), a
+     Slam 30% more; Volcanic Steps, Volcanic Eruption, the Physical turned to Fire and Endurance Charges' longer time aren't counted.
+     Sandblast: its disk's 67 hits while he stands at the boss, as yours.
    - Charges: he can hold them (ActiveSkills infernal_cry_squire: "by expending one of your Squire's Endurance Charges"). They come
      from his own gem: Sniper's Mark ("The next Critical Hit the target receives Activates the Mark ... and grant you a Frenzy Charge"),
      read as his where he cast the Mark (MEDIUM); one Charge a Mark, the least it gives. No source in his gem: 0 uses, said in the
@@ -51,9 +61,11 @@ from builder.search.models import number
 
 WINDOW = 8.0  # s ("used in the past 8 seconds"; a Mark's 8 s)
 CHARGES_HELD = 3.0  # (the maximum of a Charge type without more)
-AS_YOURS = {"Sandblast": (100.0, 10.0)}  # (models.GLORY_SKILLS: Glory a use; an Attack Hit's on a boss, one each GLORY_GAP s)
 DISK_HITS = 10.0 / 0.15  # (Sandblast's disk: base_skill_effect_duration 10000, sand_disk_hit_frequency_ms 150)
-GLORY_GAP = 0.5  # s (KeywordPopups Glory: "each Skill can only generate Glory once every 0.5 seconds per monster")
+HAMMER, HAMMER_FALLS = "Hammer of the Gods", 2.5  # s (skill_unscalable_fall_time_ms 2500)
+CRY, CRY_LASTS, BOOSTED_SLAM = "Ancestral Cry", 8.0, 30.0  # s (base_skill_effect_duration 8000); % more (KeywordPopups AncestralBoost)
+GLORY_BY = {"heavy stun": "Heavy Stuns", "ignite": "Ignites", "attack hit": "Attack Hits"}  # (models.GLORY_SKILLS' sources he has)
+SELDOM = 1200.0  # s (a skill used less often than this is left out: under 1% of his damage)
 MARK_CHARGES = {"Sniper's Mark": ("Frenzy", 1.0)}  # (the Charge one Activation gives, at least)
 CONSUMES = {"Elemental Sundering": (("Freeze", "Cold"), ("Ignite", "Fire"), ("Shock", "Lightning")),
             "Siphoning Strike": (("Shock", "Shockwave"),)}  # name -> (the Ailment it Consumes, the set that lands then)
@@ -96,7 +108,9 @@ def pob_counts(name: str, first: dict) -> float:
 
 def needs(name: str, asked: list) -> dict:
     """{"needs": {Charge: how many}} or {"blocked": why he can't use it} of a skill, from usage.requirements' list; the Combo
-    need is the rotation's own."""
+    need is the rotation's own. "glory": how much a use takes, where his own Hits can build it."""
+    from builder.search import models
+
     out: dict = {}
     for q in asked:
         if q.kind in ("combo", "placed banner", "fury"):
@@ -105,9 +119,10 @@ def needs(name: str, asked: list) -> dict:
             pool = q.vars[0].removeprefix("use").removesuffix("Charges")
             out.setdefault("needs", {})[pool] = q.amount
             continue
-        out["blocked"] = f"needs {q.amount:g} Glory" if "glory" in q.label.lower() and q.amount else q.label
-    if name in AS_YOURS and "blocked" in out:
-        out["as_yours"] = AS_YOURS[name]
+        glory = "glory" in q.label.lower() and q.amount
+        out["blocked"] = f"needs {q.amount:g} Glory" if glory else q.label
+        if glory and set(models.GLORY_SKILLS.get(name, (0, {}))[1]) & set(GLORY_BY):  # (with_glory pays for it)
+            out["glory"] = float(q.amount)
     return out
 
 
@@ -174,6 +189,14 @@ def later(name: str, sets: list[dict], level: dict, stay: float, stats: dict | N
         return {"hit": sum(both)} if all(both) else {}
     if name == models.STAMPEDE:
         return stampede(sets, move)
+    if name == HAMMER:
+        there = stay ** HAMMER_FALLS
+        return {"hit": hit_of(by, HAMMER) * there,
+                "how": f"it falls {HAMMER_FALLS:g} s later, when the boss still stands there {there:.0%} of the time"}
+    if name == CRY:
+        lasts = number(sets[0].get("Duration")) or CRY_LASTS
+        return {"hit": 0.0, "embodies": lasts,
+                "how": f"for {lasts:.1f} s the two ancestral spirits repeat his Strikes, and his Slams deal {BOOSTED_SLAM:g}% more damage"}
     if name in models.HAZARD_REACH_ROWS and hit_of(by, "Explosion") > 0:
         n, _ = models.hazards_on_boss(SimpleNamespace(name=name), {**(stats or {}), **sets[0]})
         early = number(level.get(EARLY_STAT)) or -80.0
@@ -336,8 +359,66 @@ def sets_off(name: str, types: set[str]) -> set[str]:
     return (types & BREAKERS) | ({models.SHIELD_WALL_CHARGE} & {name}) | ({"crystal"} if name == "Glacial Cascade" else set())
 
 
-def settled(moves: list[dict], rotation, boss: dict) -> list[dict]:
-    """`moves` with what hangs on his own uses filled in: the Charges his Mark gives, and what is on the boss."""
+def gains_a_second(kind: str, moves: list[dict], uses: dict[str, float], stats: dict | None) -> float:
+    """How often the Hits of `moves` at `uses` a second do what gives a skill Glory (models.GLORY_SKILLS' `kind`), one each half
+    second at most."""
+    from builder.search import models
+
+    hits = {m["name"]: uses.get(m["name"], 0.0) * hits_a_use(m) * number(m.get("sure", 1.0)) for m in moves}
+    if kind == "heavy stun":
+        landed = sum(hits.values())
+        bar = sum(hits[m["name"]] * number(m.get("stun")) for m in moves)
+        return models.heavy_stun_rate({**(stats or {}), "HeavyStunBuildupAvg": bar / landed, "Speed": landed,
+                                       "HitChance": 100.0})[0] if bar > 0 else 0.0
+    # (a use's Hits come at its own pace, with his waits between uses added; in one use: its first gain and one each half second)
+    often = sum(uses.get(m["name"], 0.0) for m in moves)
+    wait = max(1 - sum(uses.get(m["name"], 0.0) * m["time"] for m in moves), 0.0) / often if often > 0 else 0.0
+    gave = 0.0
+    for m in moves:
+        chance = number((m.get("puts") or {}).get("Ignite")) if kind == "ignite" else 1.0 if m.get("attack") else 0.0
+        if chance > 0 and hits[m["name"]] > 0:
+            spell = max(m["time"], 0.01) + wait
+            pace = hits_a_use(m) * number(m.get("sure", 1.0)) / spell
+            gave += uses[m["name"]] * min(spell * models.glory_gains(pace * chance, pace), 1 + m["time"] / models.GLORY_GAIN_EVERY)
+    return gave
+
+
+def paid(move: dict, others: list[dict], uses: dict[str, float], stats: dict | None, stretch: float) -> dict:
+    """The Glory skill `move` as his `others` pay for it: one use a cycle; "blocked" with why where they don't. `stretch`: seconds he
+    fights in a row (0: not known), with no Glory at their start."""
+    from builder.search import models
+
+    kind, each = next((k, v) for k, v in models.GLORY_SKILLS[move["name"]][1].items() if k in GLORY_BY)
+    often = gains_a_second(kind, others, uses, stats)
+    a_second = models.glory_after_decay(each * often, often, move["glory"])
+    why = f"needs {move['glory']:g} Glory, {each:g} from each of his own {GLORY_BY[kind]}: "
+    if a_second <= 0:
+        return {**move, "blocked": why + ("too seldom" if often > 0 else "none here")}
+    fill = move["glory"] / a_second
+    cycle = fill if kind == "heavy stun" else fill + (move.get("embodies") or models.glory_instance(move["name"]))
+    cycle = cycle / (1 - fill / stretch) if stretch > fill else SELDOM if stretch > 0 else cycle  # (none before the first is full)
+    if cycle >= SELDOM:
+        return {**move, "blocked": why + f"full after {fill:.0f} s" + (f", he fights {stretch:.0f} s in a row" if stretch > 0 else "")}
+    return {**move, "blocked": None, "every": cycle, "first": cycle / 2,
+            "pays": f"{GLORY_BY[kind]}, one each {1 / often:.1f} s: a use each {cycle:.0f} s",
+            **({"lands": [(1.0, move["hit"] * DISK_HITS)]} if move["name"] == "Sandblast" else {})}
+
+
+def with_glory(moves: list[dict], rotation, stats: dict | None = None, stretch: float = 0.0) -> list[dict]:
+    """`moves` with each skill that needs Glory used as often as his other skills pay for it (section 1)."""
+    if not any(m.get("glory") for m in moves):
+        return moves
+    out = moves
+    for _ in range(2):  # (the second time with the time those skills take)
+        uses = rotation(out)["uses"]
+        out = [paid(m, [x for x in moves if x is not m], uses, stats, stretch) if m.get("glory") else m for m in moves]
+    return out
+
+
+def settled(moves: list[dict], rotation, boss: dict, stats: dict | None = None, stretch: float = 0.0) -> list[dict]:
+    """`moves` with what hangs on his own uses filled in: the Glory his Hits build, the Charges his Mark gives, and what is on the
+    boss."""
+    moves = with_glory(moves, rotation, stats, stretch)
     if not any(m.get("needs") for m in moves) and not wants_boss(moves):
         return moves
     uses = rotation(moves)["uses"]
@@ -356,27 +437,15 @@ def ways(moves: list[dict]) -> list[list[dict]]:
                     if m.get("twice") else m for m in moves]]
 
 
-def as_yours(moves: list[dict]) -> list[dict]:
-    """`moves` if he gains Glory from his Attack Hits as you do: the other reading's row."""
-    out = []
-    for m in moves:
-        gives = {f"{x['name']} Glory": x["as_yours"][1] * min(hits_a_use(m), max(1.0, m["time"] / GLORY_GAP))
-                 for x in moves if x.get("as_yours") and x is not m and not m.get("blocked")}
-        if m.get("as_yours"):
-            m = {**m, "blocked": None, "needs": {f"{m['name']} Glory": m["as_yours"][0]},
-                 "lands": [(1.0, m["hit"] * DISK_HITS)] if m["name"] == "Sandblast" else m.get("lands")}
-        out.append({**m, "gives": {**(m.get("gives") or {}), **gives}} if any(gives.values()) else m)
-    return out
-
-
 def said(moves: list[dict], got: dict, rotation, counted: float) -> str:
     """The note's words: what he can't use, how many of his skills count for "different Skill", and what isn't counted."""
     out = ""
-    if glory := [f"{m['name']} ({m['blocked']})" for m in moves if m.get("blocked")]:
-        out += (f" Not used: {', '.join(glory)}. No source says that a companion gains Glory, or meets such a need, as you do: the "
-                "lower reading counts.")
-        if any(m.get("as_yours") for m in moves):
-            out += f" If his Hits gave him Glory as yours do: x{rotation(as_yours(moves))['dps'] / counted:.3f}."
+    if blocked := [f"{m['name']} ({m['blocked']})" for m in moves if m.get("blocked")]:
+        out += f" Not used: {'; '.join(blocked)} (the lower reading)."
+    if pays := [f"{m['name']} by his own {m['pays']}" for m in moves if m.get("pays")]:
+        none = rotation([{**m, "blocked": "no Glory"} if m.get("pays") else m for m in moves])["dps"] / counted
+        out += (f" He builds Glory himself: {'; '.join(pays)} (MEDIUM: monsters do in the game's data, and companions have a script for "
+                f"the skill; no clip shows it). If he gained none: x{none:.3f}.")
     if poor := [f"{m['name']} ({', '.join(f'{n:g} {k} Charge' for k, n in m['needs'].items())} a use)" for m in moves
                 if m.get("needs") and got["uses"][m["name"]] <= 0]:
         out += f" Not used: {', '.join(poor)}: nothing in his own gem gives him that Charge."

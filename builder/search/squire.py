@@ -163,10 +163,11 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     series: each use's time and lands); wave: a Bell's hit, every, limit, lasts, allowed, ramp, free; boost: {timer: the
     seconds between its Ancestral Boosts}; final: a series' last step is one. `spirits`: how many of a boost's two reach the
     boss (models.ANCESTOR_HITS_BOSS); `ring`: their Hits ring his Bells too; `shares`: boost_shares, worked out where not
-    given; `filled` (the reading U187 found against): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used),
-    needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
-    used in the past 8 s), bell_puts (squire_use.bell_puts). "later": {name: the damage after its own hits, a second}; "kinds":
-    how many different skills count; "lit": what the Ailments on his Bell add to a shockwave."""
+    given; `filled` (the reading U187 found against): your Hits bring each of his Bells to its last Hit. "boosts": {name: boosted
+    uses a second}. (MISSING12, squire_use.py) A move may also hold: blocked (never used), needs / gives (Charges a use), wants, steps_want, leaves, sets_off (squire_use.Ground), each (% more per different skill
+    used in the past 8 s), bell_puts (squire_use.bell_puts); first (s before its first use, half its `every`: then whole cycles are
+    played), embodies (s that Ancestral Cry boosts his Strikes and Slams), kaom ("strike" / "slam": what that is for him). "later":
+    {name: the damage after its own hits, a second}; "kinds": how many different skills count; "lit": what the Ailments on his Bell add to a shockwave."""
     from builder.search import missing10, models, squire_use
 
     spirits = int(models.ANCESTOR_HITS_BOSS if spirits is None else spirits)
@@ -183,10 +184,12 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
     each = number(moves[0].get("each")) / 100 if moves else 0.0
     ground, charges, last_used, kinds = squire_use.Ground(models.CONSUME_IMMUNE), {}, {}, 0.0
     most = {k: max(v, squire_use.CHARGES_HELD) for m in can for k, v in (m.get("needs") or {}).items()}
-    now = combo = damage = lit = 0.0
+    now = combo = damage = lit = kaom = 0.0
     turn = hits = waves = step = 0
     last = None
-    ready = {m["name"]: 0.0 for m in waits}
+    ready = {m["name"]: m.get("first") or 0.0 for m in waits}
+    if cycle := max((m["every"] for m in can if m.get("first")), default=0.0):
+        fight = cycle * max(round(fight / cycle), 1)
     uses, boosts = {m["name"]: 0 for m in moves}, {m["name"]: 0 for m in moves}
     owed, afters = dict.fromkeys(uses, 0.0), dict.fromkeys(uses, 0.0)
     bells: list[dict] = []
@@ -209,9 +212,13 @@ def rotation(moves: list[dict], gain: float = 1.0, fight: float = FIGHT, spirits
         size, kinds = (1 + each * different) / (1 + each * len(moves)), kinds + different * took
         rings = bells if move.get("area") and not move.get("wave") else []
         last_step = bool(move.get("final") and move.get("steps")) and (step + 1) % len(move["steps"]) == 0
-        boosted = 1.0 if last_step else shares.get(move["name"], 0.0)
+        embodied = move.get("kaom") if now < kaom else None  # (U192: Ancestral Cry's)
+        boosted = 1.0 if last_step or embodied == "strike" else shares.get(move["name"], 0.0)
         boosts[move["name"]] += boosted
-        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE) * size
+        slam = 1 + squire_use.BOOSTED_SLAM / 100 if embodied == "slam" else 1.0
+        damage += sum(dealt for _, dealt in lands) * (1 + boosted * spirits * missing10.ECHO_SIZE) * size * slam
+        if move.get("embodies"):
+            kaom = now + took + move["embodies"]
         hits += len(lands)
         after, more_hits = ground.after(move, step, now, took)
         damage, hits = damage + after * size, hits + more_hits
@@ -288,6 +295,15 @@ def boost_shares(moves: list[dict], uses: dict[str, float]) -> dict[str, float]:
     return out
 
 
+def embodied_as(ctx, name: str, types: set[str]) -> str | None:
+    """What Ancestral Cry's Boost is for a companion's skill `name`: two spirits ("strike"), 30% more ("slam"), or nothing."""
+    from builder.search.context import is_strike, skill_types_of
+
+    if set(skill_types_of(ctx, name)) & set(NO_BOOST):
+        return None
+    return "slam" if "Slam" in types else "strike" if is_strike(ctx, name) and "HasUsageCondition" not in types else None
+
+
 def boosts_of(ctx, name: str, gems: set[str], texts: list[str] = ()) -> dict:
     """{"boost": {timer: seconds}, "final"} of a companion's skill `name`: what makes its uses Ancestrally Boosted, by the
     supports in its gem (`gems`) and the lines on its own weapon; {} for a skill the boost leaves out."""
@@ -313,7 +329,8 @@ def spirits_said(moves: list[dict], got: dict, counted: float) -> str:
         return ""
     without, one = (min(rotation(moves, spirits=n, ring=ring)["dps"] for ring in (False, True)) / counted for n in (0, 1))
     by = sorted({t.split(" on ")[0] for m in moves for t in m.get("boost") or ()}
-                | ({missing10.CRESCENDO} if any(m.get("final") and m.get("steps") for m in moves) else set()))
+                | ({missing10.CRESCENDO} if any(m.get("final") and m.get("steps") for m in moves) else set())
+                | {m["name"] for m in moves if m.get("embodies") and got["uses"][m["name"]] > 0})
     each = ", ".join(f"{n} {rate:.2f} times a second ({rate / got['uses'][n]:.0%} of its uses)" for n, rate in got["boosts"].items())
     return (f" {' and '.join(by)}: two ancestral spirits repeat {each} at 50% less, a Bell's shockwaves too. Without them "
             f"x{without:.3f}; with one of the two reaching the boss x{one:.3f}.")
@@ -382,10 +399,10 @@ def bell_wave(sets: dict, level: dict, texts: list[str], durability: float) -> d
             "free": any(models.BELL_WEAPON_UNCOUNTED.match(t.strip()) for t in texts)}
 
 
-def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -> list[dict]:
+def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False, stretch: float = 0.0) -> list[dict]:
     """The skills the companion of group `index` uses (bridge companionSkills), as `rotation` reads them; "counted": what
     PoB scores for it (its first damage set at will). `boss`: also read what your build keeps on the boss (it moves damage,
-    never a use), where a skill of his asks."""
+    never a use), where a skill of his asks. `stretch`: the seconds he fights in a row, for his Glory (0: not known)."""
     from builder.search import bosses, models, squire_use
     from builder.search.usage import requirements, usage_rules
 
@@ -432,12 +449,15 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False) -
             "puts": {k: min(number(used.get(f"{k}ChancePerHit")) / 100, 1.0) for k in squire_use.AILMENT_LASTS},
             "combo": next((q.amount for q in asked if q.kind == "combo"), 0.0),
             "every": every_of(types, cooldown, number(used.get("Duration"))),
-            "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types,
+            "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types, "attack": "Attack" in types,
+            "stun": number(used.get("HeavyStunBuildupAvg")), "sure": number(used.get("HitChance", 100.0)) / 100,
+            "kaom": embodied_as(getattr(build, "ctx", None), r["name"], types),
             "counted": squire_use.pob_counts(r["name"], first)})
     if any(m["name"] == squire_use.BAIT for m in moves):  # (A67-650; asked only then)
         on_him = squire_use.hits_on_him(build, index, told.get("position"), seen["_boss"])
         moves = [squire_use.baited(m, on_him) if m["name"] == squire_use.BAIT else m for m in moves]
-    return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {})
+    return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {},
+                              seen, stretch)
 
 
 def every_of(types: set[str], cooldown: float, duration: float) -> float:
@@ -729,11 +749,11 @@ def in_the_fight(build, found: list, alive: dict | None = None, raging=()) -> tu
     if on_map is not None:
         fight = 1800.0
     for index, name in held.items():
-        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else [], boss=True))
+        stretch = life_stretch(number(models.copy_get(alive or {}, name, index, 1.0)), fight)
+        got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else [], boss=True, stretch=stretch))
         mods, notes = mods + got[0], notes + got[1]
         if name != "Summon Squire" or not texts or not got[2]:
             continue
-        stretch = life_stretch(number(models.copy_get(alive or {}, name, index, 1.0)), fight)
         hits = got[2]["hits"]
         fury = own_rage(name, index, texts, hits, stretch) if (name, index) not in raging else ([], [])
         souls = own_souls(name, index, texts, hits, stretch, conditions.open_weakness_up(build)[0],

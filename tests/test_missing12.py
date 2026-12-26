@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from builder import ROOT, rules10
-from builder.search import assumptions, conditions, live_stats, mechr1, models, squire, squire_use, usage
+from builder.search import assumptions, bosses, conditions, live_stats, mechr1, models, squire, squire_use, usage
 
 BITE = "Freezes targets with Opening Blows"
 
@@ -51,8 +51,8 @@ def test_snap_reads_the_boss_frozen_for_one_hit_beside_a_frostfire_main_skill(mo
 
 
 # --- U197, U192: a companion's skills that he can't pay for -------------------------------------------------------------
-STRIKE = {"name": "Boneshatter", "hit": 100.0, "time": 1.0, "strike": True, "area": True, "counted": 100.0}
-HAMMER = {"name": "Hammer of the Gods", "hit": 900.0, "time": 1.0, "blocked": "active skill requires X glory 20", "counted": 900.0}
+STRIKE = {"name": "Boneshatter", "hit": 100.0, "time": 1.0, "strike": True, "area": True, "attack": True, "counted": 100.0}
+HAMMER = {"name": "Hammer of the Gods", "hit": 900.0, "time": 1.0, "blocked": "needs 20 Glory", "glory": 20.0, "counted": 900.0}
 
 
 def test_a_glory_skill_isnt_used_at_will():
@@ -64,14 +64,65 @@ def test_a_glory_skill_isnt_used_at_will():
     assert alone["value"] == pytest.approx(-99)  # (nothing he can use: held at 1%, not PoB's number at will)
 
 
-def test_sandblasts_other_reading_is_a_row():
-    sand = {**HAMMER, "name": "Sandblast", "hit": 10.0, "as_yours": squire_use.AS_YOURS["Sandblast"]}
-    _, (note,), got = squire.rotation_model("Summon Squire", 2, [STRIKE, sand])
-    assert got["uses"]["Sandblast"] == 0 and "If his Hits gave him Glory as yours do: x" in note["basis"]
-    # one Hit a second, 10 Glory each: a disk every 10 Strikes, 66.7 hits of 10
-    mine = squire.rotation(squire_use.as_yours([STRIKE, sand]))
-    assert mine["uses"]["Sandblast"] == pytest.approx(mine["uses"]["Boneshatter"] / 10, rel=0.05)
-    assert mine["dps"] == pytest.approx((10 * 100 + 10 * squire_use.DISK_HITS) / 11, rel=0.05)
+def test_his_attack_hits_pay_for_his_sandblast():
+    # (U192) one Hit a second, 10 Glory each: full after 10 s, none while the disk is there: one each 20 s and its own second
+    moves = squire_use.settled([STRIKE, {**HAMMER, "name": "Sandblast", "hit": 10.0, "glory": 100.0}], squire.rotation, {})
+    _, (note,), got = squire.rotation_model("Summon Squire", 2, moves)
+    assert moves[1]["every"] == pytest.approx(10 / 0.95 + 10, rel=0.01)
+    assert got["uses"]["Sandblast"] == pytest.approx(1 / moves[1]["every"], rel=0.05)
+    assert got["dps"] == pytest.approx((19.5 * 100 + 10 * squire_use.DISK_HITS) / 20.5, rel=0.03)
+    assert "He builds Glory himself: Sandblast by his own Attack Hits, one each 1.1 s" in note["basis"]
+    assert "If he gained none: x1.000." in note["basis"]
+
+
+def test_one_glory_gain_each_half_second():
+    def often(uses, **move):
+        return squire_use.gains_a_second("attack hit", [{**STRIKE, **move}], {"Boneshatter": uses}, None)
+    assert often(1.0) == pytest.approx(1) and often(2.5, time=0.4) == pytest.approx(1.25)  # (every second one at 0.4 s)
+    assert often(0.25, time=0.4) == pytest.approx(0.25)  # (each one of a skill with a 4 s cooldown)
+    assert often(1.0, hits=(0.1,) * 8) == pytest.approx(2) and 0.25 < often(0.25, hits=(0.1,) * 8) <= 0.75
+    assert often(1.0, attack=False) == 0
+
+
+BAR = {"_boss": bosses.DEFAULT}
+
+
+def test_his_heavy_stuns_pay_for_his_hammer():
+    stunning = {**STRIKE, "stun": 5.0}  # (% of the boss's bar a Hit, as Path of Building has it)
+    rate = models.heavy_stun_rate({**BAR, "HeavyStunBuildupAvg": 5.0, "Speed": 1.0, "HitChance": 100.0})[0]
+    hammer = squire_use.settled([stunning, HAMMER], squire.rotation, {}, BAR)[1]
+    assert hammer["blocked"] is None and 1 / rate <= hammer["every"] <= 1.05 / rate  # (his Hammer takes a second of his Strikes)
+    got = squire.rotation([stunning, hammer])
+    assert got["uses"]["Hammer of the Gods"] == pytest.approx(1 / hammer["every"], rel=0.02)
+    assert got["dps"] == pytest.approx(100 + 800 / hammer["every"], rel=0.02)
+    # from none after each of his deaths: the first one is late, and in a short life there is none
+    late, never = (squire_use.settled([stunning, HAMMER], squire.rotation, {}, BAR, s)[1] for s in (3 / rate, 0.9 / rate))
+    assert late["every"] == pytest.approx(1.5 / rate, rel=0.1) and "in a row" in never["blocked"]
+    # no buildup, or a Hit that misses the point: none
+    assert "Heavy Stuns: none here" in squire_use.settled([STRIKE, HAMMER], squire.rotation, {}, BAR)[1]["blocked"]
+    half = squire_use.settled([{**stunning, "sure": 0.5}, HAMMER], squire.rotation, {}, BAR)[1]
+    assert half["every"] > hammer["every"]
+
+
+def test_his_ignites_pay_for_ancestral_cry():
+    cry = {"name": "Ancestral Cry", "hit": 0.0, "time": 0.5, "glory": 100.0, "blocked": "needs 100 Glory", "embodies": 8.0, "counted": 0.0}
+    slam = {**STRIKE, "name": "Earthshatter", "strike": False, "kaom": "slam"}
+
+    def gem(hitter, chance):
+        return squire_use.settled([{**hitter, "puts": {"Ignite": chance}}, cry], squire.rotation, {})
+    moves = gem({**STRIKE, "kaom": "strike"}, 0.5)
+    # a Hit a second at 50%: one Ignite each 2 s, 20 Glory each: full after 10 s, then 8 s of it
+    assert moves[1]["every"] == pytest.approx(18, rel=0.05)
+    got, without = squire.rotation(moves), squire.rotation(moves, spirits=0)
+    boosted = got["boosts"]["Boneshatter"] / got["uses"]["Boneshatter"]
+    assert boosted == pytest.approx(8 / 18, abs=0.04)
+    assert got["dps"] / without["dps"] == pytest.approx(1 + boosted * models.ANCESTOR_HITS_BOSS * 0.5, rel=0.01)
+    _, (note,), _ = squire.rotation_model("Summon Squire", 2, moves)
+    assert "Ancestral Cry: two ancestral spirits repeat Boneshatter" in note["basis"] and "his own Ignites" in note["basis"]
+    slams = squire.rotation(gem(slam, 0.5))
+    assert not slams["boosts"] and slams["dps"] / without["dps"] == pytest.approx(1 + 0.3 * 8 / 18, rel=0.02)
+    # one Ignite each 50 s: 2 Glory a second lost after 15 s, more than it gives
+    assert "too seldom" in gem(STRIKE, 0.02)[1]["blocked"] and "none here" in gem(STRIKE, 0.0)[1]["blocked"]
 
 
 def test_a_charge_skill_needs_a_charge_from_his_own_gem():
@@ -90,11 +141,12 @@ def test_needs_read_the_games_own_stats():
     def need(name, **stats):
         return squire_use.needs(name, usage.requirements(name, {"usageCondition": True, "stats": stats}))
     assert need("Eviscerate", active_skill_requires_X_frenzy_charges=1) == {"needs": {"Frenzy": 1.0}}
-    assert "blocked" in need("Hammer of the Gods", active_skill_requires_X_glory=20)
-    assert need("Sandblast", active_skill_requires_X_glory=100)["as_yours"] == (100.0, 10.0)
+    assert need("Hammer of the Gods", active_skill_requires_X_glory=20) == {"blocked": "needs 20 Glory", "glory": 20.0}
+    assert need("Sandblast", active_skill_requires_X_glory=100)["glory"] == 100.0
+    assert "glory" not in need("Skyfall", active_skill_requires_X_glory=270)  # (nothing his Hits do gives it)
     assert squire_use.needs("Boneshatter", usage.requirements("Boneshatter", {})) == {}
-    glory = models.GLORY_SKILLS["Sandblast"]
-    assert squire_use.AS_YOURS["Sandblast"] == (glory[0], glory[1]["attack hit"])
+    assert [next(iter(models.GLORY_SKILLS[n][1].items())) for n in ("Hammer of the Gods", "Ancestral Cry", "Sandblast")] == [
+        ("heavy stun", 20), ("ignite", 20), ("attack hit", 10.0)]
 
 
 # --- U198: what needs something on the boss or the ground ---------------------------------------------------------------
@@ -181,7 +233,9 @@ def test_a_shield_charge_takes_its_shortest_channel(monkeypatch):
     assert squire_use.pob_counts("Shield Charge", {"AverageDamage": 27.7, "Speed": 1.667}) == pytest.approx(27.7 * 1.667)
     assert squire_use.pob_counts("Supercharged Slam", {"AverageDamage": 86.0, "Speed": 1.18, "HitSpeed": 1.0}) == pytest.approx(172)
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
-    assert '"HitTime", "HitSpeed", "EffectiveMovementSpeedMod" }) do' in text and "HitTime = hit.HitTime, HitSpeed = hit.HitSpeed" in text
+    assert '"HitTime", "HitSpeed", "EffectiveMovementSpeedMod", "HeavyStunBuildupAvg" }) do' in text
+    assert "HitTime = hit.HitTime, HitSpeed = hit.HitSpeed, HitChance = hit.HitChance," in text
+    assert 'HeavyStunBuildupAvg = not effectCarries(effect, "cannot_heavy_stun", set) and hit.HeavyStunBuildupAvg or nil,' in text  # (U192)
 
 
 # --- A67-648: his Stampede takes what yours takes -------------------------------------------------------------------------
@@ -361,7 +415,7 @@ def test_the_bridges_answer_becomes_his_rotation(monkeypatch):
     moves = squire.moves_of(build, 2, boss=True)
     assert [m.get("blocked") is None for m in moves] == [True, False] and moves[0]["each"] == 20
     got = squire.rotation(moves)
-    assert moves[1]["blocked"] == "needs 20 Glory"
+    assert moves[1]["blocked"].startswith("needs 20 Glory, 20 from each of his own Heavy Stuns: none")  # (no buildup in this answer)
     assert got["uses"]["Hammer of the Gods"] == 0 and got["dps"] == pytest.approx(100 * 1.2 / 1.4)
     build.give("Siphoning Strike", ["Attack", "Melee", "Area"], _sets(Dash=100.0, Shockwave=700.0))
     monkeypatch.setattr(squire_use, "boss_state", lambda b: {"Shock": (0.5, 1.0), "whole": 3.0})
@@ -397,6 +451,8 @@ def test_the_games_own_numbers():
                                ("ForgeHammerPlayer", "base_skill_effect_duration", squire_use.HAMMER_LASTS * 1000),
                                ("RapidAssaultPlayer", "base_skill_effect_duration", squire_use.SPEARS_LAST * 1000),
                                ("ShieldWallPlayer", models.SHIELD_WALL_STAT, 100), ("SandblastPlayer", "sand_disk_hit_frequency_ms", 150),
+                               ("HammerOfTheGodsPlayer", "skill_unscalable_fall_time_ms", squire_use.HAMMER_FALLS * 1000),
+                               ("AncestralCryPlayer", "base_skill_effect_duration", squire_use.CRY_LASTS * 1000),
                                ("ShieldChargePlayer", "base_minimum_channel_time_ms", 1300), ("SpearfieldPlayer", squire_use.EARLY_STAT, -80),
                                ("BonespearFieldPlayer", squire_use.EARLY_STAT, -80)):
         assert f'"{stat}", {value:g}' in entry(skill), (skill, stat)

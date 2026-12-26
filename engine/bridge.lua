@@ -14522,7 +14522,8 @@ function bridge.companionSkills(args)
 			local hit = bridge.minionSkillHit({ index = args.index, active = position, skill = id, statSet = n })
 			movement = movement or hit.EffectiveMovementSpeedMod
 			row.sets[n] = { label = set.label, reason = hit.reason, AverageDamage = hit.AverageDamage, Speed = hit.Speed,
-				HitTime = hit.HitTime, HitSpeed = hit.HitSpeed,
+				HitTime = hit.HitTime, HitSpeed = hit.HitSpeed, HitChance = hit.HitChance,
+				HeavyStunBuildupAvg = not effectCarries(effect, "cannot_heavy_stun", set) and hit.HeavyStunBuildupAvg or nil,
 				noDamage = effectCarries(effect, "base_deal_no_damage", set) or nil,
 				CastRate = hit.CastRate, Cooldown = hit.Cooldown, Duration = hit.Duration, CritChance = hit.CritChance,
 				ShockChancePerHit = hit.ShockChancePerHit, IgniteChancePerHit = hit.IgniteChancePerHit,
@@ -14622,8 +14623,9 @@ function bridge.minionSkillHit(args)
 				"PoisonDPS", "PoisonDuration", "PoisonStacksMax", "PoisonStackPotential", "Duration",
 				"IgniteChancePerHit", "ShockChancePerHit", "ChillChancePerHit", "EnemyAilmentThreshold", "AreaOfEffectRadius",
 				"AreaOfEffectRadiusSecondary",
-				-- (MISSING12, A67-647) a use's shortest channel and the Hits a second PoB scores it at; his movement speed
-				"HitTime", "HitSpeed", "EffectiveMovementSpeedMod" }) do
+				-- (MISSING12, A67-647) a use's shortest channel and the Hits a second PoB scores it at; his movement speed;
+				-- (U192) a Hit's share of the boss's Heavy Stun bar, in %
+				"HitTime", "HitSpeed", "EffectiveMovementSpeedMod", "HeavyStunBuildupAvg" }) do
 			if type(output[field]) == "number" then
 				result[field] = jsonNumber(output[field])
 			end
