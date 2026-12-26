@@ -11,6 +11,7 @@ import pytest
 from builder import ROOT, clock
 from builder.data import GameData
 from builder.request.schema import BuildRequest
+from builder.search import gear as gear_mod
 from builder.search import unfinished
 from builder.search.context import make_payload
 
@@ -49,7 +50,10 @@ def parts(search, step):
 
 
 def test_a_rare_cut_mid_fill_keeps_its_affixes_and_says_so(search, monkeypatch):
+    """(TRAIN195) Since SEARCHB49 a cut rare's empty affix places are filled from the ranking already made (RANKED_FILL_ON):
+    a whole item leaves no row, one that still has an empty place does. With that off, the cut item says so as before."""
     gear = search.gear
+    monkeypatch.setattr(gear_mod, "RANKED_FILL_ON", False)
     real, calls, late = clock.now, [0], [False]
     monkeypatch.setattr(clock, "now", lambda: float("inf") if late[0] else real())
     deltas = type(gear).deltas
@@ -65,6 +69,13 @@ def test_a_rare_cut_mid_fill_keeps_its_affixes_and_says_so(search, monkeypatch):
     row = parts(search, "gear").get("Gloves")
     assert rare is not None and row is not None, (rare, unfinished.rows(search.build))
     assert 1 <= row["done"] < row["of"] and row["unit"] == "affixes"
+    monkeypatch.setattr(gear_mod, "RANKED_FILL_ON", True)
+    late[0], calls[0] = False, 0
+    filled = gear._build_rare("Gloves", real() + 600)
+    left = parts(search, "gear").get("Gloves")
+    print("CUT RARE", rare.affixes, "->", filled.affixes, left)
+    assert late[0] and len(filled.affixes) > row["done"]
+    assert len(filled.affixes) == row["of"] if left is None else left["done"] < left["of"]
     late[0], calls[0] = False, -10**9  # (a whole fill: the row goes)
     assert gear._build_rare("Gloves", real() + 600) is not None
     assert "Gloves" not in parts(search, "gear")
