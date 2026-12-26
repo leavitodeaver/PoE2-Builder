@@ -329,11 +329,30 @@ def test_u266_a_part_the_game_does_not_mark_deals_no_area_damage(rows, skill, we
         assert wide[part]["AreaOfEffectRadius"] > plain[part]["AreaOfEffectRadius"]
 
 
+NO_AREA = {  # (each checked in the game's stat set tables of 27643583: none holds is_area_damage; scratch/missing13/out/raw266*.py)
+    "BatwingBrumePlayer: Batwing Brume", "BladeConduitPlayer: Blade Conduit",
+    "BrinerotConduitPlayer: Conduit of the Stormy Seas", "CGESanctumBlackStriderWeb: Web Ground",
+    "ChayulaCloneBodySwapPlayer: Dreamer's Path", "ChayulasGraspPlayer: Hands", "CloneSiegeOfSandsDashPlayer: Sand Dash",
+    "CloneSiegeOfTimeDashPlayer: Sand Dash", "CulturalBannerKalguurRunePlayer: Runemark", "EarthrendPlayer: Earthrend",
+    "EvisceratePlayer: Eviscerate", "FrostboltPlayer: Projectile", "FungalTerrainPlayer: Mushroom",
+    "GravenStakesPlayer: Projectile", "HeraldOfChayulaPlayer: Buff", "MaligarosPerfectionPlayer: Blades",
+    "MaligarosPerfectionPlayer: Extraction", "MassFusilladeFireDjinn: Projectile",
+    "MeleeAtAnimationSpeedBoss: Basic Attack", "MeleeCrossbowPlayer: Crossbow Shot", "MoltenForgeFallPlayer: Forge Slam",
+    "NightmarePlayer: Nightmare", "PerfectDrawPlayer: Dash", "PerfectDrawPlayer: Perfect Dash",
+    "PerfectSquallPlayer: Arrow", "PestilentVolleyPlayer: Projectiles",
+    "QueensProcessionReservationPlayer: Queen's Procession", "SandblastPlayer: Base",
+    "SeethingMetalReservationPlayer: Buff", "ShadowExtractionBackstabPlayer: Backstab",
+    "SiegeOfSandsPlayer: Siege of Sands", "SiegeOfTimePlayer: Siege of Time", "TrapConduitBeamPlayer: Beam",
+    "TriggeredChargedflamePlayer: Volatile Sparks", "TriggeredExplosiveGrowthAttackPlayer: Accelerated Growth ()",
+    "TriggeredExplosiveGrowthAttackPlayerTwo: Malignant Growth ([Matching|A])",
+    "TriggeredHoarfrostPlayer: [DNT-UNUSED] triggered_hoarfrost", "TriggeredShockingRiftAttackPlayer: Final Pulse",
+    "TriggeredShockingRiftAttackPlayer: Pulse", "TriggeredStaticShocksAttackPlayer: Static Shocks ()",
+    "VoltaicBarrierTriggeredChainLightningPlayer: Beam"}
+
+
 def test_u266_the_parts_it_touches(engine):
-    """Path of Building's flag against the game's own stat set tables (27643583): the parts by name, and none of ours."""
+    """Path of Building's flag against the game's marks, part by part: the whole list, so that new data shows what it changes. A part
+    that is missing here has got its mark from GGG (as ten skills did before): take it off the list."""
     parts = set(engine.call("noAreaParts")["parts"])
-    print("PROBE parts", len(parts), sorted(parts))
-    assert {"FrostboltPlayer: Projectile", "PestilentVolleyPlayer: Projectiles", "EvisceratePlayer: Eviscerate",
-            "BladeConduitPlayer: Blade Conduit", "MoltenForgeFallPlayer: Forge Slam", "SiegeOfSandsPlayer: Siege of Sands",
-            "QueensProcessionReservationPlayer: Queen's Procession", "TrapConduitBeamPlayer: Beam"} <= parts
-    assert not {p for p in parts if re.search("Explosion|Bridge|LivingBomb|FistOfKalguur|WhirlwindLance|ToxicGrowth", p)}
+    print("PROBE new", sorted(parts - NO_AREA), "gone", sorted(NO_AREA - parts))
+    assert parts == NO_AREA

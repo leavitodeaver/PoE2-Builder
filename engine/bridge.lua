@@ -6653,12 +6653,12 @@ function bridge.markRevivingMinions()
 	end
 end
 -- (MISSING13, U266; an OVERCOUNT with "increased Area Damage" and Concentrated Area) A part whose hits the game does not mark as Area
--- Damage (is_area_damage) is not: PoB's area flag, written by hand, called 32 such parts of player skills area: Frostbolt's and Pestilent
+-- Damage (is_area_damage) is not: PoB's area flag, written by hand, called 41 such parts area (38 of player skills): Frostbolt's and Pestilent
 -- Volley's projectiles, Eviscerate, Backstab, but also novas, slams and dashes (Blade Conduit, Molten Forge, Siege of Sands, Queen's
 -- Procession). The mark is the switch itself, not a label: GGG's notes of 0.3.0c, "the following skills were not scaling with modifiers
 -- to area damage" (Toxic Growth, Magma Barrier, Whirlwind Lance's whirlwind, Freezing, Voltaic and Bloodhound's Mark), and of 0.3.0b
 -- (Resonating Shield, Shield Wall, Fortifying Cry's shockwaves): PoB's exports before and after each patch differ in is_area_damage on
--- exactly those nine, plain explosions and novas among them. (checked: every part PoB flags, joined with the game's own stat set
+-- exactly those nine, plain explosions and novas among them. (checked: each of the 41 parts, joined with the game's own stat set
 -- tables of 27643583, scratch/missing13/out/join266.py; poe2db, 26 Dec, lists "is area damage [1]" part by part and agrees on the
 -- seven skills read.) The area's SIZE stays as it was: PoB's flag stays on the part and is taken away only while the skill's damage
 -- flags are set (bridge.installNoAreaDamage). Damage over time is left as it is: no source read for it. The call noAreaParts lists
