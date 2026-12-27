@@ -2804,6 +2804,7 @@ class Run:
                 "emotions": self.ctx.emotion_prices,
                 "rare_model": self.payload["rare_model"], "materials": self.payload.get("craft_prices"),
                 "exchange_from": self.price_table.exchange_from() if hasattr(self.price_table, "exchange_from") else None,
+                "exchange_quiet": self.price_table.exchange_quiet() if hasattr(self.price_table, "exchange_quiet") else None,
                 "unique_versions": beside["unique_versions"] if "unique_versions" in beside
                 else unique_versions.load(self.payload["league"])}
 

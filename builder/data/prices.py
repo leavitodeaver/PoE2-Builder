@@ -16,6 +16,7 @@ when the page opens and before a search. Nothing runs on a timer. Without a net 
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import hashlib
 import json
@@ -166,6 +167,7 @@ class Price:
     variant: str | None = None
     corrupted: bool = False
     source: str = "poe.ninja"
+    quiet: str | None = None  # (PRICE1) in words, when nobody traded this good in the last HOURS: what its price is then
 
     @property
     def confidence(self) -> str:
@@ -198,6 +200,11 @@ class PriceTable:
         """(PRICE1) In words, for the shopping list: where a rune's, a gem's or a currency's price is from."""
         traded = (self.origin.get("exchange") or {}).get("source") == exchange_feed.SOURCE
         return "what it traded for on the game's exchange" if traded else "poe.ninja exchange"
+
+    def exchange_quiet(self) -> dict[str, str]:
+        """{good: in words, where its price is from} for goods nobody traded in the feed's last hours (the manager, 27 Dec:
+        said in such a good's own price line; a busy hour's file may also lack a good, exchange_feed.py)."""
+        return {name: price.quiet for name, price in self.exchange.items() if price.quiet}
 
     def unique(self, name: str) -> Price | None:
         """The most-listed uncorrupted copy: a representative price, not the cheapest outlier."""
@@ -381,9 +388,13 @@ class PriceFeed:
         # (PRICE1) what really traded beats poe.ninja's list, unless that is the newer by more than the feed's own span
         # (then someone refreshed the lists while the feed couldn't be had)
         if traded_at is not None and (listed_at is None or listed_at - traded_at < exchange_feed.HOURS * exchange_feed.HOUR):
+            lately = f"no trade of it seen on the game's exchange in the last {exchange_feed.HOURS} hours"
             for name, good in traded.items():
                 exchange[name] = Price(name, good.divine, None, exchange[name].category if name in exchange else "Exchange",
-                                       source=exchange_feed.SOURCE)
+                                       source=exchange_feed.SOURCE, quiet=None if good.hours == exchange_feed.HOURS
+                                       else f"what it traded for in the last {good.hours} hours ({lately})")
+            for name in exchange.keys() - traded.keys() - {units.get("divine")}:  # (the Divine Orb is the unit: no price)
+                exchange[name] = dataclasses.replace(exchange[name], quiet=f"poe.ninja exchange ({lately})")
             currency.update({unit: traded[name].divine for unit, name in units.items() if name in traded})
             oldest = min(oldest, traded_at)
         else:

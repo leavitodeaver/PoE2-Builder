@@ -288,6 +288,23 @@ def test_a_search_asks_for_todays_prices_before_it_reads_them(tmp_path):
 
 # The page (headless Edge, no window) ----------------------------------------------------------
 
+def test_a_good_nobody_traded_lately_says_so_in_its_own_line(tmp_path, monkeypatch):
+    """(The manager, 27 Dec) a price that isn't the last six hours' trades names itself; the others stay as they are."""
+    from builder.data.exchange_feed import Traded
+    write_lists(tmp_path, time.time(), currency=(("divine", "Divine Orb", 1.0), ("exalted", "Exalted Orb", 0.004), ("a", "Busy Rune", 1.0), ("b", "Slow Rune", 2.0),
+                                                 ("c", "Lost Rune", 3.0)))
+    feed = prices.PriceFeed(tmp_path)
+    traded = {"Exalted Orb": Traded(0.004, 9.0, HOURS), "Busy Rune": Traded(1.1, 9.0, HOURS), "Slow Rune": Traded(2.2, 9.0, KEEP_HOURS)}
+    monkeypatch.setattr(feed, "exchange_prices", lambda league: (traded, time.time()))
+    table = feed.table(L, refresh=False)
+    quiet = table.exchange_quiet()
+    assert set(quiet) == {"Slow Rune", "Lost Rune"}
+    assert quiet["Slow Rune"].startswith("what it traded for in the last 24 hours") and "last 6 hours" in quiet["Slow Rune"]
+    assert quiet["Lost Rune"].startswith("poe.ninja exchange") and table.exchange["Lost Rune"].divine == 3.0
+    monkeypatch.setattr(feed, "exchange_prices", lambda league: ({}, None))  # (no feed at all: the head says so, not each line)
+    assert feed.table(L, refresh=False).exchange_quiet() == {}
+
+
 # One set of prices ------------------------------------------------------------------------------
 
 def put_beside(folder, tier1, ask):
