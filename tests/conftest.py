@@ -270,6 +270,8 @@ def pytest_configure(config):
     # (FINALIZE5) a test never reads or writes this PC's measured finalize costs (data/finalize_costs.json): its own
     # empty file per pytest process, so a plan reads builder/search/tail_costs.DEFAULTS
     os.environ["POE2_FINALIZE_COSTS"] = os.path.join(tempfile.mkdtemp(prefix="poe2_costs_"), "finalize_costs.json")
+    # (PRICE1) no test asks poe.ninja or GGG for prices (builder/data/prices.py freshen); those that test it set it back
+    os.environ["POE2_PRICE_REFRESH"] = "0"
     if _xdist_worker(config):
         _pools_take_turns(str(config.workerinput.get("testrunuid", "x")))
     elif os.environ.get("POE2_POOL_TURN"):  # a test run the probe server started: its runs open PoB pools one at a time

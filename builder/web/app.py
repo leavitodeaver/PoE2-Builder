@@ -143,6 +143,7 @@ lore = Lore(data)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    prices.freshen()  # (PRICE1: in the background, only what has grown old)
     yield
     engine.close()
 
@@ -1155,6 +1156,7 @@ def get_result(name: str) -> dict:
         result["shopping"] = shopping_list(result, data, {
             "augments": payload["augment_prices"], "gems": payload["gem_prices"], "league": payload["league"],
             "rare_model": payload["rare_model"], "materials": payload["craft_prices"],
+            "exchange_from": table.exchange_from() if table is not None else None,
             "unique_versions": unique_versions.load(payload["league"])}, trade.stats(offline=True))
         from builder.report import budget_verdict
         budget_verdict.settle(result)  # (ITEMS22, AUDIT99 A67-360: the reloaded result's Budget verdict, today's labels)
@@ -1165,8 +1167,12 @@ def get_result(name: str) -> dict:
 
 @app.get("/api/prices")
 def price_status(league: str | None = None) -> dict:
+    # (PRICE1) the page asks this when it opens and when the league changes: what has grown old is then asked for in the
+    # background, and `refreshing` tells the page to look again
+    refreshing = not prices.freshen(league)
     table = prices.table(league, refresh=False)
-    return {"league": table.league, "fetched_at": table.fetched_at, "exchange": len(table.exchange), "uniques": len(table.uniques)}
+    return {"league": table.league, "fetched_at": table.fetched_at, "exchange": len(table.exchange), "uniques": len(table.uniques),
+            "origin": table.origin, "refreshing": refreshing}
 
 
 @app.post("/api/prices/refresh")

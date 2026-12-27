@@ -1,15 +1,26 @@
-"""Prices from poe.ninja's documented PoE2 economy API, cached locally. Values are in divine orbs.
+"""Prices, cached locally, in divine orbs: uniques from poe.ninja's documented PoE2 economy API, everything traded on the
+Currency Exchange (currency, runes, soul cores, gems, essences, ...) from GGG's public feed of real trades
+(builder/data/exchange_feed.py), with poe.ninja's exchange lists for what nobody traded there.
 
 Only the economy endpoints are used: poe.ninja doesn't allow third-party use of its build or
 character data. Upstream overviews refresh about hourly, so the cache refreshes at most hourly,
 sends ETags, and spaces requests out. Set POE2_BUILDER_CONTACT to add a contact to the
 User-Agent, as poe.ninja asks.
+
+FRESH WITHOUT A BUTTON (PRICE1; THE USER, 26 Dec 2026: "the tool needs to be able to look up prices on the fly"): prices
+had changed only when someone pressed 'Refresh prices'; they stood 13 days while the middle unique fell to x0.07.
+freshen() asks in the background for what has grown old (the exchange: an hour; the lists: a day), when the tool starts,
+when the page opens and before a search. Nothing runs on a timer. Without a net the old prices stay, with their age said
+(PriceTable.origin). The official trade site isn't asked here: a user's click does that (builder/data/trade.py).
 """
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -17,7 +28,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from builder.data import DATA_ROOT
+from builder.data import DATA_ROOT, exchange_feed
 
 API = "https://poe.ninja/poe2/api/economy"
 EXCHANGE_TYPES = [
@@ -27,6 +38,13 @@ EXCHANGE_TYPES = [
 UNIQUE_TYPES = ["UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks", "UniqueCharms", "UniqueJewels"]
 MAX_AGE_SECONDS = 3600
 LEAGUES_MAX_AGE_SECONDS = 24 * 3600
+# (PRICE1) what freshen() lets grow old: the lists a day; the exchange an hour (GGG's feed has a new file each hour; if it
+# can't be had, poe.ninja's currency list, which every price in another currency hangs on)
+LISTS_MAX_AGE_SECONDS = 24 * 3600
+OLD_SECONDS = 3 * 24 * 3600  # older than this is said in red (the manager, 26 Dec: U294)
+RETRY_SECONDS = 300  # freshen() asks at most this often, whatever came of the last time (no net; an hour not out yet)
+SEARCH_WAIT_SECONDS = 25  # how long a search waits for a refresh that is under way before it goes on with the old prices
+SWITCH_REFRESH = "POE2_PRICE_REFRESH"  # "0": freshen() asks nobody (the tests; a comparison that needs one frozen table)
 REQUEST_SPACING_SECONDS = 0.5
 # The league the search prices on when a request names none (the manager, 18 Nov 14:50): an explicit setting, not
 # poe.ninja's first listed league. default_league() took the first non-hardcore, non-Standard league poe.ninja listed,
@@ -147,6 +165,7 @@ class Price:
     base: str | None = None
     variant: str | None = None
     corrupted: bool = False
+    source: str = "poe.ninja"
 
     @property
     def confidence(self) -> str:
@@ -155,14 +174,21 @@ class Price:
 
 class PriceTable:
     def __init__(self, league: str, exchange: dict[str, Price], uniques: dict[str, list[Price]], fetched_at: float,
-                 currency: dict[str, float] | None = None, warnings: list[str] | None = None) -> None:
+                 currency: dict[str, float] | None = None, warnings: list[str] | None = None,
+                 origin: dict | None = None) -> None:
         self.league = league
+        self.origin = origin or {}  # (PRICE1) where the prices are from and from when (PriceFeed.origin)
         self.warnings = list(warnings or [])  # what the result says about these prices (PriceFeed.league_warnings)
         self.exchange = exchange
         self.uniques = uniques
         self.fetched_at = fetched_at
         # Divines per unit by poe.ninja's currency id, which is the trade site's ("exalted", "chaos", ...)
         self.currency = currency or {}
+
+    def exchange_from(self) -> str:
+        """(PRICE1) In words, for the shopping list: where a rune's, a gem's or a currency's price is from."""
+        traded = (self.origin.get("exchange") or {}).get("source") == exchange_feed.SOURCE
+        return "what it traded for on the game's exchange" if traded else "poe.ninja exchange"
 
     def unique(self, name: str) -> Price | None:
         """The most-listed uncorrupted copy: a representative price, not the cheapest outlier."""
@@ -179,6 +205,10 @@ class PriceFeed:
         self.cache_dir = cache_dir or DATA_ROOT / "prices"
         contact = os.environ.get("POE2_BUILDER_CONTACT")
         self.user_agent = "poe2-builder/0.1 (personal build optimizer; single-user local tool" + (f"; {contact})" if contact else ")")
+        self.exchange = exchange_feed.ExchangeFeed(self.cache_dir, self.user_agent)
+        self._freshening: dict[str, threading.Thread] = {}  # league -> the refresh under way
+        self._tried: dict[str, float] = {}  # league -> when its last refresh of this kind ended
+        self._freshen_lock = threading.Lock()
 
     # Network ------------------------------------------------------------------------------
 
@@ -200,8 +230,8 @@ class PriceFeed:
             if error.code != 304 or not cached:
                 raise
             payload, etag, status = cached["payload"], cached.get("etag"), "not-modified"
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        cache_file.write_text(json.dumps({"fetched_at": time.time(), "etag": etag, "url": url, "payload": payload}), encoding="utf-8")
+        # (PRICE1: whole or not at all, now that a refresh runs while a search or the page reads)
+        exchange_feed.write_atomic(cache_file, json.dumps({"fetched_at": time.time(), "etag": etag, "url": url, "payload": payload}))
         return payload, status
 
     def leagues(self, force: bool = False) -> list[dict]:
@@ -243,24 +273,74 @@ class PriceFeed:
             out.append(samples_note())
         return out
 
-    def refresh(self, league: str, force: bool = False) -> dict[str, str]:
-        statuses = {}
+    def _lists(self, league: str) -> list[tuple[str, Path, str]]:
+        """(type, cache file, url) for each of poe.ninja's lists of a league."""
         quoted = urllib.parse.quote(league)
-        for kind, types, path in (
-            ("exchange", EXCHANGE_TYPES, "exchange/current/overview"),
-            ("uniques", UNIQUE_TYPES, "stash/current/item/overview"),
-        ):
-            for type_name in types:
-                url = f"{API}/{path}?league={quoted}&type={type_name}"
-                cache_file = self.cache_dir / league / kind / f"{type_name}.json"
-                try:
-                    _, status = self._fetch(url, cache_file, MAX_AGE_SECONDS, force)
-                except (urllib.error.URLError, TimeoutError) as error:
-                    status = f"failed ({error}); {'using cache' if cache_file.exists() else 'no cache'}"
-                statuses[type_name] = status
-                if status in ("fetched", "not-modified"):
-                    time.sleep(REQUEST_SPACING_SECONDS)
+        return [(name, self.cache_dir / league / kind / f"{name}.json", f"{API}/{path}?league={quoted}&type={name}")
+                for kind, types, path in (("exchange", EXCHANGE_TYPES, "exchange/current/overview"),
+                                          ("uniques", UNIQUE_TYPES, "stash/current/item/overview")) for name in types]
+
+    def refresh(self, league: str, force: bool = False, max_age: float = MAX_AGE_SECONDS,
+                currency_age: float | None = None) -> dict[str, str]:
+        """Ask for everything older than `max_age` (`force`: for everything), at each source's pace; poe.ninja's currency
+        list from `currency_age` on if GGG's feed couldn't be had. What came of each, by name."""
+        got = self.exchange.refresh()
+        statuses = {"GGG exchange": f"failed ({got['problem']}); using what is on disk" if got["problem"]
+                    else f"fetched {got['fetched']} hour(s)" if got["fetched"] else "cached"}
+        for name, cache_file, url in self._lists(league):
+            age = currency_age if name == "Currency" and got["problem"] and currency_age is not None else max_age
+            try:
+                _, status = self._fetch(url, cache_file, age, force)
+            except (OSError, ValueError) as error:  # (URLError and a timeout are OSErrors; ValueError: a cut-off answer)
+                status = f"failed ({error}); {'using cache' if cache_file.exists() else 'no cache'}"
+            statuses[name] = status
+            if status in ("fetched", "not-modified"):
+                time.sleep(REQUEST_SPACING_SECONDS)
         return statuses
+
+    # Fresh without a button (PRICE1) ----------------------------------------------------------
+
+    def old(self, league: str) -> bool:
+        """Whether something about this league has grown old (see LISTS_MAX_AGE_SECONDS)."""
+        if self.exchange.missing():
+            return True
+        now = time.time()
+        for _, cache_file, _ in self._lists(league):
+            try:
+                if now - json.loads(cache_file.read_text(encoding="utf-8"))["fetched_at"] > LISTS_MAX_AGE_SECONDS:
+                    return True
+            except (OSError, ValueError, KeyError):
+                return True
+        return False
+
+    def freshening(self, league: str) -> bool:
+        thread = self._freshening.get(league)
+        return thread is not None and thread.is_alive()
+
+    def freshen(self, league: str | None = None, wait: float = 0.0) -> bool:
+        """Refresh in the background what has grown old, one refresh a league at a time; `wait`: stay at most this many
+        seconds for it. True when none is under way any more. It doesn't raise: old prices are better than no search."""
+        league = league or self.default_league()
+        if os.environ.get(SWITCH_REFRESH, "").strip() == "0":
+            return True
+        with self._freshen_lock:
+            if not self.freshening(league):
+                if time.time() - self._tried.get(league, 0.0) < RETRY_SECONDS or not self.old(league):
+                    return True
+                self._freshening[league] = threading.Thread(target=self._freshen, args=(league,), daemon=True)
+                self._freshening[league].start()
+            thread = self._freshening[league]
+        if wait > 0:
+            thread.join(wait)
+        return not thread.is_alive()
+
+    def _freshen(self, league: str) -> None:
+        try:
+            self.refresh(league, max_age=LISTS_MAX_AGE_SECONDS, currency_age=MAX_AGE_SECONDS)
+        except Exception as error:  # (a refresh nobody asked for must not be what stops the tool)
+            print(f"prices: the refresh stopped ({type(error).__name__}: {error}); the old ones stay", flush=True)
+        finally:
+            self._tried[league] = time.time()
 
     # Reading -------------------------------------------------------------------------------
 
@@ -271,6 +351,7 @@ class PriceFeed:
         exchange: dict[str, Price] = {}
         uniques: dict[str, list[Price]] = {}
         currency: dict[str, float] = {"divine": 1.0}
+        units: dict[str, str] = {}  # the trade site's id of a currency -> its name
         oldest = time.time()
         for type_name in EXCHANGE_TYPES:
             cache_file = self.cache_dir / league / "exchange" / f"{type_name}.json"
@@ -285,15 +366,76 @@ class PriceFeed:
                 exchange[name] = Price(name, line["primaryValue"], None, type_name)
                 if type_name == "Currency":
                     currency[line["id"]] = line["primaryValue"]
+                    units[line["id"]] = name
+        listed_at = oldest if exchange else None
+        traded, traded_at = self.exchange_prices(league)
+        # (PRICE1) what really traded beats poe.ninja's list, unless that is the newer by more than the feed's own span
+        # (then someone refreshed the lists while the feed couldn't be had)
+        if traded_at is not None and (listed_at is None or listed_at - traded_at < exchange_feed.HOURS * exchange_feed.HOUR):
+            for name, good in traded.items():
+                exchange[name] = Price(name, good.divine, None, exchange[name].category if name in exchange else "Exchange",
+                                       source=exchange_feed.SOURCE)
+            currency.update({unit: traded[name].divine for unit, name in units.items() if name in traded})
+            oldest = min(oldest, traded_at)
+        else:
+            traded_at = None
+        uniques_at = None
         for type_name in UNIQUE_TYPES:
             cache_file = self.cache_dir / league / "uniques" / f"{type_name}.json"
             if not cache_file.exists():
                 continue
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             oldest = min(oldest, cached["fetched_at"])
+            uniques_at = min(uniques_at or cached["fetched_at"], cached["fetched_at"])
             for line in cached["payload"].get("lines", []):
                 price = Price(line["name"], line["primaryValue"], line.get("listingCount"), type_name,
                               line.get("baseType"), line.get("variant"), bool(line.get("corrupted")))
                 uniques.setdefault(price.name, []).append(price)
         warnings = self.league_warnings(league, bool(exchange or uniques))
-        return PriceTable(league, exchange, uniques, oldest, currency, warnings)
+        origin = self.origin(league, exchange, uniques, uniques_at, traded_at, listed_at)
+        return PriceTable(league, exchange, uniques, oldest, currency, warnings, origin)
+
+    def exchange_prices(self, league: str) -> tuple[dict[str, exchange_feed.Traded], float | None]:
+        """({name: what it traded for on the game's exchange}, when the newest hour read ended)."""
+        traded, at = self.exchange.traded(league)
+        names = item_names() if traded else {}
+        out: dict[str, exchange_feed.Traded] = {}
+        for good, price in traded.items():
+            name = names.get(good)
+            if name and (name not in out or price.turnover > out[name].turnover):  # (two ids of one name: the traded one)
+                out[name] = price
+        return out, at if out else None
+
+    def origin(self, league: str, exchange: dict[str, Price], uniques: dict[str, list[Price]], uniques_at: float | None,
+               traded_at: float | None, listed_at: float | None) -> dict:
+        """(PRICE1) What a result and the page say of these prices: each kind's source and time, the rare price formula's
+        fit, and `stamp`, the same for two tables only if every price in them is (two searches compare on one stamp)."""
+        model: dict = {}
+        try:
+            model = json.loads((self.cache_dir / league / RARE_MODEL_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        said = json.dumps([sorted((n, p.divine) for n, p in exchange.items()), model.get("fitted_at"),
+                           sorted((n, p.divine, p.listings or 0, p.base or "", p.variant or "", p.corrupted)
+                                  for n, copies in uniques.items() for p in copies)])
+        return {"league": league, "read_at": time.time(), "old_after": OLD_SECONDS,
+                "uniques": {"source": "poe.ninja", "at": uniques_at, "count": len(uniques)},
+                "exchange": {"source": exchange_feed.SOURCE if traded_at is not None else "poe.ninja",
+                             "at": traded_at if traded_at is not None else listed_at, "count": len(exchange),
+                             "hours": exchange_feed.HOURS if traded_at is not None else None},
+                "rares": {"source": "estimate", "at": model.get("fitted_at"),
+                          "count": sum((model.get("samples") or {}).values())},
+                "stamp": hashlib.sha256(said.encode("utf-8")).hexdigest()[:12]}
+
+
+def item_names() -> dict[str, str]:
+    """The game's own item id -> name (the live build's BaseItemTypes, builder/live_build.py), {} without the game's files."""
+    from builder import live_build
+    folder = live_build.game_dir(live_build.DATA, "BaseItemTypes")
+    return _item_names(folder) if folder is not None else {}
+
+
+@functools.lru_cache(maxsize=2)
+def _item_names(folder: Path) -> dict[str, str]:
+    rows = json.loads((folder / "tables" / "BaseItemTypes.json").read_text(encoding="utf-8"))
+    return {row["Id"]: row["Name"] for row in rows if row.get("Id") and row.get("Name")}
