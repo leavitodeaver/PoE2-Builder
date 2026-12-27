@@ -75,11 +75,13 @@ def _stats(engine, skill: str, items: list[str]) -> dict:
 def test_pob_scores_the_new_duelist_skills(engine):
     preview.install(engine, BuildRequest(preview_1_0=True))
     two_hand = ["Rarity: Normal\nCorroded Longsword\n"]  # (a Two Hand Sword base PoB holds: 1.3 attacks a second)
-    for name, (_level, _damage, speed) in NEW.items():
-        # the gem's own "Attack Speed N% of base" on the sword's 1.3: proof PoB scores THIS skill, not a default attack
-        # (a bare "TotalDPS > 0" passed for the default attack too: NEWD1's void probes POE2T15002 / 15003)
-        # (Rending Dash: its 4.5 s cooldown bounds it, as PoB rounds it to the server tick: 1 / 4.52 s)
-        expected = 1 / 4.5 if name == "Rending Dash" else 1.3 * speed / 100
+    # (E0, 25 Dec) PoB's live data has these gems itself, so the preview rows stand aside (lua.py: "not data.skills[id]") and
+    # the rates are the game's own 1.0.1 numbers at gem level 13: Slicing Winds is a Buff cast in 0.75 s, Rending Dash has a
+    # 4.5 s cooldown, Cyclone 330% and Blade Plunge 90% of base attack speed (attackSpeedMultiplier 230 / -10)
+    live = {"Slicing Winds": 1 / 0.75, "Rending Dash": 1 / 4.5, "Cyclone": 1.3 * 3.3, "Blade Plunge": 1.3 * 0.9}
+    assert set(live) == set(NEW)
+    for name, expected in live.items():
+        # (proof PoB scores THIS skill, not a default attack: NEWD1's void probes POE2T15002 / 15003)
         assert _stats(engine, f"{name} 13/0 1", two_hand)["Speed"] == pytest.approx(expected, rel=0.02), name
     dual = ["Rarity: Normal\nBroadsword\n", "Rarity: Normal\nBroadsword\n"]  # (0.5: 1.6 each; 1.0: 1.5)
     rate = _attack_rate("Broadsword", 1.6)
@@ -171,7 +173,7 @@ def test_pob_gives_echoing_strikes_its_cooldown(engine):
     groups = engine.call("groups")["groups"]
     echo = next(g for g in groups if any(gem.get("name") == "Echoing Strikes" for gem in g.get("gems") or []))
     rate = engine.call("useRates", indices=[echo["index"]])["rates"][0]
-    assert rate["cooldown"] == pytest.approx(12.8, rel=0.01)
+    assert rate["cooldown"] == pytest.approx(10.4, rel=0.01)  # (E0: the live gem's at level 13; the reveal showed 12.8)
 
 
 def test_blade_plunge_explosions_from_its_own_channel():
@@ -234,8 +236,8 @@ def test_pob_gives_intimidate_its_cooldown(engine):
     preview.install(engine, BuildRequest(preview_1_0=True))
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("addItem", raw="Rarity: Normal\nCorroded Longsword\n")
-    engine.call("addSkillGroup", text="Slicing Winds 13/0 1", main=True)
+    engine.call("addItem", raw="Rarity: Normal\nDark Blade\n")
+    engine.call("addSkillGroup", text="Perforate 13/0 1", main=True)  # (E0: the live Slicing Winds is a Buff, no hit)
     engine.call("addSkillGroup", text="Intimidate 13/0 1")
     groups = engine.call("groups")["groups"]
     group = next(g for g in groups if any(gem.get("name") == "Intimidate" for gem in g.get("gems") or []))
@@ -251,7 +253,7 @@ def test_pob_gives_intimidate_its_cooldown(engine):
     gems = {g["name"]: g for g in preview.gems()}
     build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), objective=SimpleNamespace(), call=engine.call)
     stats = engine.call("stats", fields=["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier"])
-    _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Slicing Winds"), {**stats, "_boss_power": (20, "")})
+    _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Perforate"), {**stats, "_boss_power": (20, "")})
     assert added > 0 and "the gem's own 8 s" not in notes[0]["basis"]  # (PoB's own cooldown read: TRAIN176 re-pin)
 
 
@@ -391,11 +393,12 @@ def test_cyclone_needs_dual_swords_or_a_two_hand_sword():
 
 
 def test_pob_charges_cyclone_and_blade_plunge_a_second(engine):
-    """AUDIT67 A67-8: poe2db's 49.3 / 27.9 are Mana a second (channelled): PoB's ManaPerMinute, not a cost a use."""
+    """AUDIT67 A67-8: Mana a second (channelled): PoB's ManaPerMinute, not a cost a use. (E0, 25 Dec: the live gems' own,
+    Cyclone 2,957 a minute at level 20, Blade Plunge 1,805 at 13; the reveal showed 27.9 a second for the second.)"""
     preview.install(engine, BuildRequest(preview_1_0=True))
     dual = ["Rarity: Normal\nBroadsword\n", "Rarity: Normal\nBroadsword\n"]
-    for skill, items, per_second in (("Cyclone 20/0 1", dual, 49.3),
-                                     ("Blade Plunge 13/0 1", ["Rarity: Normal\nCorroded Longsword\n"], 27.9)):
+    for skill, items, per_second in (("Cyclone 20/0 1", dual, 2957 / 60),
+                                     ("Blade Plunge 13/0 1", ["Rarity: Normal\nCorroded Longsword\n"], 1805 / 60)):
         engine.call("newBuild")
         engine.call("setLevel", level=90)
         for raw in items:
@@ -438,9 +441,10 @@ def test_pob_scales_the_added_attack_time_with_attack_speed(engine):
     1 / (1 / 1.55 / 1.2 + 0.25) (0.5's Total Attack Time)."""
     preview.install(engine, BuildRequest(preview_1_0=True))
     gloves = "Rarity: Rare\nNewd Grip\nStocky Mitts\n--------\n20% increased Attack Speed\n"
-    for name, added in (("Sand Scour", 0.25), ("Bloodied Blade", 0.5)):
+    # (E0, 25 Dec: the live Bloodied Blade also has 90% of base attack speed, attackSpeedMultiplier -10)
+    for name, added, of_base in (("Sand Scour", 0.25, 1.0), ("Bloodied Blade", 0.5, 0.9)):
         speed = _stats(engine, f"{name} 20/0 1", ["Rarity: Normal\nDark Blade\n", gloves])["Speed"]
-        assert speed == pytest.approx(1.2 / (1 / _attack_rate("Dark Blade", 1.55) + added), rel=0.01), name
+        assert speed == pytest.approx(1.2 / (1 / (_attack_rate("Dark Blade", 1.45) * of_base) + added), rel=0.01), name
 
 
 def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatch):

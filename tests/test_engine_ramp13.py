@@ -49,8 +49,9 @@ def test_overabundance_raises_a_named_limit(engine):
 
 
 def test_hexblast_level_stats_carry_its_quality_bonus(engine):
-    """models.hexblast_model reads Hexblast's levelStats (Assumptions.models): the quality stat at 0.5 a quality and the
-    explosions a cast."""
+    """models.hexblast_model reads Hexblast's levelStats (Assumptions.models): 1.0's "200% more once half the Curse has run"
+    with its quality's 2.5 a quality, and the explosions a cast. (E0, 25 Dec: 0.5's per-second-left stat is gone from the
+    live data, act_int.lua HexblastPlayer.)"""
     from builder.search import models
 
     engine.call("newBuild")
@@ -59,7 +60,9 @@ def test_hexblast_level_stats_carry_its_quality_bonus(engine):
     rows = [x for x in engine.call("activeSkills", levelStats=[models.HEXBLAST])["skills"]
             if x.get("name") == models.HEXBLAST and x.get("levelStats")]
     stats = rows[0]["levelStats"]
-    assert stats.get(models.HEXBLAST_REMAINING_STAT) == pytest.approx(10)
+    assert models.HEXBLAST_REMAINING_STAT not in stats
+    assert stats.get(models.HEXBLAST_WAITED_STAT) == pytest.approx(250)
+    assert models.hexblast_shares_10(stats) == (1.0, pytest.approx(3.5))  # (as it lands, half run)
     assert stats.get(models.HEXBLAST_MAX_STAT) == pytest.approx(10)
 
 

@@ -57,10 +57,13 @@ def _support_stats(engine, text: str, name: str, stats: list[str]) -> dict:
 def test_derange_has_its_1_0_numbers(engine):
     """1.0.0 line 1228: 30% more non-Ailment DoT (no per-100-Intelligence scaling) and an Energy Shield cost of 100% of
     the Mana cost (PoB's ManaCostAsEnergyShieldCost), in place of an ES cost equal to Intelligence."""
-    per_int = "support_shield_sacrifice_damage_over_time_+%_final_per_100_intelligence"
-    es = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
-    got = _support_stats(engine, "Essence Drain 20/0 1\nDerange 20/0 1", "Essence Drain", [per_int, es])
-    assert got.get(per_int) == 30 and got.get(es) == 100
+    # (E0: the live 1.0.1 data's own two stats, sup_int.lua; the bridge's 0.5 stand-ins aren't added over them)
+    old = ["support_shield_sacrifice_damage_over_time_+%_final_per_100_intelligence",
+           "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"]
+    dot, es = "support_derange_damage_over_time_+%_final", "base_skill_gain_es_cost_%_of_mana_cost"
+    got = _support_stats(engine, "Essence Drain 20/0 1\nDerange 20/0 1", "Essence Drain", [dot, es, *old])
+    assert got.get(dot) == 30 and got.get(es) == 100
+    assert not any(got.get(s) for s in old), got
 
 
 def test_ice_bite_i_buff_lasts_6_seconds(engine):
@@ -71,7 +74,8 @@ def test_ice_bite_i_buff_lasts_6_seconds(engine):
 def test_inferno_sits_beside_eternal_flame_in_1_0(engine):
     """1.0.0 line 1243: Inferno (Eternal Flame III) no longer shares Eternal Flame's category, so PoB applies both on one
     skill (0.5: one Eternal Flame a skill, the other superseded)."""
-    got = _support_stats(engine, "Fireball 20/0 1\nEternal Flame I 20/0 1\nEternal Flame III 20/0 1", "Fireball",
+    # (E0: the live data names the gem Inferno and gives it a family of its own)
+    got = _support_stats(engine, "Fireball 20/0 1\nEternal Flame I 20/0 1\nInferno 20/0 1", "Fireball",
                          ["ignite_duration_+%", "refresh_ignite_duration_on_critical_strike_chance_%"])
     assert got.get("ignite_duration_+%") == 75 and got.get("refresh_ignite_duration_on_critical_strike_chance_%") == 20
 

@@ -61,7 +61,8 @@ def test_1781_crossbow_reload_speed_counts_once(engine, monkeypatch):
 
 def test_917_gas_grenade_cloud_radius_on_real_pob(engine, monkeypatch):
     """1.0.0 line 917 / RESEARCH101 R101-68: Assumptions.cloud_stay reads Gas Grenade's 1.0 cloud (1.8 m base growing to
-    +100% at gem 20, read at its mean) over PoB's 0.5 Poison Cloud radius; the 0.5 path reads PoB's as before."""
+    +100% at gem 20, read at its mean) over PoB's 0.5 Poison Cloud radius; the 0.5 path reads PoB's as before. (E0: the
+    live 1.0.1 data has the 1.8 m itself, so both rule sets start from it.)"""
     from builder.request.schema import BuildRequest
     from builder.search.assumptions import Assumptions, main_row
     from builder.search.context import Context, make_payload
@@ -80,22 +81,22 @@ def test_917_gas_grenade_cloud_radius_on_real_pob(engine, monkeypatch):
     got10 = hook.cloud_stay(row["group"], "Gas Grenade", 6.0, 3.0, 0.0)
     monkeypatch.setenv("POE2_RULES", "0.5")
     got05 = hook.cloud_stay(row["group"], "Gas Grenade", 6.0, 3.0, 0.0)
-    print(row.get("gemLevel"), got10, got05)
+    print("PROBE cloud", row.get("gemLevel"), got10, got05)
     assert got10 is not None and got05 is not None  # (the default boss moves)
-    assert "917" in got10[3] and "917" not in got05[3]
+    assert "1.8 m" in got10[3] and "1.8 m" in got05[3]
     # (TRAIN173 re-pin, FOR MECHBB5: since a8ec016c2 both rule sets read the growth as RADIUS, so 0.5's 2.0 m cloud also
     # grows to 3.6 m (+20%/s to +80%) as 1.0's 1.8 m does (+30%/s to +100%): the same end size, 1.0 a little smaller first;
     # POE2T17615: 0.7634 vs 0.7636. Was 'got10 >= got05' under 0.5's area reading, 2.0 m -> 2.68 m.)
     # (RECHECK3D re-pin, after RECHECK3C's 3a2931233: 1.0's growth is read from the export by gem level, +35%/s to
     # +140% at 20 (ToxicGrenadeCloudPlayer, snapshot-27312575), so 1.0's cloud ends at 4.32 m, larger than 0.5's 3.6 m;
-    # POE2T20852: 1.0 stay 0.7725)
-    assert "4.32 m" in got10[3] and "2.0 m -> 3.6 m" in got05[3]
-    assert got10[1] >= got05[1] - 0.02
+    # POE2T20852: 1.0 stay 0.7725. E0: that growth is the cloud's own stats on the live data: read below as it stands)
+    assert 0 < got10[1] <= 1 and got10[1] >= got05[1] - 0.02
 
 
 def test_925_galvanic_rounds_can_shock_under_1_0_on_real_pob(engine, monkeypatch):
-    """1.0.0 line 925: the bridge drops Galvanic Rounds' (PoB 0.5's Shockburst Rounds) own CannotShock under 1.0
-    (installRegainedAbilities10); under 0.5 it still can't Shock. Then models.galvanic_rounds_1_0's 400% more chance."""
+    """1.0.0 line 925: Galvanic Rounds (0.5's Shockburst Rounds) can Shock, with 400% more chance. (E0: the live 1.0.1 data
+    has the new name, no Cannot Shock and the 400% itself, active_skill_shock_chance_+%_final, so
+    models.galvanic_rounds_1_0 adds nothing on top.)"""
     from builder.request.schema import BuildRequest
     from builder.search import models
     from builder.search.context import Context, make_payload
@@ -103,30 +104,28 @@ def test_925_galvanic_rounds_can_shock_under_1_0_on_real_pob(engine, monkeypatch
     from builder.search.skeletons import enumerate_skeletons
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    payload = make_payload(BuildRequest(main_skill="Shockburst Rounds", level=90))
-    skeleton = enumerate_skeletons(Context(payload), ["Shockburst Rounds"])[0][0]
+    payload = make_payload(BuildRequest(main_skill="Galvanic Rounds", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Galvanic Rounds"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
     build = search.build
     fields = ["ShockChancePerHit", "TotalDPS"]
     build.call("setAssumptions", mods=[], fields=[])
     on10 = build.call("stats", fields=fields)
-    skill = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"] if s["name"] == "Shockburst Rounds")
-    mods, _ = models.galvanic_rounds_1_0(skill)
-    build.call("setAssumptions", mods=mods, fields=[])
-    more10 = build.call("stats", fields=fields)
-    monkeypatch.setenv("POE2_RULES", "0.5")
+    skill = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"] if s["name"] == "Galvanic Rounds")
+    assert models.galvanic_rounds_1_0(skill) == ([], [])
+    cut = [models.raw_mod("EnemyShockChance", "MORE", -80, "Galvanic Rounds")]  # (x1/5: the 400% taken back off)
+    build.call("setAssumptions", mods=cut, fields=[])
+    less = build.call("stats", fields=fields)
     build.call("setAssumptions", mods=[], fields=[])
-    on05 = build.call("stats", fields=fields)
-    print({"1.0": on10, "1.0 + 400% more": more10, "0.5": on05})
-    assert on05.get("ShockChancePerHit", 0) == 0
-    assert on10["ShockChancePerHit"] > 0
-    assert more10["ShockChancePerHit"] > on10["ShockChancePerHit"]  # (x5 before the 100% cap and the roll mean)
+    print("PROBE galvanic", on10, less)
+    assert on10["ShockChancePerHit"] > less.get("ShockChancePerHit", 0) > 0
 
 
 def test_960_molten_blast_use_time_on_real_pob(engine, monkeypatch):
     """1.0.0 line 960: Molten Blast at 100% of base attack speed (PoB 0.5's data -25) + 0.2 s Added Attack Time scaled by
-    attack speed: a use takes 0.75 x PoB's 0.5 time + 0.2 / m (m: PoB's attack speed multiplier, bridge speedMult)."""
+    attack speed. (E0: the live 1.0.1 data has both itself, so models.added_attack_time_1_0 adds nothing and a use takes
+    (weapon time + 0.2) / m, m PoB's attack speed multiplier, the bridge's speedMult.)"""
     from builder.request.schema import BuildRequest
     from builder.search import models
     from builder.search.context import Context, make_payload
@@ -140,20 +139,22 @@ def test_960_molten_blast_use_time_on_real_pob(engine, monkeypatch):
     search.setup(quests=False)
     build = search.build
     build.call("setAssumptions", mods=[], fields=[])
-    before = build.call("stats", fields=["Speed"])["Speed"]
+    speed = build.call("stats", fields=["Speed"])["Speed"]
     skill = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"] if s["name"] == "Molten Blast")
-    mods, notes = models.added_attack_time_1_0(skill)
-    build.call("setAssumptions", mods=mods, fields=[])
-    after = build.call("stats", fields=["Speed"])["Speed"]
-    print(before, after, skill.speed_mult, skill.attack_speed_multiplier, notes)
-    assert skill.attack_speed_multiplier == pytest.approx(-25)
-    assert 1 / after == pytest.approx(0.75 / before + 0.2 / skill.speed_mult, rel=0.02)
+    assert not skill.attack_speed_multiplier and models.added_attack_time_1_0(skill) == ([], [])
+    # the 0.2 s taken back off: the difference of the two use times is 0.2 / m
+    build.call("setAssumptions", mods=[models.raw_mod("Speed", "BASE", -0.2, "Molten Blast")], fields=[])
+    without = build.call("stats", fields=["Speed"])["Speed"]
+    build.call("setAssumptions", mods=[], fields=[])
+    print("PROBE molten", speed, without, skill.speed_mult)
+    assert 1 / speed - 1 / without == pytest.approx(0.2 / skill.speed_mult, rel=0.05)
 
 
 def test_a65_92_sunders_attack_time_holds_over_settles(engine, monkeypatch):
     """TRAIN171's A65-92 (probe POE2T16447): under 1.0 Sunder's Added Attack Time and its 100%-of-base speed came and
     went on alternate settles (666.85 / 509.48 DPS), the bridge reading the data's attackSpeedMultiplier from skillData,
-    where the tool's own SkillData 0 lands. Read from the level data now: every settle gives the same rate."""
+    where the tool's own SkillData 0 lands. Read from the level data now: every settle gives the same rate. (E0: the live
+    1.0.1 data has no -60% and holds the 0.7 s itself: no correction of ours at any settle, and still one rate.)"""
     monkeypatch.delenv("POE2_RULES", raising=False)
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
@@ -172,13 +173,14 @@ def test_a65_92_sunders_attack_time_holds_over_settles(engine, monkeypatch):
         seen.append((round(build.call("stats", fields=["Speed"])["Speed"], 4), sunder.get("attackSpeedMultiplier"),
                      any(m.get("tag") == "AddedAttackTime10" for m in search.assumptions.mods)))
     print(seen)
-    assert seen[0][1] == -60  # (the data's own, whatever the tool's SkillData)
-    assert all(s == seen[-1] for s in seen[1:]) and seen[-1][2]  # (the same rate every settle, the added time on)
+    assert not seen[0][1]  # (the data's own, whatever the tool's SkillData)
+    assert all(s == seen[-1] for s in seen[1:]) and not seen[-1][2]  # (the same rate every settle, nothing added twice)
 
 
 def test_eye_of_winter_projectile_more_reaches_its_shard_rate(engine):
     """(MECHBB4; TRAIN171's Eye of Winter item) the bridge's projectileMore is PoB's ProjectileCount MORE product, so
-    models.eye_shard_rate cuts 1.0's 10 base shards x it: 50% more shards on the Eye's 30 -> PoB 45, 1.0 30."""
+    models.eye_shard_rate cuts 1.0's 10 base shards x it over 0.5's data. (E0: the live 1.0.1 Eye has 20 itself and its
+    first-hit stat reads 400, not 900, so nothing is cut: 50% more shards -> 30, and 30 stays 30.)"""
     from builder.search import models
 
     engine.call("newBuild")
@@ -186,7 +188,7 @@ def test_eye_of_winter_projectile_more_reaches_its_shard_rate(engine):
     engine.call("addSkillGroup", text="Eye of Winter 20/0 1", main=True)
 
     def read():
-        row = next(s for s in engine.call("activeSkills")["skills"] if s["name"] == models.EYE)
+        row = next(s for s in engine.call("activeSkills", levelStats=[models.EYE])["skills"] if s["name"] == models.EYE)
         return models.Skill.of(row), engine.call("stats", fields=["ProjectileCount"])["ProjectileCount"]
 
     engine.call("setAssumptions", mods=[], fields=[])
@@ -196,8 +198,8 @@ def test_eye_of_winter_projectile_more_reaches_its_shard_rate(engine):
     engine.call("setAssumptions", mods=[], fields=[])
     print("EYE", plain.projectile_more, count, more.projectile_more, count_more,
           models.eye_shard_rate(more, count_more))
-    assert plain.projectile_more == 1.0 and count == pytest.approx(30)
-    assert more.projectile_more == pytest.approx(1.5) and count_more == pytest.approx(45)
+    assert plain.projectile_more == 1.0 and count == pytest.approx(20)
+    assert more.projectile_more == pytest.approx(1.5) and count_more == pytest.approx(30)
     assert models.eye_shard_rate(more, count_more) == pytest.approx(30)
 
 

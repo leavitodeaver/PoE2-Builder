@@ -100,6 +100,9 @@ def check_route(engine, monkeypatch, check, switch, method):
     and checked, and so is every item it returns."""
     for name in ROUTES:
         monkeypatch.setenv(name, "0")  # (each route alone: CATALYST / EXTRA_SOCKETS are ON by default)
+    # (E0: the Bloodforged suffix, ITEMS22, on by default with an unlimited budget, is tried before the catalyst, and here,
+    # where the longer text wins, always taken: no ring or amulet ever got to the catalyst's trial)
+    monkeypatch.setenv("POE2_SEARCH_BLOODFORGED", "0")
     monkeypatch.setenv(switch, "1")
     seen: dict[str, None] = {}
     kept: list[dict] = []

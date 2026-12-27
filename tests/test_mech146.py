@@ -204,7 +204,8 @@ def test_ailment_base_durations_follow_the_1_0_rules(monkeypatch):
 
 def test_pob_takes_the_1_0_ailment_duration_override(engine):
     """1.0.0 lines 547/551 (CalcOffence 5244: env.modDB:Override(nil, "<Ailment>DurationBase")): PoB's Ignite lasts 5 s
-    with the mod (Fireball: no weapon needed); Poison 4 s where PoB lists it."""
+    with the mod (Fireball: no weapon needed); Poison 4 s where PoB lists it. (E0: the live 1.0.1 data has both base
+    durations itself, so the override must leave them where they are. Was: x1.25 / x2 over 0.5's 4 s / 2 s.)"""
     from builder.search import conditions
 
     engine.call("newBuild")
@@ -218,9 +219,9 @@ def test_pob_takes_the_1_0_ailment_duration_override(engine):
         after = engine.call("stats", fields=["PoisonDuration", "IgniteDuration"])
         print("PROBE poison duration", before, after)
         i0, i1 = models.number(before.get("IgniteDuration")), models.number(after.get("IgniteDuration"))
-        assert i0 > 0 and i1 == pytest.approx(1.25 * i0, rel=0.02)
+        assert i0 == pytest.approx(5.0, rel=0.02) and i1 == pytest.approx(i0)
         p0, p1 = models.number(before.get("PoisonDuration")), models.number(after.get("PoisonDuration"))
-        assert p0 == 0 or p1 == pytest.approx(2 * p0, rel=0.02)
+        assert p0 == 0 or (p0 == pytest.approx(4.0, rel=0.02) and p1 == pytest.approx(p0))
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")

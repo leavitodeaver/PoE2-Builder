@@ -85,9 +85,9 @@ def test_the_bridge_reads_a_bare_only_tribute_override_with_its_threshold(engine
 def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_share(engine, monkeypatch):
     """(COV77) bridge.sourceLines' `overrides`: the jewel's Historic override lines on an expected-mode conquered notable,
     each at A/N (the allocated conquered notables over all in the radius), never in `lines`."""
-    # (TRAIN172: under 0.5's radius. The 1.0 radius (TREE1, 30% smaller) holds 10 of this build's conquered notables, none
-    # allocated, so no override line, rightly; 0.5's holds 19, 1 allocated: real PoB probe POE2T16490)
-    monkeypatch.setenv("POE2_RULES", "0.5")
+    # (E0: the live 1.0.1 data draws 1.0's radius, 30% smaller, whatever POE2_RULES says: this build has no allocated notable
+    # in it, so one is allocated here. Was: 0.5's radius, which held one.)
+    monkeypatch.delenv("POE2_RULES", raising=False)
     from builder.pob import codes
     from builder.search.jewels import SEED_RANGE
     from builder.search.radius import compact
@@ -100,6 +100,11 @@ def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_sh
              "\nOne Conquered Notable Passive Skill becomes Twice Bled")
     engine.call("equip", slot=f"Jewel {sockets[0]}", raw=text)
     info = engine.call("setTimeless")
+    if not any(n["mode"] == "expected" and n["allocated"] for n in info["nodes"]):
+        near = [n["id"] for n in info["nodes"] if n["mode"] == "expected"]
+        assert near, info
+        engine.call("allocate", add=near[:1])
+        info = engine.call("setTimeless")
     label = info["overrides"][0]["label"]
     count = int(label.split("of the ")[1].split()[0])
     allocated = [n for n in info["nodes"] if n["mode"] == "expected" and n["allocated"]]

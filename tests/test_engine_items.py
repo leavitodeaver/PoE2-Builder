@@ -824,9 +824,9 @@ def test_only_a_skill_that_spends_glory_switches_on_the_glory_condition(engine, 
 
 def test_ledger_corrections_on_runes_reach_pob(engine):
     """builder/ledger/items.py through a real engine: a rune line PoB can't parse ("10% chance for Slam Skills ... an
-    additional Aftershock", Ancient Rune of the Titan) arrives as its ledger stand-in, which PoB parses; a rune line a
-    `pob_wrong` entry corrects (Legacy of Keeper of the Arc's "Take 20% less Damage over time") stays switched off
-    after PoB rebuilds the rune lines, and its correction is parsed."""
+    additional Aftershock", Ancient Rune of the Titan) arrives as its ledger stand-in, which PoB parses; so does Legacy
+    of Keeper of the Arc's 1.0 line "Runic Influx" (E0, 25 Dec: 0.5's "Take 20% less Damage over time" is gone from the
+    live ModRunes.lua), at the average of its two ramps, 25% each (ledger parse14-runic-influx)."""
     from builder.search.rares import with_runes
 
     ctx = context(main_skill="Boneshatter")
@@ -845,10 +845,9 @@ def test_ledger_corrections_on_runes_reach_pob(engine):
     assert weapon["Slam Skills have 16% more DPS while wielding a Mace"]["supported"]  # aftershock-chance-mace's form
     assert weapon["Slam Skills have 12% more DPS while Shapeshifted"]["supported"]  # aftershock-chance-shapeshift's
     head = {l["line"]: l for l in mods["Helmet"]["lines"]}
-    assert head["10% less Damage over Time taken"]["supported"] and head["10% less Damage taken from Hits"]["supported"]
-    xml = engine.call("exportXml")["xml"]
-    off = [l for l in xml.splitlines() if "Take 20% less Damage over time" in l]
-    assert off and all("{disabled}" in l for l in off)
+    assert head["25% less Damage over Time taken"]["supported"] and head["25% less Damage taken from Hits"]["supported"], head
+    xml = engine.call("exportXml")["xml"]  # (once each after PoB rebuilds the rune lines)
+    assert xml.count("25% less Damage over Time taken") == 1 and xml.count("25% less Damage taken from Hits") == 1
 
 
 def test_a_staff_with_a_focus_requires_instruments_of_power(engine):
@@ -912,9 +911,9 @@ def test_spear_throw_from_a_plain_spear_is_the_main_skill(engine):
     ("Wither", "Infernalist", {"Primordial Wand"}),  # no unique grants it
     ("Chaos Bolt", "Infernalist", {"Critical Wand", "Frigid Wand", "Torture Wand", "Withered Wand"}),
     # (PoB's gem is "Skeletal Warrior"; the item line and PoB's grantedEffect say "Skeletal Warrior Minion", COV5)
+    # (E0, 25 Dec: the live sceptre.lua; 1.0 took it off the Pious Sceptre)
     ("Skeletal Warrior Minion", "Infernalist", {"Aromatic Sceptre", "Devotional Sceptre", "Devouring Sceptre",
-                                                "Hallowed Sceptre", "Lupine Sceptre", "Ochre Sceptre", "Pious Sceptre",
-                                                "Rattling Sceptre"}),
+                                                "Hallowed Sceptre", "Lupine Sceptre", "Ochre Sceptre", "Rattling Sceptre"}),
 ])
 def test_a_skill_some_wand_bases_grant_is_the_main_skill(engine, skill, ascendancy, bases):
     """A "bases:Wand" skeleton: the main-hand slot offers only the bases whose implicit grants the skill, the setup
@@ -1103,9 +1102,10 @@ def test_a_flask_up_part_of_the_fight_is_weighed_at_its_share(engine):
 
 
 def test_poison_spores_pustule_explosion_is_held_to_one_a_fuse(engine):
-    """Poison Spores' Pustule Explosion (COVC12, POE2T1425: PoB 1.2 explosions/s): the game allows one Pustule per enemy,
-    bursting after its 15 s fuse, so its damage is held to (1 / fuse) / PoB's rate (MECHB10). The bridge rates the
-    Spores skill beside the group's calculated one (useRates actives) and gives PoB's Detonation Time."""
+    """Poison Spores (COVC12, MECHB10): the game allows one Pustule per enemy, bursting after its 15 s fuse, so its damage
+    is held to (1 / fuse) / PoB's rate. (E0, 25 Dec) 1.0's support works on Plant Skills which Hit and triggers its own
+    skill, "Poison Pustule" (live sup_dex.lua TriggeredPoisonSporesPustulePlayer; MODEL19), so the test supports Toxic
+    Growth; 0.5's "Pustule Explosion" set and its stored-Poison stats are gone from the data."""
     from builder.search import models
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons
@@ -1116,26 +1116,22 @@ def test_poison_spores_pustule_explosion_is_held_to_one_a_fuse(engine):
     search.setup(quests=False)
     build = search.build
     group = next(g for g in build.groups() if g["main"])
-    gems = [dict(x, level=20) for x in group["gems"] if not x["support"]] + [
+    gems = [{"name": "Toxic Growth", "support": False, "level": 20, "quality": 0, "enabled": True},
         {"name": "Poison Spores", "support": True, "level": 1, "quality": 0, "enabled": True}]
     build.call("setGroup", index=group["index"], gems=gems)
     group = next(g for g in build.groups() if g["index"] == group["index"])
-    spores = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == "Poison Spores")
-    build.call("setGroup", index=group["index"], mainActiveSkill=spores, statSet=2)  # (the Pustule Explosion)
-    build.call("setGroup", index=group["index"], mainActiveSkill=1)  # (Lightning Arrow calculated; Spores keeps set 2)
+    spores = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == models.PUSTULE_SKILL_1_0)
     found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
-    assert models.pustule_groups(found) == [group["index"]]
+    assert models.pustule_groups(found, models.PUSTULE_SKILL_1_0) == [group["index"]]
     rate = build.call("useRates", indices=[group["index"]], actives=[spores])["rates"][0]
     print("Spores rate:", rate)
-    assert rate["name"].startswith("Poison Spores") and rate["speed"] > 0 and abs(rate["detonationTime"] - 15) < 1e-6
-    # (MECHB16) the granted Explosion takes the supported skill's level (bridge installGrantedLevel; poe2db: "copy the
-    # Level of the Gem it is Socketed in"): Lightning Arrow at 20, so level 20's 969, not the support's own level 1's 2
-    assert rate["storedPoisonPerPercent"] == 969 and rate["storedPoisonMaxMore"] == 300, rate
-    assert build.call("useRates", indices=[group["index"]])["rates"][0]["name"].startswith("Lightning Arrow")  # (put back)
+    assert rate["name"].startswith(models.PUSTULE_SKILL_1_0) and rate["speed"] > 1 / 15 and abs(rate["detonationTime"] - 15) < 1e-6
+    assert build.call("useRates", indices=[group["index"]])["rates"][0]["name"].startswith("Toxic Growth")  # (put back)
     mods, notes = search.assumptions.pustule_cap(found)
+    pairs = [(mod, note) for mod, note in zip(mods, notes) if mod.get("skill") == models.PUSTULE_SKILL_1_0]
     share = 1 / 15 / rate["speed"]
-    assert mods[0] == models.raw_mod("DPS", "MORE", 100 * (share - 1), "Poison Spores"), mods  # (then any stored line)
-    assert notes[0]["value"] == f"x{share:.3f}"
+    assert pairs[0][0] == models.raw_mod("DPS", "MORE", 100 * (share - 1), models.PUSTULE_SKILL_1_0), mods
+    assert any(n["value"] == f"x{share:.3f}" for n in notes), notes
 
 def test_tornado_copies_read_tornado_shots_level_and_use_rate(engine):
     """(MECHB17) The Tornado Shot hook reads the gem's level stats from PoB (8 hits, -41% at level 20) and its own use
@@ -1201,9 +1197,8 @@ def test_toxic_growth_explosion_is_held_to_its_pustule_limit(engine):
     assert models.pustule_groups(found, "Toxic Growth") == [group["index"]], [(s.name, s.stat_set) for s in found]
     rate = build.call("useRates", indices=[group["index"]])["rates"][0]
     print("Toxic Growth rate:", rate)
-    assert rate["pustuleLimit"] == 6 and abs(rate["detonationTime"] - 15) < 1e-6 and rate["speed"] > 0.4  # (5 + 20q x 0.05)
-    # (MECHB15) the set's stored-Poison stats at gem level 20 (GrantedEffectStatSetsPerLevel: 969; the maximum 300)
-    assert rate["storedPoisonPerPercent"] == 969 and rate["storedPoisonMaxMore"] == 300, rate
+    assert rate["pustuleLimit"] == 12 and abs(rate["detonationTime"] - 15) < 1e-6 and rate["speed"] > 0.4
+    # (E0, 25 Dec: 1.0's 12, which quality no longer raises: 1.0.0 line 903, live act_dex.lua ToxicGrowthPlayer)
     mods, notes = search.assumptions.pustule_cap(found)
     # (MECHB44, RESEARCH35 R35-4: of the Limit's 6, those whose burst reaches the default boss a fuse)
     from builder.search import bosses
@@ -1594,11 +1589,14 @@ def test_brambles_full_dps_entry_follows_the_slams_rate(engine):
     quake, bramble = rows["Earthquake"], rows[models.BRAMBLES]
     notes = brambles(build, None)
     assert len(notes) == 1 and notes[0]["confidence"] == "LOW"
-    want = min(3 * quake["speed"], 1 / bramble["cooldown"]) / bramble["speed"]
+    # (E0, 25 Dec: PoB gives 1.0's Brambles no Cooldown output; the live data's is still 0.15 s, 6 stored uses)
+    cooldown = bramble.get("cooldown") or models.BRAMBLES_COOLDOWN
+    assert cooldown == pytest.approx(0.15, abs=0.02)
+    want = min(3 * quake["speed"], 1 / cooldown) / bramble["speed"]
     assert notes[0]["full_dps"] == {models.BRAMBLES: pytest.approx(want, abs=1e-3)} and want > 1  # (an undercount fixed)
     build.objective.press_scales = {"Earthquake": 0.5}  # (a pressed side slam: the press model's share)
     assert brambles(build, None)[0]["full_dps"][models.BRAMBLES] == pytest.approx(
-        min(1.5 * quake["speed"], 1 / bramble["cooldown"]) / bramble["speed"], abs=1e-3)
+        min(1.5 * quake["speed"], 1 / cooldown) / bramble["speed"], abs=1e-3)
 
 
 def test_barbs_on_a_side_melee_group_reads_that_skills_own_hits(engine, monkeypatch):

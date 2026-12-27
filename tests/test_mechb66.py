@@ -84,7 +84,10 @@ def test_the_snipers_gas_arrow_sets_come_from_pob(engine):
     cloud = build.call("minionSkillHit", index=group["index"], active=n, skill=models.SNIPER_GAS_ARROW, statSet=2)
     print(impact, cloud)
     assert impact.get("name") == "Gas Arrow" and impact.get("AverageHit", 0) > 0, impact
-    assert impact["Cooldown"] == pytest.approx(models.SNIPER_COOLDOWN, rel=0.01), impact  # (PoB rounds to its tick)
+    # (E0: the live 1.0.1 cooldown, 4 s (1.0.0 line 986; PoB rounds to its tick); models.SNIPER_COOLDOWN 6 is 0.5's, read
+    # only where PoB gives none, and the model's own 6 -> 4 scale is off over 1.0's data)
+    assert impact["Cooldown"] == pytest.approx(4.0, rel=0.01), impact
+    assert models.sniper_cooldown_scale() == 1.0
     assert cloud.get("PoisonDPS", 0) > 0 and cloud.get("Duration", 0) >= models.SNIPER_CLOUD_SECONDS - 0.5, cloud
     dps, mods, notes = assumptions.sniper_gas_arrow(build, None, lambda life: (1.0, "test"))
     print(dps, notes)

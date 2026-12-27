@@ -61,7 +61,7 @@ def test_unbound_1_0_buff_reaches_pob_only_while_unbound(engine, monkeypatch):
 
 def test_voltaic_fulmination_level_percent_is_read_for_the_1_0_rescale(engine, monkeypatch):
     """1.0.0 line 1241: assumptions.voltaic_fulmination reads the explosion's level % (skill_specific_stat_description_mode,
-    5-14 in PoB 0.5 data) from activeSkills to rescale PoB's hit to 1.0's 15%."""
+    5-14 in PoB 0.5 data) from activeSkills to rescale PoB's hit to 1.0's 15%. (E0: the live 1.0.1 data gives the 15.)"""
     monkeypatch.delenv("POE2_RULES", raising=False)
     build = spark(engine).build
     build.call("setGroup", fullDPS=True, gems=[
@@ -71,41 +71,42 @@ def test_voltaic_fulmination_level_percent_is_read_for_the_1_0_rescale(engine, m
            if x["name"] == models.VOLTAIC_FULMINATION]
     assert got, [x["name"] for x in build.call("activeSkills")["skills"]]
     percent = models.number((got[0].get("levelStats") or {}).get("skill_specific_stat_description_mode"))
-    assert 5 <= percent <= 14, got[0]
+    assert percent == 15, got[0]
 
 
-def test_his_foul_emergence_1_0_cast_time_reaches_pobs_use_rate(engine, monkeypatch):
-    """1.0.0 line 524: castTimeOverride 2.4 and TotalCastTime -1 on His Foul Emergence: PoB's use rate goes from
-    1 / (1 / speed + 1) to 1 / (2.4 / speed)."""
+def cast_seconds(engine, name: str) -> tuple:
+    """(PoB's row, the 1.0 correction of its cast time, its use rate with the cooldown lifted, m) for a level 20 gem group
+    beside the Spark build: PoB's rate is m / cast time, m the build's cast speed."""
     from builder.search import r10_mechb3
 
-    monkeypatch.delenv("POE2_RULES", raising=False)
     search = spark(engine)
     build = search.build
-    build.call("setGroup", gems=[{"name": "His Foul Emergence", "support": False, "level": 20, "quality": 0,
-                                  "enabled": True}])
-    raw = next((x for x in build.call("activeSkills")["skills"] if x["name"] == "His Foul Emergence"), None)
+    build.call("setGroup", gems=[{"name": name, "support": False, "level": 20, "quality": 0, "enabled": True}])
+    raw = next((x for x in build.call("activeSkills")["skills"] if x["name"] == name), None)
     if raw is None:
-        pytest.skip("PoB won't socket the item-granted His Foul Emergence as a gem here")
-    hfe = models.Skill.of(raw)
-    assert hfe.cast_time_10_from == (1.0, 1.0), raw
-    # (its 8 s cooldown caps PoB's Speed: lifted in each, CalcOffence's CooldownDoesNotLimitSkillSpeed)
-    free = [models.raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, "His Foul Emergence")]
-    mods, _ = r10_mechb3.cast_time_10_mods([hfe])
-    over = [m for m in mods if m.get("kind") == "SkillData"]
-    minus = [m for m in mods if m.get("kind") == "Raw"]
+        pytest.skip(f"PoB won't socket {name} as a gem here")
+    skill = models.Skill.of(raw)
+    free = [models.raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, name)]
 
     def speed(extra):
         build.call("setAssumptions", mods=search.assumptions.mods + free + extra, fields=[])
         return models.number(build.call("useRates", indices=[raw["group"]], actives=[1])["rates"][0].get("speed"))
 
-    before, only_over, only_minus, after = speed([]), speed(over), speed(minus), speed(over + minus)
-    seen = (raw.get("castTime"), raw.get("totalTimeAdded"), before, only_over, only_minus, after)
-    # (POE2T14402: PoB scales the +s by the same speed factor as the base, so without it the use rate is the 1 s base's
-    # s, and with the override s / 2.4; the 0.5 rate is slower than s: 1 / (1 / s + the scaled +1 s))
-    s = only_minus
-    assert before < s and only_over < before, seen
-    assert after == pytest.approx(s / 2.4, rel=0.01), seen
+    plain = speed([])
+    twice = speed([{"kind": "SkillData", "skill": name, "key": "castTimeOverride", "value": 2 * models.number(raw["castTime"])}])
+    return raw, skill, r10_mechb3.cast_time_10_mods([skill]), plain, twice
+
+
+def test_his_foul_emergence_1_0_cast_time_is_pobs_own(engine, monkeypatch):
+    """1.0.0 line 524: His Foul Emergence takes 2.4 s to cast. (E0: the live 1.0.1 data has the 2.4 s itself, so the
+    correction of 0.5's 1 s + 1 s adds nothing and PoB's use rate runs on it. Was: castTimeOverride 2.4 and TotalCastTime -1
+    over 0.5's data.)"""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw, skill, fix, plain, twice = cast_seconds(engine, "His Foul Emergence")
+    print("PROBE foul", raw.get("castTime"), raw.get("totalTimeAdded"), plain, twice)
+    assert raw["castTime"] == pytest.approx(2.4) and not raw.get("totalTimeAdded")
+    assert skill.cast_time_10_from is None and fix == ([], [])
+    assert plain > 0 and twice == pytest.approx(plain / 2, rel=0.02)  # (the rate runs on that cast time alone)
 
 
 def test_inevitable_attack_crits_flag_reaches_attacks_only(engine, monkeypatch):
@@ -151,25 +152,14 @@ def test_life_cost_added_physical_reaches_an_attacks_hit(engine, monkeypatch):
     assert more > models.number(got.get("CombinedDPS")) * 1.05, (got, more)
 
 
-def test_snap_1_0_base_cast_time_reaches_pobs_use_rate(engine, monkeypatch):
-    """1.0.0 line 944: Snap 0.75 s (PoB 0.5 data 0.5 s): castTimeOverride alone slows PoB's use rate x0.5 / 0.75."""
-    from builder.search import r10_mechb3
-
+def test_snap_1_0_base_cast_time_is_pobs_own(engine, monkeypatch):
+    """1.0.0 line 944: Snap 0.75 s. (E0: the live 1.0.1 data's own; 0.5's 0.5 s needed castTimeOverride.)"""
     monkeypatch.delenv("POE2_RULES", raising=False)
-    search = spark(engine)
-    build = search.build
-    build.call("setGroup", gems=[{"name": "Snap", "support": False, "level": 20, "quality": 0, "enabled": True}])
-    raw = next(x for x in build.call("activeSkills")["skills"] if x["name"] == "Snap")
-    snap = models.Skill.of(raw)
-    assert snap.cast_time_10_from == (0.5, 0.0), raw
-    free = [models.raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, "Snap")]
-
-    def speed(extra):
-        build.call("setAssumptions", mods=search.assumptions.mods + free + extra, fields=[])
-        return models.number(build.call("useRates", indices=[raw["group"]], actives=[1])["rates"][0].get("speed"))
-
-    before, after = speed([]), speed(r10_mechb3.cast_time_10_mods([snap])[0])
-    assert after == pytest.approx(before * 0.5 / 0.75, rel=0.02), (before, after)
+    raw, skill, fix, plain, twice = cast_seconds(engine, "Snap")
+    print("PROBE snap", raw.get("castTime"), plain, twice)
+    assert raw["castTime"] == pytest.approx(0.75)
+    assert skill.cast_time_10_from is None and fix == ([], [])
+    assert plain > 0 and twice == pytest.approx(plain / 2, rel=0.02)
 
 
 def boss_build(engine, skill: str, ascendancy: str) -> Search:
@@ -180,53 +170,38 @@ def boss_build(engine, skill: str, ascendancy: str) -> Search:
     return search
 
 
-def test_lightning_conduit_1_0_damage_more_reaches_pobs_dps(engine, monkeypatch):
-    """AUDIT66 A66-20 (1.0.0 line 940): the Damage MORE of 531 / 757 alone (its cast-time mods left out) moves PoB's
-    Lightning Conduit DPS by that ratio, on PoB's 0.5 data (the tell set)."""
+def test_lightning_conduit_holds_1_0s_numbers_and_takes_no_cut(engine, monkeypatch):
+    """AUDIT66 A66-20 (1.0.0 line 940): 1.0's Lightning Conduit is a 2.4 s cast of 133-398 at level 20, 531 / 757 of 0.5's
+    hit. (E0: the live 1.0.1 data's own numbers, so the correction gives no cast time and no Damage mod.)"""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    search = boss_build(engine, "Lightning Conduit", "Stormweaver")
-    build = search.build
+    build = boss_build(engine, "Lightning Conduit", "Stormweaver").build
     raw = next(x for x in build.call("activeSkills")["skills"] if x["name"] == "Lightning Conduit")
     conduit = models.Skill.of(raw)
-    assert conduit.cast_time_10_from is not None, raw
-    damage = [m for m in r10_mechb3.cast_time_10_mods([conduit])[0] if m.get("name") == "Damage"]
-    assert len(damage) == 1
-
-    def dps(extra):
-        build.call("setAssumptions", mods=search.assumptions.mods + extra, fields=[])
-        return models.number(build.call("stats", fields=["CombinedDPS"]).get("CombinedDPS"))
-
-    before, after = dps([]), dps(damage)
-    assert before > 0 and after == pytest.approx(before * 531 / 757, rel=0.02), (before, after)
+    assert raw["castTime"] == pytest.approx(2.4), raw
+    assert conduit.cast_time_10_from is None and r10_mechb3.cast_time_10_mods([conduit]) == ([], [])
+    code = ('local l = data.skills["LightningConduitPlayer"].statSets[1].levels[20]; '
+            'return tostring(l[1]) .. " " .. tostring(l[2])')
+    real = engine._real() if hasattr(engine, "_real") else engine
+    assert [bytes(x) for x in real.lua.run(code, "bc1_conduit")] == [b"133 398"]
+    assert models.number(build.call("stats", fields=["CombinedDPS"]).get("CombinedDPS")) > 0
 
 
-def test_snap_0_5_data_has_the_unique_bonus_and_the_1_0_cut_reaches_its_hit(engine, monkeypatch):
-    """AUDIT66 A66-20 (1.0.0 line 944): PoB 0.5's Snap carries snap_damage_+%_final_if_created_from_unique 50 (so a boss
-    preset, Unique, gets it), and the 1.0 Damage MORE x1/1.5 cuts Snap's Cold hit by that."""
+def test_snap_has_no_unique_bonus_left_and_takes_no_cut(engine, monkeypatch):
+    """AUDIT66 A66-20 (1.0.0 line 944): 0.5's Snap dealt 50% more from a Unique enemy's ailment
+    (snap_damage_+%_final_if_created_from_unique), which 1.0 took out. (E0: the live 1.0.1 Snap carries no such stat, so
+    our x1/1.5 isn't added either.)"""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    search = spark(engine)
-    build = search.build
+    build = spark(engine).build
     build.call("setGroup", gems=[{"name": "Snap", "support": False, "level": 20, "quality": 0, "enabled": True}])
-    rows = build.call("activeSkills", levelStats=["Snap"])["skills"]
-    raw = next(x for x in rows if x["name"] == "Snap")
-    stats = next((x.get("levelStats") or {} for x in rows if x["name"] == "Snap" and x.get("levelStats")), {})
-    print("PROBE snap levelStats", raw.get("statSet"), stats)
-    assert models.number(stats.get("snap_damage_+%_final_if_created_from_unique")) == 50, stats
-    snap = models.Skill.of(raw)
-    damage = [m for m in r10_mechb3.cast_time_10_mods([snap])[0] if m.get("name") == "Damage"]
-    assert len(damage) == 1, (snap.stat_set, damage)
-
-    def hit(extra):
-        build.call("setAssumptions", mods=search.assumptions.mods + extra, fields=[])
-        row = build.call("useRates", indices=[raw["group"]], actives=[1])["rates"][0]
-        return sum(models.number(row.get(f"{t}HitAverage")) for t in models.DAMAGE_TYPES)
-
-    before, after = hit([]), hit(damage)
-    assert before > 0 and after == pytest.approx(before / 1.5, rel=0.02), (before, after)
+    rows = [x for x in build.call("activeSkills", levelStats=["Snap"])["skills"] if x["name"] == "Snap"]
+    stats = next((x.get("levelStats") or {} for x in rows if x.get("levelStats")), {})
+    print("PROBE snap levelStats", rows[0].get("statSet"), stats)
+    assert stats and not stats.get("snap_damage_+%_final_if_created_from_unique"), stats
+    assert not [m for m in r10_mechb3.cast_time_10_mods([models.Skill.of(rows[0])])[0] if m.get("name") == "Damage"]
 
 
 def test_olroths_conviction_on_primal_bounty_is_read_from_pobs_support_stats(engine, monkeypatch):
@@ -247,34 +222,31 @@ def test_olroths_conviction_on_primal_bounty_is_read_from_pobs_support_stats(eng
     assert olroth == 2
 
 
-def test_elemental_discharge_1_0_reads_the_builds_int_and_scores_at_the_gem_level(engine, monkeypatch):
-    """AUDIT65 A65-56 / RECHECK3B: under 1.0 the hook reads PoB's Int and the supported Spark's gem level; the DPS is
-    PoB's 0.5 hit rescaled to the 1.0 base at that level (Shock alone here: the Lightning factor, 1.0 base / (60.5% of
-    Int)); the 0.5 rules give PoB's own."""
+def test_elemental_discharge_uses_pobs_own_1_0_hit(engine, monkeypatch):
+    """AUDIT65 A65-56 / RECHECK3B: 1.0's hit is a flat base by gem level, not a share of Intelligence. (E0: PoB's own hit on
+    the live 1.0.1 data is that one, so the rescale from 0.5's stays out and the note gives no gem level: the DPS is PoB's
+    Lightning hit at the Shocked share alone. A Spark one gem level lower hits for less, the same Intelligence.)"""
     from builder.search.assumptions import elemental_discharge
 
-    search = boss_build(engine, "Spark", "Stormweaver")
-    build = search.build
-    main = build.main_group()
-    build.call("setGroup", index=main["index"], gems=[{"name": "Spark"}, {"name": "Elemental Discharge"}], main=True,
-               fullDPS=True, fields=["FullDPS"])
-    build.ailment_uptimes = {"Ignited": 0.0, "Shocked": 0.5, "Frozen": 0.0}
-    intelligence = models.number(build.call("stats", fields=["Int"]).get("Int"))
-    assert intelligence > 0
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    old, _ = elemental_discharge(build, None)
     monkeypatch.delenv("POE2_RULES", raising=False)
-    new, notes = elemental_discharge(build, None)
-    level = next(int(g["level"]) for grp in build.groups() if grp["index"] == main["index"] for g in grp["gems"]
-                 if g["name"] == "Spark")
-    assert f"level {level}" in notes[0]["basis"] and "Intelligence buys nothing" in notes[0]["basis"]
-    factor = models.discharge_base_10(level)["Lightning"] / (0.605 * intelligence)
-    assert new == pytest.approx(old * factor, rel=0.01), (old, new, intelligence, level)
+    build = boss_build(engine, "Spark", "Stormweaver").build
+    main = build.main_group()
+
+    def dps(level):
+        build.call("setGroup", index=main["index"], main=True, fullDPS=True, fields=["FullDPS"],
+                   gems=[{"name": "Spark", "level": level}, {"name": "Elemental Discharge"}])
+        build.ailment_uptimes = {"Ignited": 0.0, "Shocked": 0.5, "Frozen": 0.0}
+        return elemental_discharge(build, None)
+
+    (high, notes), (low, _) = dps(20), dps(10)
+    print("PROBE discharge", high, low, notes[0]["basis"])
+    assert "Intelligence buys nothing" not in notes[0]["basis"]
+    assert high > low * 1.5 > 0
 
 
-def test_unique_granted_skills_1_0_mods_reach_pob(engine, monkeypatch):
-    """COV75's routed lines: PoB 0.5's data still has the old numbers (Coiling Bolts 7% crit, Starfall's Small Star 8%;
-    this fails once PoB ships 1.0's: the signal to drop the rows), and the GRANTED_10 mods move PoB's crit."""
+def test_unique_granted_skills_have_1_0s_crit_and_our_mods_add_nothing(engine, monkeypatch):
+    """COV75's routed lines (Coiling Bolts 9% crit, 0.5's 7; Starfall's Small Star 11%, 0.5's 8). (E0: the live 1.0.1 data
+    ships both, the signal this test waited for: the GRANTED_10 rows must add nothing on top.)"""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -293,7 +265,7 @@ def test_unique_granted_skills_1_0_mods_reach_pob(engine, monkeypatch):
         return got
 
     before, after = row("CoilingBoltsPlayer", "Coiling Bolts", False), row("CoilingBoltsPlayer", "Coiling Bolts", True)
-    assert models.number(after["CritChance"]) == pytest.approx(models.number(before["CritChance"]) * 9 / 7, rel=0.03)
+    assert models.number(after["CritChance"]) == pytest.approx(models.number(before["CritChance"])) and before["CritChance"] >= 9
     # the item-granted skills (no gem): the uniques by their grant line, the skill's rows read by name
     def granted(slot, raw_item, name, extra):
         build.call("equip", slot=slot, raw=raw_item, fields=[])
@@ -310,4 +282,4 @@ def test_unique_granted_skills_1_0_mods_reach_pob(engine, monkeypatch):
 
     wand = "Rarity: UNIQUE\nRuneseeker's Call\nRunic Fork\nImplicits: 1\nGrants Skill: Level 20 The Stars Answer"
     before, after = granted("Weapon 1", wand, "Starfall", False), granted("Weapon 1", wand, "Starfall", True)
-    assert models.number(after["CritChance"]) > models.number(before["CritChance"])
+    assert models.number(after["CritChance"]) == pytest.approx(models.number(before["CritChance"])) and before["CritChance"] >= 11

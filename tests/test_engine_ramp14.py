@@ -33,9 +33,19 @@ def test_toxic_growth_gives_its_pustule_growth_stats(engine):
     engine.call("setGroup", index=group["index"], mainActiveSkill=1, statSet=2)  # (the Explosion)
     rate = engine.call("useRates", indices=[group["index"]], actives=[1])["rates"][0]
     print("Toxic Growth rate:", rate)
-    assert rate["storedPoisonPerPercent"] == 969, rate
-    assert rate["pustuleGrowPerMinute"] == 11650 and rate["pustuleExpirePer"] == 466, rate
-    assert rate["pustuleRadiusPer"] == 9691 and rate["pustuleRadiusMax"] == 15, rate
+    # (E0, 25 Dec) 1.0 counts the Poison the target has TAKEN: 0.5's stored-Poison stats are gone from the live data, and
+    # models.PUSTULE_LEVELS_1_0 stands for them: the same three numbers at each of the gem's levels as PoB's live file
+    from builder.search import models
+
+    assert "storedPoisonPerPercent" not in rate and rate["pustuleLimit"] == 12
+    live = engine.lua.run('''local out = { }
+        for level, row in pairs(data.skills.ToxicGrowthPlayer.statSets[2].levels) do
+            out[#out + 1] = level .. ":" .. row[1] .. ":" .. row[2] .. ":" .. row[3]
+        end return table.concat(out, ",")''', "e0_toxic")
+    live = b"".join(live).decode() if isinstance(live, list) else str(live)
+    rows = {int(a): (float(x), float(e), float(g)) for a, x, e, g in (part.split(":") for part in live.split(","))}
+    table = {k: tuple(map(float, v)) for k, v in models.PUSTULE_LEVELS_1_0["Toxic Growth"].items()}
+    assert rows[20] == (2071, 3521, 11650) and table == {k: rows[k] for k in table}
 
 
 def test_lightning_rod_and_arrow_give_the_rod_model_its_inputs(engine):

@@ -44,6 +44,7 @@ def test_the_cloud_is_never_the_scored_hit_and_its_note_lands(monkeypatch, skill
         skeleton = enumerate_skeletons(Context(payload), [skill])[0][0]
         search = Search(engine, None, payload, skeleton.as_dict(), 0)
         search.setup(quests=False)
+        print("PROBE skeleton", skeleton.as_dict())
         search.settle()
         main = search.assumptions.main_skill() if hasattr(search.assumptions, "main_skill") else None
         rows = engine.call("activeSkills")["skills"]

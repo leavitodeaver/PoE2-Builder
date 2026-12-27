@@ -6,7 +6,8 @@ from tests.test_mech93 import engine  # noqa: F401 (the module fixture)
 
 def test_creeping_chills_grim_pillars_crystals_read_the_gems_own_count(engine, monkeypatch):  # noqa: F811
     """AUDIT66's sweep item 4: Creeping Chill's crystals a Grim Pillars cast = models.grim_pillars_made (MECHBB1's one
-    count): PoB's 0.5 data at 20% quality reads 10 spears (8 + 2), so 1.0's count is 5 + 2 = 7, not the table's flat 5."""
+    count): 1.0's count at 20% quality is 5 + 2 = 7, not the table's flat 5. (E0: the live 1.0.1 data gives the 7 itself,
+    and grim_pillars_made leaves it; 0.5's data gave 8 + 2 = 10, which it took to 7: test_r10_mechbb1.)"""
     from builder.request.schema import BuildRequest
     from builder.search import models
     from builder.search.context import Context, make_payload
@@ -37,7 +38,8 @@ def test_creeping_chills_grim_pillars_crystals_read_the_gems_own_count(engine, m
     print("PROBE grim pillars crystals", seen)
     assert seen, "the crystal count never read the gem"
     read, made = seen[-1]
-    assert read == pytest.approx(10.0)  # (8 + quality 20 x 0.1)
+    assert read == pytest.approx(7.0)  # (5 + quality 20 x 0.1)
+    assert real(10.0) == pytest.approx(7.0)  # (0.5's count, still taken to 1.0's)
     assert made == pytest.approx(7.0)  # (1.0: 5 + the quality's 2)
 
 

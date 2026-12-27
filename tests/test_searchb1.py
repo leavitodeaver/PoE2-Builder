@@ -69,8 +69,8 @@ def test_essences_are_off_unless_switched_on(monkeypatch):
 
 
 def test_a_wand_rare_takes_perfect_essence_of_sorcery_for_a_spell(engine, monkeypatch):
-    """Spark on a rare wand: with Sorcery priced, the essence trial offers it (+3 to Level of all Spell Skills) at its
-    mean-outcome DPS, the worst outcome equipped; with no price, no offer."""
+    """Spark on a rare wand: with Sorcery priced, the essence trial offers it (+2 to Level of all Spell Skills; 0.5: +3)
+    at its mean-outcome DPS, the worst outcome equipped; with no price, no offer."""
     from builder.search import essences
     from builder.search.gear import affix_limits
     from builder.search.rares import rare_text
@@ -87,14 +87,20 @@ def test_a_wand_rare_takes_perfect_essence_of_sorcery_for_a_spell(engine, monkey
     gear.lam = 0.0
     pools, level = gear.pools, gear.pools.item_level
     pool = pools.pool(wand["name"])
-    # a plain rare of a spell-damage prefix and a modifier worth nothing here: the essence loses one of the two at random,
-    # so its outcomes are (worthless + Sorcery) and (spell damage + Sorcery). Probe POE2T6207: on one modifier alone the
-    # trial rightly offers nothing (its one outcome loses the 48% Spell Damage: 103 DPS against the plain rare's 109)
-    spell = next(a for a in pool if "increased Spell Damage" in " ".join(a.lines) and a.type == "Prefix")
+    # a plain rare of a modifier that helps a little and one worth nothing here: the essence loses one of the two at
+    # random, so its outcomes are (worthless + Sorcery) and (the helpful one + Sorcery). Probe POE2T6207: on one modifier
+    # alone the trial rightly offers nothing (its one outcome loses the 48% Spell Damage: 103 DPS against the plain rare's
+    # 109). (E0: on the live 1.0.1 data a wand rolls "57% more Spell Damage", worth more than the essence's 2 levels, so a
+    # rare with it rightly gets no offer either, POE2T38811: the weakest modifier that helps by over 4% stands in for it)
     empty = gear.deltas(slot, [rare_text(slot, wand, level, [])])[0][0]
-    groups = {m["group"] for _, m in essences.rows_for(wand, level, gear.essence_mods)} | {spell.group}
+    groups = {m["group"] for _, m in essences.rows_for(wand, level, gear.essence_mods)}
     scores = gear.deltas(slot, [rare_text(slot, wand, level, [a]) for a in pool])
-    worthless = [a for (s, _), a in zip(scores, pool) if abs(s - empty) < 1e-9 and a.group not in groups]
+    gains = sorted(((s - empty, n) for n, ((s, _), a) in enumerate(zip(scores, pool))
+                    if s - empty > 0.04 and len(a.lines) == 1 and "% " in a.lines[0] and a.group not in groups))
+    print("PROBE wand", wand["name"], [(round(g, 3), pool[n].lines) for g, n in gains[:6]])
+    spell = pool[gains[0][1]]
+    words = spell.lines[0].split("% ", 1)[1]
+    worthless = [a for (s, _), a in zip(scores, pool) if abs(s - empty) < 1e-9 and a.group not in {*groups, spell.group}]
     if not worthless:
         pytest.skip("no worthless wand modifier on this build")
     chosen = [spell, worthless[0]]
@@ -108,13 +114,13 @@ def test_a_wand_rare_takes_perfect_essence_of_sorcery_for_a_spell(engine, monkey
                                 clock.now() + 120)
     print("PROBE essence", option and (option.alloy, option.alloy_scale, option.alloy_report, option.price))
     assert option is not None and option.alloy == "Perfect Essence of Sorcery" and option.augment == "essence"
-    assert "+3 to Level of all Spell Skills" in option.raw
+    assert "+2 to Level of all Spell Skills" in option.raw
     assert option.describe()["essence"]["name"] == "Perfect Essence of Sorcery" and "alloy" not in option.describe()
-    assert option.alloy_scale > 1.0  # (the worst outcome, the spell damage lost, is equipped; the mean is above it)
-    assert "Worst case" in option.alloy_report[2] and "increased Spell Damage" in option.alloy_report[2]
+    assert option.alloy_scale > 1.0  # (the worst outcome, the helpful modifier lost, is equipped; the mean is above it)
+    assert "Worst case" in option.alloy_report[2] and words in option.alloy_report[2]
     assert build.alloy_raws  # (its DPS factor is registered as an Alloy's is)
     # (R43-7) with the Crystallisation Omens priced: an Omen that limits the loss to the worthless modifier's side makes
-    # the essence lose only it (one outcome, no spell damage lost), which beats the random loss above
+    # the essence lose only it (one outcome, the helpful one kept), which beats the random loss above
     search.ctx.essence_prices = {**search.ctx.essence_prices, **{o: 0.01 for o in essences.OMENS.values()}}
     omened = gear.essence_trial(slot, wand, plain_option, level, pools, affix_limits(wand), chosen, current, 1e9,
                                 clock.now() + 120)
@@ -129,4 +135,4 @@ def test_a_wand_rare_takes_perfect_essence_of_sorcery_for_a_spell(engine, monkey
         assert omened is not None and "Crystallisation" not in omened.alloy_report[0]
     else:
         assert omened is not None and essences.OMENS[side] in omened.alloy_report[0]
-        assert omened.alloy_scale == pytest.approx(1.0) and "increased Spell Damage" in omened.raw
+        assert omened.alloy_scale == pytest.approx(1.0) and words in omened.raw

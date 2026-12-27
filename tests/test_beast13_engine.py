@@ -59,21 +59,15 @@ def reading(build, monster: str, rules: str, **swap) -> dict:
     return out
 
 
-def test_silverfist_loses_crit_and_spell_scaling_under_1_0(build):
-    old = reading(build, SILVERFIST, "0.5")
-    new = reading(build, SILVERFIST, "1.0")
-    assert old["Minion.TotalDPS"] > 0
-    assert new["Minion.CritChance"] < old["Minion.CritChance"]
-    assert new["Minion.TotalDPS"] < old["Minion.TotalDPS"]
-
-
-def test_ashar_swaps_impale_for_chaos_under_1_0(build):
-    old = reading(build, ASHAR, "0.5")
-    zero = reading(build, ASHAR, "1.0", chaos=0)
-    new = reading(build, ASHAR, "1.0", chaos=50)  # (RECHECK2: TamedMonsterDamageAsChaos 50 at 1.0, 27312575)
-    # an attack beast keeps the ratio on its base hit: the 1.0 change alone moves it little (POE2T17200: 496.1 -> 496.4)
-    assert abs(zero["Minion.TotalDPS"] - old["Minion.TotalDPS"]) < 0.1 * old["Minion.TotalDPS"]
-    assert new["Minion.TotalDPS"] > zero["Minion.TotalDPS"] > 0
+def test_silverfist_has_1_0s_crit_and_no_extra_crit_damage(build):
+    """(E0, 25 Dec) PoB's data is 1.0.1's (the live overlay): Mighty Silverfist's critChance is 15 there and its modList has
+    no CritMultiplier, so BEAST_CRIT_10 changes nothing and both rule readings give the data's own 15%."""
+    held = build.engine.lua.run(f'''local m = data.minions["{SILVERFIST}"]; local n = 0
+        for _, mod in ipairs(m.modList) do if mod.name == "CritMultiplier" then n = n + 1 end end
+        return m.critChance .. " " .. n''', "silverfist")
+    assert (b"".join(held) if isinstance(held, list) else held) == b"15 0"
+    old, new = reading(build, SILVERFIST, "0.5"), reading(build, SILVERFIST, "1.0")
+    assert new["Minion.TotalDPS"] > 0 and old["Minion.CritChance"] == new["Minion.CritChance"] == pytest.approx(15.0)
 
 
 def caster_spell_hits(build, rules: str) -> dict:
@@ -101,45 +95,38 @@ def test_a_casting_beast_loses_the_hidden_scaling_under_1_0(build):
 CHETZA = "Metadata/Monsters/Bird2/MutantBird2Minion2"
 
 
-def test_chetza_gains_its_more_physical_under_1_0(build):
-    """(RECHECK2) the tamed Chetza's TamedMonsterMorePhysicalDamage (active_skill_physical_damage_+%_final 30, the
-    installed 1.0's Mods) raises its DPS over the 0 row; the default value table is 50 / 30 (test_recheck2_p4)."""
-    zero = reading(build, CHETZA, "1.0", physical=0)
-    new = reading(build, CHETZA, "1.0", physical=30)
-    assert new["Minion.TotalDPS"] > zero["Minion.TotalDPS"] > 0
-    # (POE2T20800: 345.1 -> 498.6, 1.44x: PoB's more Physical also reaches the damage Chetza gains from its Physical,
-    # so no 1.3x ceiling holds)
-    assert new["Minion.TotalDPS"] >= 1.2 * zero["Minion.TotalDPS"]
-
-
-def _overlay(build, monster: str, line: str | None) -> None:
-    """Put (line) or take back (None) a 1.0-overlay mod in the monster's own modList, as PoB's 1.0 Spectres.lua carries it."""
+def _data_mod(build, monster: str, name: str, kind: str, back: bool = False) -> int:
+    """Take the live data's own mod (name, kind) out of the monster's modList, or put its whole list back; how many went."""
     code = "\n".join([
         f'local m = data.minions["{monster}"]',
-        'local keep = { }',
-        'for _, mod in ipairs(m.modList) do if mod.source ~= "RECHECK2B overlay" then table.insert(keep, mod) end end',
-        'm.modList = keep',
-        f'table.insert(m.modList, modLib.createMod({line}, "RECHECK2B overlay"))' if line else '',
-        'return #m.modList'])
-    build.engine.lua.run(code, "recheck2b_overlay")
+        'E0_KEPT = E0_KEPT or { }',
+        f'if {"true" if back else "false"} then m.modList = E0_KEPT["{monster}"]; return "0" end',
+        f'E0_KEPT["{monster}"] = m.modList',
+        'local rest = { }',
+        f'for _, mod in ipairs(m.modList) do if not (mod.name == "{name}" and mod.type == "{kind}") then table.insert(rest, mod) end end',
+        'local gone = #m.modList - #rest',
+        'm.modList = rest',
+        'return tostring(gone)'])
+    answer = build.engine.lua.run(code, "e0_data_mod")
+    return int(b"".join(answer) if isinstance(answer, list) else answer)
 
 
-@pytest.mark.parametrize("monster, line, swap", [
-    (ASHAR, '"DamageGainAsChaos", "BASE", 50', {"chaos": 50}),
-    (CHETZA, '"PhysicalDamage", "MORE", 30', {"physical": 30}),
+@pytest.mark.parametrize("monster, name, kind, swap, least", [
+    (ASHAR, "DamageGainAsChaos", "BASE", {"chaos": 50}, 1.0),
+    # (POE2T20800: 345.1 -> 498.6, 1.44x: PoB's more Physical also reaches the damage Chetza gains from its Physical)
+    (CHETZA, "PhysicalDamage", "MORE", {"physical": 30}, 1.2),
 ])
-def test_a_tamed_mod_the_1_0_data_carries_is_not_added_twice(build, monster, line, swap):
-    """(RECHECK2B, AUDIT80 A80-9) with the 1.0 overlay's TamedMonster mod already in the monster's data, the bridge
-    adds nothing: the same DPS as the bridge's own mod alone (not 100% Chaos / x1.69 Physical)."""
-    zero = {key: 0 for key in swap}
-    bare = reading(build, monster, "1.0", **zero)
-    alone = reading(build, monster, "1.0", **swap)
+def test_a_tamed_mod_counts_once_from_the_data_or_from_the_bridge(build, monster, name, kind, swap, least):
+    """1.0.0 lines 733-737: the tamed Ashar gains 50% of its damage as Chaos, the tamed Chetza deals 30% more Physical.
+    (E0, 25 Dec: PoB's data is 1.0.1's and carries both mods.) The data's mod alone, with the bridge's own beside it, or
+    the bridge's alone over data without it: the same DPS each time (RECHECK2B, AUDIT80 A80-9: never 100% Chaos / x1.69)."""
+    off = {key: 0 for key in swap}
+    data_only, both = reading(build, monster, "1.0", **off), reading(build, monster, "1.0", **swap)
     try:
-        _overlay(build, monster, line)
-        data_only = reading(build, monster, "1.0", **zero)  # (control: PoB reads the injected mod itself)
-        overlaid = reading(build, monster, "1.0", **swap)
+        assert _data_mod(build, monster, name, kind) == 1  # (the live data's own)
+        bare, bridge_only = reading(build, monster, "1.0", **off), reading(build, monster, "1.0", **swap)
     finally:
-        _overlay(build, monster, None)
-    assert alone["Minion.TotalDPS"] > bare["Minion.TotalDPS"] > 0
-    assert data_only["Minion.TotalDPS"] == pytest.approx(alone["Minion.TotalDPS"], rel=1e-6)
-    assert overlaid["Minion.TotalDPS"] == pytest.approx(alone["Minion.TotalDPS"], rel=1e-6)
+        _data_mod(build, monster, name, kind, back=True)
+    assert data_only["Minion.TotalDPS"] > least * bare["Minion.TotalDPS"] > 0
+    assert both["Minion.TotalDPS"] == pytest.approx(data_only["Minion.TotalDPS"], rel=1e-6)
+    assert bridge_only["Minion.TotalDPS"] == pytest.approx(data_only["Minion.TotalDPS"], rel=1e-6)

@@ -336,7 +336,8 @@ def test_pob_marks_the_gems_that_cant_be_used_at_will(engine):
     assert rules["Zerphi's Infamy"]["stats"]["active_skill_requires_X_glory"] == 50
     assert rules["Hit and Run"].get("addsUsageCondition")
     assert rules["Combo Finisher I"].get("addsUsageCondition")
-    assert rules["Combo Finisher II"]["stats"]["support_combo_finisher_required_number_of_combo_stacks"] == 5
+    # (E0: 8 on the live 1.0.1 data; 0.5's 5)
+    assert rules["Combo Finisher II"]["stats"]["support_combo_finisher_required_number_of_combo_stacks"] == 8
     assert rules["Echoing Cry"]["stats"]["skill_unusable_until_moved_X_distance"] == 100
     assert rules["Hit and Run"]["stats"]["skill_unusable_until_moved_X_distance"] == 100
     assert rules["Blink"].get("talismanExempt") and rules["Tame Beast"].get("talismanExempt")  # usable_with_talisman
@@ -348,10 +349,11 @@ def test_pob_marks_the_gems_that_cant_be_used_at_will(engine):
     for name in ("War Banner", "Dread Banner", "Defiance Banner"):
         assert rules[name].get("placedUsageCondition") and not rules[name].get("usageCondition"), name
         assert "active_skill_requires_X_glory" in rules[name]["placed"], name
-        assert rules[name]["stats"]["active_skill_requires_X_glory"] == 200, name  # (the GlorySkill condition reads it)
+        assert rules[name]["stats"]["active_skill_requires_X_glory"] == 100, name  # (the GlorySkill condition; live, 0.5's 200)
         assert [r.kind for r in requirements(name, rules[name])] == ["placed banner"], name
     assert "Rapid Attacks II" not in rules
-    assert rules["Practiced Combo"]["comboChance"] == 40 and not requirements("Practiced Combo", rules["Practiced Combo"])
+    # (E0: 50 on the live data; 0.5's 40)
+    assert rules["Practiced Combo"]["comboChance"] == 50 and not requirements("Practiced Combo", rules["Practiced Combo"])
     # COVC10: the four item / tree skills' own requirements, under PoB's gem names (Compose Requiem is "Requiem")
     found = {n: [r.kind for r in requirements(n, rules[n])] for n in rules
              if any(k in (rules[n].get("stats") or {}) for k in ("mana_required_to_activate_skill",

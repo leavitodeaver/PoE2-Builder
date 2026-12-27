@@ -58,8 +58,9 @@ def test_manifest_weapon_fights_with_a_copy_of_your_main_hand(engine):
 
 
 def test_every_minion_immune_to_your_auras_is_hidden_from_them(engine):
-    """(COV79) The four Minions.lua minions with immune_to_auras_from_other_entities carry PoB's HiddenMonster flag (the
-    bridge adds it to the Corpse Beetle; the other three have it from PoB), so no aura reaches them (CalcPerform)."""
+    """(COV79) The Minions.lua minions with immune_to_auras_from_other_entities carry PoB's HiddenMonster flag (the bridge
+    adds it to the Corpse Beetle; the others have it from PoB), so no aura reaches them (CalcPerform). (E0, 25 Dec: the
+    Artillery Squad, TacticianMinion, was the fourth in 0.5; the live 1.0.1 data gives it neither stat, so auras reach it.)"""
     code = """
         local out = { }
         for _, id in ipairs({ "BeetleMinion", "TacticianMinion", "MistRaven", "AzmerianSwarm", "Demon" }) do
@@ -72,7 +73,7 @@ def test_every_minion_immune_to_your_auras_is_hidden_from_them(engine):
         return table.concat(out, ",")"""
     answer = engine.lua.run(code, "cov79_hidden")[0]
     answer = answer.decode() if isinstance(answer, bytes) else str(answer)
-    assert answer == "BeetleMinion=true,TacticianMinion=true,MistRaven=true,AzmerianSwarm=true,Demon=true"
+    assert answer == "BeetleMinion=true,TacticianMinion=false,MistRaven=true,AzmerianSwarm=true,Demon=true"
 
 
 def test_innate_damage_mods_reach_the_spectres_mod_lists(engine):

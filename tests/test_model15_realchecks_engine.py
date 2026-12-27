@@ -61,4 +61,10 @@ def test_a_pressed_snap_side_group_reads_its_press_rate(engine, monkeypatch):  #
     group = next(g for g in build.groups() if g["index"] == row.get("group"))
     pressed = A.pressed_group(group, build.ctx.gems, getattr(build.ctx, "all_gems", None))
     print("PROBE snap pressed", pressed)
-    assert (got is not None and got[0] > 0) if pressed else got is None
+    # (E0: since MECHR59 (A67-512) 0 is an answer: a pressed Snap the search chose no rate for is never cast, so it makes
+    # nothing; the test wanted more than 0. With a rate chosen it is read.)
+    assert (got is not None and got[0] >= 0) if pressed else got is None
+    monkeypatch.setattr(A.models, "press_choices", lambda b, raw=False: {"Snap": 0.25})
+    chosen = A.snap_press_rate(build, row)
+    print("PROBE snap chosen", chosen)
+    assert not pressed or 0 < chosen[0] <= 0.25 + 1e-9

@@ -590,7 +590,7 @@ def test_stormfire_is_read_on_a_real_build(engine):
     raw = build.call("activeSkills", levelStats=["Fireball"], supportStats=[conditions.STORMFIRE_STAT])
     main = next(s for s in raw["skills"] if s["name"] == "Fireball" and not s.get("disabled"))
     print("STORMFIRE stat", main.get("supportStats"), getattr(build, "stormfire", None))
-    assert (main.get("supportStats") or {}).get(conditions.STORMFIRE_STAT) == 20
+    assert (main.get("supportStats") or {}).get(conditions.STORMFIRE_STAT) == 25  # (E0: the live 1.0.1 number; 0.5: 20)
     search.conditions.evidence()
     assert getattr(build, "stormfire", None) is not None
 

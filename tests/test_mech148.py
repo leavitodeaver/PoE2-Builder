@@ -332,5 +332,6 @@ def test_pob_scores_no_ailment_for_a_main_used_zero_times(engine):
     print("PROBE rare", full, rare)
     assert rare["Speed"] == pytest.approx(full["Speed"] * 0.1, rel=1e-3) and "LedgerNoUseAilments" not in rare
     # (POE2T14149: 52.0 -> 10.6, x0.20 for x0.10 the uses: PoB's stacks scale with the rate, its roll average
-    # (CalcOffence 5306-5311) shifts with the stack count too)
-    assert 0 < rare.get("PoisonDPS", 0) < full.get("PoisonDPS", 0) * 0.3
+    # (CalcOffence 5306-5311) shifts with the stack count too. E0: x0.34 on the live 1.0.1 data, whose Poison lasts 4 s,
+    # not 2 s: at the full rate the one Poison counted is up either way, at a tenth of it twice the share of the time)
+    assert 0 < rare.get("PoisonDPS", 0) < full.get("PoisonDPS", 0) * 0.45

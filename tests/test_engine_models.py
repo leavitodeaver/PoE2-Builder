@@ -3168,7 +3168,7 @@ def test_blood_hunt_consumes_bleeding_and_explodes_its_blood_loss(engine):
     gems = {g["name"] for g in group["gems"] if g.get("enabled", True)}
     assert cmod.main_consumes(build, "Blood Hunt", gems).get("Bleed") == "Blood Hunt"
     plain, notes = amod.blood_hunt(build, main, [])
-    gloves = chr(10).join(["Rarity: Unique", "Atziri's Acuity", "Vaal Gauntlets", "Implicits: 0",
+    gloves = chr(10).join(["Rarity: Unique", "Atziri's Acuity", "Moulded Mitts", "Implicits: 0",
                            "10% of Physical damage dealt by your Hits causes Blood Loss"])
     build.call("equip", slot="Gloves", raw=gloves, fields=[])
     texts = [line["text"] for line in build.call("sourceLines")["lines"]]

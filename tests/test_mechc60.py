@@ -200,8 +200,9 @@ def engine():
 
 
 def test_real_pob_gives_the_breach_level_stat_and_the_support_chance(engine):
-    """Real PoB (the bridge's activeSkills): Into the Breach's breach_flame_spawn_rate_ms at its level and Harmonic
-    Remnants II's chance in supportStats, and the Purple Flame note reads both (level 1: 1.40 s; +20%)."""
+    """Real PoB (the bridge's activeSkills): Into the Breach's breach_flame_spawn_rate_ms at its level reaches the Purple
+    Flame note (level 1: 1.40 s). (E0: on the live 1.0.1 data Harmonic Remnants II gives 60% increased pickup range and no
+    chance of an additional Remnant any more, SupportFleetingRemnantsPlayerTwo; so no chance is read and none is counted.)"""
     from test_engine_models import spark_with  # (tests/ is on sys.path under pytest)
 
     search = spark_with(engine, [])
@@ -210,9 +211,10 @@ def test_real_pob_gives_the_breach_level_stat_and_the_support_chance(engine):
     got = [s for s in build.call("activeSkills", levelStats=[BREACH], supportStats=[EXTRA_REMNANT_STAT])["skills"]
            if s["name"] == BREACH]
     assert got and got[0]["levelStats"].get("breach_flame_spawn_rate_ms") == 1400
-    assert got[0]["supportStats"].get(EXTRA_REMNANT_STAT) == 20
+    assert not (got[0].get("supportStats") or {}).get(EXTRA_REMNANT_STAT)
     search.settle()
     note = next(n for n in search.assumptions.active if n["label"] == "Into the Breach: Purple Flame stacks*")
-    assert "1.40 s" in note["basis"] and "+20% additional Remnants" in note["basis"]
+    print("PROBE purple", note["value"], note["basis"], build.remnant_collection)
+    assert "1.40 s" in note["basis"] and "additional Remnants" not in note["basis"]
     share = build.remnant_collection["share"]  # (MECHC64, R61-1: only the flames collected)
-    assert note["value"].startswith(f"{assumptions.purple_stacks(1 / 1.4 * 1.2 / 3 * share):.2f} of 10")
+    assert note["value"].startswith(f"{assumptions.purple_stacks(1 / 1.4 / 3 * share):.2f} of 10")

@@ -84,13 +84,23 @@ def test_boosted_share_on_a_real_strike_main_and_its_damage_lands_on_it(engine):
     mods, notes = r10_models10.boosted_mods(lines, "Boneshatter", b, how)
     build.call("setAssumptions", mods=mods, fields=[])
     after = build.call("stats", fields=["TotalDPS"])
+    # (E0) the same two with the boss's Armour off: the gain without it is the +30% x b itself
+    bare = [models.raw_mod("IgnoreEnemyArmour", "FLAG", 1)]
+    build.call("setAssumptions", mods=bare, fields=[])
+    seen_bare = build.call("stats", fields=["TotalDPS", "MainHand.PhysicalHitAverage", "PhysicalHitAverage"])
+    build.call("setAssumptions", mods=bare + mods, fields=[])
+    after_bare = build.call("stats", fields=["TotalDPS"])
     build.call("setAssumptions", mods=[], fields=[])
-    print("PROBE MODEL13 boosted", main, tags, seen, b, how, after, flush=True)
+    print("PROBE MODEL13 boosted", main, tags, seen, b, how, after, seen_bare, after_bare, flush=True)
     assert "strike" in tags
     assert b == pytest.approx(min(1.0, 1 / (6 * float(seen["Speed"]))))
     assert float(after["TotalDPS"]) > float(seen["TotalDPS"])
-    # (the INC is +30% x b; a bigger hit loses a smaller share to the boss's Armour, so a little over 1 + 0.3 b)
-    assert float(after["TotalDPS"]) / float(seen["TotalDPS"]) < 1 + 0.30 * b * 1.15
+    # (E0: no overcount. The INC is +30% x b, and without Armour the damage moves by exactly that. With it, PoB's Armour
+    # formula lets hit² / (hit + Armour / 10) through: a small hit under a boss's Armour gains up to twice as much, so
+    # 1 + 0.3 b <= gain <= (1 + 0.3 b)². Was: "a little over 1 + 0.3 b", x1.107 at b 0.203 on the live data.)
+    gain = float(after["TotalDPS"]) / float(seen["TotalDPS"])
+    assert float(after_bare["TotalDPS"]) / float(seen_bare["TotalDPS"]) == pytest.approx(1 + 0.30 * b, rel=2e-3)
+    assert 1 + 0.30 * b - 1e-6 <= gain <= (1 + 0.30 * b) ** 2 + 1e-6
 
 
 def test_the_readied_lines_pob_lines_parse_and_move_a_real_main(engine):

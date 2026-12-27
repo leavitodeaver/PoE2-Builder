@@ -53,33 +53,29 @@ def test_the_r10_bridge_fields_on_real_pob(engine, monkeypatch):
     print({k: {f: v.get(f) for f in ("group", "attackTimeAdded", "speedMult", "attackSpeedMultiplier", "baseAttackTime",
                                       "curseBase", "gemLevel")} for k, v in by.items()})
     sunder, leap, vuln, volcano = by["Sunder"], by["Leap Slam"], by["Vulnerability"], by["Volcano"]
-    # 852: Leap Slam's 0.65 s Total Attack Time (PoB's data) and a speed multiplier; Sunder's own -60% (line 965)
-    assert leap["attackTimeAdded"] == pytest.approx(0.65) and leap["speedMult"] > 0
-    assert sunder.get("attackTimeAdded") is None and sunder["attackSpeedMultiplier"] == -60 and sunder["speedMult"] > 0
-    # curses: the base duration alone, 0.5's data (6.4-7.4 s)
-    assert 6.4 - 1e-6 <= vuln["curseBase"] <= 7.4 + 1e-6
+    # (E0: on the live 1.0.1 data the lines' numbers are PoB's own.) 852 / 965: Leap Slam's 0.65 s and Sunder's 0.7 s are
+    # Added Attack Time in PoB's Speed BASE, no Total Attack Time, and Sunder's -60% is gone
+    assert leap.get("attackTimeAdded") is None and leap["speedMult"] > 0
+    assert sunder.get("attackTimeAdded") is None and not sunder.get("attackSpeedMultiplier") and sunder["speedMult"] > 0
+    # curses: the base duration alone, the live data's 9 s at every level
+    assert vuln["curseBase"] == pytest.approx(9.0)
     # every skill's gem level
     assert volcano["gemLevel"] == 20
-    # Toxic Growth's Limit base (0.5's 5) beside its total
+    # Toxic Growth's Limit base (12 on the live data) beside its total
     tg_group = next(r["group"] for r in rows if r["name"] == "Toxic Growth")
     rate = build.call("useRates", indices=[tg_group])["rates"]
     print(rate)
-    assert any(r.get("pustuleLimitBase") == 5 for r in rate), rate
+    assert any(r.get("pustuleLimitBase") == 12 for r in rate), rate
 
-    # the model on these rows: Sunder's SkillData reaches PoB (2.5x its base rate before the added time)
+    # the model on these rows: nothing left to correct, and PoB's own rate is 1 / (weapon time + 0.7 s) / speed
     skill = models.Skill.of(sunder)
     mods, notes = models.added_attack_time_1_0(skill)
     print(mods, notes)
-    data_only = [m for m in mods if m.get("kind") == "SkillData"]
-    before = build.call("useRates", indices=[sunder["group"]])["rates"][0]["speed"]
-    build.call("setAssumptions", mods=data_only, fields=[])
-    after = build.call("useRates", indices=[sunder["group"]])["rates"][0]["speed"]
-    build.call("setAssumptions", mods=mods, fields=[])
-    both = build.call("useRates", indices=[sunder["group"]])["rates"][0]["speed"]
-    build.call("setAssumptions", mods=[], fields=[])
-    print(before, after, both)
-    assert after == pytest.approx(before / 0.4, rel=0.03)
-    assert 1 / both == pytest.approx(1 / after + 0.7 / skill.speed_mult, rel=0.03)
+    assert (mods, notes) == ([], [])
+    speed = build.call("useRates", indices=[sunder["group"]])["rates"][0]["speed"]
+    print("PROBE sunder", speed, skill.speed_mult)
+    weapon = 1 / 1.2  # (the live Felled Greatclub: 1.2 attacks a second)
+    assert 1 / speed == pytest.approx((weapon + 0.7) / skill.speed_mult, rel=0.03)
 
 
 def test_1702_warcry_echoes_read_on_real_pob(engine):

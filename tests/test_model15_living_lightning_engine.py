@@ -1,6 +1,6 @@
-"""MODEL15 (GAP3) through a real PoB engine on PoB's 0.5 data under the 1.0 rules: Living Lightning's Bolts are scored as
-the player's own Attack (Lightning Arrow) or Spell (Spark) hits (bridge grantedAttackHit's weapon / spell forms), PoB's
-0.5 minion entry out of Full DPS."""
+"""MODEL15 (GAP3) through a real PoB engine under the 1.0 rules: Living Lightning's Bolts are scored as the player's own
+Attack (Lightning Arrow) or Spell (Spark) hits (bridge grantedAttackHit's weapon / spell forms), PoB's own Living Lightning
+entry out of Full DPS. (E0: the live 1.0.1 data names the gem Living Lightning I, its triggered skill Living Lightning.)"""
 from __future__ import annotations
 
 import pytest
@@ -20,7 +20,7 @@ def _with_living_lightning(engine, skill):  # noqa: F811
     build = search.build
     main = build.main_group()
     gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in main["gems"]]
-    build.set_group(index=main["index"], gems=gems + [{"name": "Living Lightning", "level": 1, "quality": 0}], fullDPS=True)
+    build.set_group(index=main["index"], gems=gems + [{"name": "Living Lightning I", "level": 1, "quality": 0}], fullDPS=True)
     search.settle()
     return search, build
 

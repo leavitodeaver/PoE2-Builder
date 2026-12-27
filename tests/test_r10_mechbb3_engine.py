@@ -170,11 +170,12 @@ def test_shattering_roar_hit_on_real_pob(engine, monkeypatch):
     print(roar)
     assert isinstance(roar, dict) and not roar.get("reason")
     assert (roar.get("AverageDamage") or roar.get("AverageHit") or 0) > 0
-    # PoB reads the level table's row 1 (5-7, POE2T14313); the bridge's levelBase is the minion level's row (gem 20:
-    # minion level 40, ~188-282, 0.5's notes for gem level 20)
-    assert (roar["skillBaseMin"], roar["skillBaseMax"]) == (5, 7)
+    # PoB reads the level table's row 1 (6-9 on the live 1.0.1 data; 0.5's 5-7, POE2T14313); the bridge's levelBase is the
+    # minion level's row (gem 20: minion level 40; 257-385 at actor level 36.3 and 357-536 at 41.4: 329-494; 0.5's 188-282)
+    print("PROBE roar", {k: roar.get(k) for k in ("level", "skillBaseMin", "skillBaseMax", "levelBaseMin", "levelBaseMax")})
+    assert (roar["skillBaseMin"], roar["skillBaseMax"]) == (6, 9)
     if roar.get("level") == 40:
-        assert roar["levelBaseMin"] == pytest.approx(188, abs=4) and roar["levelBaseMax"] == pytest.approx(282, abs=6)
+        assert roar["levelBaseMin"] == pytest.approx(329, abs=2) and roar["levelBaseMax"] == pytest.approx(494, abs=2)
     monkeypatch.setattr(build, "ailment_uptimes", {"Frozen": 0.0}, raising=False)
     dps0, mods0, notes0 = assumptions.shattering_roar_hit(build, main)
     assert dps0 == 0.0 and mods0 == []

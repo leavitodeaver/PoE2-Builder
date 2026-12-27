@@ -46,43 +46,41 @@ def _search(engine, exploits: bool, sceptre: bool = True, spare: int | None = No
     return search
 
 
-def test_a_purity_groups_supports_cost_no_spirit_and_it_is_filled_on_every_request(engine, monkeypatch):
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's free supports; 1.0 retires them: test_items1_purity10)
+def test_a_purity_groups_supports_are_charged_like_any_other(engine, monkeypatch):
+    """(E0) 0.5's Purity / Impurity skills had a 0% cost multiplier, so their supports' Spirit was free; 1.0 charges it
+    (1.0.0 line 1752), and the live 1.0.1 data gives those skills a multiplier of 1. So PoB itself charges it, under either
+    rule set, and there is no free group to fill, not even under 0.5's rules. (test_items1_purity10_pob holds the 1.0
+    notes; 0.5's data, where the group was free, is no longer loaded.)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     search = _search(engine, True)
     build, gems = search.build, search.gems
     group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Purity of Fire")
     assert group["slot"] == "Weapon 1" and group["fromItem"]
-    assert [x["reservationMultiplier"] for x in group["skills"]] == [0]
-    assert [g["index"] for g in gems.free_groups()] == [group["index"]]
-    assert (True, group["index"], "free") in gems.fill_targets()  # (the side-group supports are off by default)
-    spirit = build.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
-    kept = [{"name": x["name"], "level": x["level"], "quality": x["quality"]} for x in group["gems"]]
-    build.set_group(index=group["index"], gems=kept + [{"name": "Vitality II"}, {"name": "Precision II"}])
-    after = build.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
-    group = next(g for g in build.groups() if g["index"] == group["index"])
-    cost = group["skills"][0]["extraSpirit"]
-    print("SpiritUnreserved", spirit, "->", after, "supports' Spirit before the multiplier", cost)
-    assert after == spirit and cost > 0  # (PoB charges them nothing: the game's 0% multiplier)
-    notes = gems.free_notes()
-    assert notes == ["Purity of Fire: Vitality II, Precision II cost no Spirit (Purity / Impurity's 0% cost multiplier "
-                     "makes supports in it free; recheck at 1.0)"], notes
+    assert [x["reservationMultiplier"] for x in group["skills"]] == [1]
+    assert gems.free_groups() == [] and gems.free_notes() == []
+    assert not any(kind == "free" for _, _, kind in gems.fill_targets())
 
-    # control: a Stoic Sceptre's Discipline (multiplier 1) is charged the same two supports' Spirit
+    def charge(index):
+        """The Spirit two supports cost in group `index`, by PoB's own SpiritUnreserved, and the skill's extraSpirit."""
+        before = build.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
+        held = next(g for g in build.groups() if g["index"] == index)
+        kept = [{"name": x["name"], "level": x["level"], "quality": x["quality"]} for x in held["gems"]]
+        build.set_group(index=index, gems=kept + [{"name": "Vitality II"}, {"name": "Precision II"}])
+        after = build.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
+        extra = next(g for g in build.groups() if g["index"] == index)["skills"][0]["extraSpirit"]
+        print("SpiritUnreserved", before, "->", after, "supports' Spirit", extra)
+        return before - after, extra
+
+    paid, cost = charge(group["index"])
+    assert paid == cost > 0
+
+    # control: a Stoic Sceptre's Discipline is charged the same two supports' Spirit
     build.call("equip", slot="Weapon 1", raw="\n".join(["Rarity: Normal", "Stoic Sceptre", "Item Level: 82",
                                                       "Implicits: 1", "Grants Skill: Level 20 Discipline"]), fields=[])
     build.refresh()
     group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Discipline")
     assert [x["reservationMultiplier"] for x in group["skills"]] == [1] and gems.free_groups() == []
-    before = build.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
-    kept = [{"name": x["name"], "level": x["level"], "quality": x["quality"]} for x in group["gems"]]
-    build.set_group(index=group["index"], gems=kept + [{"name": "Vitality II"}, {"name": "Precision II"}])
-    charged = build.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
-    print("control Discipline: SpiritUnreserved", before, "->", charged)
-    assert charged == before - cost
-
-    plain = _search(engine, False)  # (allow_exploits off: no gate, it's the game's own rule)
-    assert len(plain.gems.free_groups()) == 1
-    assert any(kind == "free" for _, _, kind in plain.gems.fill_targets())
+    assert charge(group["index"]) == (cost, cost)
 
 
 def test_an_item_granted_spirit_group_is_switched_off_when_that_scores_higher(engine, monkeypatch):

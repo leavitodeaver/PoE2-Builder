@@ -13,8 +13,6 @@ from builder.search.inner import Search
 from builder.search.models import Skill
 from builder.search.skeletons import enumerate_skeletons
 
-MELEE_LINE = "Melee Attack Skills have +1 to maximum number of Summoned Totems"
-
 
 def test_totem_count_names_the_melee_attack_totem_lines_and_the_count_without_them():
     slam = Skill("Shockwave Slam", 1, attack=True, melee=True)
@@ -42,25 +40,22 @@ def engine():
         faulthandler.enable()
 
 
-def test_the_bridge_adds_melee_attack_totem_lines_to_shockwave_totems_limit(engine):
-    payload = make_payload(BuildRequest(main_skill="Shockwave Totem", ascendancies=["Warbringer"], level=90))
-    skeleton = enumerate_skeletons(Context(payload), ["Shockwave Totem"])[0][0]
-    search = Search(engine, None, payload, skeleton.as_dict(), 0)
-    search.setup(quests=False)
-    build = search.build
+def test_the_live_shockwave_totem_is_marked_as_a_melee_attack_totem_by_1_0s_own_stat(engine):
+    """(E0, 25 Dec) 1.0 renamed the mark (is_melee_attack_totem -> base_skill_summons_melee_attacking_totems) and the lines
+    ("+1 to maximum number of Summoned Totems which use Melee Attacks" / "use Attacks"), so the bridge's 0.5 reading of
+    "Melee Attack Skills have +N ..." has nothing to act on; no live mod holds those old words (checked: every Stats id
+    with "totem" and "allowed" over Mods, PassiveSkills and SoulCoreStats, game-27643583; PoB's Mod*.lua and Uniques of
+    the live overlay). mechr1.totem_kind_limits reads the new lines: tests/test_mechr1_pob.py scores them."""
+    from builder.search import mechr1
 
-    def totem():
-        return next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Shockwave Totem")
-
-    bare = totem()
-    assert not bare.get("meleeAttackTotemAdded")
-    build.call("setConfig", vars={"customMods": MELEE_LINE}, fields=[])
-    try:
-        got = totem()
-        assert got["meleeAttackTotemAdded"] == 1
-        assert got["totemLimit"] == bare["totemLimit"] + 1
-    finally:
-        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
+    marks = engine.lua.run('''local out = { }
+        for id, skill in pairs(data.skills) do for _, set in ipairs(skill.statSets or { }) do for _, stat in ipairs(set.stats or { }) do
+            if stat == "is_melee_attack_totem" or stat == "base_skill_summons_melee_attacking_totems" then out[#out + 1] = id .. "=" .. stat end
+        end end end
+        table.sort(out) return table.concat(out, ",")''', "e0_totem_mark")
+    marks = b"".join(marks).decode() if isinstance(marks, list) else str(marks)
+    assert marks == "ShockwaveTotemPlayer=base_skill_summons_melee_attacking_totems"
+    assert mechr1.TOTEM_KINDS["use melee attacks"] == ("Shockwave Totem",) and "Shockwave Totem" in mechr1.TOTEM_KINDS["use attacks"]
 
 
 def test_limit_lines_reach_a_skill_by_its_types():

@@ -92,7 +92,9 @@ def engine():
 
 def test_earthquake_aftershock_without_pobs_jagged_ground_more(engine):
     # (GEM45, R63-1) the bridge mutes jagged_ground_effect_+% on the Aftershock set; PoB's own Damage MORE map, put back
-    # in this process only, multiplies the Aftershock's hit (x2.915 on the probe skeleton) and leaves the Impact alone
+    # in this process only, multiplies the Aftershock's hit (x2.915 on the probe skeleton) and leaves the Impact alone.
+    # (E0: the live 1.0.1 Earthquake no longer carries the constant, PoB's map still waits for it: given back here, at
+    # 100, so the test still shows what the mute stops)
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -105,14 +107,20 @@ def test_earthquake_aftershock_without_pobs_jagged_ground_more(engine):
 
     def sets():
         return {x["label"]: x.get("AverageDamage") for x in engine.call("setRates", index=index, active=1)["sets"]}
-    muted = sets()
+    plain = sets()
     statmap = 'data.skills["EarthquakePlayer"].statSets[2].statMap'
+    constants = 'data.skills["EarthquakePlayer"].statSets[2].constantStats'
+    engine.lua.run('table.insert(' + constants + ', { "jagged_ground_effect_+%", 100 })', "gem45_constant")
+    muted = sets()
     engine.lua.run('rawset(' + statmap + ', "jagged_ground_effect_+%", '
                    '{ { name = "Damage", type = "MORE", flags = 0, keywordFlags = 0 } })', "gem45_remap")
     try:
         pob = sets()
     finally:
         engine.lua.run('rawset(' + statmap + ', "jagged_ground_effect_+%", { })', "gem45_unmap")
+        again = sets()
+        engine.lua.run('table.remove(' + constants + ')', "gem45_constant_off")
+    assert muted["Aftershock"] == pytest.approx(plain["Aftershock"])  # (muted: the stat is no damage)
     assert pob["Impact"] == pytest.approx(muted["Impact"])
     assert pob["Aftershock"] / muted["Aftershock"] > 1.9  # PoB's more, gone from our number
-    assert sets()["Aftershock"] == pytest.approx(muted["Aftershock"])
+    assert again["Aftershock"] == pytest.approx(muted["Aftershock"])

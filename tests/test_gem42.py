@@ -163,9 +163,6 @@ def rules_05(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
 
 
-ATTACK_LINE = "Attack Skills have +1 to maximum number of Summoned Totems"
-
-
 def test_attack_totem_lines_reach_shockwave_totem_with_their_own_row():
     """R59-3: Ancestral Artifice's Melee Attack lines MEDIUM-HIGH; "Attack Skills have +N Totems" probably counts too
     (MEDIUM), its own row."""
@@ -178,7 +175,9 @@ def test_attack_totem_lines_reach_shockwave_totem_with_their_own_row():
     assert attack["confidence"] == "MEDIUM" and attack["value"] == "3 with / 2 without" and "R59-3" in attack["basis"]
 
 
-def test_the_bridge_adds_attack_totem_lines_to_shockwave_totems_limit(engine):
+def test_a_uniques_attack_totem_line_adds_a_shockwave_totem_when_the_build_settles(engine):
+    """(E0, 25 Dec) 1.0's words for the line ("+1 to maximum number of Summoned Totems which use Attacks", Mods
+    AdditionalAttackTotemsUnique__1), worn on a real build: PoB doesn't read it, mechr1.totem_kind_limits gives it."""
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -190,17 +189,14 @@ def test_the_bridge_adds_attack_totem_lines_to_shockwave_totems_limit(engine):
     search.setup(quests=False)
     build = search.build
 
-    def totem():
-        return next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Shockwave Totem")
+    def totems(line: str) -> float:
+        build.call("equip", slot="Ring 1", fields=[], raw="\n".join(["Rarity: Rare", "Test Ring", "Iron Ring", "Item Level: 82",
+                                                                    "Implicits: 0", line]))
+        search.settle()
+        return next(s for s in build.call("activeSkills")["skills"] if s["name"] == "Shockwave Totem")["totemLimit"]
 
-    bare = totem()
-    build.call("setConfig", vars={"customMods": ATTACK_LINE}, fields=[])
-    try:
-        got = totem()
-        assert got["attackTotemAdded"] == 1 and not got.get("meleeAttackTotemAdded")
-        assert got["totemLimit"] == bare["totemLimit"] + 1
-    finally:
-        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
+    bare = totems("+10 to Strength")
+    assert totems("+1 to maximum number of Summoned Totems which use Attacks") == bare + 1
 
 
 def test_the_idol_of_maxarius_bonded_storm_limit_reaches_storm_skills_only():

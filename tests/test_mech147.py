@@ -56,7 +56,8 @@ def test_the_minions_crit_scale_turns_a_total_add_into_their_right_base(engine):
 
 def test_pob_takes_the_1_0_poison_duration_override_on_a_poisoning_hit(engine):
     """AUDIT65 A65-60 (1.0.0 line 547): the Poison half of the duration pin. Fireball with 100% chance to Poison and added
-    Chaos damage (both raw mods, no weapon needed) Poisons, and PoB's Poison lasts 2 x as long with the 1.0 override."""
+    Chaos damage (both raw mods, no weapon needed) Poisons, for 1.0's 4 s. (E0: the live 1.0.1 data has the 4 s itself, so
+    the override changes nothing. Was: twice 0.5's 2 s.)"""
     from builder.search import conditions
 
     poisons = [models.raw_mod("PoisonChance", "BASE", 100.0), models.raw_mod("ChaosMin", "BASE", 50.0),
@@ -72,7 +73,7 @@ def test_pob_takes_the_1_0_poison_duration_override_on_a_poisoning_hit(engine):
         after = engine.call("stats", fields=["PoisonDuration"])
         print("PROBE poison duration", before, after)
         p0, p1 = models.number(before.get("PoisonDuration")), models.number(after.get("PoisonDuration"))
-        assert p0 > 0 and p1 == pytest.approx(2 * p0, rel=0.02)
+        assert p0 == pytest.approx(4.0, rel=0.02) and p1 == pytest.approx(p0)
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
@@ -154,8 +155,8 @@ def test_anaemia_raises_corrupted_bloods_extra_life_loss_under_1_0(monkeypatch):
 
 
 def test_pob_scores_no_twisted_pact_dot_with_the_1_0_zero(engine):
-    """1.0.0 line 544 on real PoB: the zero mod twisted_pact_10 returns takes Twisted Pact's Corrupted Blood DoT (PoB's
-    CorruptingBloodDPS in Full DPS) to 0."""
+    """1.0.0 line 544 on real PoB: Twisted Pact inflicts no Corrupted Blood DoT any more. (E0: the live 1.0.1 data has no
+    such DoT, so PoB counts none and twisted_pact_10's zero mod changes nothing. Was: the mod took 0.5's DoT out.)"""
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("setGroup", gems=[{"name": "Fireball", "level": 20, "quality": 0}], main=True, fullDPS=True, fields=[])
@@ -168,8 +169,8 @@ def test_pob_scores_no_twisted_pact_dot_with_the_1_0_zero(engine):
         engine.call("setAssumptions", mods=zero, fields=[])
         after = engine.call("stats", fields=["FullDPS", "CorruptingBloodDPS"])
         print("PROBE twisted pact", before, after)
-        assert models.number(before.get("FullDPS")) > models.number(after.get("FullDPS"))  # (PoB counted its DoT)
-        assert not models.number(after.get("CorruptingBloodDPS"))
+        assert models.number(before.get("FullDPS")) == pytest.approx(models.number(after.get("FullDPS"))) and before["FullDPS"] > 0
+        assert not models.number(before.get("CorruptingBloodDPS")) and not models.number(after.get("CorruptingBloodDPS"))
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
@@ -553,8 +554,9 @@ def test_frostfire_ends_the_freeze_on_the_first_consuming_hit_under_1_0(monkeypa
 
 
 def test_pob_cancels_frostfires_0_5_more_against_frozen_with_the_1_0_mod(engine):
-    """1.0.0 line 1257 on real PoB: with the Frozen box on, Frostfire's 50% more Ignite magnitude is cancelled by
-    frostfire_10's first mod (the Ignite back to its box-off value)."""
+    """1.0.0 line 1257 on real PoB: with the Frozen box on, Frostfire's more Ignite magnitude (25% on the live 1.0.1 data,
+    0.5's was 50%) is cancelled by frostfire_10's first mod (the Ignite back to its box-off value), and the model puts it
+    back at its share of the fight."""
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("setGroup", gems=[{"name": "Fireball", "level": 20, "quality": 0},
@@ -572,7 +574,7 @@ def test_pob_cancels_frostfires_0_5_more_against_frozen_with_the_1_0_mod(engine)
         engine.call("setConfig", vars={"conditionEnemyFrozen": False}, fields=[])
         off = models.number(engine.call("stats", fields=["IgniteDPS"]).get("IgniteDPS"))
         print("PROBE frostfire", more, on, cut, off)
-        assert more == 50 and on > off > 0
+        assert more == 25 and on > off > 0
         # (POE2T14120: on 0.13304, cut 0.08914, off 0.08870: x1.5 exact on / off; a 0.5% residue inside PoB's Ignite on
         # this 0.09-DPS Ignite, not the mod's rounding (5 significant digits))
         assert cut == pytest.approx(off, rel=1e-2)

@@ -51,7 +51,7 @@ def engine():
         faulthandler.enable()
 
 
-def test_example_15_loses_from_nothings_four_notables_under_1_0_only(engine, monkeypatch):
+def test_example_15_loses_from_nothings_four_notables(engine, monkeypatch):
     xml = codes.decode(EXAMPLE15.read_text().strip())
     monkeypatch.delenv("POE2_RULES", raising=False)
     engine.call("loadXml", xml=xml)
@@ -62,7 +62,7 @@ def test_example_15_loses_from_nothings_four_notables_under_1_0_only(engine, mon
     assert all(r["jewel"] == "From Nothing" for r in rows if r["name"] in FROM_NOTHING_LOST)
     assert any("4 passives fall outside the 1.0 radius" in n for n in import10.radius_notes(rows))
 
+    # (E0: the live 1.0.1 data draws 1.0's radius whatever POE2_RULES says after the boot, so PoB drops the four either way;
+    # 0.5's rules still list no loss, as they speak of 1.0's change. Was: PoB itself kept them under 0.5.)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    engine.call("loadXml", xml=xml)
-    assert engine.call("radiusDropped", ids=import10.spec_nodes(xml))["dropped"] == []
     assert import10.radius_losses(engine, xml) == []

@@ -107,15 +107,15 @@ VARIANTS = {
                       "Trinity", "Eternal Rage"],
     "Lament Amulet": ["Arctic Armour", "Herald of Ash", "Herald of Ice", "Herald of Thunder", "Plague Bearer",
                       "Barrier Invocation", "Lingering Illusion", "Ghost Dance", "Mana Remnants", "Magma Barrier",
-                      "Raging Spirits", "Wind Dancer", "Cast on Minion Death", "Scavenged Plating", "War Banner",
+                      "Arcane Parry", "Raging Spirits", "Wind Dancer", "Cast on Minion Death", "Scavenged Plating", "War Banner",
                       "Defiance Banner", "Dread Banner", "Time of Need", "Attrition", "Charge Regulation",
                       "Shard Scavenger", "Overwhelming Presence", "Alchemist's Boon", "Reaper's Invocation", "Berserk",
                       "Herald of Plague", "Herald of Blood", "Withering Presence", "Ravenous Swarm", "Combat Frenzy",
                       "Trail of Caltrops", "Convalescence", "Iron Ward", "Siphon Elements", "Briarpatch", "Savage Fury",
-                      "Barkskin"],
-    "Portent Amulet": ["Wolf Pack", "Blink", "Elemental Invocation", "Elemental Conflux", "Sacrifice", "Mirage Archer",
-                       "Feral Invocation"],
-}
+                      "Barkskin", "Seething Metal", "Scrap Collector", "Jagged Edge", "Spirits of Solerai"],
+    "Portent Amulet": ["Wolf Pack", "Blink", "Elemental Invocation", "Elemental Conflux", "Sacrifice",
+                       "Projected Mirage", "Feral Invocation", "Grim Bargain", "Cloak of Darkness"],
+}  # (E0: the live 1.0.1 bases' lists; since 0.5: Projected Mirage is Mirage Archer's new name, seven skills are new)
 CASES = [(base, skill) for base, skills in VARIANTS.items() for skill in skills]
 
 

@@ -100,9 +100,12 @@ def test_use_rates_config_gives_the_discharges_hits_and_puts_the_config_back(eng
     off = models.discharge_element_hits(row())
     on_row = row(config=boxes)
     on = models.discharge_element_hits(on_row)
-    assert sum(off.values()) == 0.0, off  # (PoB: every element under its Consumed box)
+    # (E0: 0.5's data held every element under its Consumed box, so all read 0 with the boxes off; the live 1.0.1 data gives
+    # the three as plain spell damage, whatever the boxes say, and assumptions.discharge_entry_cut takes them back out of
+    # PoB's own entry, so the model below stays the one place they count)
     assert all(on[e] > 0 for e in ("Fire", "Cold", "Lightning")), on_row
-    # Cold 80-120% of Intelligence against Fire 40-60%: about twice the Fire hit before modifiers
+    assert off == pytest.approx(on)
+    # Cold's base is the largest of the three, on 0.5's Intelligence shares and on 1.0's level table alike
     assert on["Cold"] > on["Fire"]
     config = build.call("getConfig")["input"]
     assert not any(config.get(box) for box in boxes), config  # (put back)

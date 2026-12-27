@@ -1,7 +1,7 @@
-"""GEM28: Empowered Sparks II through a real engine. PoB has no such gem; the bridge adds it from the game's rows
-(engine/bridge.lua, Empowered Sparks II's block; RESEARCH36 R36-16: obtainable in 0.5): I's support and Empower skill,
-its own Spark with 2 more projectiles at every level and the same damage. Boots one real PoB engine for the module and
-needs the game-data dump."""
+"""GEM28: Empowered Sparks I and II through a real engine. (E0: 1.0.0 lines 1236 / 1237 renamed them Charged Sparks and
+Polar Sparks, and the live 1.0.1 data holds both with skills of their own, both named "Spark": Polar Sparks is a Cold Spark
+of its own damage and Critical Hit chance, with Charged Sparks' projectile count. 0.5's II, which the bridge added because PoB had
+none, was I's Spark with two more projectiles.) Boots one real PoB engine for the module and needs the game-data dump."""
 
 from __future__ import annotations
 
@@ -43,17 +43,21 @@ def spark_row(build, support: str) -> dict:
     try:
         group = next(g for g in build.groups() if g["index"] == index)
         names = [s["name"] for s in group.get("skills") or []]
-        assert "Empowered Sparks" in names, names
-        position = names.index("Empowered Sparks") + 1
+        assert "Spark" in names, names
+        position = names.index("Spark") + 1
         return (build.call("setRates", index=index, active=position)["sets"] or [{}])[0]
     finally:
         build.remove_group(index)
 
 
-def test_empowered_sparks_two_is_offered_and_fires_two_more_sparks_than_one(setup):
+def test_polar_sparks_is_offered_with_a_spark_of_its_own(setup):
     ctx, build = setup
-    gem = ctx.gems.get("Empowered Sparks II")
+    gem = ctx.gems.get("Polar Sparks")
     assert gem is not None and gem["support"] and gem["tier"] == 4 and not gem.get("fromItem")
-    one, two = spark_row(build, "Empowered Sparks I"), spark_row(build, "Empowered Sparks II")
-    assert one.get("ProjectileCount") and two.get("ProjectileCount") == pytest.approx(one["ProjectileCount"] + 2)
-    assert two.get("AverageDamage") == pytest.approx(one.get("AverageDamage"))
+    assert "Empowered Sparks II" not in ctx.gems  # (the renamed gem isn't offered a second time)
+    one, two = spark_row(build, "Charged Sparks"), spark_row(build, "Polar Sparks")
+    print("PROBE sparks", {k: (one.get(k), two.get(k)) for k in ("ProjectileCount", "AverageDamage", "CritChance")})
+    assert one.get("ProjectileCount") and two.get("ProjectileCount") == pytest.approx(one["ProjectileCount"])
+    # (the two hits' own bases: 8-144 Lightning at 9% crit, 61-91 Cold at 12%)
+    assert one.get("AverageDamage", 0) > 0 and two.get("AverageDamage", 0) > 0
+    assert two.get("AverageDamage") != pytest.approx(one.get("AverageDamage"))

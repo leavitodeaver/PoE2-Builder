@@ -63,7 +63,8 @@ def test_poisons_slower_line_parses_and_slows_poison(engine, monkeypatch):
 
 
 def test_thruldana_in_a_weapon_gives_poison_slower_under_1_0(engine, monkeypatch):
-    """The socketed idol's 1.0 line (BRIDGE_R10.setRuneOverrides' text) parses to PoisonSlower INC 10; 0.5: none."""
+    """The socketed idol's 1.0 line parses to PoisonSlower INC 10. (E0: the live 1.0.1 data holds the line itself, so
+    0.5's rules after the boot leave it: 0.5's text is no longer there to put back.)"""
     real = engine._real() if hasattr(engine, "_real") else engine  # (the probe's engine is a ReplayEngine)
 
     def slower() -> str:
@@ -85,7 +86,7 @@ def test_thruldana_in_a_weapon_gives_poison_slower_under_1_0(engine, monkeypatch
     monkeypatch.setenv("POE2_RULES", "0.5")
     real.sync_rules()
     try:
-        assert slower() == ""
+        assert slower() == "INC10"
     finally:
         monkeypatch.delenv("POE2_RULES", raising=False)
         real.sync_rules()

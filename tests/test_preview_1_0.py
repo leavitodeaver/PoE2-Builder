@@ -146,19 +146,18 @@ def _dps(engine, skill: str, sword: str = SWORD) -> dict:
     return engine.call("stats", fields=["TotalDPS", "MainHand.AverageHit", "Speed"])
 
 
-def test_pob_scores_the_preview_skills_only_once_installed(engine):
-    found = engine.call("findGems", names=["Charged Slash"])
-    assert found["Charged Slash"] != "Charged Slash"  # PoB alone has no such gem
+def test_pob_scores_the_live_charged_slash_with_or_without_the_preview_layer(engine):
+    """(E0, 25 Dec: PoB's live data, 1.0.1, holds the gem itself, so the preview layer adds nothing to it.)"""
+    assert engine.call("findGems", names=["Charged Slash"])["Charged Slash"] == "Charged Slash"
+    alone = _dps(engine, "Charged Slash 13/0 1")
     preview.install(engine, BuildRequest(preview_1_0=True))
     preview.install(engine, BuildRequest(preview_1_0=True))  # a repeat is a no-op
-    assert engine.call("findGems", names=["Charged Slash"])["Charged Slash"] == "Charged Slash"
     at13 = _dps(engine, "Charged Slash 13/0 1")
     at20 = _dps(engine, "Charged Slash 20/0 1")
-    assert at13["TotalDPS"] > 0
-    # the level curve is Lightning Spear's (3.43 / 2.44 at 20 / 13), the speed 100% of base on a 1.55 sword (poe2db
-    # re-read 8 Dec 2026: no Attack Speed line on the main slash; 115% on 23 Nov; R10 NEWD1)
-    assert at20["MainHand.AverageHit"] / at13["MainHand.AverageHit"] == pytest.approx(3.43 / 2.44, rel=0.02)
-    assert at13["Speed"] == pytest.approx(1.55 * 1.00, rel=0.02)
+    assert at13["TotalDPS"] > 0 and at13 == alone
+    # the live gem's baseMultiplier 2.03 / 1.44 at 20 / 13, and 115% of base attack speed on a 1.45 sword
+    assert at20["MainHand.AverageHit"] / at13["MainHand.AverageHit"] == pytest.approx(2.03 / 1.44, rel=0.02)
+    assert at13["Speed"] == pytest.approx(1.45 * 1.15, rel=0.02)
     # Elemental Penetration supports it (the slash is 75% Lightning; the enemy at 50% Lightning resistance)
     pen = _dps(engine, "Charged Slash 20/0 1\nElemental Penetration 1/0 1")
     assert pen["TotalDPS"] > at20["TotalDPS"]
@@ -297,16 +296,20 @@ def test_the_checklist_shows_the_reading_rows_with_the_asterisk():
 
 def test_pob_scores_the_four_sword_skills(engine):
     preview.install(engine, BuildRequest(preview_1_0=True))
-    great = "Rarity: Normal\nUltra Greatsword\n"
+    great = "Rarity: Normal\nCorroded Longsword\n"
+    # (E0, 25 Dec: the live numbers, 1.0.1: the Dark Blade's 1.45 attacks a second; Perforate 130% of base, Bloodied Blade 90%)
     plain = _dps(engine, "Perforate 20/0 1")
-    assert plain["TotalDPS"] > 0 and plain["Speed"] == pytest.approx(1.55 * 1.3, rel=0.02)
-    scour = _dps(engine, "Sand Scour 20/0 1")  # (no speed bonus here, so either reading: 1 / (1 / 1.55 + 0.25))
-    assert scour["Speed"] == pytest.approx(1 / (1 / 1.55 + 0.25), rel=0.02)
+    assert plain["TotalDPS"] > 0 and plain["Speed"] == pytest.approx(1.45 * 1.3, rel=0.02)
+    scour = _dps(engine, "Sand Scour 20/0 1")  # (no speed bonus here, so either reading: 1 / (1 / 1.45 + 0.25))
+    assert scour["Speed"] == pytest.approx(1 / (1 / 1.45 + 0.25), rel=0.02)
     blade = _dps(engine, "Bloodied Blade 20/0 1")
-    assert blade["Speed"] == pytest.approx(1 / (1 / 1.55 + 0.5), rel=0.02)
+    assert blade["Speed"] == pytest.approx(1 / (1 / (1.45 * 0.9) + 0.5), rel=0.02)  # (the 90% on the base, then the 0.5 s)
     assert (_dps(engine, "Worldcutter 13/0 1").get("TotalDPS") or 0) == 0  # (two-handed only: off on a one-hand sword)
     cut = _dps(engine, "Worldcutter 13/0 1", great)
-    assert cut["TotalDPS"] > 0 and cut["Speed"] == pytest.approx(1 / (2.67 * 3), rel=0.02)
+    print("PROBE worldcutter", cut)
+    # (E0: on the live gem PoB uses the Corroded Longsword's 1.3 a second: it reads a skill's own attackTime (2666 ms) for the
+    # off hand only. The Stage model puts the channel's own time in: r10_gemr1.worldcutter_for, tests/test_gemr23_worldcutter.py)
+    assert cut["TotalDPS"] > 0 and cut["Speed"] == pytest.approx(1.3, rel=0.02)
 
 
 def test_the_preview_bases_carry_their_uniques_and_stay_out_of_a_plain_request():
@@ -333,7 +336,7 @@ def test_pob_reads_agnars_cold_per_level_and_the_card_numbers(engine):
     engine.call("addItem", raw=raw)
     engine.call("addSkillGroup", text="Charged Slash 20/0 1", main=True)
     whole = engine.call("stats", fields=["MainHand.AverageHit", "Speed"])
-    assert whole["Speed"] == pytest.approx(1.25 * 1.00, rel=0.01)  # (Charged Slash 100%: R10 NEWD1)
+    assert whole["Speed"] == pytest.approx(1.25 * 1.15, rel=0.01)  # (the live Charged Slash: 115% of base)
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     # (TRAIN176F) the line by its meaning: ITEMS3 b07c2a4f0 made the row the 1.0 card's ranged "(2-4) to (5-7)", which the
@@ -484,7 +487,7 @@ def test_the_knife_skills_hit_impale_and_count_their_knives(engine):
     preview.install(engine, BuildRequest(preview_1_0=True))
     one = _knife_build(engine, "Ethereal Knives 20/0 1")
     assert one["TotalDPS"] > 0 and one["ProjectileCount"] == pytest.approx(12)
-    assert one["LedgerImpaleChance"] == 100 and one["LedgerImpaleEffect"] == pytest.approx(3.5)  # (250% more)
+    assert one["LedgerImpaleChance"] == 100 and one["LedgerImpaleEffect"] == pytest.approx(2)  # (100% more: the live gem's)
     mods, notes = knife_model(None, SimpleNamespace(name="Ethereal Knives"), one)
     assert mods[0]["value"] == pytest.approx(1100) and notes[0]["value"] == "x12.00"
     assert preview.ASTERISK in notes[0]["label"] and "UNVERIFIED" not in notes[0]["value"]
@@ -543,7 +546,7 @@ ALLOWED = {
     "Sandstorm": ({"Sand Scour", "Perforate"}, {"Viper Strike", "Worldcutter", "Boneshatter"}),
     "Volatile Shades": ({"Shroud", "Shadow Assault", "Duplicity"}, {"Viper Strike", "Ethereal Knives", "Boneshatter"}),
     "Abundant Remnants I": ({"Frost Bomb"}, {"Viper Strike", "Shroud", "Boneshatter"}),
-    "Galvanising Blades": ({"Earthrend"}, {"Charged Slash", "Viper Strike", "Sand Scour", "Boneshatter", "Perforate"}),
+    "Galvanising Blades I": ({"Earthrend"}, {"Charged Slash", "Viper Strike", "Sand Scour", "Boneshatter", "Perforate"}),
 }
 
 
@@ -596,17 +599,18 @@ def test_the_giant_sword_and_the_shade_blasts(engine):
     stats = engine.call("stats", fields=FIELDS)
     mods, notes, added = support_model(Build(), SimpleNamespace(name="Viper Strike"), stats)
     sword = next(n for n in notes if "giant sword" in n["label"])
-    # one sword a 5 s on hitting, 343% against Viper Strike's 164%, plus its Impale Extracted by the next strike
-    hit = (stats.get("AverageHit") or stats["MainHand.AverageHit"]) * 343 / 164
+    # one sword a 5 s on hitting, 343% against Viper Strike's 141% (the live gem at 13), plus its Impale Extracted by the next
+    # strike
+    hit = (stats.get("AverageHit") or stats["MainHand.AverageHit"]) * 343 / 141
     physical = stats.get("PhysicalHitAverage") or stats.get("MainHand.PhysicalHitAverage") or 0  # (an attack's: per hand)
-    assert physical > 0 and added == pytest.approx(0.2 * hit + 0.2 * 0.3 * physical * 343 / 164, rel=0.01)
+    assert physical > 0 and added == pytest.approx(0.2 * hit + 0.2 * 0.3 * physical * 343 / 141, rel=0.01)
     assert added > 0 and preview.ASTERISK in sword["label"] and mods[-1]["fn"] == "added"
     engine.call("addSkillGroup", text="Shroud 20/0 1\nVolatile Shades 1/0 1", main=False)
     _, notes, more = support_model(Build(), SimpleNamespace(name="Viper Strike"), stats)
     blast = next(n for n in notes if n["label"].startswith("Volatile Shades on Shroud"))
     assert more > added and "Row: 0" in blast["basis"], blast
     # (PREVIEW5) the bridge's published damage effectiveness at the gem level: a preview row's own % at its shown level
-    assert stats["LedgerBaseMultiplier"] == pytest.approx(1.64)
+    assert stats["LedgerBaseMultiplier"] == pytest.approx(1.41)
 
 
 def test_the_giant_sword_on_a_current_game_strike(engine):
