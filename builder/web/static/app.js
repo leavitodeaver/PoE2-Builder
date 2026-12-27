@@ -1768,6 +1768,7 @@ function resultHeader(result) {
       el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
       result.late_finish ? el("div", { class: "hint late-finish" }, result.late_finish) : null, // (run.py late_finish)
       madeWithLine(result),
+      pricesLine(result),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
   ...[rescued, notCompared(result)].filter(Boolean),
@@ -2334,7 +2335,8 @@ function shoppingSection(shopping) {
       + `${model.total_samples} trade samples (typically within ×${model.error_factor ?? "?"}); slots with thin data stay estimates.`;
   return el("div", { class: "result-section" },
     heading,
-    el("p", { class: "hint" }, `Uniques, runes and gems are priced from poe.ninja, which has one price per unique; `
+    el("p", { class: "hint" }, "Uniques are priced from poe.ninja, which has one price per unique; runes, gems and currency at "
+      + "what they traded for on the game's own exchange, or poe.ninja's price where nobody traded; "
       + "a unique whose version the optimizer chose (Megalomaniac's notables, From Nothing's keystone, a ring size) is "
       + `priced from the trade site's listings of that exact version once you click its Trade. ${rareNote} `
       + "Trade opens an official trade-site search for that line, made when you click (one search, or a few "
@@ -2393,19 +2395,52 @@ async function attachToRun() {
 // Prices -----------------------------------------------------------------------------------
 
 function describePrices(status) {
-  const minutes = Math.round((Date.now() / 1000 - status.fetched_at) / 60);
-  const age = minutes < 1 ? "just now" : minutes < 120 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
-  return `prices: ${status.league}, ${status.exchange + status.uniques} items, updated ${age}`;
+  if (status.origin?.uniques) {
+    const line = pricesFrom(status.origin, Date.now() / 1000);
+    return el("span", {}, `${status.league}: `, ...line, status.refreshing ? " · asking for today's prices…" : "");
+  }
+  return `prices: ${status.league}, ${status.exchange + status.uniques} items, updated ${ageText(Date.now() / 1000 - status.fetched_at)} ago`;
 }
 
+// (PRICE1; THE USER 26 Dec: prices had stood 13 days without a word) where each kind of price is from and how old it is
+// at `now` (seconds): PriceFeed.origin's fields; a kind older than its old_after (3 days) in red
+function ageText(seconds) {
+  const minutes = Math.max(0, Math.round(seconds / 60));
+  return minutes < 120 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`;
+}
+function pricesFrom(origin, now) {
+  const part = (what, kind, words) => {
+    if (!kind?.at) return el("span", { class: "error-text" }, `${what}: no prices here`);
+    const age = now - kind.at;
+    return el("span", age > origin.old_after ? { class: "error-text" } : {}, `${what} ${words(ageText(age), kind)}`);
+  };
+  return [
+    part("uniques", origin.uniques, (age) => `from poe.ninja, ${age} old`), " · ",
+    part("currency, runes and gems", origin.exchange, (age, kind) => kind.hours
+      ? `as traded on the game's own exchange, ${age} old` : `from poe.ninja, ${age} old`), " · ",
+    origin.rares?.at ? part("rares", origin.rares, (age, kind) => `ESTIMATED by a formula from ${kind.count} trade samples, ${age} old`)
+      : "rares ESTIMATED by a formula no trade samples stand behind",
+  ];
+}
+function pricesLine(result) {
+  const origin = result.prices_from;
+  if (!origin?.uniques) return null;
+  return el("div", { class: "hint prices-from" }, `Prices the search bought at (${origin.league}): `, ...pricesFrom(origin, origin.read_at),
+    result.saved_as ? ". The shopping list shows today's." : ".");
+}
+
+let priceLook = null;
 async function loadPrices(refresh = false) {
+  clearTimeout(priceLook);
   const league = $("league").value || "";
   const query = league ? `?league=${encodeURIComponent(league)}` : "";
   try {
     const status = refresh
       ? await api(`/api/prices/refresh${query}`, { method: "POST" })
       : await api(`/api/prices${query}`);
-    $("price-status").textContent = describePrices(status);
+    $("price-status").replaceChildren(describePrices(status));
+    // (PRICE1) a refresh is under way at the server (it asks poe.ninja and GGG's public feed): look again until it is in
+    if (status.refreshing) priceLook = setTimeout(loadPrices, 3000);
   } catch (error) {
     $("price-status").textContent = `prices: unavailable (${error.message})`;
   }

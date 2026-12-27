@@ -32,12 +32,13 @@ def key(name: str, variants) -> str:
     return " | ".join([name, *sorted(variants)])
 
 
-def path(league: str | None):
-    return DATA_ROOT / "prices" / (league or "") / FILE
+def path(league: str | None, folder=None):
+    return (folder or DATA_ROOT / "prices") / (league or "") / FILE
 
 
-def load(league: str | None) -> dict[str, dict]:
-    file = path(league)
+def load(league: str | None, folder=None) -> dict[str, dict]:
+    """`folder`: a price folder of its own (PRICE1: PriceFeed.table), else the tool's."""
+    file = path(league, folder)
     if not league or not file.exists():
         return {}
     try:

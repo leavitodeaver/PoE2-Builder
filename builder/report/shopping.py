@@ -331,7 +331,8 @@ def granted_roll_note(raw: str, chosen=None, assumed: int | None = None) -> str 
 
 def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, dict] | None = None,
                   variants: Callable[[str], str | None] | None = None) -> dict:
-    """`prices`: {"augments": {name: divine}, "gems": {name: divine}, "league", "rare_model",
+    """`prices`: {"augments": {name: divine}, "gems": {name: divine}, "league", "rare_model", "exchange_from" (in words),
+    "exchange_quiet" ({name: in words} for goods nobody traded lately),
     "unique_versions" (builder/data/unique_versions.py)}; `stats`: trade stat ids
     (TradeClient.stats) for the trade filters."""
     request = result.get("request") or {}
@@ -340,6 +341,8 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     model = rare_prices.RarePriceModel.from_payload(prices.get("rare_model"))
     model.materials = dict(prices.get("materials") or {})
     augments = prices.get("augments") or {}
+    exchanged = prices.get("exchange_from") or "poe.ninja exchange"  # (PRICE1) where a rune's or a gem's price is from
+    quiet = prices.get("exchange_quiet") or {}  # (PRICE1) the goods nobody traded lately say so in their own line
     # (UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the user's own augments and gems (request.owned_*): the
     # search priced an owned augment at 0 for the owned copies only (RuneCatalog.price), the market price for the rest,
     # inside each item's price; the list nets each rune out at that per-copy price and shows the first copies as owned
@@ -367,13 +370,13 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                                                          key=lambda kv: slot_key(kv[0]))]
     for slot, gear, his in worn:
         base = bases.get(gear["base"]) or {"type": gear["type"], "name": gear["base"]}
-        runes = [{"name": name, "price": searched.get(name), "confidence": "poe.ninja exchange"}
+        runes = [{"name": name, "price": searched.get(name), "confidence": quiet.get(name, exchanged)}
                  for name in gear.get("runes") or []]
         if gear.get("masterwork_prices"):  # (SEARCHB23: the search priced these runes the Masterwork way: say how)
             for rune in runes:
                 upgraded, steps = rares.upgrade_price(rune["name"], searched)
                 if steps:
-                    rune.update(price=upgraded, confidence="poe.ninja exchange (Masterwork upgrade)",
+                    rune.update(price=upgraded, confidence=f"{exchanged} (Masterwork upgrade)",
                                 route=rares.upgrade_note(rune["name"], steps))
         # (SEARCHC1) each augment's own lines and its Bonded lines, each marked active or "(inactive: no Bonded source)"
         # (bonded.py: the build's Wisdom of the Maji, a Fox Idol in the item); a filler the score didn't choose is the
@@ -388,7 +391,8 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
         # Each anoint: its three Liquid Emotions (builder/search/anoints.py), bought on the currency exchange
         instilled = [{"name": name, "emotions": [anoints.EMOTIONS[e] for e in recipes.get(name, ())],
                       "price": anoints.cost(recipes[name], emotions) if name in recipes else None,
-                      "confidence": "poe.ninja exchange (Liquid Emotions)"}
+                      "confidence": f"{next((quiet[anoints.EMOTIONS[e]] for e in recipes.get(name, ()) if anoints.EMOTIONS[e] in quiet), exchanged)}"
+                                    " (Liquid Emotions)"}
                      for name in gear.get("anoints") or []]
         for rune in runes:  # (UI5) one copy free per owned entry; a copy beyond them at its market price
             if rune["name"] in owned_augments:
@@ -397,7 +401,7 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                     rune.update(price=0.0, confidence="owned", owned=True, market_price=augments.get(rune["name"]))
                 else:
                     rune.update(price=augments.get(rune["name"]), confidence=(
-                        f"poe.ninja exchange (a copy beyond the {owned_augments[rune['name']]} you own)"))
+                        f"{quiet.get(rune['name'], exchanged)} (a copy beyond the {owned_augments[rune['name']]} you own)"))
         rune_cost = sum(r["price"] or 0.0 for r in runes) + sum(a["price"] or 0.0 for a in instilled)
         price = gear.get("price")
         if price is not None:
@@ -493,12 +497,12 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             price = (prices.get("gems") or {}).get(gem["name"])
             if gem.get("support") and price is not None and all(g["name"] != gem["name"] for g in gems):
                 entry = {"slot": "Gem", "kind": "gem", "name": gem["name"], "price": price,
-                         "confidence": "poe.ninja exchange", "runes": [], "affixes": []}
+                         "confidence": quiet.get(gem["name"], exchanged), "runes": [], "affixes": []}
                 have = owned_gems[gem["name"]]
                 if have:  # (UI5) one copy free per owned entry; the copies beyond them at the market price each
                     beyond = max(copies[gem["name"]] - have, 0)
                     entry.update(price=round(price * beyond, 4), market_price=price, owned=not beyond,
-                                 confidence="owned" if not beyond else f"poe.ninja exchange ({beyond} beyond the {have} you own)")
+                                 confidence="owned" if not beyond else f"{quiet.get(gem['name'], exchanged)} ({beyond} beyond the {have} you own)")
                 if gem["name"] in dearer:  # (MISSING9 O10)
                     entry["on_top"] = round(price * dearer[gem["name"]]["copies"], 4)
                 gems.append(entry)

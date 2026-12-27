@@ -1487,13 +1487,15 @@ def market_prices(prices=None) -> dict:
             elif price.category in ("Runes", "SoulCores", "Idols"):
                 augment_prices[name] = price.divine
     return {"unique_prices": unique_prices, "gem_prices": gem_prices, "augment_prices": augment_prices,
-            "unique_versions": version_prices(getattr(prices, "league", None))}
+            "unique_versions": version_prices(getattr(prices, "league", None),
+                                              (getattr(prices, "beside", None) or {}).get("unique_versions"))}
 
 
 def make_payload(request: BuildRequest, prices=None) -> dict:
     """Plain data for workers: the request and the prices it may spend on (`prices` is a
     builder.data.prices.PriceTable, or None when there's no price data)."""
     league = getattr(prices, "league", None)
+    beside = getattr(prices, "beside", None) or {}  # (PRICE1: one set of prices: the table's own, not the shared folder's)
     return {
         "request": request.model_dump(mode="json"),
         **market_prices(prices),
@@ -1533,12 +1535,12 @@ def make_payload(request: BuildRequest, prices=None) -> dict:
                                                    ("Exalted Orb", "Greater Exalted Orb", "Perfect Exalted Orb")
                                                    if name in prices.exchange},
         "league": league,
-        "rare_model": rare_prices.RarePriceModel.load(league).payload(),
+        "rare_model": beside.get("rare_model") or rare_prices.RarePriceModel.load(league).payload(),
         "craft_prices": craft_prices(prices),
         "cultivation_prices": cultivated.payload_prices(prices),  # CULT: Vaal Cultivation Orb crafts (cultivated.py)
         "copy_prices": copy_prices(prices),  # (SEARCH25) Runeforged / Runemastered copies
         # (SEARCHC8) corruption-enchant premiums from the trade job (builder/report/enchant_prices.py); {} until it ran
-        "corrupt_enchant_prices": corrupt_enchant_prices(league),
+        "corrupt_enchant_prices": beside["corrupt_enchants"] if "corrupt_enchants" in beside else corrupt_enchant_prices(league),
     }
 
 
@@ -1575,10 +1577,10 @@ def copy_prices(prices) -> dict[str, list]:
     return out
 
 
-def version_prices(league: str | None) -> dict[str, dict]:
+def version_prices(league: str | None, versions: dict | None = None) -> dict[str, dict]:
     """The trade prices of unique versions the search may budget with: current ones only, and only
-    what it reads (whether listed, the price, when)."""
-    versions = unique_versions.load(league)
+    what it reads (whether listed, the price, when). `versions`: the price table's own (PRICE1), else the shared file's."""
+    versions = unique_versions.load(league) if versions is None else versions
     return {key: {"name": v["name"], "variants": v["variants"], "listed": v.get("listed", 0), "price": v.get("price"),
                   "priced_at": v["priced_at"]}
             for key, v in versions.items() if unique_versions.lookup(versions, v["name"], v["variants"]) is not None}

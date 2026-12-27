@@ -816,8 +816,9 @@ class Run:
             self.notes.append(note)
         # (the manager, 18 Nov 14:50) which league's prices the result rests on, and what's wrong with them, said in it
         league = getattr(prices, "league", None)
-        self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "
-                          "currency unpriced)")
+        self.notes.append(f"Priced on: {league} (uniques: poe.ninja; exchange goods: "
+                          f"{((getattr(prices, 'origin', None) or {}).get('exchange') or {}).get('source', 'poe.ninja')})"
+                          if league else "Priced on: no price data (uniques, gems and currency unpriced)")
         self.notes += [f"Prices: {warning}." for warning in getattr(prices, "warnings", None) or []]
         self.notes += afford.required_notes(self.ctx)  # (ITEMS30, D45: said before the search, not only in its Budget row)
         self.notes += afford.unlisted_notes(self.ctx)  # (MISSING10: a support nobody lists in the league)
@@ -2352,6 +2353,7 @@ class Run:
             "status": status, "request": self.request.model_dump(mode="json"), "notes": self.notes,
             "priced_on": getattr(self.price_table, "league", None),
             "price_warnings": list(getattr(self.price_table, "warnings", None) or []),
+            "prices_from": dict(getattr(self.price_table, "origin", None) or {}),  # (PRICE1: each price's source and time)
             "seconds": round(elapsed, 1), "evaluations": self.evals_done,
             "wall_seconds": round(clock.now() - self.started, 1), "cpu_clock": getattr(self, "cpu_clock", False),
             "evals_per_second": round(self.evals_done / elapsed) if elapsed > 0 else 0,
@@ -2803,11 +2805,15 @@ class Run:
 
     def report_prices(self) -> dict:
         # (UI5) market prices, owned augments too: the shopping list frees one copy per owned entry (request.owned_*)
+        beside = getattr(self.price_table, "beside", None) or {}  # (PRICE1: one set of prices, the table's)
         return {"augments": getattr(self.ctx, "augment_market", self.ctx.augment_prices), "gems": self.ctx.gem_prices,
                 "league": self.payload["league"],
                 "emotions": self.ctx.emotion_prices,
                 "rare_model": self.payload["rare_model"], "materials": self.payload.get("craft_prices"),
-                "unique_versions": unique_versions.load(self.payload["league"])}
+                "exchange_from": self.price_table.exchange_from() if hasattr(self.price_table, "exchange_from") else None,
+                "exchange_quiet": self.price_table.exchange_quiet() if hasattr(self.price_table, "exchange_quiet") else None,
+                "unique_versions": beside["unique_versions"] if "unique_versions" in beside
+                else unique_versions.load(self.payload["league"])}
 
     def variant(self, name: str) -> str | None:
         price = self.price_table.unique(name) if self.price_table is not None else None

@@ -34,6 +34,7 @@ from typing import Any
 
 from builder import settings
 from builder.data import DATA_ROOT
+from builder.data.prices import SEARCH_WAIT_SECONDS
 from builder.request.schema import BuildRequest, Origin, origin_items, origin_squire, weapon_set_points
 from builder.web.start_check import StartCheck
 
@@ -518,6 +519,13 @@ class RunManager:
                 check.close()
 
     def _prices(self, record: RunRecord, request: BuildRequest) -> Any:
+        # (PRICE1; THE USER, 26 Dec 2026) today's prices, without a button: what has grown old is asked for first, a few
+        # seconds at most (usually done already: the page's opening asked too); after that the search goes on with the old
+        freshen = getattr(self.prices, "freshen", None)
+        if freshen is not None and not freshen(request.league):
+            self._note(record, "status", "Asking for today's prices")
+            if not freshen(request.league, wait=SEARCH_WAIT_SECONDS):
+                self._note(record, "status", "Today's prices aren't here yet: going on with the last ones")
         try:
             return self.prices.table(request.league, refresh=False)
         except Exception as error:
