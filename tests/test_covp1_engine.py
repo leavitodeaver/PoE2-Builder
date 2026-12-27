@@ -6,6 +6,7 @@ import faulthandler
 
 import pytest
 
+from builder.pob.engine import PobError
 from builder.search import models
 
 PINPOINT_SHOT = 16816
@@ -46,7 +47,12 @@ def test_pinpoint_shot_raises_an_attacks_hit_chance(engine):
     search = _search(engine, "Lightning Arrow")
     build = search.build
     before = build.call("stats", fields=["HitChance", "CritChance", "FullDPS"])
-    build.call("allocate", add=[PINPOINT_SHOT], remove=[], attribute=1, fields=[])
+    try:
+        build.call("allocate", add=[PINPOINT_SHOT], remove=[], attribute=1, fields=[])
+    except PobError as error:  # (MISSING13: 1.0's tree has no Pinpoint Shot, nor its line on another passive; the rule reads the text)
+        assert "unknown passive node" in str(error)
+        build.call("addItem", raw="Rarity: Rare\nCOVP1 Test\nGold Ring\nAttacks gain increased Accuracy Rating equal to their "
+                                  "Critical Hit Chance\n")
     search.settle()
     after = build.call("stats", fields=["HitChance", "CritChance", "FullDPS"])
     _, notes = search.assumptions.wanted()
