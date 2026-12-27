@@ -3,6 +3,7 @@ the build lives through, by its Life, Energy Shield, Runic Ward and every recove
 from __future__ import annotations
 
 import inspect
+import math
 import random
 from types import SimpleNamespace
 
@@ -210,3 +211,17 @@ def test_every_reading_with_the_boss_s_pace_carries_it(monkeypatch):
     held.lived_uses = 0.05
     assert held.call("stats", fields=["enemySkillTime"])[lived_hits.FIELD] == 0.05
     assert lived_hits.FIELD not in held.call("stats", fields=["Life"])
+
+
+def test_a_hit_too_rare_to_round_finds_a_shroud():
+    """(A CRASH, POE2T39416: a build that lives through next to no hit had its rate rounded to 0, and Ghost Dance's simulation divided
+    by it.) So rare a hit always finds a Shroud: the share is that of one in the past 4 s."""
+    from builder.search import recovery
+
+    for hits in (5e-324, 1e-9, 4.9e-5):
+        for runs_on in (False, True):
+            assert recovery.ghost_dance_share(10.1, hits, runs_on=runs_on) == pytest.approx(1 - math.exp(-4 * hits))
+    assert recovery.ghost_dance_share(1e-6, 0.5, runs_on=True) == pytest.approx(1 - math.exp(-2.0))  # (a Shroud at once: no endless loop)
+    assert recovery.ghost_dance_share(10.1, 0.0) == 0.0
+    shares = [recovery.ghost_dance_share(10.1, hits) for hits in (4e-5, 1e-3, 1e-2, 1e-1)]
+    assert shares == sorted(shares) and shares[1] == pytest.approx(4e-3, rel=0.2)

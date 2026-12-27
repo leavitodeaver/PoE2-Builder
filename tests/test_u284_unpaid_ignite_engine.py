@@ -55,12 +55,13 @@ def settled(engine, cost: str) -> tuple[float, float, float]:
 def test_an_ignite_is_renewed_by_the_uses_that_are_paid(engine, monkeypatch):
     free, ignite_free, speed = settled(engine, "100% reduced Mana Cost of Skills")
     assert free == 1.0 and ignite_free > 0 and speed > 0
-    dear = "900% increased Mana Cost of Skills"
+    dear = "100% increased Mana Cost of Skills"
     share, ignite, _ = settled(engine, dear)
     assert 0.02 < share < 0.7  # (Mana pays part of the uses)
     monkeypatch.setattr(a, "AILMENT_PAID_USES", False)
     share_old, ignite_old, _ = settled(engine, dear)
     assert share_old == pytest.approx(share, rel=0.02)
-    # before: the Ignite of a build that pays for everything; now: between its paid share and that
-    assert ignite_old > 1.2 * ignite
-    assert ignite_free * share * 0.8 <= ignite < ignite_free
+    # Fewer uses renew it at most by their share (less: rarer hits also leave less Flammability standing); before, 1 / the share
+    # too much (POE2T39424 at ten times the cost: 1.208 with every use paid, 0.020 with 5.7% of them, 0.352 before)
+    assert 0 < ignite <= 1.05 * ignite_free * share
+    assert ignite_old == pytest.approx(ignite / share, rel=0.15)

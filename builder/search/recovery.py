@@ -2548,7 +2548,12 @@ def ghost_dance_share(interval: float, hits: float, recently: float = 4.0, runs_
     row: it keeps running)."""
     if interval <= 0 or hits <= 0:
         return 0.0
-    return _ghost_cover(round(interval, 3), round(hits, 4), recently, runs_on=runs_on, most=most)
+    every, landed = round(interval, 3), round(hits, 4)
+    if every <= 0 or landed <= 0:
+        # (MISSING13, U272's hits a build lives through: a CRASH) a hit rate that rounds to 0 divided by zero in the simulation.
+        # So rare a hit always finds a Shroud: the share is that of a hit in the past `recently` s
+        return 1.0 - math.exp(-hits * recently)
+    return _ghost_cover(every, landed, recently, runs_on=runs_on, most=most)
 
 
 @number_cache(maxsize=512)
