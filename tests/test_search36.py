@@ -182,10 +182,12 @@ def test_a_seed_run_honours_the_users_own_items(engine):
     assert {"Weapon 1", "Ring 2"} <= build.locked_slots
 
 
-def test_requiem_is_granted_by_the_last_lament_and_a_default_attack_gets_a_true_refusal(engine):
+def test_requiem_is_granted_by_the_last_lament_and_a_default_attack_by_its_weapon(engine):
     """SEARCH36 (the manager's 09:55 22 Nov, MECHB54's sweep): "Requiem" (The Last Lament's "Compose Requiem" line names
     it by PoB's baseTypeName) was refused as "no passive or unique grants it"; so were the weapons' default attacks,
-    which every base of the weapon gives. Requiem now builds from The Last Lament; a default attack gets a true reason."""
+    which every base of the weapon gives. Requiem now builds from The Last Lament. (MISSING13, U270; THE USER, 14 Dec: "every
+    granted skill must be choosable") A weapon's own attack builds from its weapon; it was refused before, with a true reason.
+    The Grenade, which the game's table names for no pair of hands, still is."""
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons, skill_problems
 
@@ -193,9 +195,11 @@ def test_requiem_is_granted_by_the_last_lament_and_a_default_attack_gets_a_true_
     assert ("unique", "The Last Lament", None) in ctx.granted_by.get("Requiem", [])
     assert skill_problems(ctx, "Requiem") == []
     assert all(e[0] != "unique" or e[1] != "The Last Lament" for e in ctx.granted_by.get("Skeletal Warrior", []))
-    for name in ("Crossbow Shot", "Bow Shot", "Mace Strike", "Quarterstaff Strike", "Spear Stab", "Grenade"):
-        problems = skill_problems(ctx, name)
-        assert problems and "default attack" in problems[0] and "no passive or unique" not in problems[0], (name, problems)
+    for name, weapon in (("Crossbow Shot", "Crossbow"), ("Bow Shot", "Bow"), ("Mace Strike", "One Hand Mace"),
+                         ("Quarterstaff Strike", "Staff"), ("Spear Stab", "Spear")):
+        assert skill_problems(ctx, name) == [] and ("base", weapon, None) in ctx.granted_by[name], name
+    problems = skill_problems(ctx, "Grenade")
+    assert problems and "default attack" in problems[0] and "no passive or unique" not in problems[0], problems
     skeletons = enumerate_skeletons(ctx, ["Requiem"])[0]
     assert skeletons, "a Requiem skeleton"
     search = Search(engine, None, make_payload(ctx.request), skeletons[0].as_dict(), 0)

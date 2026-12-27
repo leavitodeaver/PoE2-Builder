@@ -116,8 +116,8 @@ def test_a_weapons_own_attack_comes_from_either_set(engine):  # noqa: F811
     base = next(b["name"] for b in search.ctx.data.bases if b["type"] == "One Hand Mace" and not b.get("hidden"))
     two_sets(search, f"Rarity: NORMAL\n{base}\nItem Level: 80")
     held = holding(search, "Mace Strike")
-    print("U270 Mace Strike", [(g["slot"], g.get("fromItem"), g["set1"], g["set2"]) for g in held], last_check(search))
-    assert any(g.get("fromItem") and g["slot"] == "Weapon 1 Swap" for g in held) and not last_check(search)
+    print("U270 Mace Strike", [(g.get("slot"), g.get("fromItem"), g.get("set1"), g.get("set2")) for g in held], last_check(search))
+    assert any(g.get("fromItem") and g.get("slot") == "Weapon 1 Swap" for g in held) and not last_check(search)
 
 
 def test_an_aura_of_the_set_not_in_use_is_no_source(engine):  # noqa: F811
