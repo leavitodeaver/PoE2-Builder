@@ -39,8 +39,8 @@ def _sum(q: float, step: float) -> float:
 
 
 def test_inevitable_crits_lose_half_the_bonus_per_reroll_on_1_0(engine, monkeypatch):
-    """The same Leap Slam with the Inevitable flag: its crit-damage MORE follows PoB's 30 step under 0.5 and the 50 step
-    under 1.0, so the 1.0 bonus is the 0.5 bonus x (1 + 0.5 q) / (1 + 0.7 q + 0.4 q^2 + 0.1 q^3), q = 1 - crit chance."""
+    """The same Leap Slam with the Inevitable flag: its crit damage bonus is the ordinary one x c (1 + 0.5 q), q = 1 - crit chance c: half
+    the bonus is lost a reroll."""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -52,20 +52,18 @@ def test_inevitable_crits_lose_half_the_bonus_per_reroll_on_1_0(engine, monkeypa
     fields = ["CritChance", "CritMultiplier", "CombinedDPS"]
     c = models.number(build.call("stats", fields=fields)["CritChance"]) / 100
     assert 0 < c < 1, c
+    # (a build with a crit bonus of a few percent would hide the step in PoB's rounding: 300% more of it)
+    more = [models.raw_mod("CritMultiplier", "BASE", 300)]
+    build.call("setAssumptions", mods=search.assumptions.mods + more, fields=[])
+    full = models.number(build.call("stats", fields=fields)["CritMultiplier"]) - 1  # (the bonus of an ordinary crit)
     mods, _ = r10_mechb3.inevitable_attack_crits(["Inevitable Attack Critical Hits"])
-    build.call("setAssumptions", mods=search.assumptions.mods + mods, fields=[])
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    old = build.call("stats", fields=fields)
-    monkeypatch.delenv("POE2_RULES", raising=False)
+    build.call("setAssumptions", mods=search.assumptions.mods + more + mods, fields=[])
     new = build.call("stats", fields=fields)
-    assert models.number(old["CritChance"]) == pytest.approx(100.0)
+    print("PROBE inevitable", c, full, new)
     assert models.number(new["CritChance"]) == pytest.approx(100.0)
-    q = 1 - c
-    # (PoB rounds each MORE to a whole percent and the CritMultiplier output to 2 decimals: probe POE2T20469 read
-    # 1.08 -> 1.06 at 3.75% crit, want 0.0555 for 0.06; so the bonus is checked to 0.011, and it must fall)
-    want = _sum(q, 0.5) / _sum(q, 0.3)
-    old_bonus = models.number(old["CritMultiplier"]) - 1
-    new_bonus = models.number(new["CritMultiplier"]) - 1
-    assert abs(new_bonus - old_bonus * want) <= 0.011, (c, want, old, new)
-    assert new_bonus < old_bonus, (old, new)
-    assert models.number(new["CombinedDPS"]) < models.number(old["CombinedDPS"])
+    # a crit that took k rerolls keeps 1 - 0.5 k of the bonus (0.5's rule: 1 - 0.3 k). (TRAIN196: the rule is asked by its value; reading the
+    # same build under the 0.5 rules, as this test did, is over: the live tree is the tool's own and always goes by 1.0)
+    want, before = (full * c * _sum(1 - c, step) for step in (0.5, 0.3))
+    bonus = models.number(new["CritMultiplier"]) - 1
+    near = full * 0.005 + 0.006  # (PoB rounds the MORE to a whole percent and the output to 2 decimals)
+    assert before - want > 2 * near and abs(bonus - want) <= near, (c, full, want, before, new)

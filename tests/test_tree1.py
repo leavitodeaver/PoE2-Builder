@@ -330,13 +330,17 @@ def test_1_0_the_unravelling_in_pob_paths_through_waking_dream_and_carries_the_o
 
     from builder.pob.engine import PobEngine
 
-    held = os.environ.get("POE2_RULES")
-    os.environ["POE2_RULES"] = "1.0"
+    held, tree = os.environ.get("POE2_RULES"), os.environ.get("POE2_TREE")
+    os.environ["POE2_RULES"], os.environ["POE2_TREE"] = "1.0", "0_5"  # (the swap of paths is made on PoB's old tree; the live one: below)
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
     try:
         engine = PobEngine()
     finally:
+        if tree is None:
+            os.environ.pop("POE2_TREE", None)
+        else:
+            os.environ["POE2_TREE"] = tree
         if held is None:
             os.environ.pop("POE2_RULES", None)
         else:
@@ -368,6 +372,37 @@ def test_1_0_the_unravelling_in_pob_paths_through_waking_dream_and_carries_the_o
         assert {"Unravelling", "Waking Dream"} <= names and "Inner Turmoil" not in names
         assert lines() == ["Your Chaos Damage also contributes to Shock Chance"]
         engine.call("unravellingOption", option=1)
+    finally:
+        if enabled:
+            faulthandler.enable()
+
+
+def test_on_the_live_tree_each_unravelling_option_is_a_passive_of_its_own(monkeypatch):
+    """(U255: the live tree is the tool's own) There The Unravelling is Threads of Chaos (3781) with four passives to choose from, so the
+    bridge's stand-in for the choice stays out and the chosen passive's own line counts."""
+    import faulthandler
+
+    from builder.data import GameData
+    from builder.pob.engine import PobEngine
+
+    monkeypatch.setenv("POE2_TREE", "1.0")
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    shock = "Chaos Damage from Hits also Contributes to Shock Chance"  # (Weaving Lightning, 53592)
+    own = [n for n in GameData().tree["nodes"] if n.get("ascendancy") == "Acolyte of Chayula"]
+    node = next(n for n in own if any(shock.lower() in s.lower() for s in n.get("stats") or []))
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    try:
+        engine = PobEngine()
+        engine.call("newBuild")
+        engine.call("setClass", className="Monk", ascendancy="Acolyte of Chayula")
+        engine.call("allocate", add=[node["id"]], fields=[])
+        names = {p["name"] for p in engine.call("facts", fields=[])["passives"]}
+        lines = [e["text"] for e in engine.call("sourceLines")["lines"] if e["source"] == "passive:" + node["name"]]
+        print("PROBE unravelling live", node["id"], node["name"], sorted(names), lines)
+        assert {node["name"], "Threads of Chaos", "Waking Dream"} <= names and "Inner Turmoil" not in names
+        assert [x.lower() for x in lines] == [shock.lower()]
+        assert not engine.call("unravellingOption")["applies"]
     finally:
         if enabled:
             faulthandler.enable()

@@ -16,7 +16,10 @@ from builder.search.context import Context, make_payload
 from builder.search.inner import Search
 from builder.search.skeletons import enumerate_skeletons
 
-SANGUINE_TIDES_NODE = 65518
+def sanguine_tides_node() -> int:
+    """Its number on the tree in use (65518 on PoB's old one, 52703 on the live one, where 65518 is Dominion of Blood)."""
+    return next(node["id"] for node in GameData().tree["nodes"] if node.get("name") == r10_mechc2.SANGUINE_TIDES)
+
 LEECH = ("Leech 10% of Physical Attack Damage as Life\nAdds 200 to 300 Physical Damage to Attacks\n"
          "Regenerate 500 Mana per second\nRegenerate 5000 Life per second")  # (its skills cost Life, and the boss takes ~2,400 a second of a bare build's)
 NAME = persist_press.BLOOD_RESERVOIR
@@ -54,7 +57,7 @@ def _settled(engine, how: str) -> Search:
     search.setup(quests=False)
     build = search.build
     if not any(p.get("name") == r10_mechc2.SANGUINE_TIDES for p in build.call("facts", fields=[])["passives"]):
-        build.call("allocate", add=[SANGUINE_TIDES_NODE], fields=[])
+        build.call("allocate", add=[sanguine_tides_node()], fields=[])
     assert any(p.get("name") == r10_mechc2.SANGUINE_TIDES for p in build.call("facts", fields=[])["passives"])
     if how != "granted" and group_of(build) is None:
         build.call("addSkillGroup", text=f"{NAME} 20/0 1")
