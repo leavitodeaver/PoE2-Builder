@@ -16259,6 +16259,7 @@ class Assumptions:
                 f"{mr4fv_shares['frenzy']:.0%} of its uses fire {3 + mr4fv_disks:g} Sand Disks", path=mr7fv_path,
                 more_disks=mr4fv_disks, echo=missing10.spirits_held(self.mods, main.name, group["index"]))  # (MISSING12, U203)
             hand_mods, hand_notes = hand_mods + mr4fv_mods, hand_notes + mr4fv_notes
+        self.palm_counted = True  # (U305: whether the main's own number holds its explosions, child_entry_cuts)
         if main is not None and group and main.name in (models.SHATTERING_PALM, models.SHATTERING_PALM_EXPLOSION):
             # (GEM49: Shattering Palm's explosion only from a shattered coat, models.shattering_palm_model)
             spots = {x["name"]: n for n, x in enumerate(group.get("skills") or [], start=1)}
@@ -16272,6 +16273,7 @@ class Assumptions:
                 palm_mods, palm_notes = models.shattering_palm_model(
                     main.name, palm_sets, blast_sets, number(palm_level.get(models.SHATTERING_PALM_THRESHOLD)), forbidden)
                 hand_mods, hand_notes = hand_mods + palm_mods, hand_notes + palm_notes
+                self.palm_counted = bool(palm_notes)
         if main is not None and group and main.name == models.FROST_DARTS:  # (MECHB35: Frost Darts' whole cast)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             up, _ = models.ailment_up_of(build)
@@ -20278,6 +20280,8 @@ class Assumptions:
         if not row:
             return None
         if row.get("triggered"):
+            if row.get("name") in follow_ups.own_seconds(self.build, index):  # (U305: it needs the uses that set it off)
+                return ""
             return f"{row['name']} is triggered (by data), not cast"
         # (MODEL15: models.orb_main_plan's note) a main Orb of Storms played at a set rate (one Orb a life or a paced recast): its bolts come from its
         # timer and the other Spells' casts, not its own casts (the installed line's tag: restored with the PoB state)
@@ -32524,7 +32528,8 @@ class Assumptions:
                     continue
                 # (MECHR64: follow_ups' note) a second part (Embrace The Fall, a side Siege's Sand Dash) comes once a use
                 # of its maker, not at the maker's share of PoB's own nonstop rate for it
-                if keep > 0 and (r64 := follow_ups.child_keep(build, group, child["name"], keep, bool(group.get("main")))):
+                if keep > 0 and (r64 := follow_ups.child_keep(build, group, child["name"], keep, bool(group.get("main")),
+                                                          getattr(self, "palm_counted", True))):
                     dps = number((build.call("useRates", indices=[group["index"]], actives=[position])["rates"] or [{}])[0]
                                  .get("TotalDPS"))
                     if dps > 0 and r64[0] < 1:

@@ -3482,7 +3482,15 @@ class Gems:
         types = getattr(getattr(self, "ctx", None), "skill_types", None)
         if types is None:  # (a stand-in)
             return options
-        own = [o for o in options if 0 < o[0] <= len(skills) and not skills[o[0] - 1].get("fromSupport")]
+        # (U305) nor one the gem's own pressed skill sets off (follow_ups.own_seconds): a build scored as Freezing Explosion paid
+        # neither Mana nor time for the Shattering Palm strikes that make it
+        from builder.search.follow_ups import own_seconds
+
+        hits = {skills[o[0] - 1].get("name") for o in options if 0 < o[0] <= len(skills)
+                and o[2] not in (skills[o[0] - 1].get("noDamageSets") or ())}
+        second = {n for n, maker in own_seconds(getattr(self, "build", None), group.get("index")).items() if maker in hits}
+        own = [o for o in options if 0 < o[0] <= len(skills) and not skills[o[0] - 1].get("fromSupport")
+               and skills[o[0] - 1].get("name") not in second]
         if len(own) == len(options) or not any(
                 {"Attack", "Damage", "DamageOverTime"} & set(types(skills[o[0] - 1].get("name")) or ()) for o in own):
             return options

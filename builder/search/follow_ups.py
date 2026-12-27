@@ -28,6 +28,15 @@ its own attack or cast rate. Found by ticking every 1.0 gem that brings a hidden
   now it burns only from a blast to its end (blitz_ignite), else the build's next best Ignite.
 
 POE2_FOLLOW_UPS=0: none of it.
+
+(U305, an OVERCOUNT of about x2.3 on a finished build: 123,868 DPS where the strike's whole time makes 53,740) Freezing Explosion
+(ShatteringPalmExplosionPlayer), the second part of Shattering Palm. PoB rates it as an attack you use nonstop, and the search
+could make it the calculated skill: triggered, so it cost no Mana and none of your time, and models.shattering_palm_model then
+counted every strike's damage and explosions beside a Quarterstaff Strike pressed 1.68 times a second (POE2T39646 / POE2T39647).
+A coat comes from a strike and shatters by damage (GEM49 / MECHD27), so the explosions need the strikes. Now: the strike is the
+calculated skill, never the explosion (Gems.never_sets); the main's explosions are in the strike's own number (GEM49's note), its
+own Full DPS entry 0; a side group's come at the strikes made x the share that shatters a coat (palm_share).
+POE2_PALM_STRIKE=0: the old reading.
 """
 
 from __future__ import annotations
@@ -40,7 +49,8 @@ from builder.search.models import entry_count, number
 FOLLOW_UPS = os.environ.get("POE2_FOLLOW_UPS", "1") != "0"
 
 EMBRACE, SOARING = "Embrace The Fall", "Soaring Midnight"
-FOLLOWS = {EMBRACE: SOARING}  # ({hidden second part: the skill that opens it}; Gems.never_sets: never the calculated skill)
+PALM_STRIKE = os.environ.get("POE2_PALM_STRIKE", "1") != "0"  # (U305: the note above)
+FOLLOWS = {EMBRACE: SOARING, **({models.SHATTERING_PALM_EXPLOSION: models.SHATTERING_PALM} if PALM_STRIKE else {})}  # ({hidden second part: the skill that opens it}; Gems.never_sets: never the calculated skill)
 
 FLAME_ID, FLAME = "SpiritOfNgamahuSpell", "Ancestral Flame"
 FLAME_ENTRY = "model-mechr64-ngamahu-flame"
@@ -209,9 +219,50 @@ def side_slams(build) -> list[tuple[str, float, float]]:
     return out
 
 
-def child_keep(build, group: dict, child: str, press: float, main: bool) -> tuple[float, str] | None:
+OWN_SECOND = os.environ.get("POE2_OWN_SECOND", "1") != "0"
+NOT_A_BLOW = frozenset({"Buff", "Persistent", "HasReservation", "Meta", "Warcry", "SummonsTotem", "Triggered"})
+
+
+def own_seconds(build, index: int | None) -> dict[str, str]:
+    """(U305) {a skill of group `index` that the gem's own pressed Attack or Spell sets off: that skill}, by the skills' data: PoB's
+    Triggered type with InbuiltTrigger, not a support's (Gems.pressed_options has those), an item line's or a minion. Left as they
+    were: either of the two with a cooldown (a trap, Forge of the Molten One: its share of the time isn't its share of PoB's rate), and
+    what a Buff, Warcry, Meta or reserved gem sets off (it follows your other skills). (checked: the 65 gems of the 1.0 overlay
+    game-27643583 with a triggered skill beside one of their own, and PoB v0.23.1's 25; the rule picks Arohongui's Bloodmoon, Blade
+    Plunge, Blade of Night, Duplicity, Earthrend, Escape Shot, Fragments of the Past, His Winnowing Flame, Rain of Steel, Shard of
+    Winter, Shattering Palm, Shred, Viper Strike and Voltaic Barrier.) {} on a stand-in build. POE2_OWN_SECOND=0: {}."""
+    from builder.search.context import skill_types_of
+
+    if not OWN_SECOND or index is None:
+        return {}
+    try:
+        rows = [r for r in build.call("activeSkills")["skills"] if r.get("group") == index and not r.get("disabled")]
+        maker = next((r["name"] for r in rows if not r.get("triggered") and not r.get("byTotem") and number(r.get("cooldown")) <= 0
+                      and (kinds := set(skill_types_of(build.ctx, r["name"]))) & {"Attack", "Spell"} and not kinds & NOT_A_BLOW), None)
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build)
+        return {}
+    if maker is None:
+        return {}
+    return {r["name"]: maker for r in rows if r.get("triggered") and r.get("inbuiltTrigger") and not r.get("grantedBySupport")
+            and not r.get("itemTriggered") and not r.get("summon") and not r.get("minion") and number(r.get("cooldown")) <= 0
+            and r["name"] != maker}
+
+
+def palm_share(build, index: int, hit: float) -> tuple[float, str]:
+    """(U305) (The share of group `index`'s Shattering Palm strikes that shatter a coat, how): one coating strike, then those that deal
+    the coat's threshold, at least one (models.shattering_palm_model's rule and its unknowns)."""
+    level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[models.SHATTERING_PALM])["skills"]
+                  if s.get("name") == models.SHATTERING_PALM and s.get("group") == index), {})
+    threshold = number(level.get(models.SHATTERING_PALM_THRESHOLD))
+    share = models.palm_shatters(hit, threshold)
+    return share, (f"{share:.1%} of the strikes shatter a coat ({hit:,.0f} a strike against its {threshold:,.0f} threshold)"
+                   if threshold > 0 else "the coat's threshold not read: every other strike taken to shatter one")
+
+
+def child_keep(build, group: dict, child: str, press: float, main: bool, counted: bool = True) -> tuple[float, str] | None:
     """(The share of PoB's own entry of a group's second part `child` that the maker's uses make, how), or None where
-    `child` isn't one. `press`: the maker's press scale (1 for the main skill). A main Siege's Sand Dash is siege_for's."""
+    `child` isn't one. `press`: the maker's press scale (1 for the main skill). A main Siege's Sand Dash is siege_for's.
+    `counted` (U305): a main Shattering Palm's explosions are in its own number already (GEM49's note; False: you ruled that out)."""
     from builder.search import r10_gemr1 as g1
 
     if not FOLLOW_UPS:
@@ -223,6 +274,10 @@ def child_keep(build, group: dict, child: str, press: float, main: bool) -> tupl
             return None
         uses, each, nonstop = number(rows[0].get("speed")) * press, 1.0, number(rows[1].get("speed"))
         what = f"one {child} a {maker}"
+        if child == models.SHATTERING_PALM_EXPLOSION:
+            if main and counted:
+                return 0.0, f"counted in {maker}'s own number"
+            each, what = palm_share(build, group["index"], _hit(rows[0]))
     elif child == g1.SIEGE_DASH and not main:
         plan = (getattr(build, SIEGE_PLANS, None) or {}).get(group["index"])
         if plan is None:

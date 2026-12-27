@@ -20614,6 +20614,12 @@ SHATTERING_PALM_THRESHOLD = "shattering_palm_debuff_damage_threshold"
 SHATTERING_PALM_ENTRY = "model-gem49-shattering-palm-explosion"
 
 
+def palm_shatters(hit: float, threshold: float) -> float:
+    """The share of Shattering Palm's strikes that shatter a coat, by a strike's `hit` and the coat's `threshold` (0: not read, every
+    other strike): one coating strike, then the ones that deal the threshold, at least one (MECHD27, patch 0.2.0 line 377)."""
+    return 1.0 / (1.0 + max(1.0, threshold / hit)) if threshold > 0 and hit > 0 else 0.5
+
+
 def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets: list[dict], threshold: float,
                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Shattering Palm's group (see above): `scored` the active skill PoB scores (Shattering Palm or
@@ -20628,7 +20634,7 @@ def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets:
     own = melee_dps if scored == SHATTERING_PALM else blast_dps
     if uses <= 0 or own <= 0:
         return [], []
-    share = 1.0 / (1.0 + max(1.0, threshold / hit)) if threshold > 0 and hit > 0 else 0.5  # (MECHD27, 0.2.0 line 377)
+    share = palm_shatters(hit, threshold)
     old = min(1.0, hit / threshold) if threshold > 0 else 1.0  # (a breaking Strike coating again: the row)
     rate = uses * share
     total = melee_dps + blast_hit * rate
@@ -20650,8 +20656,7 @@ def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets:
                   f"x{factor:.3f} on {scored}. A Strike that shatters a coat can't coat again (patch 0.2.0) and the coat comes "
                   f"after the coating Strike's hit (MEDIUM-LOW). Rows: a breaking Strike coating again (before 0.2.0) "
                   f"{recoat:,.1f}; every Strike shattering a coat {every:,.1f}; PoB's own x1. "
-                  "Damage from your other skills toward the threshold not counted (the lower reading); Full DPS with "
-                  "both groups at PoB's rates not corrected"),
+                  "Damage from your other skills toward the threshold not counted (the lower reading)"),
         "play": (f"Strike with {SHATTERING_PALM}: each coat explodes once the boss takes {threshold:,.0f} damage. "
                  f"Without the explosions: {melee_dps:,.0f}; with this build's: {total:,.0f}.")}]
 
