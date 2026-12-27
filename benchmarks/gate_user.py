@@ -1,5 +1,5 @@
 """User-style benchmark: requests written the way the user uses the tool (a skill, ascendancy, button cap, bans,
-defence style and floors, budget; no PoB code), from the user's hand-audited build docs (legacy/Custom builds).
+defence style and floors, budget; no PoB code), from the user's hand-audited build docs (from before 1.0; no longer in the repository).
 There's no reference build to beat: each run's boss DPS and its feasibility are the record, compared between search
 methods on one tree (SEARCH_PLAN.md §5).
 

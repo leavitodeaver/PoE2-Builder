@@ -82,10 +82,10 @@ The 180-second, four-worker native PoB saved-request smoke completed successfull
 ## Resume commands
 
 ```powershell
-& 'C:\Users\conve\.cargo\bin\cargo.exe' fmt --all -- --check
-& 'C:\Users\conve\.cargo\bin\cargo.exe' check --all-targets
-& 'C:\Users\conve\.cargo\bin\cargo.exe' test --lib
-& 'C:\Users\conve\.cargo\bin\cargo.exe' build --release --bin saved_request_smoke --bin poe2-build-optimizer
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" fmt --all -- --check
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" check --all-targets
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" test --lib
+& "$env:USERPROFILE\.cargo\bin\cargo.exe" build --release --bin saved_request_smoke --bin poe2-build-optimizer
 
 $env:POE2_SAVED_SMOKE_SECONDS='180'
 $env:POE2_SAVED_SMOKE_WORKERS='4'

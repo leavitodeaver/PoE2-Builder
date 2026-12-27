@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs a PoE2 Builder worker on another of the user's Claude accounts (6 Nov 2026; copied from Beastking's
-# tools/lead/worker.sh, as its manager advised). Each account has its own folder and login: account 1 is wizzleteeks
-# (C:\Users\conve\.claude-account1, a copy of the managers' login), account 2 is designkoalas, account 3 is leavitodeaver.
-# Which accounts PoE2 may use is the user's call (12 Nov 2026: leavitodeaver and wizzleteeks).
+# tools/lead/worker.sh, as its manager advised). Each account has its own folder and login
+# (~/.claude-account<number>); which account is which stands in the manager's own notes, not here: this file is public.
+# Which accounts PoE2 may use is the user's call (12 Nov 2026).
 # The desktop app stays on its own account; a worker run here does not show in its sidebar and cannot message the
 # manager: it ends its turn to report, and the manager continues it with "more".
 #
@@ -129,7 +129,7 @@ run_turn_once() {   # one turn. $1: new or more, $2: the text
 	local dir; dir=$(cat "$W/$JOB.dir" 2>/dev/null); [ -n "$dir" ] || dir="/c/PROJECTS/PoE2 Builder"
 	# (26 Nov 2026, the manager) A print-mode session stops its own background tasks 10 min after its last turn ("Background
 	# tasks still running 10m after the last turn ...; stopping them"): MECHD9 lost two video helpers so. Wait up to 3 hours.
-	(cd "$dir" && MSYS_NO_PATHCONV=1 env $CLEAR CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=10800000 CLAUDE_CONFIG_DIR="C:\\Users\\conve\\.claude-account$ACCOUNT" \
+	(cd "$dir" && MSYS_NO_PATHCONV=1 env $CLEAR CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=10800000 CLAUDE_CONFIG_DIR="$(cygpath -w "$HOME")\\.claude-account$ACCOUNT" \
 		"$EXE" "${args[@]}" < /dev/null > "$W/$JOB.last.json" 2>&1)   # (no stdin: else it waits 3 s and prints a warning before the JSON)
 	local code=$?
 	cp -f "$W/$JOB.last.json" "$W/$JOB.turn_$(count turn_started).json" 2>/dev/null
