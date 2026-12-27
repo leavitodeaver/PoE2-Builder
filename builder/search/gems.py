@@ -405,6 +405,10 @@ KEEP_WINNER = os.environ.get("POE2_SEARCH_KEEP_WINNER", "1") != "0"
 COST_SWAP = os.environ.get("POE2_SEARCH_COST_SWAP", "1") != "0"
 COST_SWAP_BELOW = 0.9  # (LOW, a search-effort setting: the share of its uses the main pays for, below which the step starts)
 COST_SWAP_TRIALS = 2  # (LOW, a search-effort setting: each is a settle)
+# (27 Dec, POE2T39636) The finish keeps 20 s for a sweep of every support (inner.finalize_sweep_end), and this step comes first in them. On a
+# Spark build that paid for 58% of its casts the first try took 10 s and gave nothing, the second ran into the end, and the sweep never
+# began (test_engine_items). So a second try starts only while this share of the step's time is unused; the ones left wait for the next step
+COST_SWAP_SHARE = 0.4  # (LOW, a search-effort setting)
 COST_WORDS = re.compile(r"(?<!at the )\bcosts?\b", re.I)
 FIRST_FILL_PIECE = 48  # (what-ifs a batch: 1 s on that build, 5 s on a slow one)
 FIRST_FILL_RANKING = 0.4  # (LOW, a time budget: no further batch once the ranking has had this much of the step's time)
@@ -2187,10 +2191,11 @@ class Gems:
         key = (tuple(names), round(paid, 2))
         if getattr(self, "cost_swapped", None) == key:
             return False
-        self.cost_swapped = key
-        gems = self.ctx.gems
+        self.cost_swapped, started = key, clock.now()
+        gems, waited = self.ctx.gems, getattr(self, "cost_waited", None)  # (COST_SWAP_SHARE: (the set and share, those tried for it))
+        tried = set(waited[1]) if waited and waited[0] == key else set()
         options = [c for c in self._fill_options(index, names, first, groups)
-                   if COST_WORDS.search((gems.get(c) or {}).get("description") or "")]
+                   if c not in tried and COST_WORDS.search((gems.get(c) or {}).get("description") or "")]
         slots = [len(names) + 1] if open_ > 0 else [n for n, g in enumerate(group["gems"], start=1)
                                                     if g["support"] and g["name"] not in self.required_supports]
         cases = [{"group": index, "slot": s, "gem": c} for c in options for s in slots]
@@ -2206,9 +2211,13 @@ class Gems:
             if score > build.score + EPSILON and score > best.get(case["gem"], (-math.inf, 0))[0]:
                 best[case["gem"]] = (score, case["slot"])
         before = build.score
-        for name, (_, slot) in sorted(best.items(), key=lambda kv: -kv[1][0])[:COST_SWAP_TRIALS]:
+        for nth, (name, (_, slot)) in enumerate(sorted(best.items(), key=lambda kv: -kv[1][0])[:COST_SWAP_TRIALS - len(tried)]):
             if clock.now() > deadline:
                 break
+            if nth and clock.now() - started > COST_SWAP_SHARE * (deadline - started):
+                self.cost_swapped, self.cost_waited = None, (key, tried)  # (the next support step goes on with the ones left)
+                break
+            tried.add(name)
             snap = build.snapshot()
             self.commit(index, [*names[:slot - 1], name, *names[slot:]], group)
             if build.score > before + EPSILON and not build.worse(before):

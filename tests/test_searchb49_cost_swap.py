@@ -45,13 +45,18 @@ class Build:
         return self.score < before - 1e-6
 
 
-def swapped(build, required=(), deadline=float("inf")):
+def stand_in(build, required=()):
     g = Gems.__new__(Gems)
     g.build, g.checkpoint, g.required_supports = build, None, set(required)
     g.ctx = SimpleNamespace(gems={n: {"description": TEXT.get(n, "")} for n in OWN})
     g._fill_options = lambda index, names, first, groups: [c for c in OWN if c not in names]
     g.commit = lambda index, names, group=None, resolve=True: (build.tried.append(list(names[1:])), build.put(names))
     g.take_back = lambda index, names, group, before, snap: build.put(names)
+    return g
+
+
+def swapped(build, required=(), deadline=float("inf")):
+    g = stand_in(build, required)
     return g, Gems.cost_swap(g, deadline)
 
 
@@ -82,6 +87,31 @@ def test_one_that_does_not_pay_for_real_goes_back_and_the_next_is_tried():
     g, kept = swapped(build)
     assert not kept and build.names == FULL and len(build.tried) == 2
     assert not Gems.cost_swap(g, float("inf")) and len(build.tried) == 2  # (the same supports and the same share paid: not again)
+
+
+def test_a_slow_first_try_leaves_the_time_to_the_sweep_and_the_next_step_goes_on(monkeypatch):
+    """(27 Dec, POE2T39636) A try of 10 s in a window of 20 s that gave nothing: no second one, so the sweep behind it begins. The next step
+    tries the one that waited, not the first again, and then the set is done."""
+    now = [0.0]
+    monkeypatch.setattr(gems_module.clock, "now", lambda: now[0])
+    build = Build(FULL, paid_by=("Efficiency I",))
+    g = stand_in(build)
+    put = g.commit
+    g.commit = lambda *args, **kwargs: (now.__setitem__(0, now[0] + 10.0), put(*args, **kwargs))
+    assert not Gems.cost_swap(g, 20.0) and [t[0] for t in build.tried] == ["Lifetap"] and build.names == FULL and now[0] == 10.0
+    assert Gems.cost_swap(g, now[0] + 20.0) and [t[0] for t in build.tried] == ["Lifetap", "Efficiency I"]
+    assert build.names[1] == "Efficiency I"
+
+
+def test_quick_tries_all_go_in_one_step(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(gems_module.clock, "now", lambda: now[0])
+    build = Build(FULL, paid_by=())
+    g = stand_in(build)
+    put = g.commit
+    g.commit = lambda *args, **kwargs: (now.__setitem__(0, now[0] + 3.0), put(*args, **kwargs))
+    assert not Gems.cost_swap(g, 20.0) and len(build.tried) == 2
+    assert not Gems.cost_swap(g, now[0] + 20.0) and len(build.tried) == 2  # (both tried: not again for the same set)
 
 
 @pytest.mark.parametrize("paid", [0.95, 1.0])
