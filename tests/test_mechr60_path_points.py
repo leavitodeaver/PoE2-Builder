@@ -24,6 +24,33 @@ def test_an_options_own_line_joins_its_variants_lines():
     assert nodes[900]["stats"] == ["Grants Skill: Forge"]
 
 
+def test_u281_an_option_that_grants_a_start_is_linked_to_the_passives_next_to_it():
+    """(MISSING13, U281) To the class start's main-tree neighbours, whichever side holds the link: never to the start itself nor to an
+    ascendancy's; the other option gets none; a class with no start stops the conversion."""
+    line = "Can Allocate [Passive|Passive Skills] from the Ranger's starting point"
+    export = _tiny_export()
+    export["skillOverrides"]["901"]["stats"].append(line)
+    nodes = ggg_tree.convert(export, _tiny_template(), export)[0]["nodes"]
+    assert nodes[901]["stats"][-1] == "Can Allocate Passive Skills from the Ranger's starting point"
+    assert nodes[901]["connections"] == [{"id": 11, "orbit": 0}] and nodes[900]["connections"] == []
+    export["skillOverrides"]["901"]["stats"][-1] = line.replace("Ranger", "Templar")
+    with pytest.raises(KeyError, match="Templar"):
+        ggg_tree.convert(export, _tiny_template(), export)
+
+
+@pytest.mark.skipif(not (REAL_10.is_file() and REAL_05.is_file() and TEMPLATE.is_file()),
+                    reason="GGG's exports are not in data/ggg-tree (data/ is not committed)")
+@pytest.mark.parametrize("label", [tree10.SOURCE_10, tree10.source_10()])
+def test_u281_both_paths_hold_the_links_ggg_gave_them_in_0_5(label):
+    """The live tree's links are those of GGG's own 0.5 export, where the two were nodes with links of their own."""
+    read = lambda p: json.loads(p.read_text(encoding="utf-8"))
+    old = read(REAL_05)
+    nodes = ggg_tree.convert(read(tree10.GGG_TREE_DIR / label / "data.json"), read(TEMPLATE), old)[0]["nodes"]
+    for nid, name in PATHS.items():
+        assert nodes[nid]["name"] == name
+        assert {c["id"] for c in nodes[nid]["connections"]} == {int(i) for i in old["nodes"][str(nid)]["out"]} and old["nodes"][str(nid)]["out"]
+
+
 @pytest.mark.skipif(not (REAL_10.is_file() and REAL_05.is_file() and TEMPLATE.is_file()),
                     reason="GGG's exports are not in data/ggg-tree (data/ is not committed)")
 def test_the_real_export_gives_both_paths_their_four_points():

@@ -8,7 +8,8 @@ It follows PoB's own converter, src/Export/Scripts/passivetree_ggg.lua (which ca
 - choice nodes in the 1.0 shape (isMultipleChoiceVariant + variantEffects -> skillOverrides) become
   PoB's 0.5 shape: the parent isMultipleChoice, one isMultipleChoiceOption node per option (id = the
   option's skillOverrides id, so unlockConstraint ids such as Lessons in War's 19007 resolve),
-  stats = the option's own lines (variantEffects[i].stats, else its override's lines not on the parent);
+  stats = the option's own lines (variantEffects[i].stats, else its override's lines not on the parent); one that lets the tree start
+  at another class too links to the passives next to that class's start (STARTS_FROM);
 - everything PoB's converter reads from game files or images (constants, art tables, overlays, class
   backgrounds) is taken from PoB's own 0_5 tree.json (the template). Its orbit constants already hold
   every 1.0 orbit index (checked: max index + 1 per orbit <= skillsPerOrbit);
@@ -32,6 +33,13 @@ from pathlib import Path
 ATTRIBUTE_OPTION_IDS = (26297, 14927, 57022)  # PoB's converter: the three "+5 to X" overrides
 NEW_ASCENDANCY_MARGIN = 1500.0  # ring distance added for a new ascendancy (drawing + jewel-radius clearance)
 STRAIGHT_ORBIT = 0x7FFFFFFF  # PoB's converter's value for a link with orbit 0 and no arc centre
+# (MISSING13, U281; an UNDERCOUNT on every Pathfinder of the live tree) Pathfinder's Path of the Sorceress (12795) and Path of the
+# Warrior (57253) let the tree start at that class's start too. In GGG's 0.5 export they are nodes and hold those links themselves
+# ("out": 44871 and 4739; 38646 and 3936: the two main-tree passives next to that start). Its 1.0 export makes them options of Path
+# Seeker (variantEffects -> skillOverrides), and an option has no links there: only its line still says it. Without them a build
+# that took one had to walk there from the Ranger's start, and a pasted build lost the passives it holds there. (checked: every node and
+# skillOverride of the 1.0.0 export and of the client's tree of game 27643583: these two alone say "starting point")
+STARTS_FROM = re.compile(r"^Can Allocate Passive(?: Skill)?s from the (\w+)'s starting point$", re.I)
 RECIPE_PREFIX = re.compile(r"^(?:Concentrated|Diluted|Potent)?Liquid")  # GGG's anoint item ids -> PoB's short names
 
 
@@ -350,6 +358,7 @@ def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
                 options_made += 1
             parent["connections"].append({"id": oid, "orbit": 0})
     notes.append("made %d option nodes from 1.0 variantEffects" % options_made)
+    link_granted_starts(nodes, notes)
 
     # ---- class / ascendancy swaps (overridePairs -> isSwitchable options), as PoB's converter
     for cls in g10["classes"]:
@@ -415,6 +424,27 @@ def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
     if missing:
         raise KeyError("art missing from the template: " + ", ".join(missing[:10]))
     return tree, notes
+
+
+def link_granted_starts(nodes: dict[int, dict], notes: list[str]) -> None:
+    """(STARTS_FROM's note) Links each option whose line grants another class's starting point to the main-tree passives next to that start,
+    as GGG's 0.5 export and PoB's 0_5 tree do. The bridge's treeCheck (startGrantedTo) allows such a step from the option only."""
+    starts = {name.lower(): nid for nid, n in nodes.items() for name in n.get("classesStart") or []}
+    for nid, node in nodes.items():
+        if not node.get("isMultipleChoiceOption"):
+            continue
+        for line in node.get("stats") or []:
+            if not (m := STARTS_FROM.match(line)):
+                continue
+            start = starts.get(m.group(1).lower())
+            if start is None:
+                raise KeyError(f"{node['name']} ({nid}) starts from the {m.group(1)}, and no node is that class's start")
+            near = {int(c["id"]) for c in nodes[start]["connections"]}
+            near |= {i for i, n in nodes.items() if any(int(c["id"]) == start for c in n["connections"])}
+            near = sorted(i for i in near if i in nodes and not nodes[i].get("ascendancyName") and not nodes[i].get("classesStart"))
+            held = {int(c["id"]) for c in node["connections"]}
+            node["connections"] += [{"id": i, "orbit": 0} for i in near if i not in held]
+            notes.append("%s (%d): starts from the %s too: linked to %s" % (node["name"], nid, m.group(1), near))
 
 
 def check_positions(tree: dict, g10: dict) -> list[str]:
