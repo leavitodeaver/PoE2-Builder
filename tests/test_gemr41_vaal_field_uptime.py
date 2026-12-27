@@ -64,6 +64,7 @@ def test_the_vaal_fields_on_real_pob(engine, monkeypatch):
     sits under the old 'whenever the Banner stands' reading (a row now)."""
     import re
 
+    from builder.preview.master_at_arms import real_passives
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -78,6 +79,11 @@ def test_the_vaal_fields_on_real_pob(engine, monkeypatch):
     build = search.build
     build.set_group(gems=[{"name": "War Banner", "level": 20, "quality": 0}])
     build.knight_alloc = {"nodes": list(BANNER_ALLOC), "standard": "Vaal Standard", "crusade": 1}
+    if real_passives(build, "Knight") is not None:  # (the live tree reads the Knight's own nodes, not that made-up choice: taken as a player does)
+        ids = {name: node for node, name in knight.REAL_NODES.items()}
+        build.call("allocate", add=[*(ids[name] for name in BANNER_ALLOC), 44073, 48839], fields=[])  # (the picks: Vaal Standard, Crusade of Justice)
+        alloc = knight.allocation(build)
+        assert alloc["standard"] == "Vaal Standard" and set(BANNER_ALLOC) <= set(alloc["nodes"]), alloc
     search.resolve()
     row = next(n for n in search.assumptions.active if n.get("label", "").startswith("Bannerlord"))
     print("PROBE Vaal Standard", row["value"], row["basis"])

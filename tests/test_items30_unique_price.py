@@ -159,7 +159,8 @@ def wearing(ctx: Context, squire: bool = False) -> SimpleNamespace:
     build = SimpleNamespace(spent=lambda: bow.price, equipped={"Weapon 1": bow}, squire_gear={}, stats={}, locked_slots={"Weapon 1"})
     gear = SimpleNamespace(ctx=ctx, build=build, pick_groups=(), left_caps=None, _squire_slot="Gloves" if squire else None,
                            gear_slot=lambda slot: True, floors_first_cap=lambda slot, left: left,
-                           options=lambda slot: ctx.item_options[slot])
+                           options=lambda slot: ctx.item_options[slot],
+                           held_row=lambda slot: None)  # (U270: no slot here is held for a rare's own skill)
     gear.left_for = lambda slot: Gear.left_for(gear, slot)
     return SimpleNamespace(bow=bow, gear=gear, gems=SimpleNamespace(ctx=ctx, build=build))
 
