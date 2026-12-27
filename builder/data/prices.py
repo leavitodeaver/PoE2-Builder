@@ -173,10 +173,19 @@ class Price:
 
 
 class PriceTable:
+    """Every price a search may use, as one set. (PRICE1; the manager, 27 Dec 2026: "a run should be handed ONE set of
+    prices, uniques, exchange and rares together") `beside` holds what a run used to read from the shared folder itself,
+    whatever table it was given: the rare price formula, the unique versions' and the corruption enchants' trade prices,
+    read with the lists from the same folder. None (a table made by hand, or saved before this): the shared folder's."""
+
+    origin: dict = {}  # (class defaults: a table pickled before these fields still reads)
+    beside: dict | None = None
+
     def __init__(self, league: str, exchange: dict[str, Price], uniques: dict[str, list[Price]], fetched_at: float,
                  currency: dict[str, float] | None = None, warnings: list[str] | None = None,
-                 origin: dict | None = None) -> None:
+                 origin: dict | None = None, beside: dict | None = None) -> None:
         self.league = league
+        self.beside = beside
         self.origin = origin or {}  # (PRICE1) where the prices are from and from when (PriceFeed.origin)
         self.warnings = list(warnings or [])  # what the result says about these prices (PriceFeed.league_warnings)
         self.exchange = exchange
@@ -392,8 +401,18 @@ class PriceFeed:
                               line.get("baseType"), line.get("variant"), bool(line.get("corrupted")))
                 uniques.setdefault(price.name, []).append(price)
         warnings = self.league_warnings(league, bool(exchange or uniques))
-        origin = self.origin(league, exchange, uniques, uniques_at, traded_at, listed_at)
-        return PriceTable(league, exchange, uniques, oldest, currency, warnings, origin)
+        beside = self.beside(league)
+        origin = self.origin(league, exchange, uniques, uniques_at, traded_at, listed_at, beside)
+        return PriceTable(league, exchange, uniques, oldest, currency, warnings, origin, beside)
+
+    def beside(self, league: str) -> dict:
+        """(PRICE1) The league's other prices from THIS feed's folder (PriceTable.beside)."""
+        from builder.data import unique_versions
+        from builder.data.rare_prices import RarePriceModel
+        from builder.report import enchant_prices
+        return {"rare_model": RarePriceModel.load(league, self.cache_dir).payload(),
+                "unique_versions": unique_versions.load(league, self.cache_dir),
+                "corrupt_enchants": enchant_prices.load(league, self.cache_dir)}
 
     def exchange_prices(self, league: str) -> tuple[dict[str, exchange_feed.Traded], float | None]:
         """({name: what it traded for on the game's exchange}, when the newest hour read ended)."""
@@ -407,17 +426,13 @@ class PriceFeed:
         return out, at if out else None
 
     def origin(self, league: str, exchange: dict[str, Price], uniques: dict[str, list[Price]], uniques_at: float | None,
-               traded_at: float | None, listed_at: float | None) -> dict:
+               traded_at: float | None, listed_at: float | None, beside: dict) -> dict:
         """(PRICE1) What a result and the page say of these prices: each kind's source and time, the rare price formula's
         fit, and `stamp`, the same for two tables only if every price in them is (two searches compare on one stamp)."""
-        model: dict = {}
-        try:
-            model = json.loads((self.cache_dir / league / RARE_MODEL_FILE).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
-        said = json.dumps([sorted((n, p.divine) for n, p in exchange.items()), model.get("fitted_at"),
+        model = beside["rare_model"]
+        said = json.dumps([sorted((n, p.divine) for n, p in exchange.items()), beside,
                            sorted((n, p.divine, p.listings or 0, p.base or "", p.variant or "", p.corrupted)
-                                  for n, copies in uniques.items() for p in copies)])
+                                  for n, copies in uniques.items() for p in copies)], sort_keys=True)
         return {"league": league, "read_at": time.time(), "old_after": OLD_SECONDS,
                 "uniques": {"source": "poe.ninja", "at": uniques_at, "count": len(uniques)},
                 "exchange": {"source": exchange_feed.SOURCE if traded_at is not None else "poe.ninja",

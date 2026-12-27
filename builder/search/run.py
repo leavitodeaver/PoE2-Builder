@@ -2798,12 +2798,14 @@ class Run:
 
     def report_prices(self) -> dict:
         # (UI5) market prices, owned augments too: the shopping list frees one copy per owned entry (request.owned_*)
+        beside = getattr(self.price_table, "beside", None) or {}  # (PRICE1: one set of prices, the table's)
         return {"augments": getattr(self.ctx, "augment_market", self.ctx.augment_prices), "gems": self.ctx.gem_prices,
                 "league": self.payload["league"],
                 "emotions": self.ctx.emotion_prices,
                 "rare_model": self.payload["rare_model"], "materials": self.payload.get("craft_prices"),
                 "exchange_from": self.price_table.exchange_from() if hasattr(self.price_table, "exchange_from") else None,
-                "unique_versions": unique_versions.load(self.payload["league"])}
+                "unique_versions": beside["unique_versions"] if "unique_versions" in beside
+                else unique_versions.load(self.payload["league"])}
 
     def variant(self, name: str) -> str | None:
         price = self.price_table.unique(name) if self.price_table is not None else None

@@ -267,8 +267,8 @@ def calibrate_glimpse(client, league: str, rates: dict[str, float], mods: list[d
     return rows
 
 
-def path(league: str | None) -> Path:
-    return DATA_ROOT / "prices" / (league or "") / FILE
+def path(league: str | None, folder: Path | None = None) -> Path:
+    return (folder or DATA_ROOT / "prices") / (league or "") / FILE
 
 
 def save(league: str, rows: dict) -> Path:
@@ -278,9 +278,10 @@ def save(league: str, rows: dict) -> Path:
     return out
 
 
-def load(league: str | None) -> dict:
-    """{key: {premium, enchanted listed, plain listed, ...}} from the last job, {} when none was run."""
-    p = path(league)
+def load(league: str | None, folder: Path | None = None) -> dict:
+    """{key: {premium, enchanted listed, plain listed, ...}} from the last job, {} when none was run. `folder`: a price
+    folder of its own (PRICE1: PriceFeed.table), else the tool's."""
+    p = path(league, folder)
     if not p.exists():
         return {}
     try:

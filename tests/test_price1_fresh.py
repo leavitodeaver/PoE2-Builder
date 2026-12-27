@@ -288,6 +288,60 @@ def test_a_search_asks_for_todays_prices_before_it_reads_them(tmp_path):
 
 # The page (headless Edge, no window) ----------------------------------------------------------
 
+# One set of prices ------------------------------------------------------------------------------
+
+def put_beside(folder, tier1, ask):
+    """The three price files that aren't lists, in a price folder: the rare formula, a unique's version, an enchant."""
+    from builder.data import rare_prices, unique_versions
+    from builder.report import enchant_prices
+    model = rare_prices.RarePriceModel(league=L, fitted_at=time.time(), samples={"ring": 3}, covered={"by_category": {}})
+    model.params["tier"]["1"] = tier1
+    (folder / L).mkdir(parents=True, exist_ok=True)
+    (folder / L / rare_prices.MODEL_FILE).write_text(json.dumps(model.payload()), encoding="utf-8")
+    (folder / L / unique_versions.FILE).write_text(json.dumps({"versions": {"Megalomaniac | A": {
+        "name": "Megalomaniac", "variants": ["A"], "listed": 4, "price": ask, "priced_at": time.time()}}}), encoding="utf-8")
+    (folder / L / enchant_prices.FILE).write_text(json.dumps({"rows": {"ring|x": {"premium": ask}}}), encoding="utf-8")
+
+
+def test_a_search_takes_every_price_from_the_table_it_was_given(tmp_path, names, monkeypatch):
+    """(The manager, 27 Dec) a frozen table's run read the rare formula, the unique versions and the enchants from the
+    shared folder all the same, so a refit in between changed one arm of a comparison."""
+    from builder.data import rare_prices, unique_versions
+    from builder.report import enchant_prices
+    from builder.request.schema import BuildRequest
+    from builder.search.context import make_payload
+    frozen, shared = tmp_path / "frozen", tmp_path / "shared"
+    write_lists(frozen, time.time())
+    put_beside(frozen, 1.5, 7.0)
+    put_beside(shared / "prices", 9.0, 99.0)
+    for module in (rare_prices, unique_versions, enchant_prices):
+        monkeypatch.setattr(module, "DATA_ROOT", shared)
+    table = prices.PriceFeed(frozen).table(L, refresh=False)
+    payload = make_payload(BuildRequest(), table)
+    assert payload["rare_model"]["params"]["tier"]["1"] == 1.5
+    assert [v["price"] for v in payload["unique_versions"].values()] == [7.0]
+    assert payload["corrupt_enchant_prices"] == {"ring|x": {"premium": 7.0}}
+    # a refit in the table's own folder is another set of prices, and the stamp says so
+    put_beside(frozen, 1.6, 7.0)
+    assert prices.PriceFeed(frozen).table(L, refresh=False).origin["stamp"] != table.origin["stamp"]
+
+
+def test_a_table_saved_before_this_still_reads_the_shared_folder(tmp_path, monkeypatch):
+    from builder.data import rare_prices, unique_versions
+    from builder.report import enchant_prices
+    from builder.request.schema import BuildRequest
+    from builder.search.context import make_payload
+    put_beside(tmp_path / "prices", 2.5, 11.0)
+    for module in (rare_prices, unique_versions, enchant_prices):
+        monkeypatch.setattr(module, "DATA_ROOT", tmp_path)
+    old = prices.PriceTable(L, {}, {}, 0.0)
+    del old.__dict__["origin"], old.__dict__["beside"]  # (as one pickled by an older version comes back)
+    assert old.exchange_from() == "poe.ninja exchange"
+    payload = make_payload(BuildRequest(), old)
+    assert payload["rare_model"]["params"]["tier"]["1"] == 2.5 and payload["corrupt_enchant_prices"]["ring|x"]["premium"] == 11.0
+    assert [v["price"] for v in payload["unique_versions"].values()] == [11.0]
+
+
 from test_ui10_page import drive  # noqa: E402, F401 (the fixture)
 
 

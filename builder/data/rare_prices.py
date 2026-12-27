@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
 from builder.data import DATA_ROOT
 
@@ -304,8 +305,9 @@ class RarePriceModel:
                    dict(payload.get("samples") or {}), payload.get("spread"), top_price=top, covered=cover)
 
     @classmethod
-    def load(cls, league: str | None) -> "RarePriceModel":
-        path = DATA_ROOT / "prices" / (league or "") / MODEL_FILE
+    def load(cls, league: str | None, folder: Path | None = None) -> "RarePriceModel":
+        """`folder`: a price folder of its own (PRICE1: PriceFeed.table reads the model beside its lists)."""
+        path = (folder or DATA_ROOT / "prices") / (league or "") / MODEL_FILE
         if league and path.exists():
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
