@@ -10,6 +10,7 @@ from builder.data import GameData
 from builder.data.prices import PriceFeed
 from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
+from builder.search.granted_sources import DEFAULT_ATTACKS
 from builder.search.skeletons import (
     CASTER_WEAPONS, WEAPON_BOUND_NO_TYPES, enumerate_skeletons, main_hands, seed_skeleton, weapon_archetypes,
 )
@@ -93,13 +94,18 @@ def test_a_shield_skill_takes_a_named_main_hand_beside_its_shield():
 
 
 def facts(skill, weapon, off=None, swap=None, swap_off=None, passives=(), on_two=False):
+    """A pasted build's facts. Path of Building's own group for a weapon's own attack is in them for both weapon sets, whichever is in
+    use (CalcSetup 1843-1858, source "Default Attack"): granted_sources reads there that a Crossbow gives Crossbow Shot (U270)."""
     items = [{"slot": "Weapon 1", "type": weapon, "base": weapon, "name": weapon}]
     for slot, kind in (("Weapon 2", off), ("Weapon 1 Swap", swap), ("Weapon 2 Swap", swap_off)):
         if kind:
             items.append({"slot": slot, "type": kind, "base": kind, "name": kind})
     group = {"enabled": True, "main": True, "fromItem": False, "set1": not on_two,
              "gems": [{"name": skill, "support": False, "enabled": True}]}
-    return {"ascendClassName": "Titan", "skillGroups": [group], "items": items, "passives": [{"name": p} for p in passives]}
+    own = [{"enabled": True, "main": False, "fromItem": True, "slot": slot, "gems": [{"name": name, "support": False, "enabled": True}]}
+           for slot, held in (("Weapon 1", weapon), ("Weapon 1 Swap", swap))
+           for name, kinds in DEFAULT_ATTACKS.items() if held in kinds]
+    return {"ascendClassName": "Titan", "skillGroups": [group, *own], "items": items, "passives": [{"name": p} for p in passives]}
 
 
 def test_a_seed_keeps_its_own_legal_weapons():
@@ -120,7 +126,8 @@ def test_a_seed_whose_main_skill_is_on_weapon_set_two_keeps_both_sets():
     skeleton, _ = seed_skeleton(ctx, facts("Crossbow Shot", "One Hand Mace", None, "Crossbow", on_two=True))
     assert skeleton is not None and skeleton.swap_weapon == "Crossbow"
     skeleton, found = seed_skeleton(ctx, facts("Crossbow Shot", "One Hand Mace"))  # (no crossbow held: still refused)
-    assert skeleton is None and "default attack" in found[0]
+    # (0.5's tree: a weapon's default attack; the live one: U270's words, no gem gives it and neither weapon set holds a crossbow)
+    assert skeleton is None and ("default attack" in found[0] or "any Crossbow" in found[0] and "either weapon set" in found[0])
 
 
 def test_giants_blood_offers_each_off_hand_kind_a_second_source_backs_when_named():

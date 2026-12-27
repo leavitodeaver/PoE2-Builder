@@ -708,10 +708,11 @@ def _seed_skeleton(ctx: Context, facts: dict, skill: str | None = None) -> tuple
         ctx.all_gems[skill].get("weaponTypes") or ()))
     if found:
         return None, found
-    if any(row["skill"] == skill and not row["worn"] for row in granted_sources.sourceless(facts["skillGroups"], facts["items"])):
+    if lone := [row for row in granted_sources.sourceless(facts["skillGroups"], facts["items"], ctx.all_gems)
+                if row["skill"] == skill and not row["worn"]]:
         # (U270: the code holds it as a gem; the setups that really have it are the open search's)
-        return None, [f"your PoB code uses {skill} as a gem, but no gem gives it: it comes from "
-                      f"{granted_sources.describe(ctx, skill)}, which your code doesn't have"]
+        return None, [f"your PoB code uses {skill} as a gem, but no gem gives it: it comes from {granted_sources.describe(ctx, skill)}, "
+                      + (granted_sources.OTHER_SET if lone[0]["idle"] else "which your code doesn't have in either weapon set")]
     granted_by = None
     if skill not in ctx.gems:
         source = ctx.skill_source(skill, ascendancy)

@@ -196,10 +196,15 @@ def not_gems(groups: list[dict]) -> dict[str, str]:
     return found
 
 
-def sourceless(groups: list[dict], items: list[dict]) -> list[dict]:
+def weapon_set(slot: str | None) -> int | None:
+    """The weapon set (1 or 2) a slot belongs to; None: worn with both."""
+    return {"Weapon 1": 1, "Weapon 2": 1, "Weapon 1 Swap": 2, "Weapon 2 Swap": 2}.get(slot or "")
+
+
+def sourceless(groups: list[dict], items: list[dict], gems: dict[str, dict] | None = None) -> list[dict]:
     """(THE USER 30 Nov: a granted skill is held once, from its item, and takes no gem) The groups of the build's own (not an
     item's or a passive's: "fromItem") that are switched on and hold a skill no gem gives and nothing in the build gives either:
-    rows {index, skill, why, worn}.
+    rows {index, skill, why, worn, idle}.
 
     What the build has shows in Path of Building's own groups: it adds a bare group for each skill a worn item or a taken passive
     grants. One group of the build's own may stand for each of those (GEM59, assumptions.granted_twins: exported codes write a
@@ -207,13 +212,27 @@ def sourceless(groups: list[dict], items: list[dict]) -> list[dict]:
     build whose Herald of Chayula comes from Herald of the Dreamer read as one with no source). Not a copy inside another
     gem's sockets, though (Dominate in Blasphemy, three results of 14 Dec): what isn't a gem can't be socketed. `worn`: such a
     pair where both copies count in Full DPS, so the skill counts twice. A Talisman's basic attacks need a Talisman in either
-    weapon set. `items`: the build's items, each with "type"."""
+    weapon set. `items`: the build's items, each with "type".
+
+    A weapon in the OTHER weapon set gives its skill too (THE USER, 26 Dec: Crushing Earth from a Druidic Staff beside a bow is played
+    with a set each; using it swaps by itself, RESEARCH88 R88-3): Path of Building adds a group for the items of both sets. Not a
+    lasting one (Persistent: an aura, a minion that stays), though: it is off while you hold the other set (0.5.5: "Fixed a bug which
+    would allow Auras and Support Gems from an inactive Weapon Set to still apply to the player"; R88-3, HIGH). `idle`: such a row;
+    the set in use is the main group's. `gems`: every skill's data by name (Context.all_gems), for its types."""
     from builder.pob import data10
 
     holds = lambda name: bool((data10.live_entry(name) or {}).get("meta"))  # noqa: E731  (a meta gem: others go in its sockets)
+    main = next((g for g in groups if g.get("main")), None)
+    in_use = None if main is None else 2 if main.get("set1", True) is False else 1
+    lasting = lambda gem: "Persistent" in (gem.get("skillTypes") or ((gems or {}).get(gem.get("name")) or {}).get("skillTypes") or ())  # noqa: E731
     given: dict[str, list[bool]] = {}  # skill -> for each group a source brings: does it count in Full DPS?
+    idle: set[str] = set()
     for group in groups:
+        away = in_use is not None and weapon_set(group.get("slot")) not in (None, in_use)
         for gem in (group.get("gems") or []) if group.get("fromItem") else []:
+            if away and lasting(gem):
+                idle.add(gem.get("name"))
+                continue
             given.setdefault(gem.get("name"), []).append(group.get("enabled") is not False and bool(group.get("fullDPS")))
     talisman = any(item.get("type") == "Talisman" for item in items)
     own = [g for g in groups if not g.get("fromItem") and g.get("enabled") is not False]
@@ -228,15 +247,25 @@ def sourceless(groups: list[dict], items: list[dict]) -> list[dict]:
             paired = bool(given.get(name)) and not socketed
             twice = given[name].pop() and bool(group.get("fullDPS")) if paired else False
             if not paired or twice:
-                rows.append({"index": group.get("index", at + 1), "skill": name, "why": why[name], "worn": twice})
+                rows.append({"index": group.get("index", at + 1), "skill": name, "why": why[name], "worn": twice,
+                             "idle": not twice and name in idle})
     return rows
+
+
+OTHER_SET = ("whose weapon is in the other weapon set: a lasting skill (an aura, a minion that stays) works only while you hold the "
+             "weapon that gives it")
 
 
 def refusal(ctx: Any | None, rows: list[dict]) -> str:
     """Why a build with these rows (sourceless) isn't delivered, in plain words."""
-    said = []
+    said, other = [], []
     for skill in dict.fromkeys(row["skill"] for row in rows):
         row = next(r for r in rows if r["skill"] == skill)
-        said.append(f"{skill} twice, once as a gem beside its item's own" if row["worn"] else
-                    f"{skill}, which comes only from {describe(ctx, skill) if ctx is not None else row['why']}")
-    return "the build uses " + "; ".join(said) + ": no gem gives it and nothing in the build does, so no player can have this build"
+        if row.get("idle"):
+            other.append(f"{skill}, {OTHER_SET}")
+        else:
+            said.append(f"{skill} twice, once as a gem beside its item's own" if row["worn"] else
+                        f"{skill}, which comes only from {describe(ctx, skill) if ctx is not None else row['why']}")
+    whole = ["the build uses " + "; ".join(said) + ": no gem gives it and nothing in the build does, in either weapon set"] if said else []
+    whole += ["the build counts " + "; ".join(other)] if other else []
+    return "; and ".join(whole) + ", so no player can have this build"

@@ -2781,7 +2781,8 @@ class Search:
 
     def sourceless(self) -> list[dict]:
         """(MISSING13, U270) The build's own groups that hold a skill no gem gives (granted_sources.sourceless)."""
-        return granted_sources.sourceless(self.build.groups(), [{"type": o.type} for o in self.build.equipped.values() if o is not None])
+        return granted_sources.sourceless(self.build.groups(), [{"type": o.type} for o in self.build.equipped.values() if o is not None],
+                                          self.ctx.all_gems)
 
     def drop_sourceless(self) -> list[str]:
         """(U270) A pasted build that holds, as a gem, a skill only an item, a passive or a rare's suffix gives: the gem goes out,
@@ -2789,7 +2790,7 @@ class Search:
         build, ctx = self.build, self.ctx
         groups = {g["index"]: g for g in build.groups()}
         items = [{"type": item.get("type")} for item in build.call("facts", fields=[]).get("items") or []]
-        notes, rows = [], granted_sources.sourceless(list(groups.values()), items)
+        notes, rows = [], granted_sources.sourceless(list(groups.values()), items, ctx.all_gems)
         for index in sorted({row["index"] for row in rows}, reverse=True):
             out = [row for row in rows if row["index"] == index]
             names = {row["skill"] for row in out}
@@ -2799,8 +2800,9 @@ class Search:
             else:
                 build.remove_group(index)
             notes += [f"took {row['skill']} out of your code's gems: no gem gives it, it comes from "
-                      f"{granted_sources.describe(ctx, row['skill'])}" + (", and that copy stays" if row["worn"] else
-                                                                         ", and your code has none of that") for row in out]
+                      f"{granted_sources.describe(ctx, row['skill'])}, " + (
+                          "and that copy stays" if row["worn"] else granted_sources.OTHER_SET if row["idle"] else
+                          "and your code has none of that in either weapon set") for row in out]
         return notes
 
     def main_missing(self) -> str | None:

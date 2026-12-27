@@ -2456,7 +2456,7 @@ class Run:
         facts = final["facts"]
         # (MISSING13, U270; AUDIT113's A67-683: 5 of 493 results held one) the last check, whatever put a skill there: each one
         # comes from a gem, or from something the build really has. A build that fails it isn't delivered: nobody could make it
-        if lone := granted_sources.sourceless(facts.get("skillGroups") or [], facts.get("items") or []):
+        if lone := granted_sources.sourceless(facts.get("skillGroups") or [], facts.get("items") or [], self.ctx.all_gems):
             result = self._base("infeasible")
             result.update(feasible=False, reasons=[granted_sources.refusal(self.ctx, lone)], sourceless=lone)
             return result

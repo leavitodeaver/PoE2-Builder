@@ -139,6 +139,26 @@ def test_the_last_check_knows_a_skill_nothing_gives():
     assert granted_sources.sourceless([group("Rend")], bow)
 
 
+def test_a_weapon_in_the_other_set_gives_its_skill_but_no_lasting_one():
+    """(THE USER, 26 Dec 18:25) A bow in one weapon set and a Druidic Staff in the other: Crushing Earth is really there, whichever set
+    the main skill is used from. An aura of the set not in use is off (0.5.5)."""
+    ctx, items = context(level=90), [{"type": "Bow"}, {"type": "Staff"}]
+    ice, own = group("Ice Shot", index=1, main=True), group("Crushing Earth", "Magnified Area II", index=3)
+    for bow, staff in ({"set1": True, "set2": False}, "Weapon 1 Swap"), ({"set1": False, "set2": True}, "Weapon 1"):
+        bare = group("Crushing Earth", index=2, fromItem=True, slot=staff)
+        assert not granted_sources.sourceless([{**ice, **bow}, bare], items, ctx.all_gems)
+        assert not granted_sources.sourceless([{**ice, **bow}, bare, own], items, ctx.all_gems)
+        aura, copy = group("Transience", index=2, fromItem=True, slot=staff), group("Transience", index=3)
+        rows = granted_sources.sourceless([{**ice, **bow}, aura, copy], items, ctx.all_gems)
+        assert [(r["skill"], r["idle"], r["worn"]) for r in rows] == [("Transience", True, False)]
+        said = granted_sources.refusal(ctx, rows)
+        assert "in the other weapon set" in said and "no player can have this build" in said
+        held = {**aura, "slot": "Weapon 2" if staff == "Weapon 1 Swap" else "Weapon 2 Swap"}  # (the sceptre in the set in use)
+        assert not granted_sources.sourceless([{**ice, **bow}, held, copy], items, ctx.all_gems)
+    nothing = granted_sources.sourceless([ice, own], items, ctx.all_gems)
+    assert [r["idle"] for r in nothing] == [False] and "in either weapon set" in granted_sources.refusal(ctx, nothing)
+
+
 def test_a_result_with_one_is_refused():
     from builder.search.run import Run
 

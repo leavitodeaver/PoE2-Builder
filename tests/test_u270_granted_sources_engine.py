@@ -67,3 +67,70 @@ def test_a_gem_of_it_on_a_bow_counts_for_nothing(engine):  # noqa: F811
     print("U270 bow: without", before, "with the gem", with_it["dps"], "after", after, notes)
     assert notes and "Druidic Staff" in notes[0] and not search.sourceless() and not holding(search, "Crushing Earth")
     assert after == pytest.approx(before, rel=1e-3)
+
+
+def two_sets(search, raw, off_hand=None) -> None:
+    """Puts `raw` into the other weapon set of the build."""
+    search.build.call("equip", slot="Weapon 1 Swap", raw=raw, fields=[])
+    if off_hand:
+        search.build.call("equip", slot="Weapon 2 Swap", raw=off_hand, fields=[])
+    search.build.refresh()
+
+
+def last_check(search) -> list[tuple[str, bool]]:
+    """What the finished result's own check says (Run.result reads the facts)."""
+    facts = search.build.call("facts", fields=[])
+    return [(r["skill"], r["idle"]) for r in granted_sources.sourceless(facts["skillGroups"], facts["items"], search.ctx.all_gems)]
+
+
+@pytest.mark.parametrize("main, weapon, other", [("Ice Shot", "Bow", "Crushing Earth"), ("Crushing Earth", "Staff", "Ice Shot")])
+def test_a_weapon_in_the_other_set_gives_its_skill(engine, main, weapon, other):  # noqa: F811
+    """(THE USER, 26 Dec 18:25) A bow and a Druidic Staff, a weapon set each: Crushing Earth is really there, whichever is in hand; Path of
+    Building holds the item's group for it, also after saving and loading. Without the staff it has no source again."""
+    second = made(engine, other).build.equipped
+    raw, off = second["Weapon 1"].raw, getattr(second.get("Weapon 2"), "raw", None)
+    search = made(engine, main)
+    assert search.build.equipped["Weapon 1"].type == weapon
+    two_sets(search, raw, off)
+    if other == "Ice Shot":
+        search.build.set_group(gems=[{"name": other, "level": 20, "quality": 0}], fullDPS=True)
+    held = [g for g in holding(search, "Crushing Earth") if g.get("fromItem")]
+    print("U270 two sets", main, [(g["slot"], g["set1"], g["set2"], g.get("main")) for g in held], last_check(search))
+    assert len(held) == 1 and held[0]["slot"] == ("Weapon 1 Swap" if main == "Ice Shot" else "Weapon 1")
+    assert not search.sourceless() and not last_check(search)
+    search.build.set_group(gems=[{"name": "Crushing Earth", "level": 20, "quality": 0}, {"name": "Magnified Area II", "level": 1, "quality": 0}])
+    assert not search.sourceless() and not last_check(search) and not search.drop_sourceless()
+    search.build.call("loadXml", xml=search.build.call("exportXml")["xml"])
+    assert not search.sourceless() and not last_check(search)
+    if main == "Ice Shot":
+        search.build.call("equip", slot="Weapon 1 Swap", raw=None, fields=[])
+        search.build.refresh()
+        assert last_check(search) == [("Crushing Earth", False)]
+
+
+def test_a_weapons_own_attack_comes_from_either_set(engine):  # noqa: F811
+    """A bow in hand and a one-handed mace in the other set: Path of Building's own group for Mace Strike stands there for it."""
+    search = made(engine, "Ice Shot")
+    search.build.set_group(gems=[{"name": "Mace Strike", "level": 20, "quality": 0}])
+    assert last_check(search) == [("Mace Strike", False)]  # (no mace in either set)
+    base = next(b["name"] for b in search.ctx.data.bases if b["type"] == "One Hand Mace" and not b.get("hidden"))
+    two_sets(search, f"Rarity: NORMAL\n{base}\nItem Level: 80")
+    held = holding(search, "Mace Strike")
+    print("U270 Mace Strike", [(g["slot"], g.get("fromItem"), g["set1"], g["set2"]) for g in held], last_check(search))
+    assert any(g.get("fromItem") and g["slot"] == "Weapon 1 Swap" for g in held) and not last_check(search)
+
+
+def test_an_aura_of_the_set_not_in_use_is_no_source(engine):  # noqa: F811
+    """(0.5.5: an aura of an inactive weapon set no longer applies) Transience from a Chronal Sceptre in the other set."""
+    sceptre = next(o.raw for o in made(engine, "Raise Zombie", require={"skills": ["Transience"]}).build.equipped.values()
+                   if o is not None and o.base == "Chronal Sceptre")
+    search = made(engine, "Ice Shot")
+    two_sets(search, sceptre)
+    held = holding(search, "Transience")
+    print("U270 Transience", [(g["slot"], g["set1"], g["set2"], g["skills"]) for g in held])
+    assert [g["slot"] for g in held] == ["Weapon 1 Swap"] and not last_check(search)
+    search.build.set_group(gems=[{"name": "Transience", "level": 20, "quality": 0}])
+    assert last_check(search) == [("Transience", True)] and [r["skill"] for r in search.sourceless()] == ["Transience"]
+    notes = search.drop_sourceless()
+    print("U270 Transience", notes)
+    assert "other weapon set" in notes[0] and not last_check(search)
