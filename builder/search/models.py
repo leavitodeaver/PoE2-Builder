@@ -8060,7 +8060,23 @@ def cost_pace(income: float, spend: float, start: float = 0.0, ratio: float = 0.
     hit = min(max(hit, 0.0), max(income, 0.0))
     if income - hit + k_other <= 0:
         return 0.0
-    return (income - hit + k_other) / (spend - hit - k)  # (spend - hit - k > income - hit + k_other > 0 here)
+    paid, asked = income - hit + k_other, spend - hit - k
+    return paid / asked if asked > paid else 1.0  # (asked > paid > 0 by the lines above, but for a rounding: U283)
+
+
+# (MISSING13, U283: a CRASH, on main since 13 Dec; seen by E7 in the search tasks of POE2T39372) The fight's speed at the main's
+# pace s is main x s + (1 - main) of the full one. It was written `main * s + 1.0 - main`, and a pace too small to change 1.0
+# (under 1.1e-16: an income of nearly nothing) was lost in the sum, so the speed read 0 and its length divided by zero. The two
+# parts are added last now. Under a trillionth of the full speed the fight is never finished: both numbers are rounding there.
+FIGHT_NEVER = 1e-12
+
+
+def fight_speed(pace: float, main: float) -> float:
+    """(U283, the note above) The fight's speed as a share of its full one, the main skill (`main` of the damage) at `pace`; 0
+    when it is never finished."""
+    main = min(max(main, 0.0), 1.0)
+    speed = main * pace + (1.0 - main)
+    return speed if speed > FIGHT_NEVER else 0.0
 
 
 # (MECHB72; RESEARCH69 R69-8, AUDIT41 A41-42: b04's real-fight x5.43 read the whole pool as one burst) The real fight
@@ -8088,14 +8104,15 @@ def phase_pace(income: float, spend: float, start: float, ratio: float,
         if w <= 0:
             continue
         s = cost_pace(income, spend, pool, ratio / w, hit, main)
-        if s <= 0 and main >= 1.0:
+        speed = fight_speed(s, main)
+        if speed <= 0:  # (U283: was `s <= 0 and main >= 1.0`)
             # (SEARCH47, on loan from MECH-B: the ZeroDivisionError that ended gate tasks and finalize, SEARCHB13's
             # POE2T8525 traceback) no income and the pool left can't pay this phase: it is never finished, so the fight's
             # pace is 0, cost_pace's own reading of such a pool over the whole fight (was `w / (ratio * 0)`)
             words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}: no income refills it and it can't pay "
                          f"the phase: never finished, x0.000")
             return 0.0, words
-        t = w / (ratio * (main * s + 1.0 - main))
+        t = w / (ratio * speed)
         paced, seconds = paced + s * t, seconds + t
         left = min(max(start, 0.0), max(0.0, pool - (s * (spend - hit) - (income - hit)) * t))  # (MECHB78: signed)
         words.append(f"phase {i + 1}: {w:.0%} of the pool from {pool:,.0f}, x{s:.3f}, {t:,.2f} s, {left:,.0f} left")
@@ -8168,13 +8185,13 @@ def mana_cap_row(pools: dict[str, tuple[float, str, float]], main: str, feeders:
                        f"gates x{clean:.3f}; no refill in the transitions x{still:.3f}; the whole pool as one burst "
                        f"(no gates, before R69-8) x{whole:.3f}; steady state only (the pool kept full, no starting pool): "
                        f"x{steady:.3f}")
-    elif start > 0 and ratio > 0 and worst <= 0 and main_share >= 1.0:
+    elif start > 0 and ratio > 0 and fight_speed(worst, main_share) <= 0:  # (U283: was `worst <= 0 and main_share >= 1.0`)
         # (SEARCH47, on loan from MECH-B) the starting pool runs dry with no income to go on: was `1 / (ratio * 0)`
         start_words += (f"; its starting {start:,.0f} {pool} spent over the fight ({fight_how}) runs dry and no income "
                        f"refills it: the fight is never finished at any pace (x0.000); row, steady state only: "
                        f"x{steady:.3f}")
     elif start > 0 and ratio > 0:
-        seconds = 1 / (ratio * (main_share * worst + 1.0 - main_share))
+        seconds = 1 / (ratio * fight_speed(worst, main_share))
         start_words += (f"; its starting {start:,.0f} {pool} spent over the fight too ({fight_how}: about {seconds:,.1f} s "
                        f"of damage at this pace, {(start + refill) / seconds:,.1f} a second; the pace s solves s x spend "
                        f"= income + start / fight, the fight shortening as s rises: MEDIUM-LOW)"
