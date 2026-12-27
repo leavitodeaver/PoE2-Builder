@@ -73,6 +73,10 @@ COUPLED = ("trade-search-request-limit", "trade-fetch-request-limit")
 BATCH_MAX = 25
 BATCH_EVERY = 3600.0
 HOUR_MAX = 25
+# (PRICE1; THE USER 27 Dec 04:40: "the limit STAYS AT 25 an hour; a search takes 20, five stay for clicks") what the real
+# items of a build search (builder/market) may bring the hour's count to; the rest is left for the page's buttons. A word
+# from THE USER changes these two numbers here
+SEARCH_MAX = 20
 STOP_MESSAGE = "prices stopped: GGG slowed us down; try again later"
 EVENTS = 20  # imposed pauses kept in limits.json
 MIN_SPACING = 1.0  # seconds between any two requests of one policy
@@ -303,10 +307,10 @@ class RateLimiter:
         return sum(max(sum(1 for t in self.history.get(policy, []) if now - t < BATCH_EVERY),
                        self._hour_floor(policy, now)[0]) for policy in COUPLED)
 
-    def hour_free_at(self, now: float) -> float:
+    def hour_free_at(self, now: float, share: int = HOUR_MAX) -> float:
         hits = sorted(t for policy in COUPLED for t in self.history.get(policy, []) if now - t < BATCH_EVERY)
-        free = hits[len(hits) - HOUR_MAX] + BATCH_EVERY if len(hits) >= HOUR_MAX else now
-        if self.hour_used(now) >= HOUR_MAX:  # (REL6) a reported count holds it too: until that count can have aged out
+        free = hits[len(hits) - share] + BATCH_EVERY if len(hits) >= share else now
+        if self.hour_used(now) >= share:  # (REL6) a reported count holds it too: until that count can have aged out
             free = max([free] + [self._hour_floor(policy, now)[1] for policy in COUPLED])
         return free
 
@@ -414,8 +418,9 @@ class TradeClient:
 
     def _request(self, policy: str, url: str, body: dict | None = None, max_wait: float | None = None,
                  on_wait: Callable[[float], None] | None = None, cancel: Callable[[], bool] | None = None,
-                 even: bool = False) -> dict:
-        """`even`: a background job's request, spread evenly (RateLimiter.even_delay)."""
+                 even: bool = False, share: int = HOUR_MAX) -> dict:
+        """`even`: a background job's request, spread evenly (RateLimiter.even_delay). `share` (PRICE1): what the hour's
+        count may reach with it (SEARCH_MAX for a build search's own requests, HOUR_MAX for a click)."""
         # Wait without holding the lock, so a Trade click during a long calibration pause is told
         # how long to wait instead of hanging behind it
         while True:
@@ -423,7 +428,7 @@ class TradeClient:
             self.limiter.lock()
             try:
                 self.limiter.sync()  # (SEARCHC9) other processes' hits and blocks
-                self._allowed(policy, even)  # (SEARCHC9) THE USER's caps; raises TradeStopped, never waits
+                self._allowed(policy, even, share)  # (SEARCHC9) THE USER's caps; raises TradeStopped, never waits
                 delay = self.limiter.delay(policy)
                 if even:
                     delay = max(delay, self.limiter.even_delay(policy))
@@ -452,7 +457,7 @@ class TradeClient:
         finally:
             self.lock.release()
 
-    def _allowed(self, policy: str, even: bool) -> None:
+    def _allowed(self, policy: str, even: bool, share: int = HOUR_MAX) -> None:
         """(SEARCHC9; THE USER 28 Nov) Raise TradeStopped unless this request may go: no stop this session, no block GGG
         imposed still running (never waited out), the hour's HOUR_MAX searches + fetches not used, and for a batch
         request (even=True) its batch under BATCH_MAX, the batch itself the only one started in BATCH_EVERY."""
@@ -467,9 +472,11 @@ class TradeClient:
         if even and self.batch_used is not None and self.batch_used >= BATCH_MAX:
             raise TradeStopped(f"trade price batch full: {BATCH_MAX} requests (THE USER's small-batch rule); the rest "
                                f"waits for the next batch, an hour after this one started", kind="batch_full")
-        if self.limiter.hour_used(now) >= HOUR_MAX:
-            wait = self.limiter.hour_free_at(now) - now
-            raise TradeStopped(f"trade lookups paused: this hour's {HOUR_MAX} requests are used (THE USER's small-batch "
+        share = min(share, HOUR_MAX)
+        if self.limiter.hour_used(now) >= share:
+            wait = self.limiter.hour_free_at(now, share) - now
+            raise TradeStopped(f"trade lookups paused: this hour's {share} requests"
+                               f"{'' if share == HOUR_MAX else ' for searches'} are used (THE USER's small-batch "
                                f"rule); try again in {wait / 60:.0f} min", wait, kind="hour")
         if not even:
             return
@@ -492,6 +499,19 @@ class TradeClient:
             now = self.limiter.clock()
             last = max(self.limiter.batches, default=None)
             return max(now, last + BATCH_EVERY if last is not None else now, self.limiter.hour_free_at(now))
+        finally:
+            self.limiter.unlock()
+
+    def room(self, share: int = HOUR_MAX) -> int:
+        """(PRICE1) How many searches + fetches may still go out in this rolling hour before its count reaches `share`:
+        0 after a refusal for speed or while a block runs. Asks nobody."""
+        self.limiter.lock()
+        try:
+            self.limiter.sync()
+            now = self.limiter.clock()
+            if self.stopped or any(self.limiter.penalty(policy, now) > 0 for policy in COUPLED):
+                return 0
+            return max(0, min(share, HOUR_MAX) - self.limiter.hour_used(now))
         finally:
             self.limiter.unlock()
 
@@ -561,8 +581,9 @@ class TradeClient:
                                                "url": site_url(league, answer["id"])})
         return {**stored, "cached": False}
 
-    def fetch(self, ids: list[str], query_id: str, max_age: float = 6 * 3600, **wait) -> list[dict]:
-        """Listings for up to ten item ids from one search."""
+    def fetch(self, ids: list[str], query_id: str, max_age: float = 6 * 3600, keep: bool = True, **wait) -> list[dict]:
+        """Listings for up to ten item ids; ids of several searches may share one request under one search's id (checked live
+        27 Dec 2026). `keep` False: the answer, which names the sellers, isn't written down (builder/market keeps its own)."""
         ids = list(ids)[:10]
         if not ids:
             return []
@@ -572,7 +593,8 @@ class TradeClient:
             return cached["result"]
         answer = self._request(FETCH, f"{API}/fetch/{','.join(ids)}?query={query_id}", **wait)
         result = [r for r in answer.get("result") or [] if r]
-        self._store("fetches", key, {"result": result})
+        if keep:
+            self._store("fetches", key, {"result": result})
         return result
 
     def stats(self, offline: bool = False) -> dict[str, dict]:
