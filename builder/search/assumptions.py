@@ -2741,6 +2741,23 @@ def main_press_share(mods, main: str) -> float:
     return min(1.0, max(0.0, 1 + number(line["value"]) / 100)) if line is not None else 1.0
 
 
+# (MISSING13, U284; E7's find, expected_diffs row V1-UNPAID-IGNITE: an OVERCOUNT) models.strongest_ailment_model sizes and
+# renews the Ignite / Bleeding of a skill's parts by the skill's uses a second. It divides PoB's own count by PoB's DpsMultiplier
+# (CalcOffence 4065, 5254), which holds every "DPS" MORE line, the lines that hold the main to fewer uses among them, and then
+# multiplied by PoB's Speed, which holds none of them: a Boneshatter whose Mana pays 30% of its uses had its Ignite renewed at
+# the full pace, x1 / 0.30. Now the uses are those the lines leave: the cost cap's cut (Mana, Life, Runic Ward, Delayed
+# Reaction's pace) and main_cap's (Combo, walking), read from the lines PoB holds now, as the parts' own rows are. The time the
+# pressed side skills take is not cut here: the objective takes it off the main's whole DPS, its ailments with it.
+# POE2_AILMENT_PAID_USES=0: before.
+AILMENT_PAID_USES = os.environ.get("POE2_AILMENT_PAID_USES", "1") != "0"
+
+
+def ailment_use_cut(build, mods, main: str) -> float:
+    """(U284, the note above) The share of PoB's full pace that the lines in `mods` (those PoB holds) leave the main skill's
+    uses, in [0, 1]."""
+    return charged_use_cut(build) * main_press_share(mods, main) if AILMENT_PAID_USES else 1.0
+
+
 def elemental_ailment_share(stats: dict) -> tuple[float, str]:
     """(share of the fight the boss carries any Elemental Ailment from the main skill's hits, which ones): Ignite, Shock,
     Chill, Freeze, Electrocute at their uptimes, taken as independent (as the Mana Remnants reading)."""
@@ -17328,6 +17345,8 @@ class Assumptions:
             if number(got.get("IgniteDPS")) > 0 or number(got.get("BleedDPS")) > 0:
                 sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
                 uses = number(mix.get("set_uses")) or number(got.get("Speed"))  # (a model's own use rate: Meteors')
+                if not mix.get("set_uses_paid"):  # (U284: at what its costs and its Combo allow)
+                    uses *= ailment_use_cut(build, self.mods, main.name)
                 ranges = models.ailment_ranges(build.call("stats", fields=models.STRONG_RANGE_FIELDS))  # (GEM34)
                 sa_mods, sa_notes = models.strongest_ailment_model(main, sets, mix["set_shares"], uses,
                                                                    previous=self.mods, forbidden=forbidden,
@@ -29283,6 +29302,7 @@ class Assumptions:
                      "Wind Serpent's Fury needs a Frenzy Charge a use: with no Frenzy Charge source it can't be used")}
         note["set_shares"] = {"Thrust": thrusts / uses, "Serpent": spent / uses}  # (GEM22's model; the comment above)
         note["set_uses"] = uses
+        note["set_uses_paid"] = True  # (U284: main_time_share holds the cost cut already)
         return [mod], [note]
 
     def own_reload_share(self, found: list) -> tuple[float, str]:
