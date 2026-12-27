@@ -4,8 +4,9 @@ Checked on 3,938 recorded listings (27 Dec 2026, scratch/prices/work/domains.py,
 - a search for "explicit.stat_X" also finds an item that has X as its desecrated, crafted or fractured line alone (571, 144
   and 44 times), so those four count as one stat here;
 - the values shown are the final ones: catalyst quality (109 lines above their roll range) and "N% increased Explicit
-  Resistance Modifier magnitudes" (72 resistance lines above it) are in them already. Our item ledger raises such lines
-  itself (ledger/items.py magnitude_lines), so the text handed on leaves both the catalyst and that line out.
+  Resistance Modifier magnitudes" (72 resistance lines above it) are in them already. In a text with an "Implicits:"
+  line (the search's own form) our item ledger raises such lines itself (ledger/items.py magnitude_lines), so the text
+  handed on leaves both the catalyst and that line out.
 """
 from __future__ import annotations
 

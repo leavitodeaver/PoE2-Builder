@@ -134,7 +134,8 @@ def test_numbers_as_the_site_filters_on_them():
 
 def test_values_already_raised_are_not_raised_again():
     """The site shows 47 % where the roll's best is 40 and the belt has "29% increased Explicit Resistance Modifier magnitudes":
-    our item ledger raises such lines itself, so the text leaves that line and a catalyst's quality out; the kept lines show it."""
+    in the search's own form of a text our item ledger raises such lines itself, so that line and a catalyst's quality are left
+    out of the text; the kept lines show them."""
     mods = [line("29% increased Explicit Resistance Modifier magnitudes", 1972391381, "crafted"), line("+47% to [Resistances|Cold Resistance]", 4220027924)]
     kept = read.listing(row(mods=mods, properties=[{"name": "Quality (Mana Modifiers)", "values": [["+20%", 1]]}]), "q", RATES)
     assert "magnitudes" not in kept.text and "Quality" not in kept.text and "+47% to Cold Resistance" in kept.text
