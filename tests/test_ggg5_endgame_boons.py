@@ -92,7 +92,10 @@ def test_the_boons_reach_pob_under_1_0_only(engine, monkeypatch):
     build = search.build
     fields = ["Spirit", "Life", "Mana", "FireResist", "ColdResist", "LightningResist", "ChaosResist"]
 
-    def read():
+    def read(skip=False):
+        # (MISSING13: "stats" gives the last calculation, and a change of the rules makes none by itself: on the live tree both readings
+        # were the setup's own, POE2T39412. A config input does)
+        build.set_config({"questEndgameSkipVorana's Boon": skip})
         got = build.call("stats", fields=fields)
         return {f: models.number(got.get(f)) for f in fields}
 
@@ -109,8 +112,7 @@ def test_the_boons_reach_pob_under_1_0_only(engine, monkeypatch):
     assert new["Life"] > old["Life"] and new["Mana"] > old["Mana"], (old, new)
     # a second read under 1.0 adds nothing more (the boons go in once per modDB)
     assert read() == new
-    build.set_config({"questEndgameSkipVorana's Boon": True})
-    off = read()
+    off = read(skip=True)
     for element in ("Fire", "Cold", "Lightning"):
         assert off[element + "Resist"] == pytest.approx(old[element + "Resist"]), (element, old, off)
     assert off["Spirit"] == pytest.approx(new["Spirit"]) and off["Life"] == pytest.approx(new["Life"])

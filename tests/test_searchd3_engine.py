@@ -114,9 +114,13 @@ def test_a_required_mechanic_puts_a_gem_that_carries_it_in_the_build(engine):
 
 def test_a_required_wand_on_weapon_set_2_says_what_it_adds(engine):
     # (SLOTS1) set 2 only with the user's 'may go in weapon swap' tick; then the note is the result's first line
-    # (Search.swap_first -> run.py), not an unmet requirement
+    # (Search.swap_first -> run.py), not an unmet requirement. (MISSING13: on the live tree Arcane Archery holds the wand beside the
+    # bow, so no second set is needed; banned here, as Giant's Blood is below)
+    from builder.data import GameData
+
+    banned = [n["name"] for n in GameData().tree["nodes"] if n.get("name") == "Arcane Archery"][:1]
     search = search_for(engine, main_skill="Lightning Arrow", require={"uniques": ["Liminal Coil"]},
-                        weapon_swap_items=["Liminal Coil"])
+                        weapon_swap_items=["Liminal Coil"], forbid={"passives": banned})
     assert search.skeleton.swap and search.build.equipped["Weapon 1 Swap"].name == "Liminal Coil"
     search.swap_notes()
     print(search.problems, getattr(search, "swap_first", None))
