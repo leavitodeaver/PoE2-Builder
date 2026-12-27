@@ -61,6 +61,17 @@ CURSE_SEEDS = curse_seeds_on()
 CURSE_SECONDS = 45.0
 CURSE_SCREEN_KEEP = 2  # curses (screened with every seed in) whose seed variants and fills are tried
 # (MISSING13, U230) "trigger" in every form: Hayoxi's Fulmination says "triggering Annihilation" and was left out.
+# (R2; MISSING13 U282) The curse step's supports are put in only when the budget has room for them beside the curse; its own fill asks
+# already. Without it a build with 0.8 divines left took a support of 5.35, and no gear step could buy anything after that until the
+# finish's budget guard. =0: as before
+CURSE_SEEDS_PRICED = os.environ.get("POE2_SEARCH_CURSE_SEEDS_PRICED", "1") != "0"
+# (MISSING13, U282; THE USER, 9 Dec: "Over budget: trade down, never give up") A support that costs money (a Lineage gem) has to earn
+# it as an item does: with a budget its price weighs in at the gear steps' own weight (tier_ladder: score per divine, from the budget,
+# up while the spending presses on it). Before, supports were chosen on the score alone, so one bought early kept its money whatever
+# the gear could have done with it, and nothing took it back until the finish (Gems.budget_guard, only when over the budget). Now the
+# rounds swap it for a cheaper one, or take it out, once its money is worth more elsewhere. No budget, or supports that cost
+# nothing: no change. =0: as before
+SUPPORT_MONEY = os.environ.get("POE2_SEARCH_SUPPORT_MONEY", "1") != "0"
 CURSE_DAMAGE = re.compile(r"^Supports Curse.*\b(trigger\w*|spawns?|damag\w*|erupt\w*)\b", re.S | re.I)
 # (SEARCH62; MECHB101 via the manager, 4 Dec 17:18) CURSES THAT CAN'T REACH THE BOSS. A curse gem under level 18 "does not
 # apply to enemies above level N" (skill_curses_cannot_apply_to_targets_above_level, models.CURSE_LEVEL_STAT: 20 at gem
@@ -1244,6 +1255,21 @@ class Gems:
         priced = self.ctx.gem_price(name)
         return (priced[0] or 0.0) if priced else 0.0
 
+    def money(self, price: float) -> float:
+        """(U282, SUPPORT_MONEY) What `price` divines have to earn, as score: the weight the gear steps buy at (Search sets
+        `money_weight`). 0 without a budget."""
+        weight = getattr(self, "money_weight", None)
+        return weight() * price if SUPPORT_MONEY and price and callable(weight) else 0.0
+
+    def owes(self, *names: str) -> float:
+        """(U282) What the money for these gems has to earn, as score."""
+        return self.money(sum(self.gem_cost(n) for n in names)) if self.money(1.0) else 0.0
+
+    def worth(self) -> float:
+        """(U282) The build's score less what the money spent has to earn: what two support sets of different prices compare on."""
+        weighs = self.money(1.0)
+        return self.build.score - weighs * self.build.spent() if weighs else self.build.score
+
     @staticmethod
     def gem_list(names: list[str], current: list[dict] | None = None) -> list[dict]:
         """The main group's gems for set_group: the main skill at GEM_LEVEL / GEM_QUALITY, the supports by name. (SEARCH45,
@@ -1512,6 +1538,7 @@ class Gems:
                     return True  # (its open socket is the next round's to fill)
 
         cases, moves = [], []
+        owed: dict[tuple[int, str], float] = {}  # (U282: what each move's money has to earn; a swap for a cheaper support is below 0)
         for slot in slots:
             current = names[slot - 1] if slot <= len(names) else None
             others = [n for i, n in enumerate(supports) if i + first + 1 != slot]
@@ -1524,6 +1551,8 @@ class Gems:
                     continue
                 cases.append({"group": index, "slot": slot, "gem": candidate})
                 moves.append((slot, candidate))
+                if owes := self.money((0.0 if candidate in donors else self.gem_cost(candidate)) - freed):
+                    owed[moves[-1]] = owes
         if not meta:
             # The main group's last round, for reading a run (the "task" event's `supports`): what each filter left and
             # the best what-if against the score now. Gate 4's 2b75b lines sat at 15,004 with no support (POE2T206)
@@ -1543,6 +1572,9 @@ class Gems:
         whatif_start = clock.now()
         scored = build.gem_deltas(cases)
         note_whatif_seconds(len(cases), clock.now() - whatif_start)
+        told = max(s for s, _ in scored) - min(s for s, _ in scored)  # (by the build's score alone: a price ranks nothing)
+        if owed:
+            scored = [(s - owed.get(m, 0.0), read) for (s, read), m in zip(scored, moves)]
         if not meta:
             top = max(range(len(scored)), key=lambda i: scored[i][0])
             self.census.update(best=moves[top][1], best_gain=round(scored[top][0] - build.score, 4))
@@ -1565,7 +1597,7 @@ class Gems:
             # before the ascendancy step took Into the Breach (that build's Remnant source), every support
             # scored exactly 0, and the shortlist kept was the alphabet's first names, so the line stayed at 15K with no
             # support until the next sweep (POE2T206, 216). Then no shortlist is kept, and the next round sweeps again
-            spread = ranked[0][0][0] - ranked[-1][0][0] if ranked else 0.0
+            spread = told if ranked else 0.0
             # (MISSING11, U181: for a group whose own damage no what-if reads, this order says nothing: every candidate again next round)
             blind = side and missing6.own_damage(build, group) is not None and not self.own_followed(group)
             self._set_shortlist(meta, granted, seen[:SHORTLIST] if spread > EPSILON and not blind else None)
@@ -1587,6 +1619,8 @@ class Gems:
         if side:
             tried = {m for _, m in scouted}
             scouted += self.own_trials(index, names, group, cases, moves, skip | tried) or []  # (MISSING11, U181)
+        if owed:
+            scouted = [(s - owed.get(m, 0.0), m) for s, m in scouted]
         if real_scouts and scouted:
             # (SEARCH69, SCOUT_REAL) a scouted move's real reading replaces its what-if, and a scout that lost is
             # remembered as failed: MECHD22's meta probe (POE2T16805) scouted Fiery Death at -0.135 real, then spent
@@ -1636,9 +1670,10 @@ class Gems:
             if self.resting() and not meta:
                 self.trial_score("support keep")
             # (SEARCH70, SUPPORT_STRICT) a support put into an empty socket must gain: a 0 there is a dead support
-            empty_tie = (strict and move[0] > len(names) and not build.score > base + EPSILON)
-            if not build.worse(base) and not empty_tie:
-                if tally is not None and build.score > base + EPSILON:
+            least = base + owed.get(move, 0.0)  # (U282)
+            empty_tie = (strict and move[0] > len(names) and not build.score > least + EPSILON)
+            if not build.worse(least) and not empty_tie:
+                if tally is not None and build.score > least + EPSILON:
                     tally["gains"] += 1
                     tally["first_gain"] = tally["first_gain"] or tally["trials"]
                 # The support a move takes out was in the group during the sweep, so it was never ranked: it joins the
@@ -1649,7 +1684,7 @@ class Gems:
                 if out and kept is not None and out not in kept:
                     self._set_shortlist(meta, granted, [*kept, out])
                 note_trial_seconds("trial", clock.now() - trial_start)
-                return build.score > base + EPSILON
+                return build.score > least + EPSILON
             failed[move] = before
             if repeat is not None:
                 repeat[support_family(move[1])] = before
@@ -1715,7 +1750,7 @@ class Gems:
             if self.resting():
                 self.trial_score("support pair")
             tally["last"] = {"pair": [reader, setter], "state": state, "base": round(base, 4), "score": round(build.score, 4)}
-            if build.score > base + EPSILON:
+            if build.score > base + self.owes(*new) - self.owes(*names) + EPSILON:  # (U282)
                 tally["kept"] += 1
                 note_trial_seconds("trial", clock.now() - trial_start)
                 return True
@@ -1912,18 +1947,22 @@ class Gems:
         rises = self.own_rises(group, cases) if group is not None else None
         if rises is not None:  # (MISSING11, U181: the one its own damage misses least)
             return max(zip(rises, slots), key=lambda x: x[0])[1]
-        scored = self.build.gem_deltas(cases)
-        (score, _), slot = max(zip(scored, slots), key=lambda x: x[0][0])
+        held = [g["name"] for g in group["gems"]] if group is not None else []
+        scored = [score + self.owes(*held[s - 1:s])  # (U282: and its money comes back)
+                  for (score, _), s in zip(self.build.gem_deltas(cases), slots)]
+        score, slot = max(zip(scored, slots), key=lambda x: x[0])
         self.hurting = slot if score > self.build.score + EPSILON else None  # (SEARCHB50: supports_round takes it out)
         return slot
 
     def take_out(self, index: int, slot: int, group: dict) -> bool:
         """(SEARCHB50, FRESH1's D90) The support in `slot` out for good when the build scores higher without it. The what-ifs for a
-        gem in its place keep our models as they stand with it (Hit and Run's walk still charged), so a swap never showed it."""
+        gem in its place keep our models as they stand with it (Hit and Run's walk still charged), so a swap never showed it.
+        (U282) One that costs money goes too when its money is worth more than it adds."""
         build, names = self.build, [g["name"] for g in group["gems"]]
         before, snap = build.score, build.snapshot()
+        least = before - self.owes(names[slot - 1])
         self.commit(index, names[:slot - 1] + names[slot:], group)
-        if build.score > before + EPSILON and not build.worse(before):
+        if build.score > least + EPSILON and not build.worse(least):
             return True
         self.take_back(index, names, group, before, snap)
         return False
@@ -1962,6 +2001,7 @@ class Gems:
         pool = [n for n in self.swept_ranking[:REBUILD_POOL] if n in offered] + [n for n in names[first:] if n not in kept]
         free = self.budget_left() + sum(self.gem_cost(n) for n in names[first:])  # the budget with no supports in
         before, snap = build.score, build.snapshot()
+        before -= self.owes(*names[first:])  # (U282: each set's score less what its money has to earn)
         best_score, best_names = before, names
         seeds = [n for n in pool if n not in names]
         if self.rng is not None and len(seeds) > REBUILD_SEEDS:
@@ -1982,15 +2022,17 @@ class Gems:
                     break
                 self.commit(index, current, group)
                 scored = build.gem_deltas([{"group": index, "slot": len(current) + 1, "gem": n} for n in options])
-                current = current + [max(zip((sc for sc, _ in scored), options))[1]]
+                current = current + [max((sc - self.owes(n), n) for (sc, _), n in zip(scored, options))[1]]
             self.commit(index, current, group)
-            if build.score > best_score + EPSILON:
-                best_score, best_names = build.score, current
+            earned = build.score - self.owes(*current[first:])
+            if earned > best_score + EPSILON:
+                best_score, best_names = earned, current
         if best_names is names:
             build.restore(snap)
             return False
         self.commit(index, best_names, group)
-        if build.score <= before + EPSILON:  # (a resolve can move the score: keep it only if still better)
+        # (a resolve can move the score: keep it only if still better)
+        if build.score - self.owes(*best_names[first:]) <= before + EPSILON:
             build.restore(snap)
             return False
         return True
@@ -2025,7 +2067,7 @@ class Gems:
             settle_meta = meta and callable(self.settle_still) and meta_support_settle_on()
             if settle_meta:  # (SEARCH68: the trials' baseline at rest, not a round behind a new time line)
                 self.settle_still()
-            pass_start = (self.build.score, self.build.snapshot()) if (  # (SEARCHB33: SUPPORT_PASS_RESTORE's note)
+            pass_start = (self.worth(), self.build.snapshot()) if (  # (SEARCHB33: SUPPORT_PASS_RESTORE's note)
                 meta and SUPPORT_PASS_RESTORE and callable(getattr(getattr(self, "build", None), "snapshot", None))) else None
             for _ in range(SIDE_SUPPORT_ROUNDS if is_side else rounds):
                 if clock.now() > deadline:
@@ -2046,7 +2088,7 @@ class Gems:
                 # 2b75d, two of five probe lines at 897 DPS, POE2T358)
                 if self.checkpoint is not None:
                     self.checkpoint()
-            if pass_start is not None and self.build.score < pass_start[0] - EPSILON:
+            if pass_start is not None and self.worth() < pass_start[0] - EPSILON:
                 self.build.restore(pass_start[1])  # (SEARCHB33: the pass ended below its start)
                 self.pass_restored = [*(getattr(self, "pass_restored", None) or []), (index, round(pass_start[0], 4))]
                 if self.checkpoint is not None:
@@ -3919,6 +3961,19 @@ class Gems:
                       and CURSE_DAMAGE.search(gem.get("description") or "") and self.allowed(n)
                       and self.ctx.gem_price(n) is not None and self.usable(n))
 
+    def priced_seeds(self, seeds: list[str], beside: float = 0.0) -> tuple[list[str], list[str]]:
+        """(R2) The curse step's seeds the budget has room for one by one, and those that fit together; `beside`: what the curse they
+        support costs. CURSE_SEEDS_PRICED off: all."""
+        if not CURSE_SEEDS_PRICED:
+            return seeds, seeds[:SUPPORT_SLOTS]
+        left, together = self.budget_left() - beside, []
+        seeds = [n for n in seeds if self.affordable(n, 0.0, left)]
+        for name in seeds:
+            if len(together) < SUPPORT_SLOTS and self.affordable(name, 0.0, left):
+                together.append(name)
+                left -= self.gem_cost(name)
+        return seeds, together
+
     def curse_round(self, deadline: float) -> bool:
         """(SEARCH29) A hand-cast curse seeded with its curse-damage supports (CURSE_SEEDS' note), kept only if higher."""
         build = self.build
@@ -3938,6 +3993,8 @@ class Gems:
         if not seeds:
             self.curses_tried = True
             return False
+        if not self.priced_seeds(seeds)[0]:
+            return False  # (not marked as tried: a later task may have the money)
         stop = min(deadline, clock.now() + CURSE_SECONDS)
         present = {g["name"] for group in groups for g in group["gems"]}
         held = self.blasphemy_held(groups)
@@ -3949,7 +4006,8 @@ class Gems:
 
         def trial(gems: list[dict], fill: bool) -> tuple[float | None, list[dict]]:
             """Commit the group, fill its supports by what-if with fullDPS on (PoB counts a support's damage only
-            then), read the settled score with the curse models' own flag, undo. (score or None over the cap, gems)."""
+            then), read the settled score with the curse models' own flag, less what the group's money has to earn, undo.
+            (score or None over the cap, gems)."""
             undo = self.release_curse(held.get(gems[0]["name"]), gems[0]["name"])
             index = build.set_group(gems=gems, label=CURSE_LABEL)["index"]
             build.set_group(index=index, fullDPS=True)
@@ -3961,7 +4019,7 @@ class Gems:
                 if not options:
                     break
                 scored = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": n} for n in options])
-                top, name = max(zip((sc for sc, _ in scored), options))
+                top, name = max((sc - self.owes(n), n) for (sc, _), n in zip(scored, options))
                 if top <= build.score + EPSILON:
                     break
                 gems = gems + [{"name": name}]
@@ -3969,7 +4027,7 @@ class Gems:
             build.set_group(index=index, fullDPS=False)
             if self.resolve is not None:
                 self.resolve()
-            score = build.score if cap is None or len(self.buttons()) <= cap else None
+            score = build.score - self.owes(*(g["name"] for g in gems)) if cap is None or len(self.buttons()) <= cap else None
             if snap is not None:
                 build.restore(snap)
                 return score, gems
@@ -3988,12 +4046,16 @@ class Gems:
             head = {"name": curse, "level": self.usable_level(curse) or GEM_LEVEL, "quality": GEM_QUALITY}
             if CURSE_REACH and curse not in held and not self.curse_reaches(curse, [head]):
                 continue  # (SEARCH62: its usable level can't curse the boss; a trial would land nothing)
-            score, _ = trial([head] + [{"name": n} for n in seeds[:SUPPORT_SLOTS]], False)
+            together = self.priced_seeds(seeds, self.gem_cost(curse))[1]
+            if not together:
+                continue
+            score, _ = trial([head] + [{"name": n} for n in together], False)
             if score is not None:
                 screened.append((score, curse, head))
         best: tuple[float, list[dict]] | None = None
         for _, curse, head in sorted(screened, key=lambda x: -x[0])[:CURSE_SCREEN_KEEP]:
-            variants = [seeds[:SUPPORT_SLOTS]] + ([[n] for n in seeds] if len(seeds) > 1 else [])
+            single, together = self.priced_seeds(seeds, self.gem_cost(curse))
+            variants = [together] + ([[n] for n in single] if len(single) > 1 else [])
             for variant in variants:
                 if clock.now() > stop:
                     cut = True
@@ -4008,7 +4070,7 @@ class Gems:
         build.set_group(gems=best[1], label=CURSE_LABEL)
         if self.resolve is not None:
             self.resolve()
-        if build.score <= before + EPSILON:  # (a resolve can move the score: keep it only if still better)
+        if build.score - self.owes(*(g["name"] for g in best[1])) <= before + EPSILON:  # (a resolve can move the score: keep it only if still better)
             if snap is not None:
                 build.restore(snap)
                 return False

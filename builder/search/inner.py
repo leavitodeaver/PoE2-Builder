@@ -1730,6 +1730,7 @@ class Search:
         self.build.uptime_whatif_fields = self.conditions.whatif_fields
         self.build.judge_settle = self.resolve  # (JUDGE: the tree's keep / revert on the settled score)
         self.gems.resolve = self.resolve
+        self.gems.money_weight = lambda: self.gear.lam  # (MISSING13, U282: gems.SUPPORT_MONEY)
         self.gems.settle = self.settle
         self.gems.settle_still = self.settle_still  # (SEARCH68: gems.META_SUPPORT_SETTLE)
         self.gems.rest_score = lambda label: self._rest_rescore(label)[0]  # (gems.SUPPORT_REST, OFF by default)
