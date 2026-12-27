@@ -107,6 +107,12 @@ def prior() -> dict:
             "tier": {str(t): math.log(PRIOR_TIER[t]) for t in TIERS}, "stack": {"t1": 0.0}}
 
 
+def tiers_in_order(factors: dict) -> bool:
+    """(PRICE1) Whether no tier's factor is above a better tier's (log factors by tier, as RarePriceModel.params)."""
+    found = [factors[str(t)] for t in TIERS]
+    return all(better >= worse - 1e-9 for better, worse in zip(found, found[1:]))
+
+
 def stacked(tiers: list[int]) -> int:
     """Tier-1 affixes beyond the second."""
     return max(0, sum(1 for t in tiers if tier_bucket(t) == 1) - 2)
@@ -313,6 +319,9 @@ class RarePriceModel:
                 payload = json.loads(path.read_text(encoding="utf-8"))
                 if not thin_samples_kept() and payload.get("samples_detail"):  # (SEARCHB24: the thin samples dropped)
                     return fit(payload["samples_detail"], league, payload.get("fitted_at"), min_listed=FULL_SUPPORT)
+                if payload.get("samples_detail") and not tiers_in_order(payload["params"]["tier"]):
+                    # (PRICE1: a model saved before the fit kept the tiers' order is fitted again from its own samples)
+                    return fit(payload["samples_detail"], league, payload.get("fitted_at"))
                 return cls.from_payload(payload)
             except (ValueError, KeyError, OSError):
                 pass
@@ -368,7 +377,10 @@ def fit(samples: list[dict], league: str | None = None, now: float | None = None
     "listed": listings found, "censored": priced at the site's minimum}]. Weighted ridge regression in log space toward
     the prior; unpriced samples are ignored, and a sample backed by few listings counts less (or, with `min_listed`, a
     sample known to have fewer listings than that not at all: SEARCHB24). (REL6) A censored sample is an upper bound:
-    it counts only while the fit predicts above it (iterated to a fixed active set, CENSOR_ITERATIONS at most)."""
+    it counts only while the fit predicts above it (iterated to a fixed active set, CENSOR_ITERATIONS at most).
+    (PRICE1; the manager 27 Dec 01:10) A better tier never costs less than a worse one: 27 Dec's fit had tier 3 at x0.49
+    a line and tier 4, which no sample held, at the prior's x1.05, so a rare got CHEAPER by a better roll. When the free
+    fit breaks that order, neighbouring tiers share one factor: the best fit among those that keep the order."""
     usable = [s for s in samples if s.get("price") and s["price"] > 0 and s.get("tiers")
               and not (min_listed and s.get("listed") is not None and s["listed"] < min_listed)]
     names = [("base", c) for c in CATEGORIES] + [("tier", str(t)) for t in TIERS] + [("stack", "t1")]
@@ -387,8 +399,9 @@ def fit(samples: list[dict], league: str | None = None, now: float | None = None
         rows.append((x, math.log(sample["price"]), min(1.0, (sample.get("listed") or FULL_SUPPORT) / FULL_SUPPORT),
                      bool(sample.get("censored"))))
 
-    def solve_for(active: list[tuple]) -> list[float]:
-        # Normal equations (X'X + L) theta = X'y + L theta0
+    def solve_for(active: list[tuple], ties: tuple = ()) -> list[float]:
+        # Normal equations (X'X + L) theta = X'y + L theta0; `ties`: (i, j) pairs that share one value, j's row and
+        # column added to i's
         a = [[0.0] * size for _ in range(size)]
         b = [0.0] * size
         for x, y, w, _ in active:
@@ -400,7 +413,20 @@ def fit(samples: list[dict], league: str | None = None, now: float | None = None
         for i in range(size):
             a[i][i] += weights[i]
             b[i] += weights[i] * theta0[i]
-        return solve(a, b)
+        if not ties:
+            return solve(a, b)
+        into = list(range(size))
+        for i, j in ties:  # (from tier 1 down, so i's own leader is known)
+            into[j] = into[i]
+        own = [i for i in range(size) if into[i] == i]
+        place = {i: n for n, i in enumerate(own)}
+        small, right = [[0.0] * len(own) for _ in own], [0.0] * len(own)
+        for i in range(size):
+            right[place[into[i]]] += b[i]
+            for j in range(size):
+                small[place[into[i]]][place[into[j]]] += a[i][j]
+        found = solve(small, right)
+        return [found[place[into[i]]] for i in range(size)]
 
     def predict(x: list[float], theta: list[float]) -> float:
         return sum(xi * ti for xi, ti in zip(x, theta))
@@ -415,17 +441,29 @@ def fit(samples: list[dict], league: str | None = None, now: float | None = None
 
     # (REL6) The censored objective is convex: Newton steps on the active set (censored samples predicted above their
     # bound), each step halved until the objective falls, so it can't cycle; without censored samples it is one step
-    theta = solve_for(rows)
-    for _ in range(CENSOR_ITERATIONS):
-        target = solve_for([r for r in rows if not r[3] or predict(r[0], theta) > r[1]])
-        step, before = 1.0, objective(theta)
-        while step > 1e-6 and objective([t + step * (n - t) for t, n in zip(theta, target)]) > before + 1e-15:
-            step /= 2
-        new = [t + step * (n - t) for t, n in zip(theta, target)]
-        done = all(abs(p - q) < 1e-10 for p, q in zip(new, theta))
-        theta = new
-        if done:
-            break
+    def settled(ties: tuple = ()) -> list[float]:
+        theta = solve_for(rows, ties)
+        for _ in range(CENSOR_ITERATIONS):
+            target = solve_for([r for r in rows if not r[3] or predict(r[0], theta) > r[1]], ties)
+            step, before = 1.0, objective(theta)
+            while step > 1e-6 and objective([t + step * (n - t) for t, n in zip(theta, target)]) > before + 1e-15:
+                step /= 2
+            new = [t + step * (n - t) for t, n in zip(theta, target)]
+            done = all(abs(p - q) < 1e-10 for p, q in zip(new, theta))
+            theta = new
+            if done:
+                break
+        return theta
+
+    steps = [(index[("tier", str(better))], index[("tier", str(worse))]) for better, worse in zip(TIERS, TIERS[1:])]
+
+    def in_order(theta: list[float]) -> bool:
+        return all(theta[i] >= theta[j] - 1e-12 for i, j in steps)
+
+    theta = settled()
+    if not in_order(theta):  # (PRICE1: every way of tying neighbours, 7; all tied always keeps the order)
+        ways = [settled(tuple(s for n, s in enumerate(steps) if which >> n & 1)) for which in range(1, 2 ** len(steps))]
+        theta = min((way for way in ways if in_order(way)), key=objective)
     params = {"base": {}, "tier": {}, "stack": {}}
     for (kind, key), value in zip(names, theta):
         params[kind][key] = value
