@@ -2747,7 +2747,8 @@ def main_press_share(mods, main: str) -> float:
 # multiplied by PoB's Speed, which holds none of them: a Boneshatter whose Mana pays 30% of its uses had its Ignite renewed at
 # the full pace, x1 / 0.30. Now the uses are those the lines leave: the cost cap's cut (Mana, Life, Runic Ward, Delayed
 # Reaction's pace) and main_cap's (Combo, walking), read from the lines PoB holds now, as the parts' own rows are. The time the
-# pressed side skills take is not cut here: the objective takes it off the main's whole DPS, its ailments with it.
+# pressed side skills take is not cut here: the objective takes it off the main's whole DPS, its ailments with it. The same for
+# Eternal Flame III, whose refreshes come with the main's Critical Hits.
 # POE2_AILMENT_PAID_USES=0: before.
 AILMENT_PAID_USES = os.environ.get("POE2_AILMENT_PAID_USES", "1") != "0"
 
@@ -18072,6 +18073,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + low_mods, hand_notes + low_notes
         if main is not None and any(n in main_gems for n in models.eternal_flame_iii_names()):  # (MECH116; 1.0 Inferno)
             ef_stats = build.call("stats", fields=models.ETERNAL_FLAME_FIELDS + models.STRONG_RANGE_FIELDS)
+            # (U284: ailment_use_cut's note) the Critical Hits that refresh come at the paid pace; the count holds the cut already
+            ef_stats["Speed"] = number(ef_stats.get("Speed")) * ailment_use_cut(build, self.mods, main.name)
             ef_mods, ef_notes = models.eternal_flame_refresh(ef_stats, main.name, models.ailment_ranges(ef_stats),
                                                              forbidden)
             hand_mods, hand_notes = hand_mods + ef_mods, hand_notes + ef_notes
