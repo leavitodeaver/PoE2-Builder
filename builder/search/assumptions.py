@@ -3033,6 +3033,56 @@ def resisted_leech(build: Build) -> dict[str, float]:
                                        flasks_mod._texts(build))  # (MECHC83: the amount / speed lines PoB misreads)
 
 
+def full_pace_income(build: Build, stats: dict, cut: float) -> dict:
+    """(FIX1, U337) `stats` with what the main skill's own hits bring (models.COST_HIT_FIELDS) at its full pace, for
+    Assumptions.mana_cap, where PoB holds the cap's cut: recovery.at_full_pace, and the boss's Leech resistance with the
+    one-instance rule read again at those hits (recovery.leech_resisted). Unchanged where the hits bring nothing."""
+    fields = {f for names in models.COST_HIT_FIELDS.values() for f in names}
+    if not 0.0 < cut < 1.0 or not any(number(stats.get(f)) for f in fields):
+        return stats
+    if not any(number(stats.get(f"{pool}LeechRate")) for pool in recovery_mod.LEECH_POOLS):
+        return recovery_mod.at_full_pace(stats, cut)
+    held = build.call("stats", fields=list(recovery_mod.LEECH_FIELDS))
+    full = recovery_mod.at_full_pace({**stats, **held}, cut)
+    resist = recovery_mod.leech_resistance(enemy_level(build))
+    texts = recovery_mod.leech_texts_one_reader(build.call("sourceLines")["lines"])
+    before, after = (recovery_mod.leech_resisted(s, resist, texts) for s in (held, full))
+    out = {**stats, **{f: full[f] for f in fields if f in full}}
+    for pool, name in recovery_mod.LEECH_RESISTED.items():
+        if name in stats or pool in after:
+            out[name] = -after.get(pool, 0.0)
+    if number(stats.get("EnergyShieldLeechExcess")):  # (Soul Tether: a share of the Life Leech kept)
+        kept, whole = (max(number(s.get("LifeLeechRate")) - lost.get("Life", 0.0), 0.0)
+                       for s, lost in ((held, before), (full, after)))
+        if kept > 0:
+            out["EnergyShieldLeechExcess"] = number(stats["EnergyShieldLeechExcess"]) * whole / kept
+    return out
+
+
+def headline_ignites(seen: dict, seen_map: dict, on_you: dict, other: float, shocked_box: bool, texts: list[str],
+                     removals: dict) -> dict[str, tuple[float, float]]:
+    """(R10 MODEL22: recovery.mom_hit_reading's note) {preset: (Fire a second, Ignited share)} of the enemy's Ignites on you
+    at each preset's HEADLINE landed hits, for the cost cap's drain (`other`: your items' own Ignites, on top). (FIX1,
+    U337, an OVERCOUNT of what you can cast) On a map with the packs read, the reading is survival's own `on_you`: the
+    drain's hits come at the packs' pace (recovery.mapping_hit_reading, "one pace for both"), and `seen` holds none of the
+    numbers that pace is read from (packs.KILL_FIELDS, objective.CLEAR_PARTS), so its Ignites came from one monster hitting
+    every 0.7 s."""
+    from builder.search import boss_hits
+
+    out = {}
+    for preset in recovery_mod.mom_ignite_presets(seen):
+        if preset == recovery_mod.MAPPING_PRESET and seen_map is not seen:
+            out[preset] = (other + on_you["ignite"], min(max(number(on_you.get("ignited")), 0.0), 1.0))
+            continue
+        h_read, _, _, h_how, _ = recovery_mod.mom_hit_reading(seen, preset)
+        if h_how:
+            on_h = boss_hits.boss_ailments_on_you(h_read, shocked_box, texts, removals)
+            if preset == recovery_mod.MAPPING_PRESET:  # (the burn at the profile's Fire hit)
+                on_h = {**on_h, "ignite": on_h["ignite"] * recovery_mod.mapping_ignite_scale(seen)}
+            out[preset] = (other + on_h["ignite"], min(max(number(on_h.get("ignited")), 0.0), 1.0))
+    return out
+
+
 def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] | None = None) -> bool:
     """A non-main group in Full DPS whose damage comes from a skill the player presses now and then: not triggered by a
     meta skill (Cast on X), not a totem or an Invocation (they use their skills on their own), not a Mark carrier
@@ -13515,15 +13565,9 @@ class Assumptions:
         build.boss_ignite_headline = {}
         if (recovery_mod.MOM_HEADLINE_HITS and on_you["ignite"] > 0
                 and number((getattr(build, "stats", None) or {}).get("sharedMindOverMatter")) > 0):
-            shocked_box = bool(config_in.get("conditionShocked") or config_in.get("conditionOnShockedGround"))
-            for preset in recovery_mod.mom_ignite_presets(seen):
-                h_read, _, _, h_how, _ = recovery_mod.mom_hit_reading(seen, preset)
-                if h_how:
-                    on_h = boss_hits.boss_ailments_on_you(h_read, shocked_box, texts, removals)
-                    if preset == recovery_mod.MAPPING_PRESET:  # (the burn at the profile's Fire hit)
-                        on_h = {**on_h, "ignite": on_h["ignite"] * recovery_mod.mapping_ignite_scale(seen)}
-                    build.boss_ignite_headline[preset] = (build.boss_ignite - on_you["ignite"] + on_h["ignite"],
-                                                          min(max(number(on_h.get("ignited")), 0.0), 1.0))
+            build.boss_ignite_headline = headline_ignites(  # (FIX1, U337: a map's packs at their own pace)
+                seen, seen_map, on_you, build.boss_ignite - on_you["ignite"],
+                bool(config_in.get("conditionShocked") or config_in.get("conditionOnShockedGround")), texts, removals)
         # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
         # each source's uptime and length (boss_hits.DOT_UPTIME_KEY), the boss's own Ignites beside your items' extra
         dots = boss_hits.pop_dot_uptimes(hand_notes)
@@ -29582,6 +29626,8 @@ class Assumptions:
         # Infernal Flame at its maximum costs Life and Energy Shield (a self-hit, recovery.pact_self_hit), not casts.
         lines = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         replaced = {"Mana"} if any(recovery_mod.PACT_NO_MANA.search(t) for t in lines) else set()
+        if installed is not None:
+            stats = full_pace_income(self.build, stats, cut_held)  # (FIX1, U337: what its hits bring, at the full pace)
         # (MECHBB4; COV76's bt2, the manager 05:18 / 05:33) a totem main keeps up the totems it places over one duration
         # and re-places them only as they expire: its cost a second is PoB's (its cost at TotemPlacementSpeed, placing
         # nonstop) x the placements needed / that rate (models.totems_kept, totem_cost_share). Ancestral Warrior Totem

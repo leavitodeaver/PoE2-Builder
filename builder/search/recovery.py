@@ -1580,6 +1580,35 @@ def leech_rows(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, f
     return {pool: v for pool, v in out.items() if abs(v[0]) > 1e-9}
 
 
+def at_full_pace(stats: dict, cut: float) -> dict:
+    """(FIX1, U337, an UNDERCOUNT) `stats`' gain-on-hit and Leech fields as they are at the main skill's full pace, where PoB
+    holds the cost cap's cut `cut` (0-1) as a "DPS" MORE line. PoB's hits a second hold every such line (CalcOffence 4065-4067:
+    hitRate = hit chance x speed x DpsMultiplier) and its gain on hit and Leech are made from them (4526-4547), so they came cut
+    already, and models.cost_pace, which wants them at the full pace (COST_HIT_FIELDS' note), cut them a second time. The
+    instances and the instant part rise by 1 / cut, the stacked rate is held to PoB's maximum again (4908-4935); where PoB's
+    rate isn't that sum, the rate itself rises. A cut of 0 shows no hits to read back: left as it is (LOW)."""
+    if not 0.0 < cut < 1.0:
+        return dict(stats)
+    out = dict(stats)
+    for pool in LEECH_POOLS:
+        for f in (f"{pool}OnHitRate", f"{pool}LeechInstantRate", f"{pool}LeechInstances"):
+            if f in stats:
+                out[f] = _num(stats[f]) / cut
+        rate, window = _window(stats, pool)
+        if rate <= 0:
+            continue
+        instant = _num(stats.get(f"{pool}LeechInstantRate"))
+        uncapped = _num(stats.get(f"{pool}LeechInstances")) * _num(stats.get(f"{pool}LeechInstanceRate"))
+        cap, mod = _num(stats.get(f"Max{pool}LeechRate")), _num(stats.get(f"{pool}RecoveryRateMod")) or 1.0
+        whole = rate / cut
+        if cap > 0 and abs(instant + min(uncapped, cap) * mod - rate) <= 1e-6 * max(rate, 1.0):
+            whole = instant / cut + min(uncapped / cut, cap) * mod
+        out[f"{pool}LeechRate"] = whole * window
+        if window != 1.0:
+            out["LedgerLifeLeechRateRaw"] = whole
+    return out
+
+
 def leech_kept(stats: dict, resist: float, texts=(), pool: str = "Life") -> tuple[float, float]:
     """(the {pool} Leech a second the tool keeps against a boss with `resist` (leech_rows' headline: the one-instance
     rule), the same before the one-instance rule (the boss's resistance alone, leech_rows' second number)). ITEMS16
