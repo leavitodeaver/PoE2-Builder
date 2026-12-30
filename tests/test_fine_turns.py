@@ -513,7 +513,7 @@ class Player(Marked):
     def __init__(self, pays: dict) -> None:
         super().__init__()
         self.made: list[str] = []
-        self.conditions, self.pays = types.SimpleNamespace(moving=False), dict(pays)
+        self.conditions, self.pays = types.SimpleNamespace(moving=False, uptimes={}, active={}), dict(pays)
         self.weigh_life = self.note_curse_reach = lambda: None
         for name in inner.PLAY_CHOICES:
             setattr(self, name, lambda name=name: self.choice(name))
@@ -573,3 +573,65 @@ def test_a_play_choice_that_the_stop_undid_is_made_again(monkeypatch):
     assert search.turn(4.0) and search.build.score == 1.0
     search.turn(4.0)
     assert search.made == 2 * ["choose_distance"]
+
+
+class Shared(Marked):
+    """A search with an effect up for part of the fight: `reads` is what the build scores once its share is read."""
+
+    def __init__(self, reads: dict) -> None:
+        super().__init__()
+        self.reads, self.weighings = reads, 0
+
+    def weigh_uptimes(self) -> None:
+        self.weighings += 1
+        self.build.score = self.reads.get(self.build.score, self.build.score)
+
+    def turn(self, score: float) -> None:
+        fine_turns.turn(self, "ascendancy", [("ascendancy", lambda: self.build.work(1.0, score), ())], self.time.at + 20.0, True)
+
+
+@pytest.mark.parametrize("found, reads, kept, weighings", [
+    (1.2, {1.2: 1.04}, 1.04, 1),  # (less than it looked, and still better)
+    (1.2, {1.2: 0.9}, 1.0, 2),  # (worse than the start, which is read the same way: the start again)
+    (1.2, {1.2: 0.9, 1.0: 0.8}, 0.9, 2),  # (the start's own reading was too high as well)
+    (1.03, {1.03: 0.9}, 1.03, 0)])  # (a small gain waits for the task's end)
+def test_a_turns_large_gain_is_read_with_the_shares_as_they_are(monkeypatch, found, reads, kept, weighings):
+    from builder.search import gear
+
+    monkeypatch.setenv(fine_turns.SWITCH, "1")
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: 0.0)
+    monkeypatch.setattr(fine_turns, "shares_old", lambda search: True)
+    search = Shared(reads)
+    search.turn(found)
+    assert (search.build.score, search.weighings) == (kept, weighings)
+    monkeypatch.setattr(fine_turns, "shares_old", lambda search: False)  # (nothing part-time, or read on this very build)
+    search = Shared(reads)
+    search.turn(found)
+    assert (search.build.score, search.weighings) == (found, 0)
+
+
+def test_the_best_kept_build_is_read_the_same_way_before_it_replaces_the_last(monkeypatch):
+    monkeypatch.setattr(fine_turns, "shares_old", lambda search: fine_turns.on())
+    for switch, kept in (("1", 1.1), ("0", 1.3)):
+        monkeypatch.setenv(fine_turns.SWITCH, switch)
+        search = Shared({1.3: 1.05})
+        search.build.work(1.0, 1.3)
+        best = search.build.snapshot()
+        search.build.work(1.0, 1.1)
+        fine_turns.better_weighed(search, best)
+        assert search.build.score == kept
+
+
+def test_shares_are_old_once_the_build_has_changed(monkeypatch):
+    monkeypatch.setenv(fine_turns.SWITCH, "1")
+    known: dict = {}
+    effects = {"conditionOpenWeaknessEnemyPresence": (0.3, {})}
+    monkeypatch.setattr(inner, "_part_time", lambda search: effects)
+    monkeypatch.setattr(inner, "_ratios_known", lambda search: known)
+    search = types.SimpleNamespace(conditions=object())
+    assert fine_turns.shares_old(search)
+    known["conditionOpenWeaknessEnemyPresence"] = (0.8, {})
+    assert not fine_turns.shares_old(search)
+    known.clear()
+    effects.clear()
+    assert not fine_turns.shares_old(search)

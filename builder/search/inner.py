@@ -7996,7 +7996,7 @@ class Search:
             self.deadline, self.boundary = None, None
         if halves is not None:  # (MISSING6, U104: a stop can fall in a map pass: home on the boss side, both sides read)
             halves.home()
-        if weigh_floor:
+        if weigh_floor or (not feasible_first and fine_turns.shares_old(self)):  # (U330 C: every line chosen by the same reading)
             # (PARSE19: optimize_task's SEED_WEIGHED) the found build at its own part-time weighing before it is held to
             # the floor (the seed, weighed before its snapshot): its score carried the last conditions round's factor,
             # and PARSE4's split boxes make the factor depend on the build. A restore brings back the floor's weighing
@@ -8005,7 +8005,10 @@ class Search:
         if kept:
             top = max(kept, key=lambda snap: snap["score"])
             if top["score"] > self.build.score + EPSILON:
-                self.build.restore(top)
+                if feasible_first:
+                    self.build.restore(top)
+                else:
+                    fine_turns.better_weighed(self, top)  # (OFF: restored, as before)
         if feasible_first and kept:
             short = self.shortfall(self.build.stats)
             closest = min(kept, key=lambda snap: (round(self.shortfall(snap["stats"]), 6), -snap["score"]))

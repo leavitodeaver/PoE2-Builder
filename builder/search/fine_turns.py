@@ -45,6 +45,7 @@ MOVED = math.log1p(0.05)  # how far the score has moved when a resting part's tr
 FULL_EVERY = 3  # a part's turns between two whole sweeps of it (as inner.SWEEP_EVERY passes)
 REGROW_LEAST = 24.0  # seconds a tree's turn must have to grow the tree anew (inner's TREE_REBUILD_MIN * TREE_REBUILD_SHARE)
 MORE = 1.25  # a part that can't go on where it was stopped goes again only with this much more time
+WEIGHED = 0.05  # (ln, ~5%; LOW) a turn that gained this much has the part-time effects' shares read again (weighed)
 FALLS = 0.05  # (ln, ~5%; LOW) how far below its start a cut step's state reads after one settling before the second is spared
 
 PARTS: dict[str, tuple[str, ...]] = {
@@ -144,6 +145,41 @@ def _call(search: Any, phase: str, fn: Any, args: tuple, until: float, full: boo
     return fn, args
 
 
+def shares_old(search: Any) -> bool:
+    """Whether the build has effects up for part of the fight and has changed since what each of them gives was read."""
+    from builder.search import inner
+
+    return (on() and getattr(search, "conditions", None) is not None and bool(inner._part_time(search))
+            and not inner._ratios_known(search))
+
+
+def weighed(search: Any, begin: dict) -> None:
+    """A turn's large gain, read with the effects' shares as they are now; where the build is no better so, the turn's start comes
+    back. Between two weighings an effect keeps what it gave at the last one: nothing, while nothing in the build used it. So
+    a passive that takes 40% more skill speed from an effect that is up 30% of the fight counted as if it were always up:
+    +0.187 for the ascendancy where the finish found 0.03, and the line was chosen by it (POE2T39960: 189,864, delivered 164,051)."""
+    from builder.search.state import EPSILON
+
+    if not shares_old(search):
+        return
+    build = search.build
+    search.weigh_uptimes()
+    if build.score <= begin["score"] + EPSILON:
+        better_weighed(search, begin)
+
+
+def better_weighed(search: Any, other: dict) -> None:
+    """The better of the build as it stands and `other` (a snapshot), both read with their shares as they are. Off: `other`."""
+    build = search.build
+    here = build.snapshot() if on() else None
+    build.restore(other)
+    if here is None or not shares_old(search):
+        return
+    search.weigh_uptimes()
+    if build.score < here["score"]:
+        build.restore(here)
+
+
 def nothing_yet(search: Any, before: float) -> bool:
     """A turn's step was cut and stands where it began: its start comes back at once, with nothing to settle. A cut step's state was
     settled twice whatever it had found: 145 of 652 s of turns went by after the cuts (six searches, 30 Dec 2026)."""
@@ -168,6 +204,7 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
     at = next((i for i, step in enumerate(steps) if step[0] == entry.get("next")), 0)
     until = clock.now() + WORK * max(0.0, end - clock.now())
     start, cut, entry["next"], had = build.score, False, None, entry.setdefault("had", [])
+    begin = build.snapshot()
     for i, (phase, fn, args) in enumerate(steps[at:] + steps[:at]):
         if phase in SWEEPS and not full and not (phase.startswith("meta") and "meta" in search.kicked):
             continue
@@ -190,6 +227,8 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
             entry["next"] = later[0][0] if later else phase
             break
     entry["undone"] = [phase for phase, *_ in steps if phase not in had]
+    if build.score > start + WEIGHED:
+        weighed(search, begin)
     return build.score > start + inner.EPSILON, cut
 
 
