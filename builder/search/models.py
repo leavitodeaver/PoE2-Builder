@@ -67615,8 +67615,10 @@ def bear_form_endurance_gains(kind: str, stats: dict) -> list[tuple[str, str, tu
 # Rare share (packs.mix, LOW); a Linked minion holds a Rare's Modifiers 1 - e^(-rate x 60) of the time (Poisson arrivals,
 # each refreshing the 60 s: MEDIUM-LOW; a new kill's Modifiers replace the old: same mean). The Modifiers: the ordinary
 # Rare pool's mean (whispers_average, COVU8's R99-1 reading: each equally likely, the twins' stats, LOW), given to the
-# minions (MinionModifier) x the uptime / the main minion skill's alive count (only the ONE Linked minion holds them:
-# Link skills link one ally; the build is read as linking its main minion, the play). No minion main skill: 0 (no
+# minions (MinionModifier) x the uptime / the main minion skill's alive count (only a Linked minion holds them; the build is
+# read as linking its main minion, the play). (FIX1, U334) Two Links stand at once (squire.LINKS_HELD: seen in game, 30 Dec 2026)
+# and each kill picks ONE of the Linked at random ("a random Linked Minion"; a guide says they are "split between them"): each
+# of L Linked minions has 1 / L of the kills, so the second Link takes some from the first. No minion main skill: 0 (no
 # Linked Minion to hold them). Linear in the stats (a mean of lines, not of DPS: MEDIUM-LOW).
 MONARCH_LINE = re.compile(r"^On Killing a Rare monster, a random Linked Minion gains its Modifiers for (\d+(?:\.\d+)?) "
                           r"seconds$", re.I)
@@ -67624,10 +67626,11 @@ MONARCH_ENTRY = "parse15-model-hallowed-monarch"
 
 
 def hallowed_monarch_model(texts: list[str], mapping: bool, rare_rate: float, count: float, how: str,
-                           catalog: dict | None = None, forbidden: set[str] = frozenset()
-                           ) -> tuple[list[dict], list[dict]]:
+                           catalog: dict | None = None, forbidden: set[str] = frozenset(),
+                           links: tuple[float, float] = (1, 1)) -> tuple[list[dict], list[dict]]:
     """(PARSE15, MONARCH_LINE's note) (mods, notes). `rare_rate` Rare kills a second on the map, `count` the main
-    minion skill's minions alive (0: no minion main skill), `how` the kill reading."""
+    minion skill's minions alive (0: no minion main skill), `how` the kill reading; `links`: (of those minions Linked, Linked in
+    all)."""
     seconds = max((float(m.group(1)) for t in texts or [] if (m := MONARCH_LINE.match(str(t).strip()))), default=0.0)
     if seconds <= 0 or MONARCH_ENTRY in forbidden:
         return [], []
@@ -67639,19 +67642,21 @@ def hallowed_monarch_model(texts: list[str], mapping: bool, rare_rate: float, co
     if count <= 0:
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": MONARCH_ENTRY,
                      "basis": "the main skill makes no minions, so no Linked Minion holds the Modifiers: 0", "play": ""}]
-    up = 1 - math.exp(-max(rare_rate, 0.0) * seconds)
+    on, linked = max(links[0], 0), max(links[1], links[0], 1)
+    up = 1 - math.exp(-max(rare_rate, 0.0) * seconds / linked)
     catalog = catalog or beast_catalog()
     mean = whispers_average(whispers_pool(catalog), {"stat", "ally_aura"}, catalog)
-    scale = up / count
+    scale = up * min(on, count) / count
     mods = [raw_mod(name, kind, v * scale, tag=MONARCH_ENTRY, minion=True) for (name, kind), v in sorted(mean.items())
             if abs(v * scale) > 1e-9]
     shown = ", ".join(f"{n} {k} {v * up:+.2f}" for (n, k), v in sorted(mean.items())) or "none"
-    return mods, [{"label": label, "value": f"held {up:.0%} of the time by one of {count:g} minions",
+    return mods, [{"label": label, "value": f"held {up:.0%} of the time by {on:g} of {count:g} minions",
                    "entry": MONARCH_ENTRY, "confidence": "LOW",
                    "basis": (f"PoB reads none of it (0 before). {rare_rate:.3f} Rare kills/s on the map ({how}): a Linked "
-                             f"minion holds a Rare's Modifiers {up:.0%} of the time ({seconds:g} s each, Poisson); the "
-                             f"ordinary Rare pool's mean on that one minion ({shown}), so x1/{count:g} over the "
-                             f"{count:g} counted (only the Linked one; LOW)"),
+                             f"minion holds a Rare's Modifiers {up:.0%} of the time ({seconds:g} s each, Poisson"
+                             + (f"; one of your {linked:g} Linked minions, at random" if linked > 1 else "") + "); the "
+                             f"ordinary Rare pool's mean on that minion ({shown}), so x{on:g}/{count:g} over the "
+                             f"{count:g} counted (only the Linked; LOW)"),
                    "play": (f"Link your minion with the crown's Holyflame Link and kill Rares: with it {up:.0%} uptime "
                             "of a random Rare's Modifiers on it; without it 0")}]
 

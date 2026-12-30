@@ -363,11 +363,12 @@ def swarm_withered(recasts: float, recovery: float = 1.0, metres: float = 0.0, b
 # 4. Holyflame Link (The Hallowed Monarch; U34; an UNDERCOUNT to 0): "Linked targets Gain 2% of your maximum Life as added Fire
 # Damage to Attacks", 49-69 added Fire Damage to Attacks at level 20 (8-11 at 1), "Linked Minions take 54% less Damage" (35 at 1)
 # (HolyflameLinkPlayer; poe2db Holyflame_Link, read 24 Dec, the same lines; 2.9 Mana a second at level 20).
-# One target: its description, "Targets an Ally to apply a buff which Links you to them" (whether two casts keep two Links up
-# isn't stated by either: UNVERIFIED, so ONE minion holds it, the lower reading). It is given to the main minion skill's minions
-# at 1 / their count, as models.hallowed_monarch_model shares the crown's other line. Attacks only: PoB's Attack flag, so a
-# minion that casts gains nothing.
-# Caveats checked: the Mana it drains comes off (2.9 a second, taken at every level: the higher cost); no minion main skill: 0.
+# One target a cast: its description, "Targets an Ally to apply a buff which Links you to them". (FIX1, U334) Two Links stand at
+# once (seen in game, 30 Dec 2026: squire.LINKS_HELD), so it is given to the main minion skill's minions at 2 / their count (1 with
+# one minion), as models.hallowed_monarch_model shares the crown's other line. Attacks only: PoB's Attack flag, so a minion that
+# casts gains nothing.
+# Caveats checked: the Mana it drains comes off, 2.9 a second for EACH Link (whether a second one costs its own is UNVERIFIED: the
+# higher cost, at every level); no minion main skill: 0.
 # Not counted: an Ally in a party. (SQUIRE2) Its "less Damage taken" is squire.link_taken's; and where squire.link_fire gives the
 # Fire to the minion you Link (a lasting one, of the main skill or beside it), only the Mana is taken here: once, not twice.
 HOLYFLAME, HOLYFLAME_SET, HOLYFLAME_ENTRY = "Holyflame Link", "HolyflameLinkPlayer", "model-missing8-holyflame-link"
@@ -375,34 +376,37 @@ HOLYFLAME_GRANT = re.compile(r"^Grants Skill: (?:Level .+? )?Holyflame Link$", r
 HOLYFLAME_MANA, ATTACK_FLAG = 2.9, 1  # (a second; PoB's ModFlag.Attack, Data/Global.lua 224)
 
 
-def holyflame_link(texts: Iterable[str], main: Any, life: float, level: int, given: bool = False) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the crown's Link on one of the main skill's minions. `given`: squire.link_fire gave its Fire already."""
+def holyflame_link(texts: Iterable[str], main: Any, life: float, level: int, given: float = 0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the crown's Links on the main skill's minions. `given`: how many Links squire.link_fire gave their Fire already."""
     from builder.search import models
+    from builder.search.squire import LINKS_HELD
 
     if not any(HOLYFLAME_GRANT.match(str(t or "").strip()) for t in texts):
         return [], []
     if given:
-        return [models.raw_mod("ManaDegen", "BASE", HOLYFLAME_MANA, tag=HOLYFLAME_ENTRY)], []
-    label = f"{HOLYFLAME}: added Fire damage on one linked minion's attacks*"
+        return [models.raw_mod("ManaDegen", "BASE", HOLYFLAME_MANA * given, tag=HOLYFLAME_ENTRY)], []
+    label = f"{HOLYFLAME}: added Fire damage on the linked minions' attacks*"
     if main is None or not main.summon:
         return [], [{"label": label, "value": 0, "entry": HOLYFLAME_ENTRY, "confidence": "MEDIUM",
                      "basis": "the main skill makes no minions, so there is no minion to link: 0"}]
     count = max(models.minion_alive_count(main)[0], 1.0)
+    links = min(LINKS_HELD, max(int(count), 1))
     low, high = (live_stats.value(HOLYFLAME_SET, f"flame_link_{end}_fire_attack_damage", typed, level)
                  for end, typed in (("minimum", 49.0), ("maximum", 69.0)))
     share = live_stats.value(HOLYFLAME_SET, "flame_link_added_fire_attack_damage_from_life_%", 2.0, level)
     less = -live_stats.value(HOLYFLAME_SET, "flame_link_minions_take_damage_+%_final", -54.0, level)
     own = share / 100 * max(life, 0.0)
-    mods = [{**models.twin_mod({"name": n, "type": "BASE", "flags": ATTACK_FLAG}, (v + own) / count, HOLYFLAME_ENTRY),
+    mods = [{**models.twin_mod({"name": n, "type": "BASE", "flags": ATTACK_FLAG}, (v + own) * links / count, HOLYFLAME_ENTRY),
              "minion": True} for n, v in (("FireMin", low), ("FireMax", high))]
-    mods.append(models.raw_mod("ManaDegen", "BASE", HOLYFLAME_MANA, tag=HOLYFLAME_ENTRY))
+    mods.append(models.raw_mod("ManaDegen", "BASE", HOLYFLAME_MANA * links, tag=HOLYFLAME_ENTRY))
     return mods, [{
-        "label": label, "value": f"+{low + own:,.0f} to {high + own:,.0f} Fire a hit on 1 of {count:g}", "entry": HOLYFLAME_ENTRY,
+        "label": label, "value": f"+{low + own:,.0f} to {high + own:,.0f} Fire a hit on {links} of {count:g}", "entry": HOLYFLAME_ENTRY,
         "confidence": "MEDIUM-LOW",
-        "basis": (f"level {level}: {low:g}-{high:g} + {share:g}% of your {life:,.0f} Life, to Attacks, on one of the {count:g} minions "
-                  f"counted (so 1/{count:g} on each), for {HOLYFLAME_MANA:g} Mana a second. Whether you can link more than one is "
-                  f"UNVERIFIED. It also takes {less:g}% less Damage (counted in its deaths where it lasts)"),
-        "play": f"Link your strongest {main.name} minion and keep it near you. Without it 0"}]
+        "basis": (f"level {level}: {low:g}-{high:g} + {share:g}% of your {life:,.0f} Life, to Attacks, on {links} of the {count:g} minions "
+                  f"counted (so {links}/{count:g} on each), for {HOLYFLAME_MANA:g} Mana a second a Link. {LINKS_HELD} Links at once were "
+                  f"seen in game; more is UNVERIFIED. It also takes {less:g}% less Damage (counted in its deaths where it lasts)"),
+        "play": f"Link {'your strongest' if links == 1 else 'your two strongest'} {main.name} minion{'s' if links > 1 else ''} and keep "
+                f"{'it' if links == 1 else 'them'} near you. Without it 0"}]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

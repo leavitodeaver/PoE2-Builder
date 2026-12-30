@@ -21,9 +21,9 @@
   skill: [Holyflame Link]
   confidence: MEDIUM
   notes: >-
-    SQUIRE2 (U142, an UNDERCOUNT). The boss's hits on the minion you Link, for any summon: one Link covers one minion, so with N
-    of a kind each one's deaths are the mean over the N. You are taken to Link the main skill's minion, else the summon with the
-    fewest minions. Kept up on a boss (no duration in the data; it breaks 5 s after you leave its range); the cast after a death
+    SQUIRE2 (U142, an UNDERCOUNT). The boss's hits on the minion you Link, for any summon. FIX1 (U334): two Links stand
+    at once (the Squire and a tamed beast, seen in game, 30 Dec 2026; more is UNVERIFIED); with N of a kind each one's deaths are
+    the mean over the N. You are taken to Link the main skill's minion first, then where a Link covers the largest share. Kept up on a boss (no duration in the data; it breaks 5 s after you leave its range); the cast after a death
     isn't charged (LOW). A labelled row shows the reading without it. Not read: a Link on Raise Zombie's temporary Zombies.
   sources: ["builder/search/squire.py section 1", "HolyflameLinkPlayer, games 27491293 and 27643583 (-54 at level 20, -0.25 a quality point)", "KeywordPopups Link"]
   status: proposed
@@ -47,6 +47,9 @@
     A Bell's shockwaves come from the companion's Area hits on it, one per 0.3 s, gone after its
     Hits. How it picks between its skills is in no data (LOW-MEDIUM). Not counted: your hits on its Bell
     (Ailments on it: model-missing12-squire-bell-ailments).
+    FIX1 (U328): the Squire uses his weapon's own attack too, and it counts as a skill used: with one Attack socketed his damage
+    goes x1.2, then x1.4 (seen in game, 30 Dec 2026). How often he swings beside skills he can use at will is in no data: once
+    per 8 s, the least that keeps the bonus (LOW), with both ends in the row.
     Ancestral Call I / II in its gem (AUDIT112): two ancestral spirits repeat a Strike's use, or drop two more Bells, at 50% less,
     once per 5 s / 3 s for each skill. The support's text says "Cannot Support Skills used by Minions", but the Squire's
     skills hold no type it leaves out (checked: SquireCompanionSupport adds none), and a player's video of 24 Dec 2026 shows both
@@ -57,16 +60,19 @@
   test_in_game: "Stand a Squire with Whirling Assault alone beside a training dummy and count the damage numbers of one spin (we expect 8). Then add Ancestral Call II: do two spirits spin too, and does a spirit's Hit ring his Bell?"
   status: proposed
 - id: model-squire2-his-rage
-  title: "The Rage the Squire's own items give him"
+  title: "The Rage a companion's own items and the Rage support in its gem give it"
   kind: model
   model: squire_rage
   match: '^$'
-  skill: [Summon Squire]
+  skill: [Summon Squire, Keeper of the Flame]
   confidence: MEDIUM
   notes: >-
     SQUIRE2 (U149, an UNDERCOUNT). "Gain N Rage on Melee Hit" on his gear: one Hit every 0.5 s gives it, 30 at most, 1% more Attack
-    damage each, from 0 again after each death. A Rage support in his gem is read by minion_rage_supports; then his items add nothing.
-  sources: ["builder/search/squire.py section 3", "KeywordPopups Rage"]
+    damage each, from 0 again after each death. FIX1 (U327, an UNDERCOUNT): Rage I to III in a companion's gem reached
+    nothing of his (Path of Building asks the summoning gem's types, bridge.companionCopy); now their Rage a melee Hit joins his
+    items', from his whole rotation's hits, and Rage III's Attack Speed counts below the maximum alone. The Rage goes to him, 5 a
+    Hit with Rage III, 30 at most (HIGH: seen in game, 30 Dec 2026).
+  sources: ["builder/search/squire.py section 3", "engine/bridge.lua (companionCopy)", "KeywordPopups Rage"]
   status: proposed
 - id: model-squire2-his-souls
   title: "The Souls the Squire eats, and his hits on an Open Weakness"
@@ -86,7 +92,7 @@
             "https://www.youtube.com/watch?v=cKEbtoItkh0"]
   status: proposed
 - id: model-squire2-link-fire
-  title: "Holyflame Link: Fire damage on the Linked minion's Attacks"
+  title: "Holyflame Link: Fire damage on the Linked minions' Attacks"
   kind: model
   model: link_fire
   match: '^$'
@@ -94,8 +100,8 @@
   skill: [Holyflame Link]
   confidence: MEDIUM
   notes: >-
-    SQUIRE2 (U150, an UNDERCOUNT). The gem's flat Fire plus 2% of your maximum Life, on the Attacks of the minion you Link (one of N of
-    a kind: 1/N each). With it: your Banners now reach your minions too (bridge.installMinionBanners: "you and nearby Allies"; PoB set
+    SQUIRE2 (U150, an UNDERCOUNT). The gem's flat Fire plus 2% of your maximum Life, on the Attacks of the minions you Link (FIX1,
+    U334: two at once, seen in game, 30 Dec 2026; L of N of a kind: L/N each). With it: your Banners now reach your minions too (bridge.installMinionBanners: "you and nearby Allies"; PoB set
     the banner's condition on you alone), taken to stand in the Banner's area (ASSUMED, MEDIUM).
   sources: ["builder/search/squire.py section 4", "engine/bridge.lua (installMinionBanners)", "HolyflameLinkPlayer, game 27643583"]
   status: proposed

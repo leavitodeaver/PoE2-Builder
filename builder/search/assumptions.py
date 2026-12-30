@@ -3775,7 +3775,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     link_x, link_how = squire.link_taken(build)  # (SQUIRE2 U142: a Link's "take less damage" on the minion you Link)
     counts = {k: max((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == k and s.summon),
                      default=1.0) for k in wanted} if link_x < 1.0 else {}
-    link_on = squire.linked_copy(build, counts) if counts else None
+    link_on = squire.linked_copies(build, counts)  # (FIX1 U334: two at once)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -3812,7 +3812,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         plain_kills = kill_with_guard
 
         def linked(kills, copy=copy):  # (SQUIRE2 U142: your Link on it, in the headline and every row but its own)
-            return squire.linked_kills(kills, link_x, counts[copy]) if copy == link_on else kills
+            return squire.linked_kills(kills, link_x, counts[copy], link_on[copy]) if copy in link_on else kills
         kill_with_guard = linked(kill_with_guard)
         models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
@@ -3840,8 +3840,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             how += guard_how
         if iced > 0:
             how += iced_how
-        if copy == link_on:
-            how += f"; {link_how} (one of its {counts[copy]:g})"
+        if copy in link_on:
+            how += f"; {link_how} ({link_on[copy]} of its {counts[copy]:g})"
         if font > 0:
             how += f"; {font_how}"
         if heal > 0:
@@ -3870,7 +3870,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                                                             **{k: v for k, v in rk.items() if k != "proximal"})[0]
         if segs:
             at[models.MINION_NO_GUARD] = linked(iced_kills(reviving_kills, iced))(*args, player=player, split=split, **rk)[0]
-        if copy == link_on:
+        if copy in link_on:
             at[squire.NO_LINK] = plain_kills(*args, player=player, split=split, **rk)[0]
         if iced > 0:
             at[models.MINION_NO_ICE] = linked(guarded_kills(reviving_kills, segs))(*args, player=player, split=split, **rk)[0]
@@ -19270,10 +19270,13 @@ class Assumptions:
                 hm_rare = hm_packs.mix(build.boss_stats)[0]["Rare"]
                 hm_rate = models.number(hm_kills.get(bosses.KILLS_STAT)) * hm_rare
                 hm_how = f"{hm_rare:.0%} of {models.number(hm_kills.get(bosses.KILLS_STAT)):.2f} kills/s Rare"
+            hm_links = {}
             if main is not None and main.summon:
                 hm_count = models.minion_alive_count(main)[0]
-            hm_mods, hm_notes = models.hallowed_monarch_model([e["text"] for e in source_lines], hm_map, hm_rate,
-                                                              hm_count, hm_how, forbidden=forbidden)
+                hm_links = squire.linked_copies(build, {**squire.lasting_copies(found), (main.name, main.group): hm_count})  # (FIX1 U334)
+            hm_mods, hm_notes = models.hallowed_monarch_model(
+                [e["text"] for e in source_lines], hm_map, hm_rate, hm_count, hm_how, forbidden=forbidden,
+                links=(hm_links.get((main.name, main.group), 1), sum(hm_links.values())) if hm_links else (1, 1))
             mods, notes = mods + hm_mods, notes + hm_notes
         from builder.search import missing8 as m8_more, objective as m8_objective  # (MISSING8 sections 4, 5, 6)
 
@@ -19281,7 +19284,7 @@ class Assumptions:
         if m8_more.HOLYFLAME_ENTRY not in forbidden and any(m8_more.HOLYFLAME_GRANT.match(t.strip()) for t in m8_texts):
             m8_mods, m8_notes = m8_more.holyflame_link(
                 m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME),
-                given=any(n.get("entry") == squire.LINK_FIRE_ENTRY for n in his_notes))  # (SQUIRE2: its Fire once)
+                given=sum(n.get("links") or 0 for n in his_notes if n.get("entry") == squire.LINK_FIRE_ENTRY))  # (SQUIRE2: its Fire once)
             mods, notes = mods + m8_mods, notes + m8_notes
         if m8_more.SERPENT_ENTRY not in forbidden and any(m8_more.SERPENT_GRANT.match(t.strip()) for t in m8_texts):
             notes = notes + m8_more.serpent_bearer(m8_texts, m8_objective.main_dps(getattr(build, "stats", None) or {}),

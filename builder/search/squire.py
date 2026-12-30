@@ -20,10 +20,12 @@ from builder.search.models import number, with_taken
 #   carries this stat (checked: every file of the overlay's Data/Skills); another skill that did would be read the same way.
 # - U142: Holyflame Link (The Hallowed Monarch, "Grants Skill: Level (1-20) Holyflame Link"): "Linked Minions take
 #   significantly less damage", flame_link_minions_take_damage_+%_final (-54 at level 20, a quarter point more a quality
-#   point). A Link holds ONE ally ("Targets an Ally to apply a buff which Links you to them"): with N of the same minion one
-#   of them is covered, so a minion's own deaths are the mean over the N.
-# Which minion you Link is yours to pick: the main skill's minion, else the summon with the fewest minions (the Link covers
-# the largest share of it). It has no duration in the 1.0.1 data; it breaks 5 s after you are out of its range
+#   point). Each cast Links ONE ally ("Targets an Ally to apply a buff which Links you to them") and the Links stand side by side:
+#   (FIX1, U334; an UNDERCOUNT) seen in game, 30 Dec 2026: the Squire and a tamed beast Linked at once. LINKS_HELD is the two
+#   that were seen; the most at once is UNVERIFIED (KeywordPopups Link: "allow you to link to your Allies to provide them with
+#   Buffs", no number). Before: one. With N of the same minion and L of them Linked a minion's own deaths are the mean over the N.
+# Which minions you Link is yours to pick: the main skill's first, then wherever a Link covers the largest share of a summon
+# (the one with the fewest minions). It has no duration in the 1.0.1 data; it breaks 5 s after you are out of its range
 # (link_grace_period_ms_override 5000), so on a boss it is taken as kept up (MEDIUM: SQUIRE1's film shows it dropping in
 # crowded maps, not on the boss). A dead minion must be Linked again when it is back: that cast isn't charged (LOW, small:
 # it comes once a death).
@@ -34,6 +36,7 @@ from builder.search.models import number, with_taken
 # Gap, said: a Link on a temporary minion (Raise Zombie) isn't read.
 LINKED_TAKEN = "flame_link_minions_take_damage_+%_final"
 LINK_SKILLS = ("Holyflame Link",)  # (the Links that lower a Linked minion's damage taken in 1.0.1's data)
+LINKS_HELD = 2  # (at once: the number seen in game, 30 Dec 2026; more UNVERIFIED)
 NO_LINK = "without the Link on it"  # (a labelled row: its own words are its key)
 
 
@@ -53,28 +56,39 @@ def link_taken(build) -> tuple[float, str]:
     return best, how
 
 
-def linked_copy(build, copies: dict) -> tuple | None:
-    """The (skill, group) of `copies` ({copy: its minions}) that you Link: the main skill's, else the one with the fewest
-    minions (the first of equals)."""
-    if not copies:
-        return None
-    main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+def lasting_copies(found: list) -> dict[tuple, float]:
+    """{(skill, group): how many minions} of the summons in `found` that stay: Persistent, with no duration."""
+    return {(s.name, s.group): number(s.summon.get("limit")) or 1.0 for s in found
+            if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))}
+
+
+def linked_copies(build, copies: dict) -> dict[tuple, int]:
+    """{(skill, group): how many of its minions you Link} for `copies` ({copy: its minions}), LINKS_HELD in all: the first on
+    the main skill's minion, each next where it covers the largest share of a copy (the first of equals)."""
+    main = build.main_group() if copies and callable(getattr(build, "main_group", None)) else None
     index = (main or {}).get("index")
-    mine = [c for c in copies if index is not None and c[1] == index]
-    return mine[0] if mine else min(copies, key=lambda c: max(number(copies[c]), 1.0))
+    held: dict[tuple, int] = {}
+    for _ in range(LINKS_HELD):
+        free = [c for c in copies if held.get(c, 0) + 1 <= max(number(copies[c]), 1.0)]
+        mine = [c for c in free if index is not None and c[1] == index] if not held else []
+        if free:
+            on = mine[0] if mine else min(free, key=lambda c: max(number(copies[c]), 1.0))
+            held[on] = held.get(on, 0) + 1
+    return held
 
 
-def linked_kills(kills, taken: float, count: float):
-    """`kills` (assumptions.boss_kills: defence first) with one of `count` minions Linked (its hits x `taken`): the mean
+def linked_kills(kills, taken: float, count: float, links: float = 1.0):
+    """`kills` (assumptions.boss_kills: defence first) with `links` of `count` minions Linked (their hits x `taken`): the mean
     deaths a second of one of them."""
     if taken >= 1.0:
         return kills
     count = max(number(count), 1.0)
+    links = min(max(number(links), 0.0), count)
 
     def linked(defence, *rest, **kw):
         rate, how = kills(defence, *rest, **kw)
         covered = kills(with_taken(defence, taken), *rest, **kw)[0]
-        return (covered + (count - 1) * rate) / count, how
+        return (links * covered + (count - links) * rate) / count, how
     return linked
 
 
@@ -767,8 +781,8 @@ def own_souls(name: str, group: int | None, texts: list[str], hits: float, stret
 #   a melee minion fights at the boss; you may stand further off).
 # - Transience ("you and Allies in your Presence"): an aura too, mapped by MISSING1 U2, and handed over the same way.
 # - Holyflame Link (flame_link_minimum / maximum_fire_attack_damage and flame_link_added_fire_attack_damage_from_life_%):
-#   Fire damage on the Linked minion's Attacks, with that share of YOUR maximum Life on top. One minion is Linked: a group
-#   of N gets 1 / N of it.
+#   Fire damage on each Linked minion's Attacks, with that share of YOUR maximum Life on top: linked_copies says which (two at
+#   once, FIX1 U334); a group of N with L Linked gets L / N of it.
 # - Vorana's Siege in his gem reads the boss's Isolated box (conditions._enemy_isolated), the same as on a skill of yours.
 LINK_FIRE = ("flame_link_minimum_fire_attack_damage", "flame_link_maximum_fire_attack_damage",
              "flame_link_added_fire_attack_damage_from_life_%")
@@ -776,13 +790,14 @@ LINK_FIRE_ENTRY = "model-squire2-link-fire"
 
 
 def link_fire(build, copies: dict) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): your Link's Fire damage on the Attacks of the minion you Link, of `copies` ({(skill, group): how many})."""
+    """(mods, notes): your Links' Fire damage on the Attacks of the minions you Link, of `copies` ({(skill, group): how many}).
+    The note's `links`: how many you keep up (missing8.holyflame_link takes their Mana)."""
     from builder.search import models
 
     held = {x.get("name") for g in build.groups() if g.get("enabled", True)
             for x in [*(g.get("skills") or []), *(g.get("gems") or [])]} & set(LINK_SKILLS)
-    linked = linked_copy(build, copies) if held else None
-    if linked is None:
+    linked = linked_copies(build, copies) if held else {}
+    if not linked:
         return [], []
     level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=sorted(held))["skills"]
                   if r.get("name") in held and (r.get("levelStats") or {}).get(LINK_FIRE[1])), {})
@@ -790,16 +805,19 @@ def link_fire(build, copies: dict) -> tuple[list[dict], list[dict]]:
     low, high = number(level.get(LINK_FIRE[0])) + life, number(level.get(LINK_FIRE[1])) + life
     if high <= 0:
         return [], []
-    name, group = linked
-    each = 1 / max(number(copies[linked]), 1.0)
-    mods = [models.raw_mod(field, "BASE", value * each, name, minion=True, mod_flags=["Attack"])
-            for field, value in (("FireMin", low), ("FireMax", high))]
-    return models.in_group(mods, group, {name}), [{
-        "label": f"{sorted(held)[0]}: Fire damage on the Linked minion's Attacks*", "value": f"{low:,.0f} to {high:,.0f} Fire",
-        "confidence": "MEDIUM", "entry": LINK_FIRE_ENTRY,
-        "basis": (f"on {name}" + (f", one of {copies[linked]:g}: 1/{copies[linked]:g} of it each" if each < 1 else "")
-                  + f"; {life:,.0f} of it is {number(level.get(LINK_FIRE[2])):g}% of your maximum Life"),
-        "play": f"Keep {name} Linked: its Attacks gain {low:,.0f} to {high:,.0f} Fire damage."}]
+    mods, on = [], []
+    for (name, group), links in linked.items():
+        count = max(number(copies[(name, group)]), 1.0)
+        mods += models.in_group([models.raw_mod(field, "BASE", value * links / count, name, minion=True, mod_flags=["Attack"])
+                                 for field, value in (("FireMin", low), ("FireMax", high))], group, {name})
+        on.append(name + (f" ({links} of its {count:g}: {links}/{count:g} of it each)" if links < count else ""))
+    names = " and ".join(dict.fromkeys(name for name, _ in linked))
+    return mods, [{
+        "label": f"{sorted(held)[0]}: Fire damage on the Linked minions' Attacks*", "value": f"{low:,.0f} to {high:,.0f} Fire",
+        "confidence": "MEDIUM", "entry": LINK_FIRE_ENTRY, "links": sum(linked.values()),
+        "basis": (f"on {' and '.join(on)}; {life:,.0f} of it is {number(level.get(LINK_FIRE[2])):g}% of your maximum Life. "
+                  f"{LINKS_HELD} at once were seen in game; more is UNVERIFIED"),
+        "play": f"Keep {names} Linked: Attacks gain {low:,.0f} to {high:,.0f} Fire damage."}]
 
 
 def in_the_fight(build, found: list, alive: dict | None = None, raging: dict | None = None,
@@ -809,9 +827,7 @@ def in_the_fight(build, found: list, alive: dict | None = None, raging: dict | N
     models.companion_runes_model holds it all."""
     from builder.search import assumptions as a, bosses, conditions, missing4, models
 
-    copies = {(s.name, s.group): number(s.summon.get("limit")) or 1.0 for s in found
-              if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))}
-    mods, notes = link_fire(build, copies)
+    mods, notes = link_fire(build, lasting_copies(found))
     held = companion_groups(build.groups())
     if not held:
         return mods, notes

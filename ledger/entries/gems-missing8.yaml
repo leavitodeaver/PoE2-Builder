@@ -45,16 +45,17 @@
   status: proposed
 
 - id: model-missing8-holyflame-link
-  title: "Holyflame Link: added Fire damage on one linked minion's attacks"
+  title: "Holyflame Link: added Fire damage on the linked minions' attacks"
   kind: model
   model: holyflame_link
   match: '^$'
   stats: ["flame_link_added_fire_attack_damage_from_life_%", "flame_link_minimum_fire_attack_damage", "flame_link_maximum_fire_attack_damage"]
   skill: [Holyflame Link]
-  confidence: MEDIUM-LOW (one minion linked)
+  confidence: MEDIUM-LOW (two minions linked)
   notes: >-
-    MISSING8 (MISSING_LIST U34, an UNDERCOUNT to 0). 49-69 + 2% of your maximum Life as added Fire to the Attacks of one of the main
-    skill's minions, for 2.9 Mana a second.
+    MISSING8 (MISSING_LIST U34, an UNDERCOUNT to 0). 49-69 + 2% of your maximum Life as added Fire to the Attacks of the main
+    skill's minions you Link, for 2.9 Mana a second a Link. FIX1 (U334): two Links stand at once (seen in game, 30 Dec 2026); more,
+    and whether the second costs its own Mana, is UNVERIFIED (the higher cost is counted).
   sources: ["builder/search/missing8.py section 4", "game 27643583 HolyflameLinkPlayer; poe2db Holyflame_Link"]
   status: proposed
 

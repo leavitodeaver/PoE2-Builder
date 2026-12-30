@@ -70,26 +70,33 @@ def test_a_minion_that_takes_80_percent_less_damage_dies_far_less():
 def test_the_linked_minion_takes_less_damage_and_the_row_without_it_is_the_old_reading():
     plain, _, plain_at = killed(LinkBuild())
     rate, how, at = killed(LinkBuild(link=-52.0))
-    assert rate < plain and "takes 52% less damage (one of its 1)" in how
+    assert rate < plain and "takes 52% less damage (1 of its 1)" in how
     assert at[squire.NO_LINK] == pytest.approx(plain)
     assert squire.NO_LINK not in plain_at
 
 
-def test_one_link_covers_one_of_several_minions():
+def test_two_links_cover_two_of_several_minions():
     plain = killed(LinkBuild(name="Skeletal Warrior Minion"), limit=5)[0]
     five = killed(LinkBuild(link=-52.0, name="Skeletal Warrior Minion"), limit=5)[0]
     alone = squire.linked_kills(lambda d, *a, **k: (d["PhysicalTaken"] if "PhysicalTaken" in d else 1.0, ""), 0.48, 1)({})[0]
     assert alone == pytest.approx(0.48)
     assert squire.linked_kills(lambda d, *a, **k: (d.get("PhysicalTaken", 1.0), ""), 0.48, 5)({})[0] == pytest.approx(
         (0.48 + 4) / 5)
-    assert 0.75 * plain < five < plain
+    assert squire.linked_kills(lambda d, *a, **k: (d.get("PhysicalTaken", 1.0), ""), 0.48, 5, 2)({})[0] == pytest.approx(
+        (2 * 0.48 + 3) / 5)
+    assert 0.5 * plain < five < plain  # (FIX1, U334: two Links stand at once, seen in game)
 
 
-def test_you_link_the_main_skills_minion_else_the_summon_with_the_fewest():
+def test_you_link_the_main_skills_minion_first_then_where_a_link_covers_the_most():
     copies = {("Skeletal Warrior Minion", 1): 9, ("Summon Squire", 3): 1}
-    assert squire.linked_copy(LinkBuild(main=1), copies) == ("Skeletal Warrior Minion", 1)
-    assert squire.linked_copy(LinkBuild(main=7), copies) == ("Summon Squire", 3)
-    assert squire.linked_copy(LinkBuild(), {}) is None
+    assert squire.linked_copies(LinkBuild(main=1), copies) == {("Skeletal Warrior Minion", 1): 1, ("Summon Squire", 3): 1}
+    assert squire.linked_copies(LinkBuild(main=7), copies) == {("Summon Squire", 3): 1, ("Skeletal Warrior Minion", 1): 1}
+    assert squire.linked_copies(LinkBuild(), {}) == {}
+    # (seen in game, 30 Dec 2026: the Squire and a tamed beast Linked at once; no third Link was seen)
+    assert squire.linked_copies(LinkBuild(), {("Summon Squire", 3): 1, ("Companion: A", 4): 1, ("Companion: B", 5): 1}) == {
+        ("Summon Squire", 3): 1, ("Companion: A", 4): 1}
+    assert squire.linked_copies(LinkBuild(), {("Summon Squire", 3): 1}) == {("Summon Squire", 3): 1}
+    assert squire.linked_copies(LinkBuild(), {("Skeletal Brute", 2): 3, ("Skeletal Cleric", 4): 4}) == {("Skeletal Brute", 2): 2}
 
 
 def test_no_link_asks_the_engine_nothing():
@@ -444,12 +451,14 @@ class _LinkBuild:
         return {"Life": self.life}
 
 
-def test_the_links_fire_is_on_the_linked_minion_only():
-    mods, notes = squire.link_fire(_LinkBuild(), {("Summon Squire", 2): 1.0, ("Skeletal Warrior", 3): 4.0})
+def test_the_links_fire_is_on_the_linked_minions_only():
+    mods, (note,) = squire.link_fire(_LinkBuild(), {("Summon Squire", 2): 1.0, ("Companion: A", 4): 1.0, ("Skeletal Warrior", 3): 4.0})
     assert [(m["name"], m["value"], m["skill"], m["group"], m["modFlags"]) for m in mods] == [
-        ("FireMin", 109, "Summon Squire", 2, ["Attack"]), ("FireMax", 129, "Summon Squire", 2, ["Attack"])]
-    four, _ = squire.link_fire(_LinkBuild(life=1), {("Skeletal Warrior", 3): 4.0})  # (one of four: a quarter each)
-    assert four[0]["value"] == pytest.approx(49.02 / 4, rel=1e-3)
+        (field, value, name, group, ["Attack"]) for name, group in (("Summon Squire", 2), ("Companion: A", 4))
+        for field, value in (("FireMin", 109), ("FireMax", 129))]
+    assert note["links"] == 2 and "Summon Squire and Companion: A" in note["play"]
+    four, _ = squire.link_fire(_LinkBuild(life=1), {("Skeletal Warrior", 3): 4.0})  # (two of four: half each)
+    assert four[0]["value"] == pytest.approx(49.02 / 2, rel=1e-3)
     assert squire.link_fire(_LinkBuild(link=False), {("Summon Squire", 2): 1.0}) == ([], [])
 
 

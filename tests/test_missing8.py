@@ -249,21 +249,24 @@ def summoner(limit=4):
                             "summon": {"persistent": True, "limit": limit, "desired": limit}})
 
 
-def test_one_minion_gains_the_links_fire():
+def test_two_minions_gain_the_links_fire():
+    """(FIX1, U334: two Links stood at once in game, 30 Dec 2026)"""
     main = summoner()
     count = models.minion_alive_count(main)[0]
     mods, (note,) = m8.holyflame_link(LINK, main, 5000.0, 20)
     low, high, mana = mods
     assert (low["name"], low["minion"], low["flags"]) == ("FireMin", True, 1)
-    assert low["value"] == pytest.approx((49 + 100) / count, abs=0.01) and high["value"] == pytest.approx((69 + 100) / count, abs=0.01)
-    assert mana["name"] == "ManaDegen" and note["entry"] == m8.HOLYFLAME_ENTRY
-    assert m8.holyflame_link(LINK, main, 0.0, 1)[0][0]["value"] == pytest.approx(8 / count, abs=0.01)
+    assert low["value"] == pytest.approx(2 * (49 + 100) / count, abs=0.01) and high["value"] == pytest.approx(2 * (69 + 100) / count, abs=0.01)
+    assert (mana["name"], mana["value"]) == ("ManaDegen", 5.8) and "on 2 of" in note["value"] and note["entry"] == m8.HOLYFLAME_ENTRY
+    assert m8.holyflame_link(LINK, main, 0.0, 1)[0][0]["value"] == pytest.approx(16 / count, abs=0.01)
+    low, _, mana = m8.holyflame_link(LINK, summoner(1), 5000.0, 20)[0]  # (one minion holds one Link)
+    assert (low["value"], mana["value"]) == (149, 2.9)
 
 
 def test_the_links_fire_is_counted_once():
     """(squire.link_fire gives it to the minion you Link; both on the main skill's minion was twice the Fire.)"""
-    (mana,), notes = m8.holyflame_link(LINK, summoner(), 5000.0, 20, given=True)
-    assert mana["name"] == "ManaDegen" and notes == []
+    (mana,), notes = m8.holyflame_link(LINK, summoner(), 5000.0, 20, given=2)
+    assert (mana["name"], mana["value"]) == ("ManaDegen", 5.8) and notes == []
 
 
 def test_no_minion_no_link():
