@@ -3,16 +3,13 @@ the conquered notables PoB keeps with their original stats (research timeless-je
 
 from __future__ import annotations
 
-import faulthandler
-import os
 import json
 
 import pytest
 
-from builder import ROOT
+from builder import ROOT, timeless_draw
 from builder.search import timeless
-
-REFERENCE = ROOT / "benchmarks" / "reference"
+from tests.test_timeless_seeds import FARTHER, engine, pasted  # noqa: F401 (the engine fixture)
 
 
 # The data (no PoB) ----------------------------------------------------------------------------------------------
@@ -109,54 +106,46 @@ def test_a_flag_only_rage_candidate_is_averaged_as_an_outcome():
     assert conditions.rage_held([], dict(stats))[0] == 0
 
 
-def test_no_outcome_is_known_without_the_game_showing_it():
-    assert timeless.observed() == {} and timeless.known(6, 1589, 3188) is None
+def test_the_seed_and_the_socket_say_what_a_notable_becomes():
+    """(SEEDS1) tests/test_timeless_draw.py holds the draw to published in-game readings; here, that the search asks it."""
+    assert timeless.known(6, 4242, 60735, 5410) and timeless.known(6, 4242, 60735, 5410) != timeless.known(6, 4242, 344, 5410)
+    assert timeless.known(6, 99, 60735, 5410) is None  # (no such seed)
+    assert timeless.known(7, 12321, 43398, 5410) is None  # (a socket no reading covers)
 
 
 # The bridge (real PoB) -------------------------------------------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def engine():
-    from builder.pob.engine import PobEngine
-
-    enabled = faulthandler.is_enabled()
-    faulthandler.disable()
-    # (R10 TREE1) These pins were made on 0.5's jewel radii: the module runs under the 0.5 rules (1.0.0 line 1514's -30%
-    # radius is pinned in test_tree1's PoB test). For the module's whole life: the bridge follows the rules at each call
-    # (BRIDGE_RULES10 from builder.rules10, AUDIT67 A67-30), at its start until that flag is set
-    held = os.environ.get("POE2_RULES")
-    os.environ["POE2_RULES"] = "0.5"
-    try:
-        engine = PobEngine()
-        assert engine.call("radiusScale")["scale"] == 1
-        yield engine
-    finally:
-        if held is None:
-            os.environ.pop("POE2_RULES", None)
-        else:
-            os.environ["POE2_RULES"] = held
-    if enabled:
-        faulthandler.enable()
+PURE_CHAOS = 55149  # a notable in FARTHER's circle that Spark gains a third of its damage from
+NEAR = timeless_draw.data()["sockets"][str(FARTHER)]["notables"]
 
 
-def load(engine, name: str) -> None:
-    from builder.pob import codes
-
-    engine.call("loadXml", xml=codes.decode((REFERENCE / f"{name}.txt").read_text(encoding="utf-8").strip()))
-
-
-FIELDS = ["FullDPS", "TotalEHP"]
+def worn(engine, version: int, seed: int, take: list[int], *becomes: str) -> None:
+    """A 1.0 Monk casting Spark, this jewel at FARTHER, these conquered notables taken."""
+    pasted(engine, version, seed, FARTHER, *becomes)
+    engine.call("setGroup", gems=[{"name": "Spark", "level": 20, "quality": 0}], fields=[])
+    engine.call("allocate", add=take, fields=[])
 
 
-def test_conquered_notables_take_the_expected_outcome_not_their_original_stats(engine):
-    load(engine, "2b75c")  # Heroic Tragedy 5630 (Vorana), For the Jugular allocated in its radius
+FIELDS = ["CombinedDPS", "TotalEHP"]
+
+
+@pytest.fixture
+def any_seed(engine):
+    """The average, whatever the seed (bridge.setTimeless{seeds = false}), as a jewel whose seed can't answer gets it."""
+    engine.call("setTimeless", seeds=False)
+    yield
+    engine.call("setTimeless", seeds=True)
+
+
+def test_conquered_notables_take_the_expected_outcome_not_their_original_stats(engine, any_seed):
+    worn(engine, 6, 5630, [PURE_CHAOS])
     info = engine.call("setTimeless")
-    assert info["loaded"] and info["on"]
+    assert info["loaded"] and info["on"] and not info["seeds"]
     allocated = [n for n in info["nodes"] if n["allocated"]]
-    assert [n["id"] for n in allocated] == [20677] and allocated[0]["mode"] == "expected"
+    assert [n["id"] for n in allocated] == [PURE_CHAOS] and allocated[0]["mode"] == "expected"
     assert allocated[0]["name"] == "Expected conquered notable"
-    lines = next(n["lines"] for n in engine.call("conqueredNodes")["nodes"] if n["id"] == 20677)
-    assert "seed effects unproven" in lines[0] and lines[1].startswith("Possible: Scorched Earth 4.7%")
+    lines = next(n["lines"] for n in engine.call("conqueredNodes")["nodes"] if n["id"] == PURE_CHAOS)
+    assert "the seed doesn't say which here" in lines[0] and lines[1].startswith("Possible: Scorched Earth 4.7%")
     # Vorana's Fury's "Gain 1 Rage on Melee Hit" is a flag in PoB (unscalable): kept as an OUTCOME line the Rage reader
     # averages (TIMELESS2, A42-4); no word "gain", so no other Rage reader counts it as a sure gain
     assert "Timeless outcome 2.353%: Vorana's Fury [1 Rage on Melee Hit]" in lines
@@ -169,39 +158,51 @@ def test_conquered_notables_take_the_expected_outcome_not_their_original_stats(e
     original = engine.call("stats", fields=FIELDS)
     engine.call("setTimeless", on=True)
     assert engine.call("stats", fields=FIELDS) == on
-    # probe POE2T9205: 3,657,437 (For the Jugular's own stats) -> 3,534,840 expected
-    assert on["FullDPS"] < original["FullDPS"] * 0.98
+    assert on["CombinedDPS"] < original["CombinedDPS"] * 0.98  # (Pure Chaos's own damage is gone)
     assert not off["on"]
 
 
-def test_the_best_and_worst_rows_bracket_the_expected_reading(engine):
-    load(engine, "2b75c")
-    before = engine.call("stats", fields=["FullDPS"])
-    rows = engine.call("timelessRange", field="FullDPS")
+def test_the_best_and_worst_rows_bracket_the_expected_reading(engine, any_seed):
+    worn(engine, 6, 5630, [PURE_CHAOS])
+    before = engine.call("stats", fields=["CombinedDPS"])
+    rows = engine.call("timelessRange", field="CombinedDPS")
     assert rows["allWorst"] <= rows["expected"] <= rows["allBest"]
-    assert rows["expected"] == pytest.approx(before["FullDPS"])
-    assert [r["id"] for r in rows["nodes"]] == [20677]
-    assert engine.call("stats", fields=["FullDPS"]) == before  # the what-ifs put every node back
+    assert rows["expected"] == pytest.approx(before["CombinedDPS"])
+    assert rows["allWorst"] < rows["allBest"]
+    assert [r["id"] for r in rows["nodes"]] == [PURE_CHAOS]
+    assert engine.call("stats", fields=["CombinedDPS"]) == before  # the what-ifs put every node back
 
 
 def test_a_build_without_a_timeless_jewel_is_untouched(engine):
-    load(engine, "2b75b")
+    engine.call("newBuild")
+    engine.call("setClass", className="Monk", ascendancy="Invoker")
+    engine.call("allocate", add=[FARTHER, *NEAR], fields=[])
     assert engine.call("setTimeless")["nodes"] == []
 
 
-def test_the_result_names_how_each_conquered_notable_is_scored(engine):
-    load(engine, "2b75e")  # Undying Hate 7232 (Amanamu): 8 conquered notables allocated
+def test_the_result_names_how_each_conquered_notable_is_scored(engine, any_seed):
+    worn(engine, 7, 7232, NEAR)
+    taken = [n["id"] for n in engine.call("setTimeless")["nodes"] if n["allocated"]]
     jewel = next(j for j in engine.call("radiusJewels")["jewels"] if j["name"] == "Undying Hate")
     scored = jewel["timeless"]
-    assert scored["on"] and "seed effects unproven" in scored["label"]
-    assert len(scored["notables"]) == 8 and {n["mode"] for n in scored["notables"]} == {"expected"}
+    assert scored["on"] and not scored["known"] and scored["seed"] == 7232 and "the seed doesn't say" in scored["label"]
+    assert len(scored["notables"]) == len(taken) >= 8 and {n["mode"] for n in scored["notables"]} == {"expected"}
 
 
-def test_undying_hates_override_lines_take_conquered_notables(engine):
-    # (TIMELESS2, AUDIT42 A42-3) 2b75e's jewel: "One Conquered Notable Passive Skill becomes Grand Tribute" and "... Twice
-    # Bled". They land inside the radius (THE USER, in game); which notables is random: each conquered notable in the
-    # radius counts each at 1/N (LOW)
-    load(engine, "2b75e")
+def test_undying_hates_override_lines_take_conquered_notables(engine, any_seed):
+    # (TIMELESS2, AUDIT42 A42-3) "One Conquered Notable Passive Skill becomes Grand Tribute" and "... Twice Bled" land inside
+    # the radius; where the seed can't say which notables, each in the radius counts each at 1/N (LOW)
+    def shield() -> float:
+        """On PoB's own reading of the Tribute: counted whole, the average holds the draw's "20% increased Tribute" too (U262)."""
+        engine.call("setTimeless", tribute=False)
+        try:
+            return engine.call("timelessRange", field="EnergyShield")["expected"]
+        finally:
+            engine.call("setTimeless", tribute=True)
+
+    worn(engine, 7, 7232, NEAR)
+    drawn = shield()
+    worn(engine, 7, 7232, NEAR, "Grand Tribute", "Twice Bled")
     info = engine.call("setTimeless")
     labels = [o["label"] for o in info["overrides"]]
     assert len(labels) == 1 and "become Grand Tribute / Twice Bled" in labels[0] and "inside the radius" in labels[0] and "random" in labels[0]
@@ -210,9 +211,10 @@ def test_undying_hates_override_lines_take_conquered_notables(engine):
     assert count == len(conquered) >= 8  # every conquered notable in the radius, allocated or not
     lines = next(n["lines"] for n in engine.call("conqueredNodes")["nodes"] if n["id"] == conquered[0]["id"])
     assert lines[1] == labels[0]
-    # neither override adds damage, so the expected damage falls below the plain draw's (probe POE2T9205: 52,278)
-    rows = engine.call("timelessRange", field="CombinedDPS")
-    assert rows["expected"] < 52278 * 1.0001
+    plain = shield()
+    assert plain < drawn  # (the draw has Ancient Bastion and Arcane Ascension; neither line gives any energy shield)
+    rows = engine.call("timelessRange", field="EnergyShield")
+    assert rows["expected"] >= plain
     assert rows["allWorst"] <= rows["expected"] <= rows["allBest"]
 
 
@@ -228,20 +230,24 @@ def test_a_timeless_candidate_has_one_conqueror_and_a_concrete_seed():
     assert "Glorifying the defilement of 79 souls in tribute to Kurgal" in text and "Amanamu" not in text
 
 
-def test_a_really_socketed_timeless_jewel_conquers_and_is_scored_expected(engine):
+def test_a_really_socketed_timeless_jewel_conquers_and_its_seed_counts(engine):
     from builder.data import GameData
     from builder.search.jewels import SEED_RANGE
     from builder.search.radius import compact
 
-    load(engine, "2b75b")  # no timeless jewel
-    sockets = [n["id"] for n in engine.call("allocatedNodes")["nodes"] if n["type"] == "Socket"]
+    engine.call("newBuild")
+    engine.call("setClass", className="Monk", ascendancy="Invoker")
+    engine.call("allocate", add=[FARTHER], fields=[])
     raw = next(u["raw"] for u in GameData().uniques if u["name"] == "Heroic Tragedy")
     text = SEED_RANGE.sub(lambda m: f"100{m.group(3)}", compact(raw, (1,)))
-    engine.call("equip", slot=f"Jewel {sockets[0]}", raw=text)
+    engine.call("equip", slot=f"Jewel {FARTHER}", raw=text)
     jewel = next(j for j in engine.call("radiusJewels")["jewels"] if j["name"] == "Heroic Tragedy")
     assert jewel["conquers"] and jewel["timeless"]["on"]
     replaced = engine.call("setTimeless")["nodes"]
-    assert replaced and {n["mode"] for n in replaced} == {"expected"}  # the conquest ran on a real socketing
+    assert replaced and {n["mode"] for n in replaced} == {"known"}  # the conquest ran on a real socketing
+    names = {n["id"]: n["name"] for n in timeless.jewel(6)["notables"]}
+    assert {n["id"]: n["name"] for n in replaced} == {n["id"]: names[timeless.known(6, 100, FARTHER, n["id"])]
+                                                      for n in replaced}
 
 
 def test_the_historic_rows_a_patch_changed_come_with_its_build(tmp_path):
