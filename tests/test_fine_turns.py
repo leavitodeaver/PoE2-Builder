@@ -487,6 +487,24 @@ def test_a_mark_worse_than_the_start_isnt_gone_back_to(monkeypatch):
     assert search.build.score == 1.0
 
 
+@pytest.mark.parametrize("found, left", [(1.5, 1.5), (0.7, 1.0)])
+def test_a_step_inside_a_step_hands_on_what_it_kept(monkeypatch, found, left):
+    """The same clock stops both: the outer one went back to where it began, though the inner one had kept something."""
+    from builder.search import gear
+
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: build.stats["short"])
+    search = Marked()
+    end = search.time.at + 10.0
+
+    def around() -> None:
+        assert inner.kept_stop(search, end, "gear (coarse)", search.finds(found)) == (None, True)
+        search.build.work(1.0, -5.0)
+
+    assert inner.kept_stop(search, end, "quick gear", around) == (None, True)
+    assert search.build.score == left
+
+
 class Player(Marked):
     """Search.choose_play over choices of three seconds each; `pays`: {choice: what it brings}."""
 
@@ -504,7 +522,7 @@ class Player(Marked):
         gain = self.pays.pop(name, 0.0)
         self.build.work(3.0, self.build.score + gain)
         self.made.append(name)
-        return gain > 0
+        return gain != 0
 
     def round(self) -> None:
         self.choose_play()
@@ -542,3 +560,16 @@ def test_the_play_choices_go_on_where_a_turn_stopped_them(monkeypatch):
     for _ in range(2):
         inner.kept_stop(search, search.time.at + 7.0, "conditions", search.round)
     assert search.made == 2 * ["choose_distance", "choose_stationary"]
+
+
+def test_a_play_choice_that_the_stop_undid_is_made_again(monkeypatch):
+    """One that corrects the score downwards is a mark below the start: the build goes back to the start, without the choice."""
+    from builder.search import gear
+
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: 0.0)
+    monkeypatch.setattr(inner, "play_once_on", lambda: False)
+    monkeypatch.setenv(fine_turns.SWITCH, "1")
+    search = Player({"choose_distance": -0.03})
+    assert search.turn(4.0) and search.build.score == 1.0
+    search.turn(4.0)
+    assert search.made == 2 * ["choose_distance"]

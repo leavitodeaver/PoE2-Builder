@@ -10516,6 +10516,9 @@ def _marked_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[b
             if build.score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9:
                 return
         build.restore(start)
+        if marks:  # (all of it undone: nothing for the step around it, and no play choice counts as made)
+            marks.clear()
+            fine_turns.play_through(search)
 
     try:
         gain = search.step(phase, fn, *args)
@@ -10529,6 +10532,8 @@ def _marked_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[b
             back()
         elif KEPT_SETTLE and not kept_settles_back(search, (floor, base[1]), armed, stopped):
             back()
+        if marks and outer is not None:
+            outer[:] = marks
         return None, True
     finally:
         search.keeping = outer
