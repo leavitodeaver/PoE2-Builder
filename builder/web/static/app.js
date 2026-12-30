@@ -2242,6 +2242,10 @@ function tradeButton(shopping, item, part, onVersion) {
           tab.opener = null;
           tab.location.href = link.url;
         }
+        if (link.unasked) {  // (FIX1, U323: the site only answers a browser: the search is ready to open, nothing counted)
+          status.replaceChildren(`${link.unasked} · `, el("a", { href: link.url, target: "_blank", rel: "noopener" }, "open"));
+          return;
+        }
         const found = link.total ? `${link.total.toLocaleString()} listed`
           : item.kind === "unique" ? "nothing listed"
           : "nothing listed, even loosened: likely craft-only, and its price here is only the model's estimate";

@@ -16,7 +16,7 @@ import pytest
 from builder import ROOT
 from builder.data import trade
 from builder.data.prices import Price, PriceTable
-from builder.data.trade import RateLimiter, TradeClient, TradeStopped
+from builder.data.trade import RateLimiter, TradeClient, TradeStopped, ready_url
 from builder.report import enchant_prices, shopping, version_prices
 from builder.search import base_variants as bv
 from builder.search.context import market_prices
@@ -116,3 +116,65 @@ def test_the_versions_counted_are_the_games_own_rows():
     shared = {"Runemastered Torment Club": 6, "Runemastered Venerable Defender": 4}  # (two uniques; one row without a recipe)
     for (unique, base), n in bv.ANVIL_VERSIONS.items():
         assert count[base] == shared.get(base, n), (unique, base)
+
+
+# ---- U323: a check for a browser is no pace
+CHECK = Headers({"Cf-Mitigated": "challenge"})
+
+
+def refused(headers=CHECK, code=403):
+    return urllib.error.HTTPError("u", code, "Forbidden", headers, None)
+
+
+def test_the_check_is_named_and_never_asked_again(tmp_path):
+    clock = Clock()
+    site = FakeSite([refused()])
+    c = client(tmp_path, clock, site)
+    with pytest.raises(TradeStopped) as stopped:
+        c.search("L", {"query": {"type": "x"}})
+    assert stopped.value.kind == "check" and stopped.value.final and "Cloudflare" in str(stopped.value)
+    assert "slowed" not in str(stopped.value) and stopped.value.wait == 0
+    clock.now += 7 * 24 * 3600  # (a week on, in another process: still not asked)
+    other = FakeSite([])
+    fresh = TradeClient(tmp_path / "b", RateLimiter(tmp_path / "limits.json", clock=clock), opener=other, sleep=lambda s: None)
+    for ask in (lambda: fresh.search("L", {"query": {"type": "y"}}), lambda: fresh.fetch(["i"], "q")):
+        with pytest.raises(TradeStopped) as again:
+            ask()
+        assert again.value.kind == "check"
+    assert len(site.requests) == 1 and other.requests == []
+
+
+def test_a_click_gets_the_search_ready_to_open(tmp_path):
+    c = client(tmp_path, Clock(), FakeSite([refused()]))
+    line = {"kind": "gem", "name": "Rakiata's Flow"}
+    for _ in range(2):  # (the click that meets the check, and the next one)
+        link = shopping.trade_link(c, "Some League", line)
+        assert link["total"] is None and "browser" in link["unasked"] and "version" not in link
+        head, packed = link["url"].rsplit("/", 1)
+        assert head == "https://www.pathofexile.com/trade2/search/poe2/Some%20League"
+        assert json.loads(gzip.decompress(base64.urlsafe_b64decode(packed))) == shopping.ladder(line)[0][1]["query"]
+    assert link["url"] == ready_url("Some League", shopping.ladder(line)[0][1])
+    # GGG's own refusals are still what they were
+    c = client(tmp_path / "ggg", Clock(), FakeSite([refused(Headers({"Retry-After": "600"}), 429)]))
+    with pytest.raises(TradeStopped) as stopped:
+        shopping.trade_link(c, "Some League", line)
+    assert stopped.value.kind == "ggg" and stopped.value.wait == 600
+
+
+def test_the_price_jobs_stop_at_once_and_say_why(tmp_path, monkeypatch):
+    site = FakeSite([refused()])
+    clock, c, cal = calibration(tmp_path / "rares", site)
+    cal.sleep = lambda s: pytest.fail("nothing to wait for")
+    with pytest.raises(TradeStopped):
+        cal._call(c.search, "L", {"query": {"type": "T"}}, even=True)
+    # the corruption enchants: every row names it, without a request
+    rows = enchant_prices.calibrate(c, "L", {}, targets=[("weapon.wand", "SomeMod", "123")])
+    assert [r["error"] for r in rows.values()] == [trade.CHECK_MESSAGE]
+    # the unique versions: the job ends
+    entry = {"kind": "unique", "name": "Some Unique", "base": "Some Base", "variants": ["One"], "version_lines": []}
+    monkeypatch.setattr(version_prices, "version_entries", lambda data, stats: ([entry, entry], []))
+    job = version_prices.VersionPricing(c, SimpleNamespace(table=lambda league, refresh: SimpleNamespace(currency={})), None)
+    job.status = {"state": "running", "done": 0, "total": 0}
+    job._run("L")
+    assert job.status["state"] == "stopped" and trade.CHECK_MESSAGE in job.status["message"] and "0 of 2" in job.status["message"]
+    assert len(site.requests) == 1

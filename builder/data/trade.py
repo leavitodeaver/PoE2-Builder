@@ -16,11 +16,16 @@ lanes' data folders are junctions to one), re-read and written under a lock file
 THE USER's small-batch rule (28 Nov, R71-8) caps it: a background job's batch is at most BATCH_MAX
 searches + fetches, at most one batch starts per rolling hour, every lookup counts toward HOUR_MAX
 an hour, and after any 429 / 403 the session stops (TradeStopped: "prices stopped: GGG slowed us
-down; try again later"); a block GGG imposed is never waited out. The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
+down; try again later"); a block GGG imposed is never waited out. Since 30 Dec 2026 the site lets Cloudflare check for a
+browser before it answers a plain program (a 403 with "Cf-Mitigated: challenge", on a day's very first request): no pace
+helps against that, so once met it is never asked again (CHECK_MESSAGE, RateLimiter.check) and a Trade click gives the
+search ready to open in the user's own browser (ready_url). The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
 """
 
 from __future__ import annotations
 
+import base64
+import gzip
 import hashlib
 import json
 import os
@@ -74,6 +79,9 @@ BATCH_MAX = 25
 BATCH_EVERY = 3600.0
 HOUR_MAX = 25
 STOP_MESSAGE = "prices stopped: GGG slowed us down; try again later"
+# (FIX1, U323) the refusal that no waiting ends: kept in limits.json ("check": when it was met) for every process. The job
+# that moves the lookups into a browser window lifts it.
+CHECK_MESSAGE = "the trade site now checks for a browser first (Cloudflare), so the tool can't look anything up there"
 EVENTS = 20  # imposed pauses kept in limits.json
 MIN_SPACING = 1.0  # seconds between any two requests of one policy
 # A hit counts as aged out only this long after its window ends. The site times a request when it
@@ -108,12 +116,14 @@ class TradeStopped(RateLimited):
     hourly cap is used up. A RateLimited, so callers that handle one handle this; it never waits."""
 
     # (SEARCHC10) why: "ggg" (a 429 / 403 or GGG's block: never retried), "batch_full" (this batch's BATCH_MAX used),
-    # "batch_wait" (another batch started inside the hour), "hour" (the hour's HOUR_MAX used). Only "ggg" is a stop
-    # for good; the others say when the next request may go (wait / TradeClient.next_batch_at).
+    # "batch_wait" (another batch started inside the hour), "hour" (the hour's HOUR_MAX used), "check" (FIX1, U323: the
+    # site wants a browser). "ggg" and "check" are stops for good (`final`); the others say when the next request may go
+    # (wait / TradeClient.next_batch_at).
     def __init__(self, message: str, wait: float = 0.0, kind: str = "ggg") -> None:
         TradeError.__init__(self, message)
         self.wait = wait
         self.kind = kind
+        self.final = kind in ("ggg", "check")
 
 
 class Cancelled(TradeError):
@@ -137,6 +147,7 @@ class RateLimiter:
         # (R10 REL6) GGG's own count per window, as its last answer gave it: policy -> {period: [when, hits]}. Kept apart
         # from `history` (OUR requests, each once): see update() and reported_hits()
         self.reported: dict[str, dict[str, list[float]]] = {}
+        self.check = 0.0  # (FIX1, U323) when the site last wanted to see a browser, 0 if never: CHECK_MESSAGE
         self._lock_depth = 0
         self._lock_fd: int | None = None
         self.sync()
@@ -192,6 +203,7 @@ class RateLimiter:
         for k, v in saved.get("history", {}).items():
             self.history[k] = sorted(set(self.history.get(k, [])) | set(v))
         self.batches = sorted(set(self.batches) | set(saved.get("batches", [])))[-50:]
+        self.check = max(self.check, float(saved.get("check") or 0.0))
         for k, v in saved.get("blocked_until", {}).items():
             self.blocked_until[k] = max(self.blocked_until.get(k, 0.0), float(v))
         for k, windows in (saved.get("reported") or {}).items():  # (REL6) the newest report per window wins
@@ -224,7 +236,7 @@ class RateLimiter:
                 tmp = self.path.with_suffix(f".{os.getpid()}.tmp")
                 tmp.write_text(json.dumps({"rules": self.rules, "rules_at": self.rules_at, "history": self.history,
                                            "blocked_until": self.blocked_until, "events": self.events[-EVENTS:],
-                                           "last_headers": self.last_headers, "batches": self.batches,
+                                           "last_headers": self.last_headers, "batches": self.batches, "check": self.check,
                                            "reported": self.reported}), encoding="utf-8")
                 os.replace(tmp, self.path)
             finally:
@@ -400,6 +412,14 @@ def site_url(league: str, query_id: str) -> str:
     return f"{HOST}/trade2/search/poe2/{urllib.parse.quote(league)}/{query_id}"
 
 
+def ready_url(league: str, query: dict) -> str:
+    """(FIX1, U323) The trade-site page for a search nobody has run yet: the search itself, packed into the address where a run
+    one's id stands, as Path of Building's own "Search for" button does it (TradeQuery.lua 1396-1398, TradeHelpers.lua
+    B64GzipEncode, dev bb52d6b: gzip, then Base64 with "-" and "_"). Asks the site nothing. MEDIUM: we haven't opened one."""
+    packed = gzip.compress(json.dumps(query["query"], separators=(",", ":")).encode("utf-8"), mtime=0)
+    return site_url(league, base64.urlsafe_b64encode(packed).decode("ascii"))
+
+
 class TradeClient:
     def __init__(self, cache_dir: Path | None = None, limiter: RateLimiter | None = None,
                  opener: Callable | None = None, sleep: Callable[[float], None] = time.sleep) -> None:
@@ -458,6 +478,8 @@ class TradeClient:
         request (even=True) its batch under BATCH_MAX, the batch itself the only one started in BATCH_EVERY."""
         now = self.limiter.clock()
         left = self.limiter.penalty(policy, now)
+        if self.limiter.check:
+            raise TradeStopped(CHECK_MESSAGE, kind="check")
         if self.stopped:
             raise TradeStopped(self.stopped, left)
         if left > 0:
@@ -512,6 +534,11 @@ class TradeClient:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             self.limiter.update(policy, error.headers)
+            if str((error.headers or {}).get("Cf-Mitigated") or "").strip().lower() == "challenge":  # (FIX1, U323)
+                self.limiter.note(policy, error.code, error.headers, 0.0)
+                self.limiter.check = self.limiter.clock()
+                self.limiter._save()
+                raise TradeStopped(CHECK_MESSAGE, kind="check") from None
             if error.code in (429, 403):  # (SEARCHC9) a 403 stops every caller too (the manager 28 Nov)
                 retry = float((error.headers or {}).get("Retry-After") or (60 if error.code == 429 else BLOCK_403))
                 self.limiter.note(policy, error.code, error.headers, retry)

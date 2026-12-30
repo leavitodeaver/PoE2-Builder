@@ -668,7 +668,23 @@ def trade_link(client: TradeClient, league: str, entry: dict, part: str = "item"
                rates: dict[str, float] | None = None) -> dict:
     """Run the searches for one shopping-list line until one finds listings; the trade-site URL, and
     (with currency rates) what the cheapest listings ask, from one fetch of the first ten. A unique
-    with chosen variants also gets `version`: what this exact version costs (unique_versions)."""
+    with chosen variants also gets `version`: what this exact version costs (unique_versions). (FIX1, U323) Where the site only
+    answers a browser: the first search ready to open (trade.ready_url), `total` None and `unasked` saying why."""
+    try:
+        return _asked_link(client, league, entry, part, max_wait, rates)
+    except TradeStopped as stop:
+        if stop.kind != "check":
+            raise
+    if entry.get("kind") == "unique" and part == "item":
+        entry = {**entry, "name": client.site_unique_name(entry["name"], offline=True)}
+    label, query = ladder(entry, part)[0]
+    return {"url": ready_url(league, query), "total": None, "matches": label, "tried": [], "cached": False,
+            "unasked": "The trade site wants to see a browser first (Cloudflare's check), so the tool can't count the "
+                       "listings: the search opens in yours instead"}
+
+
+def _asked_link(client: TradeClient, league: str, entry: dict, part: str, max_wait: float,
+                rates: dict[str, float] | None) -> dict:
     tried = []
     answer = None
     if entry.get("kind") == "unique" and part == "item":
