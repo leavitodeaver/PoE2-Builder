@@ -49,7 +49,7 @@ PARTS: dict[str, tuple[str, ...]] = {
     "jewels": ("jewels",),
     "ascendancy": ("ascendancy",),
     "play": ("conditions", "press rates", "condition sources", "low life bundle", "side presses"),
-    "other skills": ("persistent", "granted metas", "meta gems", "meta spells", "meta main spell", "totems", "weaver", "marks",
+    "other skills": ("persistent", "curses", "granted metas", "meta gems", "meta spells", "meta main spell", "totems", "weaver", "marks",
                      "mirages", "roar", "eclipse"),
 }
 # Whose first turn comes first. After a quick turn: what gained most in POE2T39842's and 39913's finishes (gear x8 and x2.5,
@@ -70,12 +70,6 @@ def on() -> bool:
 def over(deadline: float) -> bool:
     """Whether no turn fits before `deadline` any more: the search ends there instead of kicking until it."""
     return on() and deadline - clock.now() <= LEAST
-
-
-def turn_end(deadline: float) -> float:
-    """The end of a turn that begins now, for a step outside a pass (the seeded curse trial: 62 of the first round's 69 s in
-    POE2T39916); the deadline with the switch off."""
-    return clock.now() + SHARE * max(0.0, deadline - clock.now()) if on() and math.isfinite(deadline) else deadline
 
 
 def part_of(phase: str) -> str:
@@ -159,6 +153,25 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
     return build.score > start + inner.EPSILON, cut
 
 
+def with_curse(search: Any, steps: list[tuple], deadline: float) -> list[tuple]:
+    """The seeded curse trial (Gems.curse_round) after the persistent skills, until the line has made it whole. It used to come
+    before everything: 62 of the first round's 69 s in POE2T39916, then a quarter of that round, 11 s in each of POE2T39924
+    to 39926, for nothing. Stopped, it begins again from nothing: only with MORE time than it had."""
+    gems = search.gems
+    if not getattr(gems, "curse_task", False) or getattr(gems, "curses_tried", False):
+        return steps
+
+    def trial(until: float) -> bool:
+        kept, given = memory(search), until - clock.now()
+        if given < MORE * kept.get("curse", 0.0):
+            return False
+        kept["curse"] = given
+        return gems.curse_round(until)
+
+    at = next((i for i, step in enumerate(steps) if step[0] == "persistent"), len(steps) - 1) + 1
+    return [*steps[:at], ("curses", trial, (deadline,)), *steps[at:]]
+
+
 def lap(search: Any, steps: list[tuple], deadline: float) -> bool:
     """Search.blocks' pass over `steps` ((phase, function, arguments), as it built them) with their parts taking turns, one
     turn for each part at most twice over. True when the build got better."""
@@ -166,7 +179,7 @@ def lap(search: Any, steps: list[tuple], deadline: float) -> bool:
 
     build, kept = search.build, memory(search)
     parts: dict[str, list[tuple]] = {}
-    for step in steps:
+    for step in with_curse(search, steps, deadline):
         parts.setdefault(part_of(step[0]), []).append(step)
     names = [p for p in ORDER if p in parts]
     improved, served = False, set()

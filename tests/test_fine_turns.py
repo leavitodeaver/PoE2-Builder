@@ -183,11 +183,39 @@ def test_a_search_ends_when_no_turn_fits_any_more(line, monkeypatch):
     assert not fine_turns.over(now + 1.0)
 
 
-def test_the_seeded_curse_trial_has_a_turn_not_the_round(line, monkeypatch):
-    now = line().time.at
-    assert fine_turns.turn_end(now + 100.0) == now + 100.0 * fine_turns.SHARE
-    monkeypatch.delenv(fine_turns.SWITCH)
-    assert fine_turns.turn_end(now + 100.0) == now + 100.0
+def test_the_seeded_curse_trial_waits_its_turn_among_the_other_skills(line):
+    """POE2T39916, 39924 to 39926: it came before everything else, up to 62 of a round's 69 s, and gained nothing."""
+    search = line(quick=True)
+    asked: list = []
+    search.gems.curse_task, search.gems.curses_tried = True, False
+
+    def trial(until: float) -> bool:
+        asked.append(until - search.time.at)
+        return search.work("curses", until)
+
+    search.gems.curse_round = trial
+    search.takes["curses"] = 1000.0
+    search.lap(100.0)
+    ran = [phase for phase, *_ in search.ran]
+    assert fine_turns.part_of(ran[0]) == "gear" and ran.index("persistent") < ran.index("curses") and len(asked) == 1
+    fine_turns.memory(search)["parts"].pop("other skills")
+    search.lap(asked[0])  # (no more time than it had: not again)
+    assert len(asked) == 1
+    fine_turns.memory(search)["parts"].pop("other skills")
+    search.lap(1000.0)
+    assert len(asked) == 2 and asked[1] >= fine_turns.MORE * asked[0]
+    search.gems.curses_tried = True
+    fine_turns.memory(search)["parts"].pop("other skills")
+    search.lap(10000.0)
+    assert len(asked) == 2
+
+
+def test_the_improving_task_leaves_the_curse_to_the_turns():
+    from builder.search import inner
+
+    source = inspect.getsource(inner.optimize_task)
+    on, off = source.index("if fine_turns.on():  # (U330 C"), source.index('search.step("curses"')
+    assert "elif curses:" in source[on:off] and "search.gems.curse_task = True" in source[on:source.index("elif curses:")]
 
 
 def test_an_ascendancy_round_that_was_stopped_waits_for_a_longer_turn():
