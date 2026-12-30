@@ -212,7 +212,7 @@ def test_the_finish_fills_what_its_own_steps_opened_but_never_for_a_loss(sides, 
     assert quick_turn.last_sockets(search, trace) == {} and trace == []  # (OFF)
     monkeypatch.setenv(quick_turn.SWITCH, "1")
     assert quick_turn.last_sockets(search, trace) == {1: ["a", "b"]} and build.score == 1.0
-    assert trace == [["last sockets (1 group(s), 2 socket(s) filled by their tags)", 1.0]] and build.stop_at is not None
+    assert trace[-1] == ["last sockets (1 group(s), 2 socket(s) filled by their tags)", 1.0] and build.stop_at is not None
 
 
 def test_an_engine_error_leaves_the_finished_build_as_it_was(sides, monkeypatch):
@@ -276,3 +276,46 @@ def test_the_fast_fill_is_asked_however_much_time_there_is(monkeypatch):
     assert gems_mod.Gems.first_spirit(stand_in, 1e12, 0) is False and seen == []
     stand_in.quick_round = True
     assert gems_mod.Gems.first_spirit(stand_in, 1e12, 0) is False and len(seen) == 1
+
+
+# The plain weighing ---------------------------------------------------------------------------------------------------
+
+class Models:
+    def __init__(self) -> None:
+        self.applied, self.ledger_switch = 0, {}
+
+    def apply(self) -> bool:
+        self.applied += 1
+        return False
+
+
+@pytest.mark.parametrize("plain, effect, passes", [
+    (False, "conditionOnslaught", 2), (True, "conditionOnslaught", 0), ("floors", "conditionOnslaught", 0),
+    (True, "ledger:BossShock", 0), ("floors", "ledger:BossShock", 2)])
+def test_a_plain_weighing_applies_the_models_only_for_what_counts_through_them(monkeypatch, plain, effect, passes):
+    from builder.search import inner, rest_skip
+
+    monkeypatch.setattr(inner, "WITHOUT_REST", False)
+    monkeypatch.setattr(rest_skip, "apply", lambda assumptions: assumptions.apply())
+    config: list = []
+    build = types.SimpleNamespace(stats={"Life": 5.0}, set_config=config.append, objective=types.SimpleNamespace(dps=lambda stats: 100.0))
+    search = types.SimpleNamespace(build=build, assumptions=Models(), weigh_plain=plain)
+    assert inner._off_stats(search, {effect: {"value": True, "off": False}}) == {"Life": 5.0}
+    assert search.assumptions.applied == passes
+    search.assumptions.applied = 0
+    assert inner._without(search, effect, {"value": True, "off": False}, build.stats, 100.0)[0] == 1.0
+    assert search.assumptions.applied == (0 if plain else 2)  # (one effect alone is never read with them)
+    assert inner._models_at_rest(search) == 100.0
+
+
+def test_the_improving_tasks_weigh_plainly_only_with_their_switch_and_the_finish_never(monkeypatch):
+    import inspect
+
+    from builder.search import focus, inner
+
+    monkeypatch.delenv(quick_turn.PLAIN, raising=False)
+    assert not quick_turn.plain_on()
+    monkeypatch.setenv(quick_turn.PLAIN, "1")
+    assert quick_turn.plain_on()
+    assert all("quick_turn.plain_on()" in inspect.getsource(task) for task in (inner.optimize_task, focus.focus_task))
+    assert "weigh_plain" not in inspect.getsource(inner.finalize_task)

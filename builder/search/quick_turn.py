@@ -14,8 +14,8 @@ It is the quick first pass that exists (coarse_fill), changed in three ways:
 
 What the steps ask is what-ifs alone. The items' batches made real trials of their best few beside them (Build.reassume):
 on one engine six items took 75 s with them (score -60.4 to 6.9) and all ten 38 s without (to 9.5; Ice Shot, 30 Dec 2026).
-And the effects that are up for part of the fight are read once, by the weighing at the end: each settling read every one that
-had just appeared (Search.follow_uptimes), 12.8 s after the gear alone. Until then they count in full.
+And the effects that are up for part of the fight are read after each step that put something in, plainly (PLAIN's note), and in no
+settling: each read every one that had just appeared (Search.follow_uptimes), 12.8 s after the gear alone.
 
 Each step has an end by the clock, by its weight; one that is stopped keeps what it found (inner.kept_stop). The setups
 the probes ranked best get their quick turn, one for each engine and two at least, and the choice falls between whole
@@ -32,13 +32,20 @@ from typing import Any
 from builder import clock
 
 SWITCH = "POE2_SEARCH_QUICK_TURN"
+# (POE2_SEARCH_PLAIN_WEIGHING=1, OFF: the improving tasks too) An effect that is up for part of the fight is read with one plain
+# recalculation off and one on (Search.weigh_plain). A weighing applies every model after each of them until they rest: 10.9 s
+# against 0.6 s for nine effects of a Comet build, where the two that lower the damage read 0.8597 and 0.8325 at rest, 0.8605 and
+# 0.8333 plain (30 Dec 2026). "floors": with one pass of the models for the requirements' reading, every effect off at once, where one
+# counts through them alone (the boss's Shock). The finish weighs at rest: a delivered number is no plain one.
+PLAIN = "POE2_SEARCH_PLAIN_WEIGHING"
 STEPS = ("passives", "gear", "supports", "spirit", "ascendancy", "jewels", "flasks", "gem levels")
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
 # groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
 WEIGHTS = {"passives": 4.0, "gear": 11.0, "supports": 6.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
            "gem levels": 0.5}
-WEIGHING = (0.1, 0.35)  # of the time, kept back for the one weighing at the end: at least, at most (weighing_seconds)
-WEIGH_TRIALS = 2.0  # trials' prices that weighing one effect takes (1.4 to 2.6 in seven quick turns on one engine, 30 Dec 2026)
+WEIGHING = (0.02, 0.1)  # of the time, kept back for the last weighing: at least, at most (weighing_seconds)
+WEIGH_TRIALS = 0.1  # trials' prices that weighing one effect plainly takes (0.05 on a Comet build)
+FLOORS = ("gear", "supports", "spirit", "last")  # weighings that read the requirements anew; those between keep what these read
 SLOTS = 10  # gear slots, for the weight above
 AGAIN = ("passives", "supports", "gear", "jewels")  # what is still open after the last step, in what is left of the time
 WORK = 0.75  # of a step's time, until it begins nothing new
@@ -62,6 +69,10 @@ EACH = 5.0  # what one gives, and what a socketed support asks of its colour's (
 
 def on() -> bool:
     return os.environ.get(SWITCH, "0") == "1"
+
+
+def plain_on() -> bool:
+    return os.environ.get(PLAIN, "0") == "1"
 
 
 # In a worker: one build's quick turn --------------------------------------------------------------------------------
@@ -369,7 +380,8 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
         for index, names, picks in plans:
             gems.commit(index, names + picks, groups[index], resolve=False)
         coarse_fill._settled(search)
-        if coarse_fill._blocking(search, shorts) or build.score < before - slack:
+        if (grown := coarse_fill._blocking(search, shorts)) or build.score < before - slack:
+            rows.append([f"quick supports of {len(plans)} group(s) came out again: {', '.join(grown) or 'the score fell'}", round(build.score, 4)])
             build.restore(snap)
             return "out", plans
         for index, _, picks in plans:
@@ -526,8 +538,18 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
     rows: list = []
     order = list(STEPS)
     over, whole = end, max(0.0, end - started)
-    # (once, after the last step, and what-ifs alone until then: the note at the top)
+    # (between the steps alone, plainly, and what-ifs alone in them: the note at the top)
     weigh, follow, trials = search.weigh_uptimes, getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
+    plain, objective = getattr(search, "weigh_plain", False), build.objective
+
+    def read(step: str) -> None:
+        floors = getattr(objective, "floor_deltas", None)
+        search.weigh_plain = "floors" if step in FLOORS else True
+        weigh()
+        if step not in FLOORS and floors:
+            objective.floor_deltas = floors
+            build.score = objective.score(build.stats)
+
     start = (build.snapshot(), build.score, _deals(build))
     steps: dict[str, float] = {}
     filled: dict[str, Any] = {}
@@ -563,10 +585,13 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
                     raise
                 rows.append([f"quick {name} failed: {str(error)[:120]}; the build as it was", round(build.score, 4)])
                 stopped = True
+            if stopped or (got and got[0]):
+                read(name)
             # (a fill never costs. Supports that deal more stay though a requirement reads lower: their cost, which the gear and
             # the fine turns mend. POE2T39916: ten good picks came out again for that, and the sockets stayed empty)
             if build.score < score - coarse_fill.QUICK_SLACK and not (name == "supports" and _deals(build) > deals):
                 build.restore(snap)
+                read(name)
                 got = []
             elif stopped and not got and build.score > score:
                 got = ["in part"]
@@ -582,14 +607,15 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
                          round(build.score, 4)])
         cut = [name for name in cut if _open(search, name)]
         search.follow_uptimes, build.reassume = follow, trials
-        weigh()
+        read("last")
         if filled and build.score < start[1] - coarse_fill.QUICK_SLACK and _deals(build) <= start[2]:
             build.restore(start[0])  # (what looked better with every effect always up)
-            weigh()
+            read("last")
             rows.append(["quick turn: no better once weighed; the build as it was", round(build.score, 4)])
             filled = {}
     finally:
         search._coarse_busy, search.weigh_uptimes, search.follow_uptimes, build.reassume = busy, weigh, follow, trials
+        search.weigh_plain = plain
     fine_turns.quick_steps(search, {name: True for name in filled})  # (U330 C)
     turn_notes.found(search, filled)  # (U330 F)
     after = coarse_fill.census(search)

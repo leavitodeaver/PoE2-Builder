@@ -8316,7 +8316,7 @@ def _models_at_rest(search: Any) -> float:
     reads 1.0036; 7609003c5b 0.150 where it reads 0.810: UNDERCOUNTS until the next weighing at rest)."""
     objective = search.build.objective
     last = objective.dps(search.build.stats)
-    if last < UPTIME_MIN_DPS or getattr(search, "assumptions", None) is None:
+    if last < UPTIME_MIN_DPS or getattr(search, "assumptions", None) is None or getattr(search, "weigh_plain", False):
         return last  # (not weighed: the callers' own check; or a stand-in with no models)
     _rest_passes(search, last, UPKEEP_REST_PASSES)
     return objective.dps(search.build.stats)
@@ -8330,6 +8330,8 @@ def _apply_to_rest(search: Any) -> None:
     objective = search.build.objective
     from builder.search import rest_skip  # (PERF186 row 2: a quiet apply certifies the next one as a repeat)
 
+    if getattr(search, "weigh_plain", False):  # (U330, quick_turn.PLAIN's note)
+        return
     rest_skip.apply(search.assumptions)
     if not WITHOUT_REST:
         return
@@ -8836,6 +8838,9 @@ def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
     if made is not None:  # (PERF192 row 4)
         return dict(made)
     settle = _apply_to_rest if OFF_REST else (lambda s: s.assumptions.apply())
+    if plain := getattr(search, "weigh_plain", False):  # (U330: once, where an effect counts through the models alone)
+        through = plain == "floors" and any(var.startswith(LEDGER_VAR) for var in infos)
+        settle = (lambda s: s.assumptions.apply()) if through else (lambda s: None)
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
     settle(search)
     off_stats = dict(search.build.stats)
@@ -8979,6 +8984,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
+    search.weigh_plain = "floors" if quick_turn.plain_on() else False
     halves = both_halves.begin(search, half)
     start = floor = seed_start = None
     coarse_row, not_ready = None, False

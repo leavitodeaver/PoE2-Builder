@@ -74,7 +74,7 @@ def test_every_step_has_a_turn_the_points_first_then_the_gear(filled):
     search, row = filled(60.0)
     assert [name for name, _, _ in search.ran] == ALL and ALL[:3] == ["passives", "gear", "supports"]
     assert row["cut"] == [] and set(row["steps"]) == set(row["filled"]) == set(ALL)
-    assert search.weighed == 1 and search.kept == len(ALL)  # (weighed once, after the last; each fill kept in reach)
+    assert search.weighed == 1 + len(ALL) and search.kept == len(ALL)  # (each fill weighed and kept in reach)
     assert set(quick_turn.WEIGHTS) == set(ALL) == set(quick_turn.FILL)
 
 
@@ -84,7 +84,7 @@ def test_a_step_that_takes_too_long_is_stopped_and_the_others_still_have_their_t
     assert row["cut"] == ["gear", "supports"]
     assert search.time.at <= 1000.0 + 60.0 + 1.0
     assert search.build.score == pytest.approx(2.0)  # (what the two had found when they were stopped is kept)
-    assert row["filled"]["gear"] == "in part" and search.weighed == 1
+    assert row["filled"]["gear"] == "in part"
 
 
 def test_a_stopped_step_that_left_the_build_worse_gives_it_back(filled):
@@ -116,11 +116,11 @@ def test_what_is_still_open_goes_again_in_the_time_left(filled):
 def test_the_steps_weigh_nothing_themselves(filled, monkeypatch):
     """The Spirit step weighed twice and had no time left for a trial (POE2T39916)."""
     search, _ = filled(60.0)
-    assert search.weighed == 1
+    before = search.weighed
     monkeypatch.setattr(quick_turn, "_open", lambda search, name: name == "spirit")
     monkeypatch.setitem(quick_turn.FILL, "spirit", lambda search, until, rows: search.weigh_uptimes())
     quick_turn.run(search, search.time.at + 60.0)
-    assert search.weighed == 2
+    assert search.weighed == before + 1  # (the last one: nothing was put in)
 
 
 def test_the_steps_ask_what_ifs_alone_and_the_part_time_effects_are_read_once(filled, monkeypatch):
@@ -150,21 +150,22 @@ def test_the_weighings_time_is_its_effects_but_never_most_of_the_turn(monkeypatc
     monkeypatch.setattr(inner, "_part_time", lambda search: dict.fromkeys(range(8)))
     monkeypatch.setattr(inner, "trial_price", lambda build: price)
     search = types.SimpleNamespace(build=None)
-    for price, seconds in ((0.8, 12.8), (0.1, 6.0), (9.0, 21.0)):  # (two prices an effect)
+    for price, seconds in ((2.5, 2.0), (0.1, 1.2), (9.0, 6.0)):  # (a tenth of a trial's price an effect)
         assert quick_turn.weighing_seconds(search, 60.0) == pytest.approx(seconds)
-    assert quick_turn.weighing_seconds(types.SimpleNamespace(), 60.0) == 6.0  # (no build to ask)
+    assert quick_turn.weighing_seconds(types.SimpleNamespace(), 60.0) == 1.2  # (no build to ask)
 
 
-def test_what_reads_worse_once_weighed_goes_back_to_the_start(filled, monkeypatch):
+@pytest.mark.parametrize("lost, said", [([3.0, 0.0, 0.0], False), ([0.0, 3.0, 0.0], True)])
+def test_what_reads_worse_once_weighed_goes_back(filled, monkeypatch, lost, said):
+    """At its own step, or, where only the last weighing says so, to the start."""
     search, _ = filled(60.0)
     start = search.build.score
     monkeypatch.setattr(quick_turn, "_open", lambda search, name: name == "spirit")
     monkeypatch.setitem(quick_turn.FILL, "spirit", lambda search, until, rows: search.build.work(1.0, start + 1.0) or True)
-    lost = [3.0, 0.0]
     search.weigh_uptimes = lambda: setattr(search.build, "score", search.build.score - lost.pop(0))
     row = quick_turn.run(search, search.time.at + 60.0)
     assert search.build.score == pytest.approx(start) and row["filled"] == {} and not lost
-    assert "no better once weighed" in row["rows"][-1][0]
+    assert ("no better once weighed" in row["rows"][-1][0]) is said
 
 
 def test_an_engine_error_costs_its_step_alone(filled):
