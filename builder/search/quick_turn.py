@@ -12,6 +12,11 @@ It is the quick first pass that exists (coarse_fill), changed in three ways:
 - Nothing stays empty for a reason: side groups that deal damage get their picks too, and a tree without a jewel socket
   takes the nearest one, with a quick rare in it. The fine turns may replace every pick.
 
+What the steps ask is what-ifs alone. The items' batches made real trials of their best few beside them (Build.reassume):
+on one engine six items took 75 s with them (score -60.4 to 6.9) and all ten 38 s without (to 9.5; Ice Shot, 30 Dec 2026).
+And the effects that are up for part of the fight are read once, by the weighing at the end: each settling read every one that
+had just appeared (Search.follow_uptimes), 12.8 s after the gear alone. Until then they count in full.
+
 Each step has an end by the clock, by its weight; one that is stopped keeps what it found (inner.kept_stop). The setups
 the probes ranked best get their quick turn, one for each engine and two at least, and the choice falls between whole
 builds.
@@ -28,11 +33,13 @@ from builder import clock
 
 SWITCH = "POE2_SEARCH_QUICK_TURN"
 STEPS = ("passives", "gear", "supports", "ascendancy", "jewels", "flasks", "spirit", "gem levels")
-# The steps' parts of the time (LOW: from their seconds in POE2T39913's two finishes, on two engines of a shared PC). What a
-# step leaves goes to those behind it
-WEIGHTS = {"passives": 3.0, "gear": 9.0, "supports": 5.0, "ascendancy": 2.0, "jewels": 3.0, "flasks": 1.5, "spirit": 2.0,
+# The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
+# groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
+WEIGHTS = {"passives": 4.0, "gear": 11.0, "supports": 4.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
            "gem levels": 0.5}
-AGAIN = ("passives", "gear", "supports", "jewels")  # what is still open after the last step, in what is left of the time
+WEIGHING = (0.1, 0.35)  # of the time, kept back for the one weighing at the end: at least, at most (weighing_seconds)
+SLOTS = 10  # gear slots, for the weight above
+AGAIN = ("passives", "supports", "gear", "jewels")  # what is still open after the last step, in what is left of the time
 WORK = 0.75  # of a step's time, until it begins nothing new
 LEAST = 1.0  # seconds under which no step begins
 LINES = 2  # setups that get a quick turn, at least
@@ -41,6 +48,8 @@ SHARE_LEAST = 0.15  # and never less than this of the time asked: the finish giv
 PLANNED_LEAST = 0.1  # the same under the plan, when the choosing ran far over
 MOST = 200.0
 JEWEL = 0.7  # of a new socket's time for its jewel, the rest for the points it leaves
+FAR = 12  # points to a first jewel socket, while the tree has that many left
+TOGETHER = 12  # points left, until they go one by one
 
 
 def on() -> bool:
@@ -74,15 +83,73 @@ def _open(search: Any, name: str) -> bool:
     return True
 
 
+def weighing_seconds(search: Any, whole: float) -> float:
+    """What the weighing at the end takes: a trial's price for each effect that is up for part of the fight (8 effects at 1.6 and
+    2.2 s took 15.6 and 15.4 s on a loaded PC). `whole`: the turn's seconds."""
+    from builder.search import inner
+
+    try:
+        cost = len(inner._part_time(search)) * inner.trial_price(search.build)
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        cost = 0.0
+    return min(WEIGHING[1] * whole, max(WEIGHING[0] * whole, cost))
+
+
+def _weight(search: Any, name: str) -> float:
+    """A step's part of the time; the gear's by how many slots are open."""
+    from builder.search import coarse_fill
+
+    return WEIGHTS[name] * (min(1.0, len(coarse_fill.open_gear(search)) / SLOTS) if name == "gear" else 1.0)
+
+
 def _deals(build: Any) -> float:
     """What the build deals, on the request's goal."""
     return float(build.objective.value(build.stats) or 0.0)
 
 
+def points_at_once(tree: Any, until: float) -> int:
+    """Points in a few commits: the nearest targets' what-ifs in one batch, the best of them, for half of the points left,
+    allocated together; then the next frontier. No Keystone, no line with a drawback, no jewel socket, none that needs a
+    resolve or that gains nothing: those are quick_fill's, one by one, as the last few points are. A set that costs score
+    comes off again, and the rest goes one by one. (One by one 114 points took 85 commits and 12 s; Ice Shot, 30 Dec.)"""
+    from builder.search import inner
+    from builder.search.tree import costed_node
+
+    build, start = tree.build, tree.points_left()
+    while clock.now() < until and (left := tree.points_left()) >= TOGETHER:
+        found = [c for c in tree.frontier(left, lines=True) if not c.socket and not costed_node(c)]
+        if tree.enforce is not None and found:
+            restricting = set(tree.restricting({c.id for c in found}))
+            found = [c for c in found if c.id not in restricting]
+        pool = sorted(found, key=lambda c: (c.cost, c.id))[:inner.QUICK_FILL_RANK]
+        if not pool:
+            break
+        tree.evaluate(pool)
+        picked, held = [], set()
+        for c in sorted(pool, key=lambda c: (-c.value, c.cost, c.id)):
+            path = set(c.path) | {c.id}
+            if c.value <= 0 or (picked and len(held | path) > left // 2) or len(held | path) > left:
+                continue
+            if getattr(tree, "resolve", None) is not None and tree.mana_before_life(path):
+                continue
+            picked.append(c.id)
+            held |= path
+        if not picked:
+            break
+        snap, before = build.snapshot(), build.score
+        build.allocate(add=picked, attribute=tree.attribute)
+        tree.round += 1
+        if build.worse(before) or tree.points_left() < 0:
+            build.restore(snap)
+            tree.round += 1
+            break
+    return start - tree.points_left()
+
+
 def _passives(search: Any, until: float, rows: list) -> Any:
     from builder.search import inner
 
-    return search.tree.quick_fill(until, inner.QUICK_FILL_RANK)
+    return points_at_once(search.tree, until) + search.tree.quick_fill(until, inner.QUICK_FILL_RANK)
 
 
 def _gear(search: Any, until: float, rows: list) -> Any:
@@ -151,22 +218,28 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
     before = coarse_fill.census(search)
     rows: list = []
     order = list(STEPS)
-    weigh = search.weigh_uptimes  # (once, after the last step: the Spirit step weighed twice and had no time left to try)
+    over, whole = end, max(0.0, end - started)
+    # (once, after the last step, and what-ifs alone until then: the note at the top)
+    weigh, follow, trials = search.weigh_uptimes, getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
+    start = (build.snapshot(), build.score, _deals(build))
     steps: dict[str, float] = {}
     filled: dict[str, Any] = {}
     cut: list[str] = []
     busy, search._coarse_busy = getattr(search, "_coarse_busy", False), True  # (no refill inside)
-    search.weigh_uptimes = lambda: None
+    search.weigh_uptimes = search.follow_uptimes = lambda: None
+    build.reassume = None
     try:
         for i, name in enumerate(order + list(AGAIN)):
             now, again = clock.now(), i >= len(order)
+            end = over - weighing_seconds(search, whole)
             if end - now <= LEAST:
                 cut += [s for s in order[i:] if _open(search, s)]
                 break
             if not _open(search, name):
                 continue
             later = AGAIN[i - len(order):] if again else order[i:]
-            stop = now + (end - now) * WEIGHTS[name] / sum(WEIGHTS[s] for s in later)
+            mine = _weight(search, name)
+            stop = now + (end - now) * mine / (mine + sum(_weight(search, s) for s in later if s != name and _open(search, s)))
             until = now + WORK * (stop - now)
             got: list = []
 
@@ -201,9 +274,15 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
             rows.append([f"quick {name}{' again' if again else ''} ({took:.0f} s{', stopped' if stopped else ''})",
                          round(build.score, 4)])
         cut = [name for name in cut if _open(search, name)]
+        search.follow_uptimes, build.reassume = follow, trials
         weigh()
+        if filled and build.score < start[1] - coarse_fill.QUICK_SLACK and _deals(build) <= start[2]:
+            build.restore(start[0])  # (what looked better with every effect always up)
+            weigh()
+            rows.append(["quick turn: no better once weighed; the build as it was", round(build.score, 4)])
+            filled = {}
     finally:
-        search._coarse_busy, search.weigh_uptimes = busy, weigh
+        search._coarse_busy, search.weigh_uptimes, search.follow_uptimes, build.reassume = busy, weigh, follow, trials
     fine_turns.quick_steps(search, {name: True for name in filled})  # (U330 C)
     after = coarse_fill.census(search)
     row = {"where": where, "quick": True, "seconds": round(clock.now() - started, 2), "before": coarse_fill._counts(before),
@@ -247,7 +326,8 @@ def take_socket(jewels: Any, until: float) -> bool:
     from builder.search.state import EPSILON
 
     build, tree = jewels.build, jewels.tree
-    nodes = [n for n in build.call("frontier", maxDistance=SOCKET_REACH, sockets="only")["nodes"]
+    reach = max(SOCKET_REACH, min(FAR, tree.points_left()))  # (farther while points are left to spend)
+    nodes = [n for n in build.call("frontier", maxDistance=reach, sockets="only")["nodes"]
              if not tree.forbidden.intersection(n["path"])]
     if not nodes:
         return False

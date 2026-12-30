@@ -44,6 +44,7 @@ def filled(monkeypatch):
     time = Time()
     monkeypatch.setattr(quick_turn.clock, "now", time.now)
     monkeypatch.setattr(coarse_fill, "census", lambda search: {"supports": [], "gear": [], "passives": 0, "jewels": []})
+    monkeypatch.setattr(coarse_fill, "open_gear", lambda search: ["a slot"] * quick_turn.SLOTS)
 
     def go(seconds: float, takes: dict | None = None, scores: dict | None = None, shut: tuple = (), errors: tuple = (),
            deals: dict | None = None, in_part: tuple = ()):
@@ -79,7 +80,7 @@ def test_every_step_has_a_turn_the_points_first_then_the_gear(filled):
 
 def test_a_step_that_takes_too_long_is_stopped_and_the_others_still_have_their_turn(filled):
     search, row = filled(60.0, takes={"gear": 500.0, "supports": 500.0})
-    assert [name for name, _, _ in search.ran] == [*ALL, "gear", "supports"]  # (what is still open goes again)
+    assert [name for name, _, _ in search.ran] == [*ALL, "supports", "gear"]  # (what is still open goes again)
     assert row["cut"] == ["gear", "supports"]
     assert search.time.at <= 1000.0 + 60.0 + 1.0
     assert search.build.score == pytest.approx(2.0)  # (what the two had found when they were stopped is kept)
@@ -122,6 +123,50 @@ def test_the_steps_weigh_nothing_themselves(filled, monkeypatch):
     assert search.weighed == 2
 
 
+def test_the_steps_ask_what_ifs_alone_and_the_part_time_effects_are_read_once(filled, monkeypatch):
+    """Real trials of each batch's best few took half of the gear's time, a reading of every new effect in each settling the
+    other half's (Ice Shot on one engine: 6 items in 75 s, then 10 in 16)."""
+    search, _ = filled(60.0)
+    trials, follow, seen = object(), object(), []
+    search.build.reassume, search.follow_uptimes = trials, follow
+    monkeypatch.setattr(quick_turn, "_open", lambda search, name: name == "gear")
+    monkeypatch.setitem(quick_turn.FILL, "gear", lambda search, until, rows: seen.append(
+        (search.build.reassume, search.follow_uptimes is follow, search.follow_uptimes())))
+    search.weigh_uptimes = lambda: seen.append((search.build.reassume, search.follow_uptimes))
+    quick_turn.run(search, search.time.at + 60.0)
+    assert seen[0] == (None, False, None) and seen[-1] == (trials, follow)
+    assert (search.build.reassume, search.follow_uptimes) == (trials, follow)
+
+
+def test_the_weighing_at_the_end_is_inside_the_time(filled, monkeypatch):
+    monkeypatch.setattr(quick_turn, "weighing_seconds", lambda search, whole: 15.0)
+    search, _ = filled(60.0, takes={name: 500.0 for name in ALL})
+    assert search.time.at <= 1000.0 + 45.0 + 1.0
+
+
+def test_the_weighings_time_is_its_effects_but_never_most_of_the_turn(monkeypatch):
+    from builder.search import inner
+
+    monkeypatch.setattr(inner, "_part_time", lambda search: dict.fromkeys(range(8)))
+    monkeypatch.setattr(inner, "trial_price", lambda build: price)
+    search = types.SimpleNamespace(build=None)
+    for price, seconds in ((1.6, 12.8), (0.1, 6.0), (9.0, 21.0)):
+        assert quick_turn.weighing_seconds(search, 60.0) == pytest.approx(seconds)
+    assert quick_turn.weighing_seconds(types.SimpleNamespace(), 60.0) == 6.0  # (no build to ask)
+
+
+def test_what_reads_worse_once_weighed_goes_back_to_the_start(filled, monkeypatch):
+    search, _ = filled(60.0)
+    start = search.build.score
+    monkeypatch.setattr(quick_turn, "_open", lambda search, name: name == "spirit")
+    monkeypatch.setitem(quick_turn.FILL, "spirit", lambda search, until, rows: search.build.work(1.0, start + 1.0) or True)
+    lost = [3.0, 0.0]
+    search.weigh_uptimes = lambda: setattr(search.build, "score", search.build.score - lost.pop(0))
+    row = quick_turn.run(search, search.time.at + 60.0)
+    assert search.build.score == pytest.approx(start) and row["filled"] == {} and not lost
+    assert "no better once weighed" in row["rows"][-1][0]
+
+
 def test_an_engine_error_costs_its_step_alone(filled):
     search, row = filled(60.0, errors=("flasks",))
     assert [name for name, _, _ in search.ran] == ALL and row["cut"] == ["flasks"]
@@ -151,6 +196,58 @@ def test_no_step_asks_for_more_than_its_part(filled, seconds):
         left = 1000.0 + seconds - began
         part = quick_turn.WEIGHTS[name] / sum(quick_turn.WEIGHTS[s] for s in ALL[i:])
         assert until - began <= part * left + 1e-6
+
+
+# Points -------------------------------------------------------------------------------------------------------------
+
+class Points:
+    """A stand-in tree: targets of two points each, the first worth most; `bad`: ids that cost score once they are in."""
+    enforce, resolve, attribute = None, None, 1
+
+    def __init__(self, time: Time, points: int, bad: tuple = ()) -> None:
+        self.build, self.points, self.bad, self.round, self.commits = StandIn(time), points, set(bad), 0, []
+        self.build.worse = lambda before: self.build.score < before - 1e-9
+        self.build.allocate = self._allocate
+        restore = self.build.restore
+
+        def back(snap: dict) -> None:
+            restore(snap)
+            self.points += 2 * len(self.commits.pop())
+
+        self.build.restore = back
+
+    def _allocate(self, add: list, attribute: int = 1) -> None:
+        self.commits.append(list(add))
+        self.points -= 2 * len(add)
+        self.build.score += sum(-5.0 if i in self.bad else 0.1 for i in add)
+
+    def points_left(self) -> int:
+        return self.points
+
+    def frontier(self, limit: int, lines: bool = False) -> list:
+        from builder.search.tree import Candidate
+
+        taken = {i for ids in self.commits for i in ids}
+        found = [Candidate(i, (1000 + i, i)) for i in range(1, 60) if i not in taken]
+        found[0].kind = "Keystone"
+        return found
+
+    def evaluate(self, pool: list) -> None:
+        for c in pool:
+            c.value = 1.0 / c.id if c.id != 5 else 0.0
+
+
+def test_points_go_together_half_of_what_is_left_at_a_time(time):
+    tree = Points(time, 40)
+    assert quick_turn.points_at_once(tree, time.at + 60) == 40 - tree.points
+    assert [len(ids) for ids in tree.commits] == [10, 5] and tree.points < quick_turn.TOGETHER
+    assert not {1, 5} & {i for ids in tree.commits for i in ids}  # (a Keystone, one that gains nothing: one by one, later)
+
+
+def test_a_set_of_points_that_costs_comes_off_again(time):
+    tree = Points(time, 40, bad=(7,))
+    assert quick_turn.points_at_once(tree, time.at + 60) == 0
+    assert tree.points == 40 and tree.commits == [] and tree.build.score == pytest.approx(1.0)
 
 
 # Jewels -------------------------------------------------------------------------------------------------------------
