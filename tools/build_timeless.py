@@ -220,8 +220,6 @@ def main(argv: list[str]) -> None:
         return made(Path(argv[1]))
     out_file = Path(argv[1]) if len(argv) > 1 else OUT
     data = build(tables_folder(argv[0] if argv else None))
-    # Real outcomes read from the game (a character's skill_overrides) are kept across rebuilds: the tables can't give them
-    data["observed"] = json.loads(out_file.read_text(encoding="utf-8")).get("observed", []) if out_file.exists() else []
     out_file.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     counts = {v["name"]: len(v["notables"]) for v in data["jewels"].values()}
     print(f"wrote {out_file}: notables {counts}, {len(data['historic_additions'])} Historic additions, "

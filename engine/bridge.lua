@@ -10625,15 +10625,17 @@ end
 -- (TIMELESS1, research timeless-jewels-t1.md; the manager's ruling 27 Nov 11:25) A conquered NOTABLE is always replaced
 -- in the game (AlternateTreeVersions 6 / 7: NotableReplacementSpawnWeight 100), but PoB-PoE2 has no seed data and keeps
 -- its ORIGINAL stats (PassiveSpec.lua's notable code commented out: probe POE2T9204, those originals carried 6.1% of
--- 2b75e's damage, 4.3% of 2b75c's, 3.5% of 2b75d's). Which notable a seed gives a node is unproven for PoE2
--- (TIMELESS1-2), so each conquered notable becomes: the real outcome where the game has shown it (timeless.json's
--- "observed"), else the EXPECTED notable: every candidate's PoB mods (Data/TimelessJewelData/LegionPassives, values
+-- 2b75e's damage, 4.3% of 2b75c's, 3.5% of 2b75d's). (SEEDS1, 29 Dec 2026) WHICH notable a seed gives is worked out now
+-- (state.draw: builder/timeless_draw.py's method, proven on published in-game readings), so each conquered notable
+-- becomes that one, node.timeless "known". Where the seed can't answer (no seed the jewel can have, or a socket the game's
+-- list has but no reading covers: Sinister, the Witch's phylactery, 43398: UNVERIFIED) it stays the EXPECTED notable:
+-- every candidate's PoB mods (Data/TimelessJewelData/LegionPassives, values
 -- checked against the game's tables by tools/build_timeless.py) scaled by its chance (spawn weight / total), labelled
 -- LOW. Its text lines name the candidates but carry no stat line (a decimal stat line could be misread by a reader
 -- taking digits only). PoB's own handling stays: keystones, Undying Hate's Tribute smalls / attributes, Historic
 -- "also grant" lines (ModParser l.7188). Inside a do-block: no new top-level local (LuaJIT's 200).
 do
-	local state = { on = os.getenv("POE2_TIMELESS_ORIGINAL") ~= "1" }
+	local state = { on = os.getenv("POE2_TIMELESS_ORIGINAL") ~= "1", seeds = true }
 	bridge.timelessState = state
 	local source = debug.getinfo(1, "S").source:gsub("^[@=]", "")
 	local root = source:match("^(.*)[/\\]engine[/\\][^/\\]+$")
@@ -10663,7 +10665,7 @@ do
 		end
 		local decoded = dkjson.decode(file:read("*a"))
 		file:close()
-		local out = { odds = { }, known = { } }
+		local out = { odds = { } }
 		for _, jewelData in pairs(decoded and decoded.jewels or { }) do
 			local total, rows = 0, { }
 			for _, row in ipairs(jewelData.notables or { }) do
@@ -10678,9 +10680,6 @@ do
 			end
 			out.odds[jewelData.conqueror] = odds
 		end
-		for _, seen in ipairs(decoded and decoded.observed or { }) do
-			out.known[seen.version .. ":" .. seen.seed .. ":" .. seen.node] = seen.id
-		end
 		-- (TIMELESS2, A42-3) The Historic override notables ("One Conquered Notable Passive Skill becomes <X>"): the game's
 		-- lines by name (lower case), for PoB's own parser; PoB has no data for them
 		out.overrides = { }
@@ -10692,9 +10691,197 @@ do
 		return out
 	end
 
+	-- (SEEDS1) What the seed does: builder/timeless_draw.py again (its docstring has the method and the proof), in Lua because
+	-- PoB conquers inside BuildAllDependsAndPaths; tests/test_timeless_seeds.py holds the two together. Its data file is the
+	-- same: builder/data/timeless_draw.json. (In a function: LuaJIT's 200 locals.)
+	--   draw.number(version, seed, socket): the jewel's hidden number there, or nil where it can't be known
+	--   draw.notable(version, number, passive): the legion id the conquered notable becomes
+	--   draw.overridden(seed, socket, names, unseen): { [passive] = X } for the "becomes X" lines, or nil
+	state.draw = (function()
+		local bit = require("bit")
+		local M, floor = 4294967296, math.floor
+		local function xor(...)
+			return bit.bxor(...) % M
+		end
+		local function mul(a, b)  -- a x b mod 2^32, exact (a double holds 53 bits)
+			return (floor(a / 65536) * b % 65536 * 65536 + a % 65536 * b) % M
+		end
+		local function mix(v, factor)
+			return mul(xor(v, bit.rshift(v, 27)), factor)
+		end
+		local function generator(...)
+			local key, n = { ... }, select("#", ...)
+			local st, i = { [0] = 0, 0x8F7011EE, 0xFC78FF1F, 0x3793FDFF }, 1
+			local r = mix(xor(st[0], st[1], st[3]), 1664525)
+			st[1] = (st[1] + r) % M
+			r = (r + n) % M
+			st[2], st[0] = (st[2] + r) % M, r
+			for j = 1, math.max(n + 1, 8) - 1 do
+				local one, two = (i + 1) % 4, (i + 2) % 4
+				r = mix(xor(st[i], st[one], st[(i + 3) % 4]), 1664525)
+				st[one] = (st[one] + r) % M
+				r = (r + (key[j] or 0) + i) % M
+				st[two] = (st[two] + r) % M
+				st[i], i = r, one
+			end
+			for _ = 1, 4 do
+				local one, two = (i + 1) % 4, (i + 2) % 4
+				r = mix((st[i] + st[one] + st[(i + 3) % 4]) % M, 1566083941)
+				st[one] = xor(st[one], r)
+				r = (r - i) % M
+				st[two] = xor(st[two], r)
+				st[i], i = r, one
+			end
+			local a, b, c, d = st[0], st[1], st[2], st[3]
+			local function next32()
+				local x = xor(d, bit.lshift(d, 1))
+				local y = xor(bit.band(a, 0x7FFFFFFF), b, c)
+				y = xor(y, bit.rshift(y, 1), x)
+				a, b, c, d = b, c, xor(x, bit.lshift(y, 10)), y
+				if y % 2 == 1 then
+					b, c = xor(b, 0x8F7011EE), xor(c, 0xFC78FF1F)
+				end
+				local t = (a + bit.rshift(c, 8)) % M
+				return t % 2 == 1 and xor(d, t, 0x3793FDFF) or xor(d, t)
+			end
+			for _ = 1, 8 do
+				next32()
+			end
+			return next32, function(count)  -- a whole number below count, every one as likely
+				if count <= 1 then
+					return 0
+				end
+				local top, value = M - M % count, nil
+				repeat
+					value = next32()
+				until value < top
+				return value % count
+			end
+		end
+		local draw, file = { }, nil
+		local function data()
+			if file == nil then
+				local handle = root and io.open(root .. "/builder/data/timeless_draw.json", "r")
+				file = handle and dkjson.decode(handle:read("*a")) or false
+				if handle then
+					handle:close()
+				end
+			end
+			return file or nil
+		end
+		function draw.number(version, seed, socket)
+			local all = data()
+			local jewel, place = all and all.jewels[tostring(version)], all and all.sockets[tostring(socket)]
+			if not (jewel and place and type(seed) == "number" and seed % 1 == 0) or seed < jewel.seeds[1]
+				or seed > jewel.seeds[2] then
+				return nil
+			end
+			return bit.bxor((generator(seed, version, 1, place.row, 0))() % 65536, 0x8000)
+		end
+		local kept = { }  -- (an answer never changes: kept for the life of the engine)
+		function draw.notable(version, number, passive)
+			local key = version .. ":" .. number .. ":" .. passive
+			if kept[key] == nil then
+				local jewel, total = data().jewels[tostring(version)], 0
+				local _, below = generator(passive, number, 12345)
+				below(101)
+				for place, weight in ipairs(jewel.weights) do
+					if weight > 0 then
+						total = total + weight
+						if below(total) < weight then
+							kept[key] = jewel.ids[place]
+						end
+					end
+				end
+			end
+			return kept[key]
+		end
+		function draw.overridden(seed, socket, names, unseen)
+			local all, number = data(), draw.number(7, seed, socket)
+			local place = number and all.sockets[tostring(socket)]
+			if not place or #names < 1 or #names > 2 then
+				return nil
+			end
+			local targets = { }
+			for i, name in ipairs(names) do
+				for known, id in pairs(all.overrides) do
+					targets[i] = targets[i] or known:lower() == name:lower() and id or nil
+				end
+				if not targets[i] then
+					return nil
+				end
+			end
+			local nodes, total = place.notables, place.sum
+			if unseen and next(unseen) and place.parts then
+				nodes, total = { }, 0
+				for i, id in ipairs(place.notables) do
+					if not unseen[id] then
+						nodes[#nodes + 1] = id
+						total = total + place.parts[i][1] + #nodes * place.parts[i][2]
+					end
+				end
+			end
+			if #nodes == 0 then
+				return nil
+			end
+			local first = (targets[1] + total) % M
+			local _, below = generator(first, number, nodes[1] % 2 == 1 and nodes[#nodes] or socket)
+			local at = below(#nodes)
+			local out = { [nodes[at + 1]] = names[1] }
+			if names[2] and #nodes > 1 then
+				local step = #nodes == 2 and 1 or (targets[2] + first) % M % (#nodes - 2) + 1
+				out[nodes[(at + step) % #nodes + 1]] = names[2]
+			end
+			return out
+		end
+		-- The socket's notables this character can't see (another passive unlocks them, the Oracle's among them)
+		function draw.unseen(spec, socket)
+			local place, out = (data() or { sockets = { } }).sockets[tostring(socket)], { }
+			for _, id in ipairs(place and place.parts and place.notables or { }) do
+				local node = spec.nodes[id]
+				for _, needed in ipairs(node and node.unlockConstraint and node.unlockConstraint.nodes or { }) do
+					if not (spec.nodes[needed] and spec.nodes[needed].alloc) then
+						out[id] = true
+					end
+				end
+			end
+			return out
+		end
+		return draw
+	end)()
+
+	-- (bridge call, for the tests) many seeds asked at once: args.cases = { { version, seed, socket, { passives }, { names } } }
+	function bridge.timelessDraw(args)
+		local out = { }
+		for i, case in ipairs(args.cases or { }) do
+			local version, seed, socket = case[1], case[2], case[3]
+			local number, ids, places = state.draw.number(version, seed, socket), { }, { }
+			for k, passive in ipairs(number and case[4] or { }) do
+				ids[k] = state.draw.notable(version, number, passive)
+			end
+			local unseen = { }
+			for _, id in ipairs(case[6] or { }) do
+				unseen[id] = true
+			end
+			for passive, name in pairs(case[5] and state.draw.overridden(seed, socket, case[5], unseen) or { }) do
+				places[#places + 1] = { name = name, passive = passive }
+			end
+			table.sort(places, function(a, b) return a.name < b.name end)
+			out[i] = { number = number, ids = ids, places = places }
+		end
+		return { cases = out }
+	end
+
+	-- (E6C's find, 30 Dec; an UNDERCOUNT) Its lines get the repair a radius jewel's get (fixRadiusMods): Targeted Strike's "20%
+	-- increased Effect of your Mark Skills" was a flask's own effect, which no Mark reads (pob-audit-3-mark-skill-effect)
 	local function legionNode(spec, id)
 		for _, node in ipairs(spec.tree.legion and spec.tree.legion.nodes or { }) do
 			if node.id == id then
+				state.mended = state.mended or setmetatable({ }, { __mode = "k" })
+				if node.modList and not state.mended[node] then
+					state.mended[node] = true
+					bridge.fixRadiusMods(node.modList, 0)
+				end
 				return node
 			end
 		end
@@ -10762,8 +10949,8 @@ do
 		end
 		local node = {
 			dn = "Expected conquered notable",
-			sd = { "Timeless: " .. #odds .. " possible notables; seed effects unproven: the average over the "
-				.. "possible replacement notables (TIMELESS1-2, LOW)", "Possible: " .. table.concat(names, ", "),
+			sd = { "Timeless: " .. #odds .. " possible notables; the seed doesn't say which here: the average over the "
+				.. "possible replacement notables (LOW)", "Possible: " .. table.concat(names, ", "),
 				unpack(chanceLines) },
 			mods = { }, modKey = "timeless_expected_" .. kind, modList = modList, reminderText = { },
 			skipped = skipped,
@@ -10838,9 +11025,9 @@ do
 	end
 
 	-- The override lines of the jewel that conquered a node (PoB gives every node in a jewel's radius that item's
-	-- jewelData.conqueredBy table, PassiveSpec l.1543), in the item's order
+	-- jewelData.conqueredBy table, PassiveSpec l.1543), in the item's order; and (SEEDS1) the socket it sits in
 	local function overridesOf(spec, by)
-		for _, itemId in pairs(spec.jewels or { }) do
+		for socket, itemId in pairs(spec.jewels or { }) do
 			local item = build.itemsTab and build.itemsTab.items[itemId]
 			if item and item.jewelData and item.jewelData.conqueredBy == by then
 				local names = { }
@@ -10851,10 +11038,39 @@ do
 						names[#names + 1] = name
 					end
 				end
-				return names
+				return names, socket
 			end
 		end
 		return { }
+	end
+
+	-- (SEEDS1) What the seed says for one jewel: { version, number, places } (places: { [passive] = X }, the notables its
+	-- "becomes X" lines take), or nil: then its notables stay at the average. The circle of the override rule is 1.0's, so
+	-- under the 0.5 rules a jewel with such a line stays at the average.
+	-- A line can land on a notable this character can't see (the plain reading of #3194's rule, UNVERIFIED): X is lost then.
+	-- bridge.timelessRange gives the other reading beside it.
+	local function answer(spec, by, names, socket, unseen)
+		local version = by.conqueror.type == "kalguur" and 6 or by.conqueror.type == "abyss" and 7 or nil
+		local number = state.seeds and version and socket and state.draw.number(version, by.id, socket)
+		if not number then
+			return nil
+		end
+		local places = { }
+		if #names > 0 then
+			places = version == 7 and rules10_on() and state.draw.overridden(by.id, socket, names, unseen)
+			for _, name in pairs(places or { }) do
+				places = overrideNode(spec, name) and places or nil
+			end
+			if not places then
+				return nil
+			end
+		end
+		return { version = version, number = number, places = places, socket = socket, names = names, seed = by.id }
+	end
+
+	local function outcome(spec, told, id)
+		local name = told.places[id]
+		return name and overrideNode(spec, name) or legionNode(spec, state.draw.notable(told.version, told.number, id)), name
 	end
 
 	-- (TIMELESS2, A42-3) The expected notable of a jewel with k override lines and N conquered notables in its radius.
@@ -10936,30 +11152,39 @@ do
 		if not data then
 			return
 		end
-		-- Each conquering jewel's conquered notables (all in its radius, allocated or not) and its override lines
-		local counts, names = { }, { }
+		-- Each conquering jewel's conquered notables (all in its radius, allocated or not), its override lines and
+		-- (SEEDS1) what its seed says
+		local counts, names, told = { }, { }, { }
 		for _, node in pairs(spec.nodes) do
 			local by = node.conqueredBy
 			if by and node.type == "Notable" and by.conqueror then
 				counts[by] = (counts[by] or 0) + 1
-				names[by] = names[by] or overridesOf(spec, by)
+				if not names[by] then
+					local socket
+					names[by], socket = overridesOf(spec, by)
+					told[by] = answer(spec, by, names[by], socket)
+				end
 			end
 		end
+		state.told = told
 		for id, node in pairs(spec.nodes) do
 			local by = node.conqueredBy
 			node.timeless = nil
 			node.timelessExpected = nil
 			node.timelessOverrides = nil
+			node.timelessBecomes = nil
 			if by and node.type == "Notable" and by.conqueror then
-				local version = by.conqueror.type == "kalguur" and 6 or by.conqueror.type == "abyss" and 7 or nil
-				local seen = version and data.known[version .. ":" .. tostring(by.id) .. ":" .. id]
-				local replacement = seen and legionNode(spec, seen)
-					or (version and mixed(spec, by.conqueror.type, names[by], counts[by]))
+				local seen, becomes
+				if told[by] then
+					seen, becomes = outcome(spec, told[by], id)
+				end
+				local replacement = seen or mixed(spec, by.conqueror.type, names[by], counts[by])
 				if replacement then
 					local icon, overlay = node.icon, node.overlay
 					spec:ReplaceNode(node, replacement)
 					node.icon, node.overlay = icon, overlay
 					node.timeless = seen and "known" or "expected"
+					node.timelessBecomes = becomes  -- (a "becomes X" line's X, not the seed's own draw)
 					if not seen then
 						node.timelessExpected = replacement
 						node.timelessOverrides = names[by]
@@ -10967,6 +11192,51 @@ do
 				end
 			end
 		end
+	end
+
+	-- (SEEDS1; MISSING_LIST U262, an UNDERCOUNT) The build's Tribute as the game counts it: base_tribute x (1 + tribute_+%),
+	-- its public stat "tribute" (Stats rows 22822 to 22824, build 27643583). PoB (CalcPerform 493) sums the flat part alone,
+	-- so Disciple of Darkness's "20% increased Tribute" gave nothing; and it sums it AFTER the attributes, the flasks and the
+	-- charm limit, so "+2 to Strength per 25 Tribute", "3% increased Flask Effect Duration per 25 Tribute" and "+1 Charm Slot
+	-- if you have at least 100 Tribute" all read a Tribute of 0. What gives Tribute are conquered passives alone, without a
+	-- condition (checked: every stat column of the 74 exported tables of build 27643583 holds base_tribute, tribute_+% or
+	-- the jewel's "attribute passives grant Tribute" in AlternatePassiveSkills abyss_small_tribute and abyss_notable_1,
+	-- AlternatePassiveAdditions abyss_attribute_tribute and that jewel line; PoB's ModCache knows the same two lines, "+5 to
+	-- Tribute" and "20% increased Tribute"): all of it is in
+	-- the player's list once PoB has set the character up, so the total is known then: the increase goes in as a flat part
+	-- (PoB's own later sum is then the total), and the output table PoB starts its calculation with already holds it.
+	-- Called by wrappedInitEnv's tagRunes. setTimeless{ tribute = false }: PoB's own reading (for the tests).
+	state.tribute = true
+	function state.setTribute(env)
+		local modDB, player = env.modDB, env.player
+		local list = modDB and modDB.mods and modDB.mods.Tribute
+		if not (list and player) then
+			return
+		end
+		for i = #list, 1, -1 do  -- (a set-up PoB uses again)
+			if list[i].source == "Increased Tribute" then
+				table.remove(list, i)
+			end
+		end
+		local base = state.tribute and modDB:Sum("BASE", nil, "Tribute") or 0
+		if base == 0 then
+			if getmetatable(player) then
+				setmetatable(player, nil)
+			end
+			return
+		end
+		local increase = modDB:Sum("INC", nil, "Tribute")
+		if increase ~= 0 then
+			modDB:NewMod("Tribute", "BASE", base * increase / 100, "Increased Tribute")
+		end
+		local total = base * (100 + increase) / 100
+		player.output = nil
+		setmetatable(player, { __newindex = function(actor, key, value)
+			if key == "output" and type(value) == "table" then
+				value.Tribute = total
+			end
+			rawset(actor, key, value)
+		end })
 	end
 
 	function bridge.installTimeless()
@@ -11045,21 +11315,140 @@ do
 			end
 			return v
 		end
+		-- (SEEDS1) A "becomes X" line in a socket with notables this character can't see: the build under the other reading,
+		-- where such a notable can't be hit, if that moves a line
+		local others = { }
+		for by, told in pairs(state.told or { }) do
+			local unseen = next(told.places) and state.draw.unseen(spec, told.socket)
+			local other = unseen and next(unseen) and answer(spec, by, told.names, told.socket, unseen)
+			local moved, places, there = { }, { }, { }
+			for id, name in pairs(told.places) do
+				places[#places + 1] = { name = name, id = id, passive = spec.tree.nodes[id] and spec.tree.nodes[id].dn,
+					unseen = unseen and unseen[id] or false }
+				moved[id] = other and other.places[id] ~= name or nil
+			end
+			for id, name in pairs(other and other.places or { }) do
+				there[#there + 1] = { name = name, id = id, passive = spec.tree.nodes[id] and spec.tree.nodes[id].dn }
+				moved[id] = moved[id] or told.places[id] ~= name or nil
+			end
+			if next(moved) then
+				local touched = { }
+				for id in pairs(moved) do
+					local node = spec.nodes[id]
+					if node and node.conqueredBy == by then
+						touched[#touched + 1] = node
+						spec:ReplaceNode(node, (outcome(spec, other, id)))
+					end
+				end
+				local byName = function(a, b) return a.name < b.name end
+				table.sort(places, byName)
+				table.sort(there, byName)
+				others[#others + 1] = { socket = told.socket, seed = told.seed, value = value(), places = places, there = there }
+				for _, node in ipairs(touched) do
+					spec:ReplaceNode(node, (outcome(spec, told, node.id)))
+				end
+			end
+		end
 		return { field = field, expected = base, nodes = rows, allBest = #rows > 0 and all(best) or base,
-			allWorst = #rows > 0 and all(worst) or base }
+			allWorst = #rows > 0 and all(worst) or base, others = others }
 	end
 
-	-- On / off (a with / without probe or test; POE2_TIMELESS_ORIGINAL=1 starts it off), and what it did to the build
+	-- (SEEDS1, part C: the search over a jewel's seeds, builder/search/timeless.py) The notables and keystones the socketed
+	-- jewel conquers: the original's name, whether it is allocated (then what would go with it), and for a free one no
+	-- more than args.reach points away, its path.
+	function bridge.timelessCircle(args)
+		local spec, nodes = build.spec, { }
+		for id, node in pairs(spec.nodes) do
+			if node.conqueredBy and node.conqueredBy.conqueror and (node.type == "Notable" or node.type == "Keystone") then
+				local row = { id = id, type = node.type, name = spec.tree.nodes[id] and spec.tree.nodes[id].dn or node.dn,
+					allocated = node.alloc or false, granted = node.isGrantedPassive or nil }
+				if node.alloc then
+					row.depends = { }
+					for _, other in ipairs(node.depends or { }) do
+						row.depends[#row.depends + 1] = other.id
+					end
+				elseif node.path and node.pathDist and node.pathDist <= (args.reach or 0) then
+					row.path = { }
+					for _, other in ipairs(node.path) do
+						row.path[#row.path + 1] = other.id
+					end
+				end
+				nodes[#nodes + 1] = row
+			end
+		end
+		table.sort(nodes, function(a, b) return a.id < b.id end)
+		return { nodes = nodes }
+	end
+
+	-- What-ifs on what the conquered passives become; nothing is socketed or allocated. Each case: nodeDeltas' own { add,
+	-- addPaths, remove, attribute }, and nodes = { ["<passive>"] = "<legion id>", or "" for a passive that gives nothing }.
+	-- The passives are swapped in place (CalcSetup reads node.modList) and put back after each case, also after an error.
+	function bridge.timelessDeltas(args)
+		local spec, calcFunc = build.spec, calculator()
+		local useFullDPS = args.fullDPS ~= false
+		local results, start = { }, os.clock()
+		local fields = { "overlay", "icon", "dn", "sd", "mods", "modKey", "modList", "keystoneMod", "activeEffectImage", "reminderText" }
+		state.nothing = state.nothing or { dn = "Nothing", sd = { }, mods = { }, modKey = "timeless_nothing", modList = new("ModList"),
+			reminderText = { } }
+		for i, case in ipairs(args.cases) do
+			local saved = { }
+			local ok, result = pcall(function()
+				for id, become in pairs(case.nodes or { }) do
+					local node = nodeById(tonumber(id))
+					local other = become == "" and state.nothing or legionNode(spec, become)
+					if not other then
+						error("timelessDeltas: no such notable: " .. tostring(become))
+					end
+					saved[node] = { }
+					for _, field in ipairs(fields) do
+						saved[node][field] = node[field]
+					end
+					spec:ReplaceNode(node, other)
+				end
+				local override = { }
+				if case.add and #case.add > 0 then
+					override.addNodes = nodeSet(case.add, case.addPaths, case.attribute or 1)
+				end
+				if case.remove and #case.remove > 0 then
+					override.removeNodes = nodeSet(case.remove, false)
+				end
+				return derivedCalc(function() return calcFunc(override, useFullDPS) end, args.fields)
+			end)
+			for node, was in pairs(saved) do
+				for _, field in ipairs(fields) do
+					node[field] = was[field]
+				end
+			end
+			if not ok then
+				error(result, 0)
+			end
+			results[i] = result
+		end
+		return { results = results, seconds = os.clock() - start }
+	end
+
+	-- On / off (a with / without probe or test; POE2_TIMELESS_ORIGINAL=1 starts it off), and what it did to the build.
+	-- (SEEDS1) args.seeds = false: every jewel at the average, whatever its seed (the value of "any seed").
 	function bridge.setTimeless(args)
-		if args.on ~= nil then
-			state.on = args.on ~= false
+		if args.on ~= nil or args.seeds ~= nil or args.tribute ~= nil then
+			if args.tribute ~= nil then
+				state.tribute = args.tribute ~= false
+			end
+			if args.on ~= nil then
+				state.on = args.on ~= false
+			end
+			if args.seeds ~= nil then
+				state.seeds = args.seeds ~= false
+			end
 			build.spec:BuildAllDependsAndPaths()
 			recalc()
 		end
 		local nodes = { }
 		for id, node in pairs(build.spec.nodes) do
 			if node.timeless and node.conqueredBy then
-				nodes[#nodes + 1] = { id = id, mode = node.timeless, name = node.dn, allocated = node.alloc or false }
+				nodes[#nodes + 1] = { id = id, mode = node.timeless, name = node.dn, allocated = node.alloc or false,
+					was = build.spec.tree.nodes[id] and build.spec.tree.nodes[id].dn, becomes = node.timelessBecomes,
+					lines = node.timeless == "known" and node.sd or nil }
 			end
 		end
 		table.sort(nodes, function(a, b) return a.id < b.id end)
@@ -11086,7 +11475,8 @@ do
 		end
 		table.sort(skipped)
 		table.sort(overrides, function(a, b) return a.key < b.key end)
-		return { on = state.on, loaded = load() and true or false, nodes = nodes, skipped = skipped, overrides = overrides }
+		return { on = state.on, seeds = state.seeds, loaded = load() and true or false, nodes = nodes, skipped = skipped,
+			overrides = overrides }
 	end
 end
 
@@ -11435,7 +11825,7 @@ local function jewelTraits(item)
 		unconnected = jewelData.intuitiveLeapLike and true or nil,
 		keystones = #keystones > 0 and keystones or nil,
 		classStart = jewelData.alternateClassStart,
-		-- Timeless jewels: PoB-PoE2 has no seed tables, so conquered notables keep their stats
+		-- Timeless jewels: PoB-PoE2 has no seed tables; the bridge works the seed out itself (state.draw above)
 		conquers = jewelData.conqueredBy and true or nil,
 		seedData = data.readLUT ~= nil,
 		radiusFuncs = funcs,
@@ -12136,6 +12526,7 @@ installRadiusModel = function()
 				-- (GGG5) the Expedition's endgame Boons under the 1.0 rules (BRIDGE_R10.addEndgameBoons, above)
 				BRIDGE_R10.addEndgameBoons(env, build.configTab and build.configTab.input)
 				helmetConditions(env)  -- (MECH90: Tolerant Equipment)
+				bridge.timelessState.setTribute(env)  -- (SEEDS1, U262: the Tribute is known before PoB calculates)
 				-- (MECHC72; COV64 via the manager 27 Nov 19:55) Gem Studded (Gemling Legionnaire, node 30996): "For each
 				-- colour of Socketed Support Gem that is most numerous, gain: Red ... Blue ... Green ...". On a tie PoB's
 				-- elseif chain (CalcSetup 2155-2162) sets one colour only (Red before Green before Blue); the line's "for
@@ -12341,7 +12732,7 @@ function bridge.radiusJewels()
 					extra = extra,
 				}
 			end
-			-- (TIMELESS1) its allocated conquered notables and how each is scored: "known" (the game showed it) or
+			-- (TIMELESS1) its allocated conquered notables and how each is scored: "known" (SEEDS1: the seed's own draw) or
 			-- "expected" (LOW: the average over the possible notables; bridge.timelessRange gives the best / worst rows)
 			local timeless
 			if traits.conquers then
@@ -12349,11 +12740,16 @@ function bridge.radiusJewels()
 				for _, id in ipairs(affected) do
 					local node = spec.nodes[id]
 					if node and node.timeless then
-						scored[#scored + 1] = { id = id, mode = node.timeless, name = node.dn }
+						scored[#scored + 1] = { id = id, mode = node.timeless, name = node.dn, becomes = node.timelessBecomes,
+							was = spec.tree.nodes[id] and spec.tree.nodes[id].dn }
 					end
 				end
-				timeless = { on = bridge.timelessState.on, notables = scored,
-					label = "seed effects unproven: the average over the possible replacement notables (TIMELESS1-2, LOW)" }
+				local by = item.jewelData and item.jewelData.conqueredBy
+				local known = by and (bridge.timelessState.told or { })[by]
+				timeless = { on = bridge.timelessState.on, notables = scored, seed = by and by.id, known = known and true or false,
+					listed = known and next(known.places) and true or nil,  -- (it has a "becomes X" line)
+					label = known and "the seed's own notables, worked out as the game draws them (SEEDS1)"
+						or "the seed doesn't say which here: the average over the possible replacement notables (LOW)" }
 			end
 			list[#list + 1] = {
 				timeless = timeless,
