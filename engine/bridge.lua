@@ -9579,6 +9579,51 @@ function bridge.installBoostInHands()
 	end
 end
 
+-- (FIX1, U336) HOW LONG A WARCRY TAKES. Three things, all in one use's time:
+-- 1. Lunar Blessing has been a Warcry since 1.0 (its game types; poe2db's history: "Lunar Blessing is now a Warcry"), but its data
+--    has no `warcry` flag, so PoB timed it as a spell: Warcry Speed did nothing for it. Every skill whose types hold Warcry gets it.
+-- 2. PoB gives every Warcry 0.8 s (CalcSetup 64). The gem's own time counts where it is another: Ferocious Roar 1.1 s, Lunar
+--    Blessing 1 s, the Skeletal Brute's Shattering Roar 1 s (game 27643583's castTime; poe2db's Use Time 1.10 s and 1.00 s for the
+--    first two). The seconds a shapeshift adds on top stay with their own readers.
+-- 3. PoB's Speed counted the action speed TWICE for a used Warcry: in its cast time (calcWarcryCastTime, 435) and again for every
+--    skill you use yourself (2985). A use at 0.52 of the speed read 2.99 s instead of 1.55 s. castRate in useRates' rows was right;
+--    now Speed, the costs a second and a companion's own Warcries are too.
+function bridge.installWarcryTimes()
+	local calcs = require("Modules.CalcBase")
+	if bridge.warcryTimesInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.warcryTimesInstalled = true
+	for id, effect in pairs(data.skills) do
+		if effect.skillTypes and effect.skillTypes[SkillType.Warcry] then
+			local extra = (tonumber(effect.castTime) or 0.8) - 0.8
+			for _, set in ipairs(effect.statSets or { }) do
+				set.baseFlags = set.baseFlags or { }
+				set.baseFlags.warcry = true
+				if math.abs(extra) > 0.001 then
+					set.baseMods = set.baseMods or { }
+					set.baseMods[#set.baseMods + 1] = modLib.createMod("WarcryCastTime", "BASE", extra, "Skill:" .. id)
+				end
+			end
+		end
+	end
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local effect = activeSkill and activeSkill.activeEffect
+		local held = effect and (env.mode == "CALCS" and effect.statSetCalcs or effect.statSet)
+		local flags = held and held.skillFlags
+		if not (flags and flags.warcry and flags.selfCast) then
+			return offence(env, actor, activeSkill, ...)
+		end
+		flags.selfCast = false  -- (its one other reader, 3011, only says to show a DPS: a Warcry's data asks for no average)
+		local function finish(...)
+			flags.selfCast = true
+			return ...
+		end
+		return finish(offence(env, actor, activeSkill, ...))
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -9811,6 +9856,7 @@ local function installDerived()
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installWarcryTimes()  -- (FIX1, U336: Lunar Blessing is a Warcry; a Warcry's action speed once)
 	bridge.installBoostInHands()  -- (FIX1, U333: Fist of War's and Ancestral Empowerment's more damage on an Attack)
 	bridge.installFixedAttackTime()  -- (MECHR65, A67-553: Perfect Draw, Supercharged Slam: their own attack time)
 	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)

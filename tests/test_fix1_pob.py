@@ -70,6 +70,45 @@ def test_both_hands_of_a_dual_wielder_have_it(engine):
     assert plain[2]["AverageDamage"] / plain[1]["AverageDamage"] == pytest.approx(1 + 0.6 * share, rel=0.02)
 
 
+TALISMAN = "Rarity: Rare\nProbe Talisman\nChangeling Talisman\nImplicits: 0\n"
+
+
+def cry(engine, gem, lines="", weapon=None):
+    """(the useRates row, PoB's Speed) of a Warcry as the main group, with `lines` on the character."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    if weapon:
+        engine.call("equip", slot="Weapon 1", raw=weapon)
+    engine.call("addSkillGroup", text=gem, main=True)
+    engine.call("setConfig", vars={"customMods": lines or "nil"})
+    row = next(r for r in engine.call("useRates", indices=[1])["rates"] if r["index"] == 1)
+    return row, engine.call("stats", fields=["Speed"])["Speed"]
+
+
+def test_lunar_blessing_is_timed_as_a_warcry(engine):
+    """(U336) its own 1 s at Warcry Speed; Cast Speed does nothing for it."""
+    gem = "Lunar Blessing 20/0 1"
+    plain = cry(engine, gem, weapon=TALISMAN)[0]
+    assert plain["castRate"] == pytest.approx(1.0, rel=0.01) and plain["warcry"] is True
+    assert cry(engine, gem, "30% increased Warcry Speed", TALISMAN)[0]["castRate"] == pytest.approx(1.3, rel=0.01)
+    assert cry(engine, gem, "30% increased Cast Speed", TALISMAN)[0]["castRate"] == pytest.approx(1.0, rel=0.01)
+
+
+def test_a_warcry_takes_its_own_time(engine):
+    """(U336) Ferocious Roar 1.1 s, Infernal Cry 0.8 s (the game's cast times)."""
+    assert cry(engine, "Ferocious Roar 20/0 1", weapon=TALISMAN)[0]["castRate"] == pytest.approx(1 / 1.1, rel=0.01)
+    assert cry(engine, "Infernal Cry 20/0 1")[0]["castRate"] == pytest.approx(1 / 0.8, rel=0.01)
+
+
+def test_a_slowed_warcry_is_slowed_once(engine):
+    """(U336) Ancestral Cry has no cooldown, so PoB's Speed is its use rate: 0.8 of it at 20% less action speed, not 0.64."""
+    row, speed = cry(engine, "Ancestral Cry 20/0 1")
+    slow_row, slow = cry(engine, "Ancestral Cry 20/0 1", "20% reduced Action Speed")
+    assert speed == pytest.approx(row["castRate"], rel=0.01) == pytest.approx(1 / 0.8, rel=0.01)
+    assert slow / speed == pytest.approx(0.8, rel=0.01)
+    assert slow == pytest.approx(slow_row["castRate"], rel=0.01)
+
+
 # ---- what a quick what-if keeps (PoB reuses one environment for them all)
 SWORD = "Rarity: Rare\nProbe Sword\nShortsword\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
 IDLE = ["Admixture", "Ambrosia I", "Bounty", "Ambrosia II"]  # (supports that change nothing of his hit or speed)
