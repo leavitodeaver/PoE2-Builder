@@ -74,7 +74,7 @@ def base_variant_copies(unique: dict, base_names: set[str]) -> list[dict]:
 # PoB keeps one row per base name (Data/Bases: one key per name, the last row wins), and the game has more than one for
 # 3 names a unique sits on (4 in build 26650308: Keeper of the Arc's Spiritbone Crown, COV40). Game files (BaseItemTypes + ArmourTypes + Implicit_Mods, build 26476662) give each row; poe2db's
 # "Unique Runeforging" recipes (15 Nov; each recipe's result names its row) give which rows the anvil makes for which
-# unique: the player picks the row (one recipe per row, same cost). Grasping Mail's 4 rows are rare-able bases, no
+# unique, all at one cost: the anvil gives one of them at random (FIX1, U329: ANVIL_VERSIONS below). Grasping Mail's 4 rows are rare-able bases, no
 # unique's (COV32 section 7). A row is scored as PoB's kept row plus "LedgerMod:<Defence> BASE <row - kept>" lines (PoB's
 # Item.lua calcLocal adds an item's untagged Armour / Evasion / EnergyShield / Ward BASE mod to its own base, before its
 # % increases) and the row's own implicit in place of the kept row's.
@@ -196,13 +196,50 @@ def row_copies(unique_name: str, copy: dict) -> list[dict]:
 # recipe makes (its "recipe_unique", poe2db 17 Dec) is its own copy: the kept row as it is; any other row with
 # "LedgerWeaponBase:<Field> <value>" lines carrying the WHOLE row (the bridge's installLedgerWeaponBase gives the item its
 # own copy of the base with that row: damage, crit, attack rate, range), and the kept row's implicit lines swapped for
-# the row's. Whether the anvil lets the player PICK the row: poe2db lists each row as its own "Unique Runeforging"
-# recipe at one cost, as for the armour ROWS above (MEDIUM: no source says choice or random; checked 17 Dec: poe2db's
-# Mjolner / Runemastered Torment Club pages; Unique_Runeforging 404; poe2wiki blocked; RESEARCH in ITEMS24's report),
-# so each row is priced as its recipe and the price note says so.
+# the row's. The player can't pick the row (ANVIL_VERSIONS).
 WEAPON_FIELDS = ("AttackRateBase", "CritChanceBase", "Range")
-ROW_PRICE_NOTE = ("the row is the anvil's per-recipe result (poe2db lists each row as its own recipe at one cost: MEDIUM "
-                  "that the player picks it; if the anvil rolls it, it can take more than one try)")
+
+# (FIX1, U329, prices too LOW) HOW MANY VERSIONS THE ANVIL MAY GIVE. For these uniques poe2db lists several results of one
+# recipe (one input, one cost), and until now each version was priced as if the player picked it. The anvil gives one of them
+# AT RANDOM (seen in game, 30 Dec 2026; poe2wiki, Runeforging: "selected randomly"). So making a wanted one takes as many tries
+# as there are versions, each a plain copy of the unique and the materials: no recipe takes a finished copy of these back
+# (checked: runeforging.json, poe2db's 280 unique recipes of 15 Nov 2026: the inputs that are upgraded bases already are
+# Quill Rain's, Geofri's Sanctuary's and the Runeforged step of 11 others, none of them here; the recipes added since: UNVERIFIED).
+# LOW: even odds (the game's files hold none: checked, BaseItemTypes and the tables that name its rows, 27643583); and the
+# copies you didn't want may sell, which isn't counted.
+# The counts: the game's rows "...VerisiumUnique<n>" of that base (BaseItemTypes 27643583) that the unique's own recipe makes
+# (Torment Club's six are Olrovasara's and Mjolner's three each; Venerable Defender's fourth has no recipe). Agnar's from its
+# base's page alone (UNVERIFIED). Two rows but one result on poe2db, so not here: Bristleboar and Hand of Wisdom and Action.
+ANVIL_VERSIONS = {
+    ("Agnar", "Runemastered Vampiric Longsword"): 4, ("Duality", "Runemastered Warding Quarterstaff"): 3,
+    ("Eventide Petals", "Runemastered Veridical Chain"): 3, ("Eyes of the Runefather", "Runemastered Venerable Defender"): 3,
+    ("Keeper of the Arc", "Runemastered Spiritbone Crown"): 3, ("Mjolner", "Runemastered Torment Club"): 3,
+    ("Olrovasara", "Runemastered Torment Club"): 3, ("Runeseeker's Call", "Runemastered Runic Fork"): 3,
+    ("Serle's Grit", "Runeforged Kalguuran Forgehammer"): 4, ("Svalinn", "Runemastered Crucible Tower Shield"): 4,
+    ("The Unleashed", "Runemastered Revered Vestments"): 3, ("Twisted Empyrean", "Runemastered Aberrant Sledge"): 4,
+    ("Waistgate", "Runemastered Heavy Belt"): 4,
+}
+VERSIONS_NOTE = "the Verisium Anvil gives one of its {n} versions at random, so a wanted one takes about {n} tries (even odds: LOW)"
+# Quill Rain's two rows are no draw but two steps: Shortbow -> Runeforged Shortbow (Verisium x200 + Medved's Crest), and that
+# one -> Runeforged Shortbow again (Exceptional Verisium x5 + Uhtred's Crest). That the second step makes the stronger row
+# (2b: Physical 44-81, 1.4 APS, the Fork line; 2a: 30-56, 1.25) is MEDIUM: the ids' order. {row id: the step that makes it}.
+ANVIL_STEPS = {"FourBowVerisium2b": 2}
+
+
+def with_versions(unique_name: str, copy: dict) -> dict:
+    """The copy with "versions" (how many the anvil may give instead, ANVIL_VERSIONS) or "step" (ANVIL_STEPS), and the
+    "price_note" that says so; as it is where one recipe gives one result, or no recipe makes it."""
+    if copy.get("row_id") in ANVIL_STEPS:
+        return dict(copy, step=ANVIL_STEPS[copy["row_id"]])
+    n = ANVIL_VERSIONS.get((ascii_name(unique_name), copy["base"]), 1) if copy.get("anvil", True) else 1
+    if n == 1:
+        return copy
+    note = VERSIONS_NOTE.format(n=n)
+    if not copy.get("row"):  # (one copy offered, on the row PoB keeps: say which version it is, by its own implicit lines)
+        own = [m.group(2) for m in map(TAGGED.match, copy["raw"].split("\n"))
+               if f"{{base:{copy['index']}}}" in m.group(1) and m.group(2) != copy["base"]]
+        note = (f"this is the version with \"{' / '.join(own)}\"; " if own else "") + note
+    return dict(copy, versions=n, price_note=note)
 
 
 def _implicit_lines(row: dict) -> list[str]:
@@ -254,7 +291,7 @@ def _weapon_row_raw(raw: str, kept: dict, row: dict) -> str:
 
 def weapon_row_copies(unique_name: str, copy: dict) -> list[dict] | None:
     """(ITEMS24) The copy once per weapon row its unique's recipes make (weapon_bases_10.json "variants"), each with
-    "row", "row_id", "anvil" True and "price_note"; None when the copy's base is a one-row name (or under 0.5)."""
+    "row", "row_id" and "anvil" True; None when the copy's base is a one-row name (or under 0.5)."""
     from builder import rules10
     from builder.search.items10 import overlay_row_fix_10, weapon_rows_10
 
@@ -272,18 +309,18 @@ def weapon_row_copies(unique_name: str, copy: dict) -> list[dict] | None:
         if row.get("recipe_unique") != unique_name:
             continue
         raw = copy["raw"] if row_id == kept_id else _weapon_row_raw(copy["raw"], kept, row)
-        out.append(dict(copy, row=weapon_row_label(row), row_id=row_id, anvil=True, raw=raw,
-                        price_note=ROW_PRICE_NOTE))
+        out.append(dict(copy, row=weapon_row_label(row), row_id=row_id, anvil=True, raw=raw))
     return out
 
 
 def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
     """Every copy the search may offer: base_variant_copies, split per base row where the rows differ (ROWS, and
-    weapon_row_copies for the 1.0 game's multi-row weapon bases: each row the unique's own recipes make, ITEMS24)."""
+    weapon_row_copies for the 1.0 game's multi-row weapon bases: each row the unique's own recipes make, ITEMS24), each with
+    what making that very version takes (with_versions)."""
     out = []
     for c in base_variant_copies(unique, base_names):
         weapon = weapon_row_copies(unique["name"], c)
-        out.extend(weapon if weapon is not None else row_copies(unique["name"], c))
+        out.extend(with_versions(unique["name"], x) for x in (weapon if weapon is not None else row_copies(unique["name"], c)))
     return out
 
 
@@ -293,8 +330,8 @@ def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
 #    uniques in the 25 Oct cache), so a copy has a plain poe.ninja price when anyone lists it;
 #  - craft: the unique on the recipe's input base (its own poe.ninja line) + the Verisium Anvil recipe's materials at
 #    poe.ninja's exchange prices (Verisium, Exceptional Verisium and the four Kalguuran Crests are all on its "Verisium"
-#    exchange). A recipe always succeeds (one try: the anvil shows the result before you forge it, 0.5.2 "the Verisium
-#    Anvil would not preview ..."), so its cost is the materials once.
+#    exchange). A recipe with one result costs that once; one with several, once per version it may give (ANVIL_VERSIONS;
+#    FIX1: 0.5.2's "the Verisium Anvil would not preview the effects of Augments" says nothing of seeing the version first).
 # Recipes: builder/data/runeforging.json (poe2db "Unique Runeforging" and "Runeforging", 15 Nov). A unique's own recipe
 # is used where poe2db has one; otherwise the base's plain Runeforging recipe (Verisium only), which the game applies to
 # unique armours too (0.5.0: "Unique Armours above level 55 can still be Runeforged to modify their defences to include
@@ -359,11 +396,12 @@ def materials_price(table, materials: dict) -> tuple[float | None, list[str]]:
 
 
 def copy_price(table, unique: str, base: str, _seen: frozenset = frozenset(), anvil: bool = True,
-               row: str | None = None) -> dict | None:
+               row: str | None = None, versions: int = 1, step: int = 1) -> dict | None:
     """What the unique on `base` (a Runeforged / Runemastered base, or its plain base) costs:
     {"divine", "listings", "confidence", "how", "market", "craft"} or None when neither route has a price.
     anvil=False: no recipe makes this copy (a row_copies row), so its poe.ninja line is its only price. row: the base
-    row (row_copies); poe.ninja lists a base name once, so its price is for any row of it (said in "how")."""
+    row (row_copies); poe.ninja lists a base name once, so its price is for any row of it (said in "how"). versions, step
+    (FIX1, U329; with_versions): making it takes `versions` tries, or `step` recipes in a row on the same base."""
     market = market_price(table, unique, base)
     best = None
     if market is not None:
@@ -374,6 +412,9 @@ def copy_price(table, unique: str, base: str, _seen: frozenset = frozenset(), an
     if anvil and base.startswith(UPGRADED) and base not in _seen:
         by_unique, by_base = recipes()
         options = by_unique.get((ascii_name(unique), base)) or by_base.get(base) or []
+        again = [materials_price(table, r["materials"]) for r in options if r["from"] == base][:step - 1]
+        if len(again) < step - 1 or any(cost is None for cost, _ in again):
+            options = []  # (a later step without a recipe or a price: no route)
         for r in options:
             if r["from"] == base or r["from"] in _seen:
                 continue  # poe2db shows Geofri's Sanctuary's recipe from its own Runemastered base: no route from it
@@ -382,15 +423,20 @@ def copy_price(table, unique: str, base: str, _seen: frozenset = frozenset(), an
             if source is None or cost is None:
                 continue
             kind = "its own anvil recipe" if "unique" in r else "the base's Runeforging recipe (MEDIUM: priced as the base)"
-            option = {"divine": source["divine"] + cost, "listings": source["listings"],
-                      "confidence": source["confidence"],
-                      "how": f"{source['how']} + {kind}: " + ", ".join(text)}
+            how = f"{source['how']} + {kind}: " + ", ".join(text) + "".join(", then again: " + ", ".join(t) for _, t in again)
+            option = {"divine": (source["divine"] + cost + sum(c for c, _ in again)) * versions, "listings": source["listings"],
+                      "confidence": "low" if versions > 1 else source["confidence"],
+                      "how": f"about {versions} tries, each {how}" if versions > 1 else how}
             if craft is None or option["divine"] < craft["divine"]:
                 craft = option
     if craft is not None and (best is None or craft["divine"] < best["divine"]):
         best = dict(craft)
     if best is None:
         return None
+    if versions > 1 and best["how"].startswith("poe.ninja: ") and market is not None:  # (what such a listing may turn out to be)
+        best["confidence"] = "low"
+        best["how"] += (f"; that list mixes its {versions} versions, so the wanted one may ask more" + (
+            "" if craft is None else f", at most about the {craft['divine']:.3g} div it takes to make it"))
     best["market"] = None if market is None else round(market.divine, 4)
     best["craft"] = None if craft is None else round(craft["divine"], 4)
     return best

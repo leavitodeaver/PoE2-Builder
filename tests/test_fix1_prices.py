@@ -58,3 +58,61 @@ def test_a_unique_listed_with_an_accent_has_its_upgraded_copies_priced():
     assert t.unique("Mjolner").divine is not None
     assert bv.copy_price(t, "Mjolner", "Runemastered Torment Club")["market"] == 5.0
     assert bv.copy_price(t, "Mjolner", "Runemastered Torment Club")["craft"] is not None  # (its plain copy is found too)
+
+
+# ---- U329: the anvil gives one of several versions
+SVALINN = "Runemastered Crucible Tower Shield"
+
+
+def test_a_wanted_version_takes_as_many_tries_as_there_are_versions():
+    t = table({"Svalinn": [("Crucible Tower Shield", 1.0)]})
+    once = bv.copy_price(t, "Svalinn", SVALINN, row="Runic Ward 250")
+    wanted = bv.copy_price(t, "Svalinn", SVALINN, row="Runic Ward 250", versions=4)
+    assert once["divine"] == pytest.approx(1.0 + 25 * 0.001 + 0.2) and wanted["divine"] == pytest.approx(4 * once["divine"])
+    assert wanted["how"].startswith("about 4 tries, each poe.ninja: Svalinn on Crucible Tower Shield") and wanted["confidence"] == "low"
+    # bought: a listing says the base, not the version; making it is the most it should cost
+    t = table({"Svalinn": [("Crucible Tower Shield", 1.0), (SVALINN, 2.0)]})
+    bought = bv.copy_price(t, "Svalinn", SVALINN, row="Runic Ward 250", versions=4)
+    assert bought["divine"] == 2.0 and bought["confidence"] == "low"
+    assert "check it's the Runic Ward 250 one" in bought["how"] and "mixes its 4 versions" in bought["how"] and "4.9 div" in bought["how"]
+    # (one version: as before)
+    assert "mixes" not in bv.copy_price(t, "Svalinn", SVALINN)["how"]
+
+
+def test_quill_rains_second_version_is_a_second_step_not_a_draw():
+    t = table({"Quill Rain": [("Shortbow", 0.01)]})
+    base = "Runeforged Shortbow"
+    first, second = (bv.copy_price(t, "Quill Rain", base, step=n)["divine"] for n in (1, 2))
+    assert first == pytest.approx(0.01 + 200 * 0.0001 + 0.002)
+    assert second == pytest.approx(first + 5 * 0.001 + 0.04)
+    assert "then again: Exceptional Verisium x5" in bv.copy_price(t, "Quill Rain", base, step=2)["how"]
+    no_crest = {k: v for k, v in MATS.items() if k != "Uhtred's Crest of the Chalice"}
+    t = table({"Quill Rain": [("Shortbow", 0.01)]}, no_crest)
+    assert bv.copy_price(t, "Quill Rain", base, step=2) is None and bv.copy_price(t, "Quill Rain", base) is not None
+    copy = {"base": base, "row_id": "FourBowVerisium2b", "anvil": True, "index": 2, "raw": ""}
+    assert bv.with_versions("Quill Rain", copy)["step"] == 2 and "versions" not in bv.with_versions("Quill Rain", copy)
+    assert bv.with_versions("Quill Rain", {**copy, "row_id": "FourBowVerisium2a"}) == {**copy, "row_id": "FourBowVerisium2a"}
+
+
+def test_every_copy_says_what_the_draw_means():
+    belt = "Rarity: UNIQUE\nWaistgate\nHeavy Belt\n{base:2}Runemastered Heavy Belt\n{base:1,2}Has (1-2) Charm Slot\n{base:2}Flasks gain charges"
+    got = bv.with_versions("Waistgate", {"base": "Runemastered Heavy Belt", "index": 2, "raw": belt, "anvil": True})
+    assert got["versions"] == 4 and 'the version with "Flasks gain charges"' in got["price_note"] and "at random" in got["price_note"]
+    row = bv.with_versions("Svalinn", {"base": SVALINN, "row": "Runic Ward 250", "index": 3, "raw": "", "anvil": True})
+    assert row["versions"] == 4 and "this is the version" not in row["price_note"]
+    # a version no recipe makes isn't in the draw; nor is a unique whose recipe gives one result
+    eyes = {"base": "Runemastered Venerable Defender", "row": "Armour 112, Evasion 102", "index": 2, "raw": "", "anvil": False}
+    assert bv.with_versions("Eyes of the Runefather", eyes) == eyes
+    other = {"base": "Runemastered Heavy Belt", "index": 2, "raw": belt, "anvil": True}
+    assert bv.with_versions("Headhunter", other) == other
+
+
+def test_the_versions_counted_are_the_games_own_rows():
+    rows = ROOT / "data" / "game-27643583" / "tables" / "BaseItemTypes.json"
+    if not rows.exists():
+        pytest.skip("no game tables 27643583")
+    count = collections.Counter(r["Name"] for r in json.loads(rows.read_text(encoding="utf-8"))
+                                if re.search(r"Verisium(Unique\d+|\d+[a-d]?)$", r["Id"]))
+    shared = {"Runemastered Torment Club": 6, "Runemastered Venerable Defender": 4}  # (two uniques; one row without a recipe)
+    for (unique, base), n in bv.ANVIL_VERSIONS.items():
+        assert count[base] == shared.get(base, n), (unique, base)

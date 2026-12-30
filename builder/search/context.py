@@ -1571,7 +1571,7 @@ def copy_prices(prices) -> dict[str, list]:
     for unique in data.uniques:
         for copy in base_variants.offered_copies(unique, names):
             found = base_variants.copy_price(prices, unique["name"], copy["base"], anvil=copy.get("anvil", True),
-                                             row=copy.get("row"))
+                                             row=copy.get("row"), versions=copy.get("versions", 1), step=copy.get("step", 1))
             if found is not None and found.get("divine") is not None:
                 out[copy_key(unique["name"], copy["base"], copy.get("row"))] = [
                     found["divine"], found.get("listings"), found.get("confidence"),
