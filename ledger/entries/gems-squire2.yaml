@@ -56,6 +56,13 @@
     spirits and three Bells (HIGH that it works; the Keeper by the same data, MEDIUM; that both reach the boss as MISSING10's for
     you, MEDIUM). Whether their Hits ring its Bells is UNVERIFIED: the lower of the
     two readings counts. Ancestral Crescendo on a series' last step and the spear's own line on its weapon are read too.
+    FIX1 (U311, an UNDERCOUNT): his second weapon. With Giant's Blood on an item of HIS (Treefingers, The Bringer of Rain) he
+    holds a two-handed axe, mace or sword in each hand (seen in game with two Two Hand Swords, 30 Dec 2026; axes and maces by the
+    keystone's text, MEDIUM-HIGH); two one-handed ones by your own hands' rule in the game's tables (MEDIUM). Path of Building
+    scores both hands as it does yours. The search tries the pair with the gloves. Your own Giant's Blood is left yours (its text says "You"; UNVERIFIED in play). What
+    the keystone costs him (three times the Attribute requirements of Martial Weapons) is in no data for a companion: his
+    requirements aren't checked (UNVERIFIED).
+    FIX1 (U322): a "while on Low Mana" line gives him nothing (seen in game, 30 Dec 2026), and none is counted.
   sources: ["builder/search/squire.py section 2", "engine/bridge.lua (companionSkills, companionIds)", "Metadata/Characters/Timelines/staff_double_spin/whirling_assault.atl, game 27643583", "patch 0.5.0: Whirling Assault creates multiple damaging areas around you as you move", "SupportAncestralCallPlayerTwo and SquireCompanionSupport, game 27643583", "KeywordPopups AncestralBoost, Echo"]
   test_in_game: "Stand a Squire with Whirling Assault alone beside a training dummy and count the damage numbers of one spin (we expect 8). Then add Ancestral Call II: do two spirits spin too, and does a spirit's Hit ring his Bell?"
   status: proposed

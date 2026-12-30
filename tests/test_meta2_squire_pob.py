@@ -176,6 +176,67 @@ def test_the_supports_in_his_gem_reach_his_skill_by_its_own_types(engine10):
     assert row["copySupportStats"][asked[2]] == 1
 
 
+TREEFINGERS = "Rarity: UNIQUE\nTreefingers\nRiveted Mitts\nImplicits: 0\nGiant's Blood\n"
+
+
+def his(engine, skill="Skewer", **worn):
+    """His damage with `skill` and what he wears ({slot: text}; "Weapon_1" for "Weapon 1"), your own hand empty."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text=f"Summon Squire 20/0 1\n{skill} 20/0 1", main=True)
+    for slot, raw in worn.items():
+        engine.call("setSquireGear", slot=slot.replace("_", " "), raw=raw, fields=[])
+    return engine.call("stats", fields=[*FIELDS, "Minion.Speed"])
+
+
+def _sword(base, low, high, more=""):
+    return f"Rarity: Rare\nProbe {base}\n{base}\nImplicits: 0\nAdds {low} to {high} Physical Damage\n{more}"
+
+
+def test_two_two_handed_swords_need_giants_blood_on_him(engine10):
+    """(FIX1, U311) Seen in game, 30 Dec 2026: with Treefingers on him the Squire holds a Two Hand Sword in each hand."""
+    great = "Corroded Longsword"  # (a Two Hand Sword in both data versions)
+    sword, dear = _sword(great, 40, 80), _sword(great, 400, 800)
+    one = his(engine10, Weapon_1=sword)
+    assert one["Minion.TotalDPS"] > 0
+    alone = his(engine10, Weapon_1=sword, Weapon_2=dear)
+    assert alone["Minion.TotalDPS"] == pytest.approx(one["Minion.TotalDPS"])  # (no hand free for it: it gives nothing)
+    both = his(engine10, Weapon_1=sword, Weapon_2=dear, Gloves=TREEFINGERS)
+    gloves = his(engine10, Weapon_1=sword, Gloves=TREEFINGERS)
+    assert both["Minion.TotalDPS"] > 1.5 * gloves["Minion.TotalDPS"]  # (the second sword's own damage)
+    # the lines on the second sword count once, and its attack speed for its own hand alone
+    lines = his(engine10, Weapon_1=sword, Weapon_2=_sword(great, 40, 80, "+100 to Strength\n"), Gloves=TREEFINGERS)
+    plain = his(engine10, Weapon_1=sword, Weapon_2=sword, Gloves=TREEFINGERS)
+    assert lines["Minion.TotalDPS"] >= plain["Minion.TotalDPS"]
+    # his swing goes by both weapons (CharacterMeleeSkills: a sword beside a sword)
+    swing = his_skills(engine10)[-1]
+    assert swing["swing"] and swing["id"] == "MeleeSwordSwordPlayer"
+
+
+def test_a_one_handed_sword_in_each_hand_and_a_shield(engine10):
+    short = _sword("Shortsword", 20, 40)
+    one, two = his(engine10, Weapon_1=short), his(engine10, Weapon_1=short, Weapon_2=_sword("Shortsword", 200, 400))
+    assert two["Minion.TotalDPS"] > 1.5 * one["Minion.TotalDPS"]
+    wall = his(engine10, Weapon_1=short, Weapon_2="Rarity: Normal\nAegis Buckler\n")
+    assert wall["Minion.TotalDPS"] == pytest.approx(one["Minion.TotalDPS"], rel=0.02)
+    mixed = his(engine10, Weapon_1=short, Weapon_2=_sword("Corroded Longsword", 200, 400))
+    assert mixed["Minion.TotalDPS"] == pytest.approx(one["Minion.TotalDPS"])  # (a two-hander there needs Giant's Blood too)
+
+
+def test_he_is_not_on_low_mana(engine10):
+    """(FIX1, U322) Seen in game, 30 Dec 2026: "100% increased Damage while on Low Mana" gives the Squire nothing. PoB's box
+    for it is yours alone."""
+    def line(text):
+        return f"Rarity: Rare\nProbe Mitts\nRiveted Mitts\nImplicits: 0\n{text}\n"
+    sword = _sword("Shortsword", 20, 40)
+    plain = his(engine10, Weapon_1=sword, Gloves=line("+10 to maximum Mana"))["Minion.TotalDPS"]
+    assert his(engine10, Weapon_1=sword, Gloves=line("100% increased Damage"))["Minion.TotalDPS"] > 1.5 * plain
+    assert his(engine10, Weapon_1=sword, Gloves=line("100% increased Damage while on Low Mana"))["Minion.TotalDPS"] == pytest.approx(plain)
+    engine10.call("setConfig", vars={"conditionLowMana": True}, fields=[])
+    assert engine10.call("stats", fields=FIELDS)["Minion.TotalDPS"] == pytest.approx(plain)
+    engine10.call("setConfig", vars={"conditionLowMana": False}, fields=[])
+
+
 def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):
     stats, _ = score(engine10, BOW, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
     assert not stats.get("Minion.TotalDPS")

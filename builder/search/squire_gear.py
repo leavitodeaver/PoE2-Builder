@@ -13,6 +13,10 @@ Now:
   Crown of Eyes) is worth nothing alone, nor is what it needs (Irongrasp's Iron Will: Spell damage from Strength), so each
   such item is put on and his other slots are judged beside it (carrier_trials; the real Squire of SQUIRE1's report wears
   that pair, and slot by slot the search didn't find it);
+- HIS OTHER HAND (FIX1, U311; an UNDERCOUNT: it took a shield or nothing): a second weapon beside a one-handed one, and with
+  Giant's Blood on an item of his own (Treefingers; seen in game, 30 Dec 2026) two two-handed ones. A slot at a time never finds
+  either (Treefingers alone are poor gloves, and two one-handed weapons only beat a two-hander together), so two_weapons puts
+  the whole of it on him and keeps it when the settled build scores more after its price;
 - a copy of your weapon stays a candidate where he may wield it: it is what he holds while nothing beats it;
 - with neither, he starts with a plain white weapon (setup), so a build made around him isn't scored 0 before his turn comes.
 
@@ -106,6 +110,46 @@ def two_handed(ctx, option: ItemOption | None) -> bool:
     return bool({"two_hand_weapon", "twohand"} & set((base or {}).get("tags") or []))
 
 
+def gives_giants(ctx, option: ItemOption | None) -> bool:
+    """(FIX1, U311) Whether this item of his gives him Giant's Blood ("You can wield Two-Handed Axes, Maces and Swords in one
+    hand"): its own lines (required_items.gives_effect), and not a copy the game made without it (COPY_LACKS)."""
+    from builder.search import required_items
+
+    if option is None or not option.unique or not hasattr(ctx.data, "tree"):
+        return False
+    return (required_items.gives_effect(ctx, squire_items.GIANTS_BLOOD, option.raw)
+            and not required_items.copy_lacks(option.name, option, squire_items.GIANTS_BLOOD))
+
+
+def giants_blood(ctx, worn: dict) -> bool:
+    return any(gives_giants(ctx, o) for o in worn.values())
+
+
+def barred(worn: dict) -> set[str]:
+    """(FIX1) The slots an item of his leaves unusable: "Can't use Body Armour" (The Bringer of Rain)."""
+    from builder.search.rares import active_lines
+
+    return {s for o in worn.values() if "Can't use " in o.raw for line in active_lines(o.raw) for s in SLOTS
+            if line.strip().lower() == f"can't use {s.lower()}"}
+
+
+def second_hand(ctx, weapon: ItemOption | None, worn: dict) -> frozenset[str]:
+    """(FIX1, U311) The item classes that can stand in his other hand beside `weapon`, with what else he wears; empty: none. The
+    pairs are your own hands' (game_rules.yaml off_hand and its Giant's Blood rows), those he may use."""
+    from builder.data.rules import rules as game_rules
+    from builder.search.models import SQUIRE_WEAPONS
+
+    if weapon is None:
+        return frozenset({"Shield"})
+    rules, big = game_rules(), two_handed(ctx, weapon)
+    if big and not (weapon.type in squire_items.GIANTS and giants_blood(ctx, worn)):
+        return frozenset()
+    pairs = {r["off_hand"] for r in rules.passive_exceptions
+             if r["main_hand"] == weapon.type and r.get("passive") == squire_items.GIANTS_BLOOD} if big else set(
+                 rules.off_hands(weapon.type))
+    return frozenset({"Shield"} | (pairs & SQUIRE_WEAPONS))
+
+
 # His options -----------------------------------------------------------------------------------------------------------
 
 def plain_weapons(ctx, kinds: set[str]) -> dict[str, ItemOption]:
@@ -131,24 +175,32 @@ def options_for(gear, slot: str) -> list[ItemOption]:
     from builder.search.gear import BASES_PER_SUBTYPE
 
     ctx = gear.ctx
-    kinds = (weapon_types(his_skills(gear.build.groups()), ctx.gems) if slot == WEAPON
-             else {"Shield"} if slot == SHIELD_SLOT else {slot})
+    worn = getattr(gear.build, "squire_gear", None) or {}
+    usable = weapon_types(his_skills(gear.build.groups()), ctx.gems) if slot in (WEAPON, SHIELD_SLOT) else set()
+    if slot == WEAPON:
+        kinds = usable & only if (only := getattr(gear, "_squire_kinds", None)) else usable  # (two_weapons' trial)
+    elif slot == SHIELD_SLOT:
+        kinds = second_hand(ctx, worn.get(WEAPON) or copy_of_yours(gear.build), worn) & {"Shield", *usable}
+        kinds -= {"Shield"} if getattr(gear, "_squire_kinds", None) else set()
+    else:
+        kinds = {slot}
     store = gear.__dict__.setdefault("_squire_options", {})
-    one_hand = slot == WEAPON and SHIELD_SLOT in owned(gear)  # (you say he wears a shield: no two-hander beside it)
+    # (you say what he holds in his other hand: no weapon that leaves it no room)
+    one_hand = slot == WEAPON and SHIELD_SLOT in owned(gear) and not giants_blood(ctx, worn)
     key = (slot, frozenset(kinds), one_hand)
     if key not in store:
         rules, level = game_rules(), ctx.level - 1
         plain: dict[tuple, list[ItemOption]] = {}
         for base in ctx.data.bases:
             need = (base.get("req") or {}).get("level") or 0
-            if (base["type"] in kinds and squire_items.slot_of(base["type"], base.get("subType")) == slot and need <= level
+            if (base["type"] in kinds and slot in squire_items.slots_of(base["type"], base.get("subType")) and need <= level
                     and ctx._base_ok(base) and rules.normal_base_ok(base) and not crafted_base_unpriced(base["name"], ctx.ssf)):
                 plain.setdefault((base["type"], base.get("subType")), []).append(ItemOption(
                     base["name"], base["name"], base["type"], base.get("subType"), normal_item(base), False, 0.0, "found", need))
-        keep = PLAIN_WEAPONS if slot == WEAPON else BASES_PER_SUBTYPE
-        found = [o for row in plain.values() for o in sorted(row, key=lambda o: -o.level)[:keep]]
+        found = [o for (kind, _), row in plain.items() for o in sorted(row, key=lambda o: -o.level)[
+            :BASES_PER_SUBTYPE if kind in SLOTS or kind == "Shield" else PLAIN_WEAPONS]]
         found += [o for kind in sorted(kinds) for o in ctx.item_options.get(kind, []) if o.unique and o.level <= level
-                  and squire_items.slot_of(o.type, o.sub_type) == slot]
+                  and slot in squire_items.slots_of(o.type, o.sub_type)]
         store[key] = [o for o in found if not (one_hand and two_handed(ctx, o))]
     return store[key]
 
@@ -191,8 +243,9 @@ def setup(gear) -> None:
             build.set_squire_gear(slot, option)
     if build.squire_gear.get(WEAPON) or copy_of_yours(build):
         return
+    other = build.squire_gear.get(SHIELD_SLOT)
     plain = [o for o in plain_weapons(gear.ctx, weapon_types(his_skills(build.groups()), gear.ctx.gems)).values()
-             if not (SHIELD_SLOT in build.squire_gear and two_handed(gear.ctx, o))]
+             if other is None or other.type in second_hand(gear.ctx, o, build.squire_gear)]
     if plain:
         build.set_squire_gear(WEAPON, max(plain, key=lambda o: (o.level, o.name)))
 
@@ -236,7 +289,8 @@ def finish(gear, clamp) -> float | None:
     start = end = clock.now()
     for _ in ROUND_SLOTS:
         weapon = build.squire_gear.get(WEAPON) or copy_of_yours(build)
-        left = {s for s in ROUND_SLOTS if s not in owned(gear) and not (s == SHIELD_SLOT and two_handed(gear.ctx, weapon))}
+        left = {s for s in ROUND_SLOTS if s not in owned(gear)
+                and not (s == SHIELD_SLOT and not second_hand(gear.ctx, weapon, build.squire_gear))} - barred(build.squire_gear)
         if judged(build) >= left:
             break
         share, before = first_share(gear) / FIRST_SHARE, end
@@ -274,10 +328,16 @@ def round_(gear, deadline: float) -> bool:
             break
         if slot in his:
             continue
-        if slot == SHIELD_SLOT and two_handed(gear.ctx, build.squire_gear.get(WEAPON) or copy_of_yours(build)):
+        if slot in barred(build.squire_gear):
             if build.squire_gear.get(slot):
                 build.set_squire_gear(slot, None)
             continue
+        if slot == SHIELD_SLOT:
+            fits = second_hand(gear.ctx, build.squire_gear.get(WEAPON) or copy_of_yours(build), build.squire_gear)
+            if (held := build.squire_gear.get(slot)) is not None and held.type not in fits:
+                build.set_squire_gear(slot, None)
+            if not fits:
+                continue
         now = state_of(gear, slot)
         if tried.get(slot) == now:
             continue
@@ -289,7 +349,7 @@ def round_(gear, deadline: float) -> bool:
             tried[slot] = state_of(gear, slot)
             judged(build).add(slot)
     if clock.now() <= deadline and tried.get("pairs") != (now := state_of(gear, None)):
-        pair = carrier_trials(gear, deadline, his)
+        pair = carrier_trials(gear, deadline, his) | two_weapons(gear, deadline, his)
         changed = changed or bool(pair)
         if pair:  # (his other pieces were chosen without it: judged again in the next round)
             for slot in set(tried) - pair:
@@ -347,13 +407,61 @@ def carrier_trials(gear, deadline: float, his: dict) -> set[str]:
     return changed
 
 
+def two_weapons(gear, deadline: float, his: dict) -> set[str]:
+    """(FIX1, U311) A weapon in each of his hands, put on him for real and kept when the settled build scores more after its price:
+    - with each item that gives him Giant's Blood (gives_giants) a second two-handed axe, mace or sword beside his own, which is
+      looked for again if it is none of those;
+    - where he holds a two-hander and his skills can use one-handed ones: the best of those, and one beside it.
+    The slots it changed (empty: none). What you say he wears stays."""
+    build, ctx = gear.build, gear.ctx
+    if WEAPON in his or SHIELD_SLOT in his or not hasattr(ctx.data, "tree"):
+        return set()
+    usable = weapon_types(his_skills(build.groups()), ctx.gems)
+    plans: list[tuple[str | None, ItemOption | None, frozenset[str]]] = []
+    if (big := frozenset(usable & squire_items.GIANTS)) and not giants_blood(ctx, build.squire_gear):
+        plans += [(slot, o, big) for slot in ROUND_SLOTS if slot not in his and slot not in (WEAPON, SHIELD_SLOT)
+                  for o in options_for(gear, slot) if gives_giants(ctx, o)]
+    small = frozenset(k for k in usable - squire_items.TWO_HANDED if k != "Spear")
+    if small and two_handed(ctx, build.squire_gear.get(WEAPON) or copy_of_yours(build)):
+        plans.append((None, None, small))
+    changed: set[str] = set()
+    for slot, source, kinds in plans:
+        if clock.now() > deadline or (source is not None and (source.price or 0.0) > gear_left(gear, slot) + GAIN):
+            continue
+        gear.settle()
+        worn, worth = dict(build.squire_gear), build.score - gear.lam * build.spent()
+        gear._squire_kinds = kinds  # (options_for: weapons of these classes alone, in both hands)
+        try:
+            if source is not None:
+                build.set_squire_gear(slot, source)
+            if (held := build.squire_gear.get(WEAPON) or copy_of_yours(build)) is None or held.type not in kinds:
+                one_slot(gear, WEAPON, deadline, anew=True)
+            held = build.squire_gear.get(WEAPON) or copy_of_yours(build)
+            if held is not None and held.type in kinds and second_hand(ctx, held, build.squire_gear) & kinds:
+                one_slot(gear, SHIELD_SLOT, deadline, anew=build.squire_gear.get(SHIELD_SLOT) is not None)
+        finally:
+            gear._squire_kinds = None
+        gear.settle()
+        second = build.squire_gear.get(SHIELD_SLOT)
+        if second is not None and second.type in kinds and build.score - gear.lam * build.spent() > worth + GAIN:
+            changed |= {s for s in SLOTS if build.squire_gear.get(s) is not worn.get(s)}
+            continue
+        for s in SLOTS:
+            if build.squire_gear.get(s) is not worn.get(s):
+                build.set_squire_gear(s, worn.get(s))
+        gear.settle()
+    return changed
+
+
 def state_of(gear, slot: str | None) -> tuple:
-    """What decides his best item for a slot: his gems, his weapon (or the copy) and the money, in steps of a tenth."""
+    """What decides his best item for a slot: his gems, his weapon (or the copy), whether both hands take a two-hander, and the
+    money, in steps of a tenth."""
     build = gear.build
     group = squire_group(build.groups()) or {"gems": []}
     weapon = build.squire_gear.get(WEAPON) or copy_of_yours(build)
     left = gear_left(gear, slot or WEAPON)
     return (tuple((g["name"], g.get("level")) for g in group["gems"]), weapon.raw if weapon and slot != WEAPON else None,
+            slot in (WEAPON, SHIELD_SLOT) and giants_blood(gear.ctx, build.squire_gear),
             left if math.isinf(left) else round(math.log1p(left) * 10))
 
 
@@ -362,7 +470,18 @@ def gear_left(gear, slot: str) -> float:
     return max(0.0, gear.ctx.budget - gear.build.spent() + held_price(gear, slot))
 
 
-def one_slot(gear, slot: str, deadline: float) -> bool:
+def twin(gear, slot: str) -> list[ItemOption]:
+    """(FIX1, U311) For his other hand: a second weapon like the one he holds, at its price (a rare's twin is as dear as itself;
+    an item of yours or of an earlier result that costs nothing is there once: no twin)."""
+    held = gear.build.squire_gear.get(WEAPON) if slot == SHIELD_SLOT else None
+    if held is None or held.type not in {o.type for o in gear.options(slot)} or not (held.unique or held.rare) or not (
+            held.price or gear.ctx.ssf) or str(held.confidence).startswith("owned"):
+        return []
+    return [held]
+
+
+def one_slot(gear, slot: str, deadline: float, anew: bool = False) -> bool:
+    """The best item for `slot`, put on him when it beats what he has. `anew`: whatever he has there makes way (two_weapons)."""
     build = gear.build
     held, cost = build.squire_gear.get(slot), held_price(gear, slot)
     gear._squire_slot = slot  # (Gear.options / deltas / left_for / restriction / socketed read HIS slot while it is set)
@@ -373,7 +492,8 @@ def one_slot(gear, slot: str, deadline: float) -> bool:
         left = gear.left_for(slot)
         late = clock.now() > deadline  # (out of time: the rare it just built is still compared, two what-ifs)
         trials = [] if late else [o for o in gear.options(slot)
-                                  if (o.unique or slot == WEAPON) and (o.price or 0.0) <= left + GAIN]
+                                  if (o.unique or squire_items.weapon_kind(o.type, o.sub_type)) and (o.price or 0.0) <= left + GAIN]
+        trials += [o for o in twin(gear, slot) if (o.price or 0.0) <= left + GAIN]
         trials += [rare] if rare is not None and (rare.price or 0.0) <= left + GAIN else []
         if not trials:
             return False
@@ -387,7 +507,7 @@ def one_slot(gear, slot: str, deadline: float) -> bool:
                 value, option = (again, filled) if again > value else (value, option)
     finally:
         gear._squire_slot = None
-    if value <= scored[0] - gear.lam * cost + GAIN and cost <= left + GAIN:  # (A67-610: a copy of your weapon the money
+    if not anew and value <= scored[0] - gear.lam * cost + GAIN and cost <= left + GAIN:  # (A67-610: a copy of your weapon the money
         return False  # doesn't cover makes way for the best one it does)
     build.set_squire_gear(slot, named(option))
     return True
@@ -396,7 +516,8 @@ def one_slot(gear, slot: str, deadline: float) -> bool:
 def named(option: ItemOption) -> ItemOption:
     import dataclasses
 
-    return option if option.unique or not option.rare else dataclasses.replace(option, name=f"Squire's {option.name}")
+    return option if option.unique or not option.rare or option.name.startswith("Squire's ") else dataclasses.replace(
+        option, name=f"Squire's {option.name}")
 
 
 # A weapon to start with ------------------------------------------------------------------------------------------------

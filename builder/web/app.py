@@ -795,7 +795,7 @@ def squire_wears(form: dict | None, match: dict | None) -> dict[str, str]:
     his: dict[str, str] = {}
     for item in (form or {}).get("owned_items") or []:
         if isinstance(item, dict) and item.get("wearer") == "squire":
-            read = read_item(str(item.get("text") or ""), form_data(), item.get("slot") or None, wearer="squire")
+            read = read_item(str(item.get("text") or ""), form_data(), item.get("slot") or None, taken=list(his), wearer="squire")
             if not read.error:
                 his[read.slot] = read.text
     if not his and match:

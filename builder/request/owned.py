@@ -54,7 +54,7 @@ def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[s
     """(UI4) Any paste is read by builder/request/itemtext.py: the game's copy, PoB's export, PoB's unique-list copy
     (no Rarity line: the rarity is worked out). read.text is what PoB is given (with a Rarity line put in when the paste
     had none); read.card is what the page's item card draws. (SQUIRE2) `wearer` "squire": the item goes in your Squire's own
-    slots (squire_items.SLOTS), of which each class has one."""
+    slots (squire_items.slots_of): the first of its class none of his other items holds (`taken`)."""
     from builder.request.itemtext import parse
 
     parsed = parse(text, data)
@@ -89,13 +89,12 @@ def read_item(text: str, data: GameData, slot: str | None = None, taken: tuple[s
     if wearer == "squire":
         from builder.request import squire_items
 
-        his = squire_items.slot_of(read.type, read.sub_type)
-        read.slots = [his] if his else []
-        if his is None or (slot and slot != his):
-            read.error = (f"a Squire's {read.type} goes in {his}, not {slot}" if his
+        read.slots = squire_items.slots_of(read.type, read.sub_type)
+        if not read.slots or (slot and slot not in read.slots):
+            read.error = (f"a Squire's {read.type} goes in {' or '.join(read.slots)}, not {slot}" if read.slots
                           else squire_items.refuse(read.type, read.sub_type))
-        else:
-            read.slot = his
+        else:  # (FIX1, U311: his second weapon goes in his other hand, by itself)
+            read.slot = slot or next((s for s in read.slots if s not in taken), read.slots[0])
         return read
     if read.type in ONE_SLOT:
         read.slots = [ONE_SLOT[read.type]]

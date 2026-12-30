@@ -955,7 +955,8 @@ function drawLegacyNote(moved = []) {
 
 function readOwned(text, slot, wearer = "me") {
   // (UI8; UIBREAK1 F21) the slots the other items hold, so 'Auto' can put a ring in the free ring slot
-  const taken = ownedItems.filter((item) => item.wearer !== "squire").map((item) => item.slot).filter(Boolean);
+  // (FIX1: and your Squire's second weapon in his other hand)
+  const taken = ownedItems.filter((item) => (item.wearer === "squire") === (wearer === "squire")).map((item) => item.slot).filter(Boolean);
   return api("/api/owned/read", { method: "POST", body: { text, slot: slot || null, taken, wearer: wearer || "me" } });
 }
 

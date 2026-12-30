@@ -161,3 +161,168 @@ def test_a_companions_support_rage_is_counted_in_one_place(monkeypatch):
     assert [m["name"] for m in mods] == ["Damage", "Speed"]
     assert squire.in_the_fight(build, [], {}, raging, idol=True) == ([], [])
     assert squire.in_the_fight(build, [], {}, {}) == ([], [])
+
+
+# ---- U311: a weapon in each of his hands
+
+TREE = ("Rarity: UNIQUE\nTreefingers\nRiveted Mitts\nImplicits: 0\n45% increased Armour\nAdds 8 to 14 Physical Damage to Attacks\n"
+        "5% reduced Attack Speed\nGiant's Blood")
+
+
+def _weapon(name, base, kind, price=1.0, unique=False, rare=True):
+    from builder.search.context import ItemOption
+
+    return ItemOption(name, base, kind, None, f"Rarity: Rare\n{name}\n{base}", unique, price, "estimate", 1, rare=rare)
+
+
+@pytest.fixture(scope="module")
+def data():
+    from builder.data import GameData
+
+    return GameData()
+
+
+def _base(data, kind):
+    return next(b["name"] for b in data.bases if b["type"] == kind and not b.get("hidden"))
+
+
+def test_he_takes_a_second_two_hander_only_with_giants_blood_of_his_own(data):
+    """Seen in game, 30 Dec 2026: with Treefingers on him the Squire holds a Two Hand Sword in each hand."""
+    from builder.request.constraints import compile_request
+    from builder.request.schema import BuildRequest
+
+    sword = f"Rarity: Rare\nDoom Edge\n{_base(data, 'Two Hand Sword')}\nItem Level: 80\nAdds 20 to 40 Physical Damage"
+
+    def read(*his, yours=()):
+        items = [{"text": t, "wearer": "squire"} for t in his] + [{"text": t} for t in yours]
+        return compile_request(BuildRequest(owned_items=items), data)
+
+    both = read(sword, sword, TREE)
+    assert not both.errors, [e.message for e in both.errors]
+    assert sorted(r.slot for r in both.squire_owned) == ["Gloves", "Weapon 1", "Weapon 2"]
+    assert "unless Giant's Blood is on an item of his own" in " ".join(e.message for e in read(sword, sword).errors)
+    assert read(sword, sword, yours=(TREE,)).errors  # (Giant's Blood on YOUR hands is none of his)
+
+
+def test_what_stands_in_his_other_hand(data):
+    from builder.request import squire_items
+    from builder.search import squire_gear
+    from builder.search.context import ItemOption
+
+    ctx = SimpleNamespace(data=data, bases_by_name={b["name"]: b for b in data.bases})
+    big = _weapon("A", _base(data, "Two Hand Sword"), "Two Hand Sword")
+    small = _weapon("B", _base(data, "One Hand Sword"), "One Hand Sword")
+    gloves = ItemOption("Treefingers", "Riveted Mitts", "Gloves", None, TREE, True, 1.0, "estimate", 1)
+    assert squire_gear.second_hand(ctx, big, {}) == frozenset()
+    assert {"Two Hand Sword", "Shield"} <= squire_gear.second_hand(ctx, big, {"Gloves": gloves})
+    assert squire_gear.second_hand(ctx, small, {}) >= {"One Hand Sword", "Shield"}
+    assert "Two Hand Sword" not in squire_gear.second_hand(ctx, small, {})
+    assert squire_items.slots_of("Two Hand Sword", None) == ["Weapon 1", "Weapon 2"]
+    assert squire_items.slots_of("Spear", None) == ["Weapon 1"] and squire_items.slots_of("Shield", None) == ["Weapon 2"]
+    assert squire_items.hands_clash("Staff", "Shield", True) and squire_items.hands_clash("Two Hand Mace", "Shield", False)
+    assert not squire_items.hands_clash("Two Hand Mace", "Shield", True)
+    assert not squire_items.hands_clash("One Hand Mace", "Dagger", False)
+
+
+class Hands:
+    """His gear round's build: `value(worn)` scores what he wears."""
+
+    def __init__(self, value, worn):
+        self.value, self.squire_gear, self.equipped, self.offers = value, dict(worn), {}, []
+
+    score = property(lambda self: self.value(self.squire_gear))
+
+    def groups(self):
+        return [{"index": 1, "enabled": True, "gems": [{"name": n, "support": False, "enabled": True, "level": 20}
+                                                       for n in ("Summon Squire", "Skewer")]}]
+
+    def spent(self):
+        return sum(o.price or 0.0 for o in self.squire_gear.values())
+
+    def squire_weapon_price(self, groups):
+        return 0.0
+
+    def squire_gear_deltas(self, slot, raws):
+        known = {o.raw: o for o in self.offers}
+        return [(self.value({s: o for s, o in {**self.squire_gear, slot: known.get(raw)}.items() if o is not None}), {})
+                for raw in raws]
+
+    def set_squire_gear(self, slot, option):
+        self.squire_gear.pop(slot, None)
+        if option is not None:
+            self.squire_gear[slot] = option
+
+
+def _round(data, monkeypatch, value, worn, offers, usable):
+    from builder.search import squire_gear
+    from builder.search.gear import Gear
+
+    build = Hands(value, worn)
+    build.offers = [*offers, *worn.values()]
+    gear = object.__new__(Gear)
+    gear.build, gear.lam, gear.resolve = build, 0.1, None
+    gear.ctx = SimpleNamespace(budget=100.0, ssf=False, level=90, bases_by_name={b["name"]: b for b in data.bases}, data=data,
+                               gems={}, compiled=SimpleNamespace(squire_owned=[]), request=SimpleNamespace(origin=None),
+                               item_options={})
+    monkeypatch.setattr(squire_gear, "weapon_types", lambda skills, gems: set(usable))
+
+    def options(gear, slot):
+        kinds = getattr(gear, "_squire_kinds", None)
+        if slot == "Weapon 2":
+            fits = squire_gear.second_hand(gear.ctx, build.squire_gear.get("Weapon 1"), build.squire_gear)
+            return [o for o in build.offers if o.type in fits and (not kinds or o.type in kinds)]
+        return [o for o in build.offers if (o.type in (kinds or usable) if slot == "Weapon 1" else o.type == slot)]
+
+    monkeypatch.setattr(squire_gear, "options_for", options)
+    gear._build_rare = lambda slot, deadline: None
+    return gear, build
+
+
+def test_treefingers_and_a_second_two_hander_are_found_together(data, monkeypatch):
+    from builder.search import squire_gear
+    from builder.search.context import ItemOption
+
+    big = _weapon("Squire's Edge", _base(data, "Two Hand Sword"), "Two Hand Sword", 5.0)
+    tree = ItemOption("Treefingers", "Riveted Mitts", "Gloves", None, TREE, True, 2.0, "estimate", 1)
+    mitts = ItemOption("Good Mitts", "Riveted Mitts", "Gloves", None, "Rarity: UNIQUE\nGood Mitts\nRiveted Mitts", True, 1.0,
+                       "estimate", 1)
+
+    def value(worn, second=60.0):
+        return 100.0 + (10.0 if worn.get("Gloves") is mitts else 0.0) + (second if "Weapon 2" in worn else 0.0)
+
+    start = {"Weapon 1": big, "Gloves": mitts}
+    gear, build = _round(data, monkeypatch, value, start, [tree], {"Two Hand Sword"})
+    assert squire_gear.two_weapons(gear, float("inf"), {}) == {"Gloves", "Weapon 2"}
+    assert build.squire_gear["Gloves"] is tree and build.squire_gear["Weapon 2"].name == "Squire's Edge"
+    assert build.spent() == 12.0  # (the second sword is a second one to buy)
+    assert squire_gear.two_weapons(gear, float("inf"), {}) == set()  # (he has them)
+    # worth less than the gloves it takes: all as it was
+    gear, build = _round(data, monkeypatch, lambda worn: value(worn, second=5.0), start, [tree], {"Two Hand Sword"})
+    assert squire_gear.two_weapons(gear, float("inf"), {}) == set() and build.squire_gear == start
+    # what you say he holds stays
+    assert squire_gear.two_weapons(gear, float("inf"), {"Weapon 2": big}) == set()
+
+
+def test_two_one_handed_weapons_are_weighed_against_a_two_hander(data, monkeypatch):
+    from builder.search import squire_gear
+
+    big = _weapon("Edge", _base(data, "Two Hand Sword"), "Two Hand Sword")
+    small = _weapon("Blade", _base(data, "One Hand Sword"), "One Hand Sword")
+
+    def value(worn):
+        held = [worn.get(s) for s in ("Weapon 1", "Weapon 2")]
+        return 100.0 if held[0] is big else 60.0 * sum(o is not None for o in held)
+
+    gear, build = _round(data, monkeypatch, value, {"Weapon 1": big}, [small], {"Two Hand Sword", "One Hand Sword"})
+    assert squire_gear.two_weapons(gear, float("inf"), {}) == {"Weapon 1", "Weapon 2"}
+    assert [o.type for o in build.squire_gear.values()] == ["One Hand Sword"] * 2
+
+
+def test_the_bringer_of_rain_leaves_his_body_bare():
+    import dataclasses
+
+    from builder.search import squire_gear
+
+    rain = dataclasses.replace(_weapon("The Bringer of Rain", "Decorated Helm", "Helmet", unique=True),
+                               raw="Rarity: UNIQUE\nThe Bringer of Rain\nDecorated Helm\nCan't use Body Armour")
+    assert squire_gear.barred({"Helmet": rain}) == {"Body Armour"} and squire_gear.barred({}) == set()

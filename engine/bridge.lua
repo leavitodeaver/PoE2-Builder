@@ -4665,9 +4665,42 @@ function bridge.installSocketCompanions()
 				return false
 			end
 		end
-		return not (kind.squire and TWO_HANDS[weapon] and effect.skillTypes[SkillType.RequiresShield])
+		if not (kind.squire and effect.skillTypes[SkillType.RequiresShield]) then
+			return true
+		end
+		-- (FIX1, U311) his shield hand must be free for one: not beside a weapon in it, nor a two-hander without Giant's Blood
+		local other = bridge.squireOffHand
+		return (not TWO_HANDS[weapon] or (weapon ~= "Staff" and bridge.squireGiant())) and (not other or other == "Shield")
 	end
 	bridge.socketCompanionFits = fits
+	-- (FIX1, U311; an UNDERCOUNT) HIS SECOND WEAPON. Seen in game, 30 Dec 2026: with Treefingers ("Giant's Blood": "You can wield
+	-- Two-Handed Axes, Maces and Swords in one hand") on HIS hands the Squire holds a Two Hand Sword in each. What stands in
+	-- his other hand counts where the game lets it: a Shield or a one-handed weapon beside a one-handed one, and with Giant's
+	-- Blood from an item of his own the two-handed axes, maces and swords too (PoB's ItemsTab 2718-2721, your own hands' rule;
+	-- never a Spear there, nor anything beside a Quarterstaff). Your own keystone is yours: it is no line of his.
+	function bridge.squireGiant()
+		for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+			for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+				if mod.name == "GiantsBlood" or (mod.name == "Keystone" and mod.value == "Giant's Blood") then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	-- the item class in his other hand, nil for an empty one or one that can't be there
+	function bridge.squireOther()
+		local other = bridge.squireGear and bridge.squireGear["Weapon 2"]
+		local base = other and other.item and other.item.base
+		local held, kind = bridge.squireWeapon or "None", base and base.type
+		if not kind or held == "Staff" or kind == "Staff" or kind == "Spear" then
+			return nil
+		end
+		if (TWO_HANDS[held] or TWO_HANDS[kind]) and not bridge.squireGiant() then
+			return nil
+		end
+		return kind
+	end
 	-- (SQUIRE2, U143) PoB scores a minion's FIRST skill, and a Combo skill, a Warcry or a Mark can't be the one a companion
 	-- opens and fills its time with: those go after its plain Attacks and Spells (the socket order kept inside each kind)
 	-- (MISSING12) nor can a skill whose own part deals no damage (Elemental Sundering's Pulse, Frozen Locus' Crystal)
@@ -4803,8 +4836,7 @@ function bridge.installSocketCompanions()
 				kindName = (base.subType == "Warstaff") and "Staff" or nil
 			end
 			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
-			local off = bridge.squireGear and bridge.squireGear["Weapon 2"]
-			bridge.squireOffHand = off and off.item and off.item.base and off.item.base.type or nil  -- (FIX1: his swing goes by it)
+			bridge.squireOffHand = bridge.squireOther()  -- (FIX1: his swing goes by it, and his second weapon counts through it)
 			squire.minionUses = not own and bridge.squireWeapon and { ["Weapon 1"] = true } or nil
 			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
 				env.squireLevelMod = true
@@ -11652,7 +11684,9 @@ function bridge.setSquireGearItem(slotName, raw)
 	bridge.squireGear = bridge.squireGear or { }
 	if raw then
 		local item = makeItem(raw, "squire " .. tostring(slotName))
-		bridge.squireGear[slotName] = { raw = raw, item = item, mods = item.modList or (item.slotModList and item.slotModList[1]) or { } }
+		-- (FIX1, U311: a weapon in his other hand has that hand's lines)
+		local hand = slotName == "Weapon 2" and 2 or 1
+		bridge.squireGear[slotName] = { raw = raw, item = item, mods = item.modList or (item.slotModList and item.slotModList[hand]) or { } }
 	else
 		bridge.squireGear[slotName] = nil
 	end
@@ -11673,11 +11707,31 @@ end
 function bridge.squireOwnStats(activeSkill, minion, levels)
 	local own = bridge.squireGear and bridge.squireGear["Weapon 1"]
 	local weaponData = own and own.item and own.item.weaponData and own.item.weaponData[1]
+	-- (FIX1, U311) his second weapon, where it may stand (bridge.squireOther): PoB then scores both hands, as yours
+	local other = bridge.squireOffHand and bridge.squireGear["Weapon 2"]
+	local second = other and other.item.weaponData and other.item.weaponData[2]
 	if weaponData then
-		minion.weaponData1, minion.weaponData2 = weaponData, { }
+		minion.weaponData1, minion.weaponData2 = weaponData, second or { }
+	elseif second then
+		minion.weaponData2 = second
+	end
+	-- (what can't stand in his other hand gives nothing: a what-if of a two-hander beside a shield; nor what an item of his forbids:
+	-- The Bringer of Rain's "Can't use Body Armour", PoB's DisablesItem tag)
+	local worn, barred = { }, { }
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+			if mod[1] and mod[1].type == "DisablesItem" then
+				barred[mod[1].slotName] = true
+			end
+		end
+	end
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		if (slotName ~= "Weapon 2" or bridge.squireOffHand) and not barred[slotName] then
+			worn[#worn + 1] = slotName
+		end
 	end
 	local extra = 0
-	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+	for _, slotName in ipairs(worn) do
 		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
 			local value = mod.name == "GemProperty" and mod.value
 			if type(value) == "table" and value.key == "level" then
@@ -11702,7 +11756,7 @@ function bridge.squireOwnStats(activeSkill, minion, levels)
 	end
 	activeSkill.squireOwnIn = true
 	local into = activeSkill.extraSkillModList
-	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+	for _, slotName in ipairs(worn) do
 		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
 			into[#into + 1] = mod
 		end
