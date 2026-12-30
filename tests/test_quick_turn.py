@@ -168,6 +168,21 @@ def test_what_reads_worse_once_weighed_goes_back(filled, monkeypatch, lost, said
     assert ("no better once weighed" in row["rows"][-1][0]) is said
 
 
+@pytest.mark.parametrize("bare, stays", [(11.5138, True), (11.5291, False)])
+def test_a_fill_isnt_blamed_for_what_the_reading_takes(filled, monkeypatch, bare, stays):
+    """Both Comet lines of POE2T39939 lost ten good supports so: 11.5291 before, 11.5446 with them, 11.5158 once read; without
+    them the same reading gave 11.5138."""
+    search, _ = filled(60.0)
+    search.build.score = 11.5291
+    monkeypatch.setattr(quick_turn, "_open", lambda search, name: name == "supports")
+    monkeypatch.setitem(quick_turn.FILL, "supports", lambda search, until, rows: search.build.work(1.0, 11.5446) or True)
+    reads = {11.5446: 11.5158, 11.5291: bare}
+    search.weigh_uptimes = lambda: setattr(search.build, "score", reads.get(search.build.score, search.build.score))
+    row = quick_turn.run(search, search.time.at + 60.0)
+    assert ("supports" in row["filled"]) is stays
+    assert search.build.score == pytest.approx(11.5158 if stays else bare)
+
+
 def test_an_engine_error_costs_its_step_alone(filled):
     search, row = filled(60.0, errors=("flasks",))
     assert [name for name, _, _ in search.ran] == ALL and row["cut"] == ["flasks"]

@@ -834,10 +834,16 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
                 read(name)
             # (a fill never costs. Supports that deal more stay though a requirement reads lower: their cost, which the gear and
             # the fine turns mend. POE2T39916: ten good picks came out again for that, and the sockets stayed empty)
+            # (and the cost is the fill's only where the build without it, read the same way, stands higher: Comet's ten supports
+            # came out for 0.013 that the reading alone had taken, 11.5158 with them and 11.5138 without, POE2T39939)
             if build.score < score - coarse_fill.QUICK_SLACK and not (name == "supports" and _deals(build) > deals):
+                put = (build.snapshot(), build.score) if got and got[0] else None
                 build.restore(snap)
                 read(name)
-                got = []
+                if put is not None and put[1] >= build.score - coarse_fill.QUICK_SLACK:
+                    build.restore(put[0])
+                else:
+                    got = []
             elif stopped and not got and build.score > score:
                 got = ["in part"]
             if stopped and name not in cut:
@@ -854,10 +860,14 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
         search.follow_uptimes, build.reassume = follow, trials
         read("last")
         if filled and build.score < start[1] - coarse_fill.QUICK_SLACK and _deals(build) <= start[2]:
+            put = build.snapshot(), build.score
             build.restore(start[0])  # (what looked better with every effect always up)
             read("last")
-            rows.append(["quick turn: no better once weighed; the build as it was", round(build.score, 4)])
-            filled = {}
+            if put[1] >= build.score - coarse_fill.QUICK_SLACK:  # (as above: the start, read the same way, is no better)
+                build.restore(put[0])
+            else:
+                rows.append(["quick turn: no better once weighed; the build as it was", round(build.score, 4)])
+                filled = {}
     finally:
         search._coarse_busy, search.weigh_uptimes, search.follow_uptimes, build.reassume = busy, weigh, follow, trials
         search.weigh_plain = plain
