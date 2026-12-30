@@ -46,7 +46,9 @@ const Trade = (() => {
   function askedFor(asked) {
     if (!asked.points) return `Asked for: ${asked.what}`;
     const each = asked.lines.every((l) => l.points === 1);
-    return `Asked for: ${asked.what} with at least ${asked.least} of ${each ? "these" : ""} ${asked.points} ${each ? "lines" : "points"}`.replace("  ", " ");
+    if (each) return `Asked for: ${asked.what} with at least ${asked.least} of these ${asked.points} lines`;
+    return `Asked for: ${asked.what} with at least ${asked.least} of ${asked.points} points in `
+      + (asked.lines.length === 1 ? "this line" : `these ${asked.lines.length} lines`);
   }
 
   // One check's answer as the page shows it

@@ -20,7 +20,7 @@ from builder.report.shopping import version_priced
 from builder.window import get
 from builder.window.door import Door
 
-WORDS = "The trade site. Sign in here if you like: only the site itself sees what you type."
+WORDS = "The trade site. Sign in here if you like: PoE2 Builder doesn't read what you type."
 AT_ONCE = 2.0  # seconds a check waits by itself; a longer wait is told to the page, which counts it down
 LOG_LINES = 200
 
