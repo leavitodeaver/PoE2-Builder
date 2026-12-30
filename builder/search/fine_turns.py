@@ -291,11 +291,11 @@ def visited(gems: Any, meta: bool, index: int | None) -> None:
         visits[f"{meta}:{index}"] = visits["n"] = visits.get("n", 0) + 1
 
 
-def main_rests(gems: Any, score: float) -> bool:
+def main_rests(gems: Any) -> bool:
     """The main skill's last whole sweep found nothing, and neither its gems nor the build have moved since (as side_idle
     has it for the other skills)."""
     idle = _tried(gems).get("main idle") if on() else None
-    return idle is not None and idle[0] == _main_names(gems) and abs(score - idle[1]) <= MOVED
+    return idle is not None and idle[0] == _main_names(gems) and abs(gems.build.score - idle[1]) <= MOVED
 
 
 def main_idle(gems: Any, score: float) -> None:

@@ -2060,7 +2060,7 @@ class Gems:
             if support_deadline_on() and clock.now() > deadline:
                 break  # (ROLES15: the next group's settle and snapshot don't start past the deadline)
             fine_turns.visited(self, meta, index)
-            if not meta and index is None and fine_turns.main_rests(self, self.build.score):
+            if not meta and index is None and fine_turns.main_rests(self):
                 continue
             is_side = index is not None and index not in granted
             if is_side:

@@ -249,14 +249,17 @@ def test_the_tree_goes_on_to_branches_it_has_not_tried(line):
 
 def test_the_skill_that_waited_longest_gets_its_supports_first(line):
     line()
-    gems = types.SimpleNamespace(build=types.SimpleNamespace(main_group=lambda: {"gems": [{"name": "Arc"}]}))
+    gems = types.SimpleNamespace(build=types.SimpleNamespace(main_group=lambda: {"gems": [{"name": "Arc"}]}, score=1.0))
     groups = [(False, None), (True, None), (True, 3)]
     assert fine_turns.waiting_first(gems, groups) == groups
     fine_turns.visited(gems, False, None)
     assert fine_turns.waiting_first(gems, groups) == [(True, None), (True, 3), (False, None)]
-    assert not fine_turns.main_rests(gems, 1.0)
+    assert not fine_turns.main_rests(gems)
     fine_turns.main_idle(gems, 1.0)
-    assert fine_turns.main_rests(gems, 1.01) and not fine_turns.main_rests(gems, 1.2)
+    gems.build.score = 1.01
+    assert fine_turns.main_rests(gems)
+    gems.build.score = 1.2
+    assert not fine_turns.main_rests(gems)
 
 
 @pytest.mark.parametrize("seconds, gain, anew", [(60.0, 0.5, True), (60.0, -0.5, False), (10.0, 0.5, False)])
@@ -292,7 +295,7 @@ def test_off_the_steps_are_as_they_were(monkeypatch):
     fine_turns.began(tree, frozenset({1}))
     fine_turns.visited(gems, True, 3)
     fine_turns.main_idle(gems, 1.0)
-    assert not fine_turns.main_rests(gems, 1.0) and vars(tree) == vars(gems) == {}
+    assert not fine_turns.main_rests(gems) and vars(tree) == vars(gems) == {}
 
 
 @pytest.mark.parametrize("on", [True, False])

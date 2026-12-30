@@ -20,7 +20,8 @@ STEP = "improving turns"
 WORDS = {"gear": "gear", "supports": "support gems", "tree": "passive tree", "jewels": "jewels", "ascendancy": "ascendancy",
          "play": "how you play (what you press and keep up)", "other skills": "other skills (auras, curses, meta gems)"}
 QUICK = {"quick passives": "tree", "quick gear": "gear", "quick supports": "supports", "quick ascendancy": "ascendancy",
-         "quick jewels": "jewels", "quick flasks": "gear", "quick spirit": "other skills"}
+         "quick jewels": "jewels", "quick flasks": "gear", "quick spirit": "other skills",
+         "quick feed": "other skills"}
 FINE = {phase: part for part, phases in fine_turns.PARTS.items() for phase in phases}
 
 
