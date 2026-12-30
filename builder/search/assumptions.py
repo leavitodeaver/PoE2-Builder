@@ -31452,10 +31452,12 @@ class Assumptions:
 
     def around_you(self, found: list, main, texts: list[str]) -> bool:
         """(MECHB68) The main skill is a Nova (PoB type) cast around you: no support, line or Frostbolt moves it to the
-        target (models.nova_lands_at_target)."""
+        target (models.nova_lands_at_target), or it goes off when you are Hit (U318, models.nova_when_hit)."""
         types = set(((self.build.ctx.gems.get(main.name) or {}) if main is not None else {}).get("skillTypes") or [])
         if main is None or "Nova" not in types:
             return False
+        if models.nova_when_hit(main.name, [s.name for s in found if s.group == main.group]):
+            return True
         row = next((x for x in self.build.call("activeSkills", supportStats=[models.NOVA_AT_TARGET_STAT])["skills"]
                     if x["name"] == main.name and x.get("group") == main.group), {})
         return not models.nova_lands_at_target(main, row.get("supportStats") or {}, texts, {s.name for s in found},
@@ -31472,7 +31474,8 @@ class Assumptions:
                     if x["name"] == main.name and x.get("group") == main.group), {})
         why = models.nova_lands_at_target(main, row.get("supportStats") or {}, texts, {s.name for s in found},
                                           spell=bool(main.spell))
-        return {"nova": True, "at_target": why}
+        stays = models.nova_when_hit(main.name, [s.name for s in found if s.group == main.group]) if why else ""
+        return {"nova": True, "at_target": "", "stays": stays} if stays else {"nova": True, "at_target": why}  # (U318)
 
     def fissure_overgrown(self, found: list, main, texts: list[str], stats: dict | None = None) -> tuple[float, str] | None:
         """(MECHB65) The share of a vine Fissure skill's plants Overgrown (models.overgrown_share: the build's

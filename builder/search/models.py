@@ -45075,13 +45075,32 @@ CASCADE_NOVA_STEPS = 72  # (the axis and distance grid for the share)
 # "Discharge and Voltaxic Burst are Cast at the targeted location instead of around you" (for those two), and Ice Nova
 # with a Frostbolt in the build ("Casting Ice Nova targeting near a Frostbolt Projectile will cause it to originate from
 # the Frostbolt instead of you": the play casts it at a Frostbolt on the boss, MEDIUM-LOW). A TRIGGERED Nova with one
-# lands on the trigger's target (RESEARCH61 R61-6 (a), MEDIUM: KeywordPopups Trigger "usually targets the cause of the
-# trigger"; no exception stat): the boss in the headline, the about-you share a row.
+# lands on the trigger's target (RESEARCH61 R61-6 (a), UNVERIFIED: it rests on KeywordPopups Trigger "usually targets the
+# cause of the trigger" alone): the boss in the headline, the about-you share a row.
+# (U318, an OVERCOUNT) NOT a Nova that goes off by itself when you are Hit: Astral Projection doesn't put Blazing Glare on the
+# enemy that hit you (seen in game, 30 Dec 2026). It counts around you, the other reading a row. NOVA_WHEN_HIT: Blazing Glare,
+# whose trigger is its own (cast_when_hit_%; checked: of the player Novas in the 27643583 data that are Triggered, Serpent Bearer,
+# Reprieve and Blazing Glare, no other holds a when-hit or damage-taken stat), and a Nova socketed in a meta gem that an enemy's hit
+# sets off (NOVA_WHEN_HIT_METAS: the same cause; seen for Blazing Glare alone, so UNVERIFIED for these, the lower reading).
 NOVA_AT_TARGET_STAT = "nova_skills_cast_at_target_location"
 NOVA_AT_TARGET_LINE = re.compile(r"^Nova Spells Cast at the targeted location instead of around you$", re.I)
 NOVA_AT_TARGET_NAMED = re.compile(r"^Discharge and Voltaxic Burst are Cast at the targeted location instead of around "
                                   r"you$", re.I)
 NOVA_AT_TARGET_SKILLS = ("Discharge", "Voltaxic Burst")
+NOVA_WHEN_HIT = ("Blazing Glare",)
+NOVA_WHEN_HIT_METAS = ("Cast when Damage Taken", "Cast on Block", "Cast when Stunned")
+
+
+def nova_when_hit(name: str, group: Iterable[str]) -> str:
+    """(U318) Why the Nova `name` goes off by itself when you are Hit (so it stays around you, above), or "". `group`: the names of
+    the skills in its group."""
+    if name in NOVA_WHEN_HIT:
+        return (f"{name} goes off by itself when you are Hit, and then Astral Projection doesn't put it on the enemy that hit you "
+                "(seen in game, 30 Dec 2026)")
+    if meta := next((x for x in group if x in NOVA_WHEN_HIT_METAS), None):
+        return (f"{meta} sets it off when an enemy hits you, and Astral Projection didn't put such a Nova on that enemy (seen in game "
+                "for Blazing Glare, 30 Dec 2026; UNVERIFIED for this gem)")
+    return ""
 
 
 def nova_lands_at_target(main: Skill | None, support_stats: dict, texts: list[str], names: set[str],
@@ -45178,8 +45197,8 @@ def boss_moves(stats: dict | None, reach: float = 0.0) -> tuple[float, float, st
 
 
 def bone_cage_ring_model(main: Skill, stats: dict, boss_radius: float, boss_how: str, at_target: str,
-                         per_side: int, side_scale: float) -> tuple[list[dict], list[dict]]:
-    """Bone Cage's rings against PoB's one hit a cast (above): (mods, notes)."""
+                         per_side: int, side_scale: float, stays: str = "") -> tuple[list[dict], list[dict]]:
+    """Bone Cage's rings against PoB's one hit a cast (above): (mods, notes). `stays`: spell_cascade_model's."""
     radius = number(stats.get("AreaOfEffectRadius")) / 10
     if radius <= 0:
         return [], []
@@ -45197,8 +45216,10 @@ def bone_cage_ring_model(main: Skill, stats: dict, boss_radius: float, boss_how:
                     f"x{hits - moved + 1 - math.exp(-most * life):.2f}")
     if at_target and main.triggered:
         around, _ = ring_nova_hits(radius, boss_radius, per_side, side_scale, False)
-        rows.append(f"if the triggered cast lands around you instead (R61-6 (a): on the trigger's target, MEDIUM): "
+        rows.append(f"if the triggered cast lands around you instead (R61-6 (a): on the trigger's target, UNVERIFIED): "
                     f"x{around:.2f}")
+    if stays:
+        rows.append(f"{stays}: if it did, x{ring_nova_hits(radius, boss_radius, per_side, side_scale, True)[0]:.2f}")
     if not at_target:
         rows.append("if a spike must be walked into (a standing boss): 0")
     where = f"at the target ({at_target})" if at_target else "around you"
@@ -45237,10 +45258,11 @@ def nova_side_share(radius: float, inner: float, boss_radius: float, side_scale:
 
 
 def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, boss_how: str, nova: bool = False,
-                        at_target: str = "") -> tuple[list[dict], list[dict]]:
+                        at_target: str = "", stays: str = "") -> tuple[list[dict], list[dict]]:
     """Spell Cascade's side areas as extra hits on a boss at the target (see above); `nova`: the main skill's area is
     centred on you (PoB SkillType Nova: the side areas on a random axis through you, MECHB65); `at_target`: why that
-    Nova lands at the target instead (nova_lands_at_target; then the targeted rule, a triggered one's about-you a row)."""
+    Nova lands at the target instead (nova_lands_at_target; then the targeted rule, a triggered one's about-you a row);
+    `stays`: why it stays around you although something would put it at a target (nova_when_hit; the target reading a row)."""
     if main is None:
         return [], []
     per_side = number(main.support_stats.get(CASCADES_PER_SIDE))
@@ -45248,7 +45270,7 @@ def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, bos
     if main.name in BONE_CAGE_RING and nova and radius > 0:  # (MECHB65, R61-3: its ring, with or without the support)
         scale, part_notes = support_part_scale(main, "cascade") if per_side > 0 else ({}, [])
         mods, notes = bone_cage_ring_model(main, stats, boss_radius, boss_how, at_target, int(per_side),
-                                           math.sqrt(number(scale.get("Area of Effect")) or 0.8))
+                                           math.sqrt(number(scale.get("Area of Effect")) or 0.8), stays)
         return mods, notes + (part_notes if mods else [])
     if per_side <= 0 or radius <= 0:
         return [], []
@@ -45259,7 +45281,7 @@ def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, bos
     if nova and at_target:  # (the user, 14:05: Astral Projection; the targeted rule below, a triggered one's row here)
         share = sum(nova_side_share(radius, 0.0, boss_radius, side_scale, k * radius) for k in range(1, int(per_side) + 1))
         about_row = (f"; it's a Nova landing at the target ({at_target})"
-                     + (f"; a triggered one lands on the trigger's target (RESEARCH61 R61-6 (a), MEDIUM: KeywordPopups "
+                     + (f"; a triggered one lands on the trigger's target (RESEARCH61 R61-6 (a), UNVERIFIED: KeywordPopups "
                         f"Trigger 'usually targets the cause of the trigger'); around you, its side areas "
                         f"x{1 + 2 * share:.2f} (the row)" if main.triggered else ""))
         nova = False
@@ -45278,7 +45300,8 @@ def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, bos
                           f"the axis at random, a side area reaches it {shares[0] / max(per_side, 1):.0%} of the time: "
                           f"x{hits:.2f} hits a cast (MEDIUM-LOW; an OVERCOUNT before: every side area taken to hit, "
                           f"x{1 + 2 * per_side:g}). Rows: a full disc x{disc:.2f}; the ring as a line at its outer edge "
-                          f"x{thin:.2f}"),
+                          f"x{thin:.2f}"
+                          + (f"; {stays}: if it did, x{1 + 2 * per_side if radius - side <= boss_radius else 1:g}" if stays else "")),
                 "play": (f"Stand so {main.name}'s ring reaches the boss; the side areas land at random about you: "
                          f"x{hits:.2f} on average"),
                 "confidence": "MEDIUM-LOW"}

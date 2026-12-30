@@ -2683,7 +2683,8 @@ def projectile_reach(lines: list[str], main_types: set[str], skill: str = "") ->
 # - A Nova a totem uses (by_totem, UsedByTotem / SummonsTotem), a trap or mine (Trapped / RemoteMined), or a minion's
 #   (Minion): it lands around that, at the boss (NEAR_TYPES' reading).
 # A triggered Nova (Cast on Critical, ...) still lands around you unless Astral Projection moves it (then at the
-# trigger's target, the boss: RESEARCH61 R61-6, MEDIUM). Bone Cage's spikes stand on a ring at its radius ("Cage radius",
+# trigger's target, the boss: RESEARCH61 R61-6, UNVERIFIED; its reach around you is said beside it). One that goes off when you
+# are Hit stays around you even then (U318, models.nova_when_hit: seen in game, 30 Dec 2026). Bone Cage's spikes stand on a ring at its radius ("Cage radius",
 # bone_cage.csd; RESEARCH61 R61-3, HIGH), each exploding in 1 m when touched: standing at the reach's edge (within the
 # radius + the boss's hit radius) puts the boss on the ring; nearer, inside it, isn't counted as a miss (LOW: R61-3's
 # touch question is UNVERIFIED). Spell Cascade on a Nova around you: its side areas line up through you, so only the
@@ -2740,6 +2741,13 @@ def nova_reach(build, boss: str | None = None) -> tuple[float | None, str]:
                  "aims it at Frostbolts by the boss)")
     radius = number(build.call("stats", fields=["AreaOfEffectRadius"]).get("AreaOfEffectRadius")) / 10
     boss_radius, _ = bosses.hit_radius({"_boss": boss} if boss else None)
+    stays = models.nova_when_hit(main_skill, [s["name"] for s in group["skills"]]) if moved else ""
+    if stays:  # (U318)
+        reach, how = nova_reach_of(main_types, radius, boss_radius, bool(main.get("byTotem")))
+        return reach, f"{how}; {stays}: if it did, no distance would be too far"
+    if moved and main.get("triggered") and radius > 0:
+        moved += (f"; UNVERIFIED for a triggered Nova (RESEARCH61 R61-6): if it lands around you, it reaches {radius + boss_radius:.1f} m "
+                  "and nothing further away")
     return nova_reach_of(main_types, radius, boss_radius, bool(main.get("byTotem")), moved)
 
 
