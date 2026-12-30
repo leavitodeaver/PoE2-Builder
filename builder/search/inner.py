@@ -11896,6 +11896,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         finish_relevel(search, hard, trace, owed(light, "gem levels"))
     if whole and not score_only:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
         last_look_step(search, "supports", hard, owed(light, "gem levels"), trace)
+    if whole:
+        quick_turn.last_sockets(search, trace, quick_turn.FIRST_SOCKETS)  # (U330 B: what is open first)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is

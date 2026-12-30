@@ -73,7 +73,10 @@ FIRST, AHEAD = 60, 12  # supports asked for the first socket, by their tags; the
 MISSES = 6  # picks taken back, until the main skill's rest goes with the other groups'
 SIDE_MISSES = 6  # supports of the other skills that may turn out unfit, each found by halving
 LAST_POINTS = 12.0  # seconds for ascendancy points still unspent in the finish (LOW)
-LAST_HARD = 8.0  # seconds after which last_sockets is stopped (LOW)
+FIRST_SOCKETS = 12.0  # the same before the finish's "open sockets" step, which tries the main skill's five supports anew before it comes to an
+# empty socket: 21 to 24 s in seven finishes of POE2T39924 to 39933, for +0.0001 at most, and six and eight sockets stayed open. One unfit
+# support among ten is found in four or five readings (LOW)
+LAST_GRACE = 5.0  # and after this many more it is stopped (LOW)
 LAST_SOCKETS = 3.0  # seconds after which the finish's own fill of them begins nothing new (one settling for all is the rule)
 CHOICES = {"Str": 1, "Dex": 2, "Int": 3}  # an attribute passive's (tree.STRENGTH, DEXTERITY, INTELLIGENCE)
 EACH = 5.0  # what one gives, and what a socketed support asks of its colour's (Room)
@@ -440,6 +443,7 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
         snap, before = build.snapshot(), build.score
         best: tuple | None = None  # (the build with them, {group: picks}, passives set)
         most, why = 0, ""
+        missed: dict[int, int] = {}  # {group: its picks that came out}
         stands: Any = snap  # (what the build stands on now; None: a trial)
 
         def back(to: Any) -> None:
@@ -448,7 +452,8 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
                 build.restore(to)
                 stands = to
 
-        def keeps(room: Room, count: int) -> bool:
+        def costs(room: Room, count: int) -> tuple[bool, float]:
+            """The first `count` picks read together: (they block something, how far the score falls: over `slack`, else 0.0)."""
             nonlocal best, most, why, stands
             back(snap)
             stands = None
@@ -463,29 +468,32 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
             for index, new in picks.items():
                 gems.commit(index, room.names[index] + new, groups[index], resolve=False)
             coarse_fill._settled(search)
-            grown = coarse_fill._blocking(search, shorts) or (["the score fell"] if build.score < before - slack else [])
-            if grown:
-                why = ", ".join(grown)
+            grown, fell = coarse_fill._blocking(search, shorts), before - build.score
+            if grown or fell > slack:
+                why = ", ".join(grown) or "the score fell"
             elif count > most:
                 stands = build.snapshot()
                 best, most = (stands, picks, len(turned)), count
-            return not grown
+            return bool(grown), fell if fell > slack else 0.0
 
         try:
             for _ in range(SIDE_MISSES):
                 back(snap)
                 room = Room(search)
-                for target in some:
+                for target in sorted(some, key=lambda t: missed.get(t["index"], 0)):  # (one that keeps failing doesn't hold up the others)
                     side_picks(search, target, room, orders)
                 low, high = 0, len(room.order)
-                if not high or keeps(room, high):
+                blocks, fell = costs(room, high) if high else (False, 0.0)
+                if not blocks and not fell:
                     break
-                while high - low > 1 and clock.now() < until:
+                while high - low > 1 and clock.now() < until:  # (whose is most of it: a trace of a cost isn't what sinks the whole)
                     middle = (low + high) // 2
-                    low, high = (middle, high) if keeps(room, middle) else (low, middle)
+                    here, part = costs(room, middle)
+                    low, high = (low, middle) if (here if blocks else part > fell / 2) else (middle, high)
                 if high - low > 1:
                     break
                 index, pick, _ = room.order[low]
+                missed[index] = missed.get(index, 0) + 1
                 barred = getattr(search, "coarse_barred", None)
                 if barred is None:
                     barred = search.coarse_barred = {}
@@ -527,8 +535,8 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
     return put
 
 
-def last_sockets(search: Any, trace: list) -> dict[int, list[str]]:
-    """In the finish, after its light support fill: what is still open, or was opened by a skill the finish put in when its time
+def last_sockets(search: Any, trace: list, seconds: float = LAST_SOCKETS) -> dict[int, list[str]]:
+    """In the finish, before its full support fill and after the light one: what is still open, or was opened by a skill the finish put in when its time
     was over (POE2T39920: nine sockets of Elemental Conflux and Mirage Deadeye), filled the same way, but never for a loss:
     judged as in the quick turn, then once with everything read again. By the clock: POE2T39925 spent 18 and 19 s here,
     each settling reading every part-time effect anew. {group: what went in}."""
@@ -544,9 +552,9 @@ def last_sockets(search: Any, trace: list) -> dict[int, list[str]]:
     follow, trials = getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
     had = {g["index"]: [x["name"] for x in g["gems"]] for g in build.groups()}
     now, end = clock.now(), ""
-    build.stop_at, build.stopped, build.reassume, search.follow_uptimes = now + LAST_HARD, False, None, lambda: None
+    build.stop_at, build.stopped, build.reassume, search.follow_uptimes = now + seconds + LAST_GRACE, False, None, lambda: None
     try:
-        side_supports(search, now + LAST_SOCKETS, trace, EPSILON)
+        side_supports(search, now + seconds, trace, EPSILON)
     except (Cancelled, OutOfTime):
         end = ", stopped"  # (what it had kept by then is in)
     except PobError as error:

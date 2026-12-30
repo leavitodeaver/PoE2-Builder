@@ -247,6 +247,23 @@ def test_what_doesnt_fill_more_sockets_leaves_the_picks_alone(sides):
     assert build.held == {1: ["Bow Shot", "a", "b"], 2: ["Conflux"]}
 
 
+def test_the_support_that_does_the_harm_comes_out_not_one_that_costs_a_trace(sides):
+    """POE2T39933's Comet: of six picks Atziri's Impatience broke the Life costs (-34), Compressed Duration cost 0.0017, Arcane Surge brought
+    0.066. The first one that cost anything came out, time ran out, and all six sockets were delivered empty."""
+    supports = {"trace": {"worth": -0.02}, "good": {"worth": 0.07}, "bad": {"worth": -9.0}, "x": {}}
+    put, build, search = sides(supports, {"Conflux": ["trace"], "Agony": ["good", "bad", "x"]})
+    assert put == {1: ["trace"], 2: ["good", "x"]} and build.score == pytest.approx(1.05)
+    assert [row[0] for row in search.rows] == ["quick supports: bad stays out of Agony (the score fell)"]
+
+
+def test_a_skill_whose_supports_keep_failing_doesnt_hold_up_the_others(sides):
+    """Virtuous Barrier dies of any second support (its Life reservation, the boss's Fire hit); Pounce behind it went out with five
+    empty sockets (POE2T39930)."""
+    supports = {**{f"bad {n}": {"worth": -3.0} for n in range(9)}, **{c: {} for c in "abcdefghij"}}
+    put, build, _ = sides(supports, {"Barrier": [f"bad {n}" for n in range(9)], "Pounce": "abcdefghij"})
+    assert put == {2: ["a", "b"]} and build.held[1] == ["Barrier"]
+
+
 def test_no_second_try_at_an_unchanged_build(sides):
     put, build, search = sides({"a": {}}, {"Aura": "a"})
     assert put == {1: ["a"]}
@@ -312,6 +329,8 @@ def test_both_fills_of_the_finish_are_followed_by_it():
 
     src = inspect.getsource(inner.finalize_task)
     assert src.count("light_supports(search, trace") == src.count("quick_turn.last_sockets(search, trace)") == 2
+    first = src.index("quick_turn.last_sockets(search, trace, quick_turn.FIRST_SOCKETS)")
+    assert first < src.index("search.gems.fill_open") < src.index("quick_turn.last_sockets(search, trace)")  # (what is open first)
 
 
 # Spirit --------------------------------------------------------------------------------------------------------------
