@@ -19,6 +19,7 @@ import pathlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from builder import wording10
 from builder import rules10
@@ -2055,7 +2056,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     if "attack ignites" in when:
         if "Attack" not in (stats.get("_main_types") or set()):
             return 0.0, "the main skill isn't an Attack: no Attack Ignites (other Attacks not counted, LOW)"
-        ignites = min(number(stats.get("IgniteChancePerHit")) / 100, 1.0) * hits
+        ignites = main_ignite_chance(stats) * hits  # (FIX1, U324)
         return chance * ignites, f"{chance:.0%} x {ignites:.2f} Ignites/s (the main Attack's hits x its Ignite chance)"
     if reach := re.search(r"on reaching maximum (\w+) charges", when):
         return _reaching_maximum(reach.group(1).capitalize(), chance, stats)
@@ -5324,7 +5325,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
             hits = 0.0
         if "ignite" in when:
             own_hit = RAGE_IGNITE_FILL  # (MECHC81, R75-2: a Hit that Ignites gains Rage from that Hit, RAGE_IGNITE_FILL's note)
-            events = hits * min(number(stats.get("IgniteChancePerHit")), 100) / 100
+            events = hits * main_ignite_chance(stats)  # (FIX1, U324)
             how = f"{events:.2f} Ignites/s{totem}"
         elif "critical" in when:
             own_hit = True  # (MECHC75: a gain on your own hit, RAGE_FILL_ON_HIT's note)
@@ -10548,12 +10549,12 @@ def _exposure_events(kind: str, stats: dict) -> tuple[float, str]:
     """(events per second, what they are) for an Exposure source fired by `kind`."""
     if kind == EXPOSURE_FREEZE_KIND:  # (R10 MECHAB1, 1.0.0 line 1208: Cold Exposure on Freeze)
         return own_freeze_rate(stats)
-    stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    given, stats = stats, models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = models.hits_per_second(stats)
     if kind == "shock":
         return hits * min(number(stats.get("ShockChancePerHit")), 100) / 100, "Shocks (PoB's chance per hit)"
     if kind == "ignite":
-        return hits * min(number(stats.get("IgniteChancePerHit")), 100) / 100, "Ignites (PoB's chance per hit)"
+        return hits * main_ignite_chance(given), "Ignites (a hit's chance with the Flammability standing on the boss)"
     if kind == "cold crit":
         if not (number(stats.get("ColdHitAverage")) or number(stats.get("MainHand.ColdHitAverage"))):
             return 0.0, "crits with Cold Damage (the main skill deals no Cold hit damage)"
@@ -10868,19 +10869,95 @@ def _uptime(stats: dict, chance_field: str) -> bool:
 # Hits are taken as evenly spaced (a steady attacker, MEDIUM): at a random moment the last duration holds k = floor(n)
 # hits or k + 1 (with chance frac(n)), so absent = (1 - f)(1 - c)^k + f (1 - c)^(k + 1): min(1, n) up at c = 1, and
 # within a hair of (1 - c)^n once several hits land a duration (no change there).
-def periodic_absent(chance: float, n: float) -> float:
-    """The share of the fight without the ailment (see above): `n` hits within its duration, `chance` each."""
+def periodic_absent(chance: float, n: float, fresh: float | None = None) -> float:
+    """The share of the fight without the ailment (see above): `n` hits within its duration, `chance` each.
+    `fresh` (FIX1, U332; FRESH_STATES' note): the chance of a hit that finds the boss without the ailment, where it differs.
+    The boss then carries it for (1 - q^k) / (chance x q^k) + frac hits on average (q = 1 - chance; the gaps between hits that
+    renew it, then its whole duration) and lacks it for 1 / fresh - frac; with fresh = chance that is the line below."""
     chance, n = min(max(chance, 0.0), 1.0), max(n, 0.0)
     k = math.floor(n)
     frac = n - k
     miss = 1.0 - chance
+    if fresh is not None and 0.0 < fresh < chance:
+        if miss ** k <= 0:
+            return 0.0  # (every hit renews it, and one always lands in time)
+        return (1.0 / fresh - frac) / ((1.0 - miss ** k) / (chance * miss ** k) + 1.0 / fresh)
     return (1.0 - frac) * miss ** k + frac * miss ** (k + 1)
 
 
-def main_absent(stats: dict, chance: float, hits: float, seconds: float) -> float:
+def main_absent(stats: dict, chance: float, hits: float, seconds: float, fresh: float | None = None) -> float:
     """periodic_absent for the MAIN skill's own `hits` a second, each leaving its effect for `seconds`; (MECHR65) at least the
     share of the fight that neither a main Sandblast's disk nor its last hit's effect covers (models.spread_window)."""
-    return max(periodic_absent(chance, hits * seconds), 1.0 - models.spread_window(stats, seconds))
+    return max(periodic_absent(chance, hits * seconds, fresh), 1.0 - models.spread_window(stats, seconds))
+
+
+# (FIX1, U332, an OVERCOUNT) A hit's chance to Shock (Ignite) is read from Path of Building while its "Is the enemy Shocked
+# (Ignited)?" box is on, so lines like "30% increased Damage with Hits against Shocked Enemies" are in the hit it comes from.
+# The hit that brings the ailment meets a boss without it, so its chance is the lower one, read with the box off. The Shock's
+# own "enemies take more damage" is NOT in either (checked: CalcOffence 4270-4282 stores the hit before the boss's
+# resistances and "damage taken", and 5040-5061 / 5613-5628 take the chance from the stored hit; the bridge's
+# ailmentChancePerHit reads the same ranges), so only a build with a line of its own naming the state differs: those builds
+# alone are read a second time (Conditions._fresh_chances). stats[FRESH_CHANCE] = {ailment: that chance / the box-on one}.
+# Not read: the same difference in the other groups' own chances (their rows are measured with the box on; small).
+FRESH_CHANCE = "_fresh_chance"
+FRESH_STATES = {"Shock": ("conditionEnemyShocked", re.compile(r"\bShocked\b", re.I)),
+                "Ignite": ("conditionEnemyIgnited", re.compile(r"\bIgnited\b", re.I))}
+
+
+def fresh_ratio(stats: dict, ailment: str) -> float:
+    """(U332) A hit's chance to apply `ailment` to a boss without it, over its chance on a boss that carries it (0-1]."""
+    got = (stats.get(FRESH_CHANCE) or {}).get(ailment)
+    return 1.0 if got is None else min(max(number(got), 0.0), 1.0)
+
+
+class AilmentHits(NamedTuple):
+    """What applies an ailment to the boss (ailment_hits)."""
+
+    stats: dict  # at the main skill's share of the fight
+    hits: float  # the main skill's landing hits a second
+    chance: float  # a hit's chance (0-1), the live Flammability in it for an Ignite
+    fresh: float  # the same for a hit that finds the boss without the ailment (U332)
+    others: list  # the other groups' (name, hits a second, chance, seconds), the live Flammability in their chance too
+
+
+def ailment_hits(stats: dict, ailment: str) -> AilmentHits:
+    """(FIX1, U324) The hits that put `ailment` on the boss and their chance, one reading for its uptime (ailment_uptime), for
+    "if you've Ignited / Shocked an Enemy Recently" (applied_recently) and for what a gain "on Ignite" counts."""
+    together = models.hits_raise(stats)  # (MECH99: hits a use beyond one land together: the use's chance, hits_raise)
+    gated = incinerate_fight_ignites(stats) if ailment == "Ignite" else None  # (R10 MECH148: Incinerate doesn't Hit)
+    stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
+    fresh = chance * fresh_ratio(stats, ailment)
+    if together > 1.0 and chance > 0:
+        chance, fresh = 1.0 - (1.0 - chance) ** together, 1.0 - (1.0 - fresh) ** together
+    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    if gated is not None:  # (its 75 ms applications through the 50% gate: the reach is in the rate, each Ignites)
+        hits, chance = gated if gated[0] > 0 else (0.0, 0.0)
+        fresh = chance
+    others = [o for o in (stats.get("_ailment_others") or {}).get(ailment) or () if o[1] > 0 and o[2] > 0 and o[3] > 0]
+    consumed = ailment in (stats.get("_consumes") or {}) or ailment in (stats.get("_side_consumes") or {})
+    if ailment == "Ignite" and not consumed and gated is None:
+        # (MECH81: a hit's chance is all the live Flammability on the boss, stacked_ignite_chance; a consumer beside the
+        # main skill clears it with each Ignite it consumes, patch 0.3.0, so the per-hit chance stays there)
+        own = chance > 0 and hits > 0
+        live = stacked_ignite_chance(chance if own else 0.0, hits, sum(h * c for _, h, c, _ in others))[1]
+        if own:
+            # (MECH112: over the roll's points, each hit's own Flammability before the cap: ignite_roll_chance)
+            bare = fresh
+            chance = ignite_roll_chance(stats, live, together, fallback=min(1.0, chance + live))
+            fresh = min(chance, bare + live)
+        others = [(n, h, min(1.0, c + live), d) for n, h, c, d in others]
+    return AilmentHits(stats, hits, chance, fresh, others)
+
+
+def main_ignite_chance(stats: dict) -> float:
+    """(FIX1, U324) A landing hit's chance (0-1) to Ignite the boss with the Flammability that stands on him, for the gains
+    "when you Ignite an enemy": they counted the hit's own chance alone, an UNDERCOUNT for every fast or hard fire hitter.
+    Each hit's own (hits that land together aren't raised to a use's chance: the readers count hits). Incinerate, which
+    doesn't Hit, keeps the chance as read: its Ignites a second are incinerate_ignites'."""
+    if stats.get("_main_skill") == INCINERATE:
+        return min(max(number(stats.get("IgniteChancePerHit")), 0.0) / 100.0, 1.0)
+    return ailment_hits(stats if models.hits_raise(stats) <= 1.0 else {**stats, "_hits_per_use": None}, "Ignite").chance
 
 
 # (MECHR65, AUDIT109 A67-555, a small OVERCOUNT) A main Sandblast's hits come while its Sand Disk is up (models.SPREAD_LIFE's
@@ -10954,43 +11031,26 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
     (hits that land: uses per second x hit chance). A main skill that consumes it: consumed_share. The build's other
     groups' applications (stats["_ailment_others"], MECH75: Ignite, ignite_others) are added, each source taken as
     independent; a consumer then waits for the next application from any of them."""
-    together = models.hits_raise(stats)  # (MECH99: hits a use beyond one land together: the use's chance, hits_raise)
-    gated = incinerate_fight_ignites(stats) if ailment == "Ignite" else None  # (R10 MECH148: Incinerate doesn't Hit)
-    stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
-    chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
-    if together > 1.0 and chance > 0:
-        chance = 1.0 - (1.0 - chance) ** together
-    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
-    if gated is not None:  # (its 75 ms applications through the 50% gate: the reach is in the rate, each Ignites)
-        hits, chance = gated if gated[0] > 0 else (0.0, 0.0)
+    stats, hits, chance, fresh, others = ailment_hits(stats, ailment)  # (FIX1: U324, U332)
     duration = number(stats.get(f"{ailment}Duration")) or AILMENT_DURATION[ailment]
-    others = [o for o in (stats.get("_ailment_others") or {}).get(ailment) or () if o[1] > 0 and o[2] > 0 and o[3] > 0]
     # (MECH75: an aura that keeps it on the boss the share of the fight it stands in it: Radiant Grief, presence_ignite)
     ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get(ailment) or (0.0,))[0])))
     own = chance > 0 and hits > 0
     if not own and not others and ground <= 0:
         return 0.0
-    landed = sum(h * c for _, h, c, _ in others)  # (each landing hit's Flammability counts: stacked_ignite_chance below)
     # (MECHB59: a Stag's landings come together, so it Ignites once: models.stag_burst's note)
-    extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid"))) if ailment == "Ignite" else landed
-    if ailment in (stats.get("_consumes") or {}):
-        return consumed_share(hits, chance, ground, extra=extra, kept=consume_reapply(stats, ailment), every=consume_every(stats, ailment))
-    if ailment == "Ignite" and ailment not in (stats.get("_side_consumes") or {}) and gated is None:
-        # (MECH81: a hit's chance is all the live Flammability on the boss, stacked_ignite_chance; a consumer beside the
-        # main skill clears it with each Ignite it consumes, patch 0.3.0, so the per-hit chance stays there)
-        live = stacked_ignite_chance(chance if own else 0.0, hits, landed)[1]
-        # (MECH112: over the roll's points, each hit's own Flammability before the cap: ignite_roll_chance)
-        chance = ignite_roll_chance(stats, live, together, fallback=min(1.0, chance + live)) if own else chance
-        others = [(n, h, min(1.0, c + live), d) for n, h, c, d in others]
-        extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid")))
-    absent = (main_absent(stats, chance, hits, duration) if own else 1.0) * (1.0 - ground)  # (MECH99: periodic_absent)
+    events = ignite_events(others, stats.get("_vivid")) if ailment == "Ignite" else [o[1:] for o in others]
+    extra = sum(h * c for h, c, _ in events)
+    if ailment in (stats.get("_consumes") or {}):  # (U332: the hit that brings back a consumed one finds a bare boss)
+        return consumed_share(hits, fresh, ground, extra=extra, kept=consume_reapply(stats, ailment), every=consume_every(stats, ailment))
+    absent = (main_absent(stats, chance, hits, duration, fresh) if own else 1.0) * (1.0 - ground)  # (MECH99: periodic_absent)
     if ailment == "Ignite" and own and number(stats.get("_ignite_refresh")) > 0:  # (MECH136: Eternal Flame III)
         absent *= refreshed_absent_factor(chance, min(number(stats.get("CritChance")), 100) / 100
                                           * number(stats["_ignite_refresh"]) / 100, hits * duration)
-    for h, c, d in (ignite_events(others, stats.get("_vivid")) if ailment == "Ignite" else [o[1:] for o in others]):
+    for h, c, d in events:
         absent *= periodic_absent(c, h * d)
     # (side_consumed's wait to reapply, 1 / (hits x chance), over every source's applications)
-    return side_consumed(1.0 - absent, stats, ailment, hits * chance + extra, 1.0, ground)
+    return side_consumed(1.0 - absent, stats, ailment, hits * fresh + extra, 1.0, ground)
 
 
 # Flammability stacks (MECH81; MECH80's next step 5, an UNDERCOUNT for fire hitters: PoB and the tool took each hit's
@@ -13341,6 +13401,12 @@ def shared(up: float) -> str:
 # applications independent: 1 - prod (1 - c)^(hits x 4 s). Freeze: the boss's Freezes a second (models.buildup_rate),
 # 1 - e^(-4 r). Consumption doesn't matter (the event is the application). Only the boss is counted (adds aren't
 # modelled: an UNDERCOUNT in a fight with adds).
+# (FIX1, U324, an UNDERCOUNT) The chances are ailment_hits' now, the reading of the boss's own Ignited / Shocked share: an
+# Ignite with the Flammability that already stands on him (before: the hit's own chance alone, 3.4% of the fight where the
+# boss was Ignited 35% of it), the hits that land together, and Incinerate's gated Ignites, which no hit chance showed. A
+# hit's chance runs from the fresh one to the full one with the share he carries it (U332): their mean over the fight.
+# At the fight's start fight_ramp.window_fight_share scales the hits, and so the Flammability, over the 4 s window, though
+# the Flammability needs its 8 s to stand in full (a small overcount in the first 8 s, LOW).
 APPLIED_RECENTLY = {"conditionFrozenEnemyRecently": "Freeze", "conditionChilledEnemyRecently": "Chill",
                     "conditionIgnitedEnemyRecently": "Ignite", "conditionShockedEnemyRecently": "Shock"}
 PAST_TENSE = {"Freeze": "Froze", "Chill": "Chilled", "Ignite": "Ignited", "Shock": "Shocked"}
@@ -13351,23 +13417,30 @@ APPLIED_RECENTLY_FIELDS = tuple(dict.fromkeys(("IgniteChancePerHit", "ShockChanc
 def applied_recently(stats: dict, ailment: str, window: float | None = None) -> tuple[float, str]:
     """(share of the fight you applied `ailment` to the boss in the past 4 s, or `window` s, how); see the note above."""
     window = RECENTLY if window is None else window  # (MISSING7 10: Weak Points' 8 s)
+    given, together = stats, models.hits_raise(stats)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
-    hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
     if ailment == "Freeze":
         # (RAMP1, A45-32: a Freeze comes each time the buildup bar fills: evenly spaced, min(1, rate x 4 s); was random)
         rate = models.buildup_rate(stats, "Freeze")
         share = fight_ramp.window_share([fight_ramp.Events(rate, True)], window) if rate > 0 else 0.0
         return share, f"the boss Frozen {rate:.3f}/s by the main skill's buildup (each bar's fill: evenly spaced)"
-    chance = _chill_per_hit(stats) if ailment == "Chill" else min(number(stats.get(f"{ailment}ChancePerHit")) / 100, 1.0)
+    _, hits, chance, fresh, others = ailment_hits(given, ailment)
+    if ailment == "Chill":  # (a use's Chill: its hits together, as chill_share)
+        chance = _chill_per_hit(stats)
+        chance = fresh = 1.0 - (1.0 - min(chance, 1.0)) ** together if together > 1.0 and chance > 0 else chance
+    if fresh < chance:
+        chance = fresh + (chance - fresh) * ailment_uptime(given, ailment)
     # (RAMP1, A45-32: evenly spaced hits, each applying with its chance: periodic_absent (MECH99), as the ailment boxes;
     # the count reading (1 - c)^(hits x 4) read a hitter under one hit a window as always covered at 100% (an
     # OVERCOUNT: one hit every 10 s read 100%, the game 40%); with several hits a window the two agree within a hair)
     absent = main_absent(stats, chance, hits, window) if chance > 0 and hits > 0 else 1.0
     parts = [f"the main skill's {hits:.2f} hits/s x {chance:.0%}"] if chance > 0 and hits > 0 else []
-    for name, h, c, _ in (stats.get("_ailment_others") or {}).get(ailment) or ():
-        if h > 0 and c > 0:
-            absent *= periodic_absent(min(c, 1.0), h * window)
-            parts.append(f"{name}'s {h:.2f} hits/s x {c:.0%}")
+    for name, h, c, _ in others:
+        # (a Stag's landings come together: ignite_events, the window in the duration's place)
+        for rate, each, lasts in (ignite_events([(name, h, c, window)], stats.get("_vivid")) if ailment == "Ignite"
+                                  else [(h, c, window)]):
+            absent *= periodic_absent(min(each, 1.0), rate * lasts)
+        parts.append(f"{name}'s {h:.2f} hits/s x {c:.0%}")
     ground = min(1.0, max(0.0, number(((stats.get("_ailment_ground") or {}).get(ailment) or (0.0,))[0])))
     if ground > 0:
         absent *= 1.0 - ground
@@ -16068,24 +16141,26 @@ def _shock_share_hits(stats: dict) -> float:
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     ground = _ground_shocked(stats)[0]
     use_chance = lambda c: 1.0 - (1.0 - c) ** together if together > 1.0 and c > 0 else c  # noqa: E731
+    bare = fresh_ratio(stats, "Shock")  # (FIX1, U332: a hit that finds the boss without a Shock)
     # (MECH102: the other groups' Shocks, shock_others; ailment_uptime below reads them itself)
     others = [o for o in (stats.get("_ailment_others") or {}).get("Shock") or () if o[1] > 0 and o[2] > 0 and o[3] > 0]
     if "Shock" in (stats.get("_consumes") or {}):  # (consumed: the ground reapplies it after the 1 s immunity too)
-        chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
+        chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0) * bare)
         return consumed_share(number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0, chance, ground,
                               extra=sum(h * c for _, h, c, _ in others),  # (MECH102: they reapply it too)
                               kept=consume_reapply(stats, "Shock"), every=consume_every(stats, "Shock"))  # (MECH85: Endless Circuit)
     if (stats.get("_side_consumes") or {}).get("Shock"):  # (consumed beside: on the combined share, the ground reapplying)
         hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100.0
         chance = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0))
+        fresh = use_chance(min(number(stats.get("ShockChancePerHit")) / 100.0, 1.0) * bare)
         duration = number(stats.get("ShockDuration")) or AILMENT_DURATION["Shock"]
-        by_hits = 1.0 - main_absent(stats, chance, hits, duration) if hits > 0 and chance > 0 else 0.0  # (MECH99)
+        by_hits = 1.0 - main_absent(stats, chance, hits, duration, fresh) if hits > 0 and chance > 0 else 0.0  # (MECH99)
         absent = 1.0 - by_hits
         for _, h, c, d in others:  # (MECH102)
             absent *= periodic_absent(c, h * d)
         extra = sum(h * c for _, h, c, _ in others)
         # (the wait to reapply over every source's applications, as ailment_uptime's side_consumed call)
-        return side_consumed(1.0 - absent * (1.0 - ground), stats, "Shock", hits * chance + extra, 1.0, ground)
+        return side_consumed(1.0 - absent * (1.0 - ground), stats, "Shock", hits * fresh + extra, 1.0, ground)
     raised = {**stats, "_hits_per_use": together} if together > 1.0 else stats
     return 1.0 - (1.0 - ailment_uptime(raised, "Shock")) * (1.0 - ground)
 
@@ -16098,7 +16173,7 @@ def _shock_share_hits(stats: dict) -> float:
 # Ignited Ground readers) worked out, published on the build as build.consume_stats (a dict of those keys, {} before
 # evidence() has run): a reader merges it into its fresh stats ({**stats, **build.consume_stats}) and gets the same
 # consumed shares Conditions.evidence used.
-CONSUME_STAT_KEYS = ("_consumes", "_side_consumes", "_consume_reapply", FREEZE_CONSUME_CHILL, CHILL_CONSUMES,
+CONSUME_STAT_KEYS = ("_consumes", "_side_consumes", "_consume_reapply", FREEZE_CONSUME_CHILL, CHILL_CONSUMES, FRESH_CHANCE,
                      "_shocked_ground", "_whirlwind_shock", "_beast_ground", "_chilled_ground", "_chilled_ground_chills",
                      "_ignited_ground")
 
@@ -20403,8 +20478,8 @@ class Conditions:
         speed = number(stats.get("Speed"))
         if self.main_skill != INCINERATE:  # (MECH99: Flame Breath's Ignites land during its channel at PoB's own rate)
             speed = raw_speed * models.per_use_factor(stats_in)
-        rate = speed * min(number(stats.get("IgniteChancePerHit")), 100.0) / 100.0 * min(
-            number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+        own_chance = main_ignite_chance(stats_in)  # (FIX1, U324: with the Flammability standing on the boss)
+        rate = speed * own_chance * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
         gated = ""
         if self.main_skill == INCINERATE:  # (R10 MECH148: every 75 ms, through the 50% gate; incinerate_ignites)
             rate, _, _, gated = incinerate_ignites(stats_in)
@@ -20430,7 +20505,7 @@ class Conditions:
         if gated:
             return factor, (f"{gated}; {n} a channel, each {duration:g} s; {play}: the Ignite averages x{factor:.2f} its "
                             "magnitude (the k-th Ignite of a use x k, one live at a time; MEDIUM)")
-        return factor, (f"{rate:.2f} Ignites/s ({number(stats.get('IgniteChancePerHit')):.0f}% a hit), {n} a channel, "
+        return factor, (f"{rate:.2f} Ignites/s ({own_chance:.0%} a hit), {n} a channel, "
                         f"each {duration:g} s; {play}: the Ignite averages x{factor:.2f} its magnitude (the k-th Ignite "
                         "of a use x k, one live at a time; MEDIUM)")
 
@@ -20702,6 +20777,32 @@ class Conditions:
         share, presses, action, how = bosses.time_freeze_stop(row, chains)
         return (share, presses, action, how) if share > 0 else None
 
+    def _fresh_chances(self, lines: list[dict], stats: dict) -> dict[str, float]:
+        """(FIX1, U332) {ailment: a hit's chance on a boss without it / its chance as read} for FRESH_STATES (its note), where
+        the box is on and a line of the build names the state: one reading with the box off, then on again; kept while the
+        chance and those lines stay as they are."""
+        kept = self.__dict__.setdefault("_fresh_kept", {})
+        config, out = None, {}
+        for ailment, (var, words) in FRESH_STATES.items():
+            field = f"{ailment}ChancePerHit"
+            on = number(stats.get(field))
+            naming = tuple(line["text"] for line in lines if words.search(line["text"])) if on > 0 else ()
+            if not naming:
+                continue
+            config = self.build.call("getConfig")["input"] if config is None else config
+            if not config.get(var):
+                continue  # (the chance was read on a boss without the ailment already)
+            key = (round(on, 9), naming)
+            if (kept.get(ailment) or (None,))[0] != key:
+                try:
+                    off = number(self.build.call("setConfig", vars={var: False}, fields=[field])["stats"].get(field))
+                finally:
+                    self.build.call("setConfig", vars={var: config[var]}, fields=[field])
+                kept[ailment] = (key, min(max(off / on, 0.0), 1.0))
+            if kept[ailment][1] < 1.0 - 1e-9:
+                out[ailment] = kept[ailment][1]
+        return out
+
     @fight_ramp.scored  # (RAMP4, family 12: the real fight's per-build context for skill_use_rate)
     def evidence(self) -> dict[str, tuple[object, str]]:
         """What the build can sustain now: var -> (value, evidence)."""
@@ -20709,6 +20810,8 @@ class Conditions:
         stats = self.build.call("stats", fields=EVIDENCE_FIELDS)
         stats.update(models.map_keys(self.build))  # (R10 MAP3: a mapping request's map monsters for the Frozen /
         # Electrocuted / Heavy Stunned boxes: their Poise, stun length and per-monster bars; {} otherwise)
+        if fresh := self._fresh_chances(lines, stats):  # (FIX1, U332)
+            stats[FRESH_CHANCE] = fresh
         if self.main_skill in models.STUN_SETS:
             # (MECH120, an OVERCOUNT; MECHC74's find via the manager 29 Nov 15:35) a STUN_SETS main skill's own hits never
             # START a Heavy Stun: its use carries active_skill_hit_damage_stun_multiplier_+%_final -100 (BoneshatterPlayer,

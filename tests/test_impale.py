@@ -135,12 +135,12 @@ def test_ailments_applied_recently_from_the_hits_in_the_past_four_seconds(monkey
 
     from builder.search import conditions
 
-    stats = {"Speed": 2.0, "HitChance": 100.0, "IgniteChancePerHit": 25.0, "ShockChancePerHit": 0.0}
+    stats = {"Speed": 0.5, "HitChance": 100.0, "IgniteChancePerHit": 5.0, "ShockChancePerHit": 0.0}
     share, _ = conditions.applied_recently(stats, "Ignite")
-    assert share == pytest.approx(1 - 0.75 ** 8)
+    assert share == pytest.approx(1 - 0.75 ** 2)  # (FIX1, U324: 5% + the 20% standing Flammability, 8 s x 0.5/s x 5%)
     assert conditions.applied_recently(stats, "Shock")[0] == 0.0
-    others = {**stats, "_ailment_others": {"Ignite": [("Fireball", 1.0, 0.5, 4.0)]}}
-    assert conditions.applied_recently(others, "Ignite")[0] == pytest.approx(1 - 0.75 ** 8 * 0.5 ** 4)
+    others = {**stats, "_ailment_others": {"Ignite": [("Fireball", 1.0, 0.05, 4.0)]}}  # (60% stands on him)
+    assert conditions.applied_recently(others, "Ignite")[0] == pytest.approx(1 - 0.35 ** 2 * 0.35 ** 4)
     aura = {"Speed": 0.0, "_ailment_ground": {"Ignite": (0.6, "Radiant Grief")}}
     assert conditions.applied_recently(aura, "Ignite")[0] == pytest.approx(0.6)
     monkeypatch.setattr(models, "buildup_rate", lambda s, a: 0.1)

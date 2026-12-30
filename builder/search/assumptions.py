@@ -24275,7 +24275,11 @@ class Assumptions:
         heavy, heavy_how = models.heavy_stun_rate(stun_stats) if has(recovery.HEAVY_STUN_UNIQUE) else (0.0, "")
         heavy_main = 1.0 - models.stun_landed_by_others(stun_stats) if heavy > 0 else 0.0  # (MECHC74: MAIN_HIT_TAGS)
         recovery.event_income(income, stats, texts, warcries=warcries, warcry_how=warcry_how, heavy_stuns=heavy,
-                              heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main)
+                              heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main,
+                              ignite_chance=conditions_mod.main_ignite_chance({  # (FIX1, U324)
+                                  **stats, **(getattr(build, "consume_stats", None) or {}), "_main_skill": main,
+                                  "_main_share": main_share,
+                                  "_ailment_others": dict(getattr(build, "ailment_others", None) or {})}))
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
         rally = self.rally_rates() if RALLY_LIFE else []  # (MECHR12: recovery.RALLY_LIFE_STAT's note)
         if any(has(p) for p in recovery.SPENT_LINES) or rally:
