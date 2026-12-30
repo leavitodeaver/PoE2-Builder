@@ -100,6 +100,7 @@ from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build ca
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import fine_turns  # (U330 C: the improving rounds' steps take turns; OFF)
+from builder.search import quick_turn  # (U330 B: every part of a build filled once, quickly; OFF)
 from builder.search import turn_notes  # (U330 F: the result names what got only the quick turn; OFF)
 from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
@@ -9046,8 +9047,6 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     from builder.pob.pool import Cancelled
 
     if quick:
-        from builder.search import quick_turn
-
         only = True
         try:
             coarse_row = quick_turn.run(search, deadline)
@@ -11900,6 +11899,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if whole:
         light_supports(search, trace, hard=hard,  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
                        owe=owed(light, "light supports"))  # (PERF186 row 3: the required steps after it kept)
+        quick_turn.last_sockets(search, trace)  # (U330 B)
         charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
         charm_advice_step(search, hard, trace,  # (ROLES5: a better charm for a slot holding your own, as advice)
                           owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
@@ -12103,6 +12103,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                     pass
                 light_supports(search, trace, late=True, hard=hard,  # (FINALIZE12: and the groups the late fill's time didn't reach)
                                owe=owed(light, "fillers"))  # (PERF186 row 3: the finish pass, export and re-settle kept)
+                quick_turn.last_sockets(search, trace)  # (U330 B)
 
     # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
     # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,

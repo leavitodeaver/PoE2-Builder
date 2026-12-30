@@ -1,0 +1,278 @@
+"""(U330 B) The quick turn's supports for the other skills, and its Spirit (quick_turn.side_supports, _spirit): no socket stays
+empty for want of an attribute that a passive could give, no support is held more often than the game allows. No engine."""
+
+from __future__ import annotations
+
+import types
+from collections import Counter
+
+import pytest
+
+from builder.search import coarse_fill, quick_turn
+from tests.test_jewel_turns import StandIn, Time
+
+COLOURS = ("Str", "Dex", "Int")
+
+
+class Build(StandIn):
+    """Groups of one skill each, `sockets` sockets a group; PoB's 5 of a colour's attribute for each support in the build."""
+
+    def __init__(self, time: Time, supports: dict, skills: dict, have: dict, needs: dict, passives: list, spirit: float) -> None:
+        super().__init__(time)
+        self.supports, self.have, self.needs, self.spirit = supports, dict(have), needs, spirit
+        self.held = {n: [skill] for n, skill in enumerate(skills, 1)}
+        self.passives = dict(enumerate(passives, 100))
+        self.settled = 0
+
+    def groups(self) -> list[dict]:
+        return [{"index": n, "gems": [{"name": g, "support": k > 0} for k, g in enumerate(names)], "skills": []}
+                for n, names in self.held.items()]
+
+    def asked(self, colour: str) -> float:
+        return 5.0 * sum(self.supports[g].get("colour") == colour for names in self.held.values() for g in names[1:])
+
+    def call(self, name: str, **args) -> dict:
+        if name == "attributeNodes":
+            return {"nodes": [{"id": n, "attribute": a} for n, a in self.passives.items()]}
+        if name == "supportReservation":
+            return {"supports": {g: {"spiritFlat": self.supports[g].get("spirit", 0), "reservation": 0, **{
+                "req" + c: self.asked(c) + 5.0 if self.supports[g].get("colour") == c else 0.0 for c in COLOURS}} for g in args["names"]}}
+        assert name == "stats"
+        used = sum(self.supports[g].get("spirit", 0) for names in self.held.values() for g in names[1:])
+        return {**self.have, **{"Req" + c: max(self.needs.get(c, 0.0), self.asked(c)) for c in COLOURS}, "SpiritUnreserved": self.spirit - used}
+
+    def set_attributes(self, choices: dict) -> None:
+        for node, attribute in choices.items():
+            self.have[COLOURS[self.passives[node] - 1]] -= 5.0
+            self.have[COLOURS[attribute - 1]] += 5.0
+            self.passives[node] = attribute
+
+    def snapshot(self) -> dict:
+        return {**super().snapshot(), "held": {n: list(g) for n, g in self.held.items()}, "have": dict(self.have), "passives": dict(self.passives)}
+
+    def restore(self, snap: dict) -> None:
+        super().restore(snap)
+        self.held = {n: list(g) for n, g in snap["held"].items()}
+        self.have, self.passives = dict(snap["have"]), dict(snap["passives"])
+
+
+class Gems:
+    def __init__(self, build: Build, skills: dict, sockets: int) -> None:
+        self.build, self.skills, self.sockets = build, skills, sockets
+
+    def socket_use(self, group: dict, meta: bool) -> tuple:
+        names = [g["name"] for g in group["gems"]]
+        return names, 1, self.sockets - len(names) + 1
+
+    def used_supports(self, groups: list, index: int) -> set:
+        held = Counter(g["name"] for group in groups if group["index"] != index for g in group["gems"] if g["support"])
+        return {n for n, count in held.items() if count >= self.build.supports[n].get("limit", 99)}
+
+    def _fill_options(self, index: int, names: list, first: int, groups: list) -> list:
+        full = self.used_supports(groups, index)
+        return [c for c in self.skills[names[0]] if c not in names and c not in full]
+
+    def families(self, name: str) -> set:
+        return {name}
+
+    def light_role(self, group: dict) -> None:
+        return None
+
+    def commit(self, index: int, names: list, group: dict, resolve: bool = True) -> None:
+        self.build.held[index] = list(names)
+
+    def _shorts(self) -> dict:
+        return {}
+
+
+@pytest.fixture
+def sides(monkeypatch):
+    """A function: the supports, each skill's options (best first by their tags) -> (the picks, the build, the search)."""
+    time = Time()
+    monkeypatch.setattr(quick_turn.clock, "now", time.now)
+
+    def open_sockets(search) -> list:
+        return [{"index": g["index"], "kind": "side", "open": open_, "gems": tuple(names), "meta": True} for g in search.build.groups()
+                for names, _, open_ in [search.gems.socket_use(g, True)] if open_ > 0]
+
+    def settled(search) -> float:
+        build = search.build
+        build.settled += 1
+        build.score = 1.0 + sum(build.supports[g].get("worth", 0.0) for names in build.held.values() for g in names[1:])
+        for c in COLOURS:  # (a requirement the build misses is a wall)
+            build.score -= 9.0 * (build.asked(c) > build.have[c] or build.needs.get(c, 0.0) > build.have[c])
+        return build.score
+
+    monkeypatch.setattr(coarse_fill, "open_sockets", open_sockets)
+    monkeypatch.setattr(coarse_fill, "_settled", settled)
+    monkeypatch.setattr(coarse_fill, "_role_gems", lambda search: {})
+    monkeypatch.setattr(coarse_fill, "_budget", lambda search: (None, 0.0))
+    monkeypatch.setattr(coarse_fill, "_price", lambda search, name: 0.0)
+    monkeypatch.setattr(coarse_fill, "quick_prior", lambda group, data, name: (0, 0))  # (the options' own order)
+
+    def go(supports: dict, skills: dict, sockets: int = 2, have: dict | None = None, needs: dict | None = None, passives: tuple = (),
+           spirit: float = 0.0, seconds: float = 60.0) -> tuple:
+        build = Build(time, supports, skills, have or dict.fromkeys(COLOURS, 100.0), needs or {}, list(passives), spirit)
+        search = types.SimpleNamespace(build=build, gems=Gems(build, skills, sockets), rows=[])
+        return quick_turn.side_supports(search, time.at + seconds, search.rows), build, search
+
+    return go
+
+
+def test_every_other_skill_is_filled_with_one_settling(sides):
+    put, build, _ = sides({c: {} for c in "abcd"}, {"Aura": "abc", "Curse": "bcd", "Totem": "ab"})
+    assert put == {1: ["a", "b"], 2: ["b", "c"], 3: ["a", "b"]} and build.settled == 1
+
+
+def test_a_support_the_game_allows_once_goes_into_one_skill(sides):
+    """The picks of all groups are chosen before any is in: Breachlord's Rift went into three (30 Dec 2026)."""
+    put, build, _ = sides({"rift": {"limit": 1}, **{c: {} for c in "abcd"}}, {"Aura": ["rift", "a", "b"], "Curse": ["rift", "c", "d"]})
+    assert put == {1: ["rift", "a"], 2: ["c", "d"]}
+    assert Counter(g for names in build.held.values() for g in names)["rift"] == 1
+
+
+def test_the_skill_with_the_fewest_supports_to_choose_from_picks_first(sides):
+    """Bow Shot, 216 to choose from, took the Intelligence that Elemental Conflux's 36 ask for."""
+    supports = {**{c: {"colour": "Int"} for c in "abcd"}, **{c: {"colour": "Dex"} for c in "wxyz"}}
+    put, build, _ = sides(supports, {"Bow Shot": "abwxyz", "Conflux": "cd"}, have={"Str": 0.0, "Dex": 100.0, "Int": 10.0})
+    assert put == {2: ["c", "d"], 1: ["w", "x"]} and build.settled == 1
+
+
+def test_a_passive_gives_the_attribute_an_open_socket_asks_for(sides):
+    """From the attribute with most to spare, and only as many as the sockets need; what the build asks of it stays."""
+    supports = {**{c: {"colour": "Int"} for c in "abc"}, "w": {"colour": "Dex"}}
+    put, build, search = sides(supports, {"Conflux": "abcw"}, sockets=3, have={"Str": 20.0, "Dex": 100.0, "Int": 5.0},
+                               needs={"Str": 20.0, "Dex": 90.0}, passives=(1, 2, 2, 2))
+    assert sorted(put[1]) == ["a", "b", "w"]  # (what fits as it stands comes first)
+    assert build.have == {"Str": 20.0, "Dex": 95.0, "Int": 10.0} and list(build.passives.values()).count(3) == 1
+    assert build.settled == 1 and search.rows == [["1 attribute passive(s) set for supports", 1.0]]
+
+
+def test_no_passive_is_turned_that_the_build_needs(sides):
+    put, build, _ = sides({c: {"colour": "Int"} for c in "ab"}, {"Conflux": "ab"}, have={"Str": 0.0, "Dex": 92.0, "Int": 5.0},
+                          needs={"Dex": 90.0}, passives=(2, 2))
+    assert put == {1: ["a"]} and build.have["Dex"] == 92.0
+
+
+def test_what_reserves_more_spirit_than_is_left_stays_out(sides):
+    put, _, _ = sides({"a": {"spirit": 15}, "b": {"spirit": 15}, "c": {}}, {"Aura": "abc"}, sockets=3, spirit=20.0)
+    assert put == {1: ["a", "c"]}
+
+
+def test_a_pick_the_build_cant_keep_costs_the_others_nothing(sides):
+    """All together, then group by group, then socket by socket; the next one takes the place."""
+    supports = {**{c: {} for c in "abcde"}, "bad": {"worth": -0.5}}
+    put, build, search = sides(supports, {"Aura": ["bad", "a", "b", "c"], "Curse": ["d", "e"]})
+    assert put == {2: ["d", "e"], 1: ["a", "b"]} and build.score == 1.0
+    assert search.coarse_barred == {1: {"bad"}}
+
+
+def test_a_group_nothing_fits_is_given_up(sides):
+    put, build, _ = sides({c: {"worth": -0.5} for c in "abcdefgh"}, {"Aura": "abcdefgh"})
+    assert put == {} and build.held == {1: ["Aura"]}
+    assert build.settled == 1 + quick_turn.SIDE_MISSES
+
+
+def test_picks_made_by_their_tags_give_way_to_a_skill_that_comes_later(sides):
+    """The Spirit step adds a skill after the first supports: those picked for nothing but their tags are chosen anew with it."""
+    supports = {**{c: {"colour": "Int"} for c in "abcd"}, **{c: {"colour": "Dex"} for c in "wx"}}
+    put, build, search = sides(supports, {"Bow Shot": "abwx"}, have={"Str": 0.0, "Dex": 100.0, "Int": 10.0})
+    assert put == {1: ["a", "b"]}
+    build.held[2] = ["Conflux"]
+    search.gems.skills["Conflux"] = "cd"
+    assert quick_turn.side_supports(search, build.time.at + 60.0, []) == {2: ["c", "d"], 1: ["w", "x"]}
+    assert build.held == {1: ["Bow Shot", "w", "x"], 2: ["Conflux", "c", "d"]}
+
+
+def test_what_doesnt_fill_more_sockets_leaves_the_picks_alone(sides):
+    supports = {**{c: {"colour": "Int"} for c in "abcd"}}
+    put, build, search = sides(supports, {"Bow Shot": "ab"}, have={"Str": 0.0, "Dex": 100.0, "Int": 10.0})
+    build.held[2] = ["Conflux"]
+    search.gems.skills["Conflux"] = "cd"
+    assert quick_turn.side_supports(search, build.time.at + 60.0, []) == {}
+    assert build.held == {1: ["Bow Shot", "a", "b"], 2: ["Conflux"]}
+
+
+def test_no_second_try_at_an_unchanged_build(sides):
+    put, build, search = sides({"a": {}}, {"Aura": "a"})
+    assert put == {1: ["a"]}
+    settled = build.settled
+    assert quick_turn.side_supports(search, build.time.at + 60.0, []) == {} and build.settled == settled
+
+
+# The finish -----------------------------------------------------------------------------------------------------------
+
+def test_the_finish_fills_what_its_own_steps_opened_but_never_for_a_loss(sides, monkeypatch):
+    """POE2T39920 handed over nine empty sockets in two skills that its finish had put in with no time left."""
+    put, build, search = sides({"dear": {"worth": -0.005}, "a": {}, "b": {}}, {"Aura": ["dear", "a", "b"]}, seconds=0.0)
+    quick = quick_turn.side_supports(search, build.time.at + 60.0, [])
+    assert put == {} and quick == {1: ["dear", "a"]}  # (in the quick turn: the fine turns judge it)
+    build.held, build.score, build.stop_at, search.quick_side_tried, search.quick_by_tags = {1: ["Aura"]}, 1.0, build.time.at, None, {}
+    trace: list = []
+    assert quick_turn.last_sockets(search, trace) == {} and trace == []  # (OFF)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    assert quick_turn.last_sockets(search, trace) == {1: ["a", "b"]} and build.score == 1.0
+    assert trace == [["last sockets (1 group(s), 2 socket(s) filled by their tags)", 1.0]] and build.stop_at is not None
+
+
+def test_an_engine_error_leaves_the_finished_build_as_it_was(sides, monkeypatch):
+    from builder.pob.engine import PobError
+
+    _, build, search = sides({"a": {}}, {"Aura": "a"}, seconds=0.0)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+
+    def fails(search):
+        search.build.score = 99.0
+        raise PobError("no such gem")
+
+    monkeypatch.setattr(coarse_fill, "_settled", fails)
+    trace: list = []
+    assert quick_turn.last_sockets(search, trace) == {} and build.held == {1: ["Aura"]} and build.score == 1.0
+    assert trace == [["last sockets (stopped: PobError; the build as it was)", 1.0]]
+
+
+def test_both_fills_of_the_finish_are_followed_by_it():
+    import inspect
+
+    from builder.search import inner
+
+    src = inspect.getsource(inner.finalize_task)
+    assert src.count("light_supports(search, trace") == src.count("quick_turn.last_sockets(search, trace)") == 2
+
+
+# Spirit --------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("brings, spent, trials", [(60.0, True, 0), (0.0, False, 1)])
+def test_spirit_goes_by_the_what_ifs_and_real_trials_only_where_they_find_nothing(monkeypatch, brings, spent, trials):
+    from builder.search import inner
+
+    time, rows, asked = Time(), [], []
+    monkeypatch.setattr(quick_turn.clock, "now", time.now)
+    build = StandIn(time)
+    build.stats = {"SpiritUnreserved": 110.0}
+
+    def first_spirit(until: float, floor: float) -> bool:
+        assert gems.quick_round and floor == 0.0
+        build.stats["SpiritUnreserved"] -= brings
+        return brings > 0
+
+    gems = types.SimpleNamespace(first_spirit=first_spirit, quick_round=False)
+    monkeypatch.setattr(inner, "spend_spirit_round", lambda search, seconds, rows: asked.append(seconds) or 3.0)
+    search = types.SimpleNamespace(build=build, gems=gems)
+    assert quick_turn._spirit(search, time.at + 10.0, rows) is spent
+    assert len(asked) == trials and gems.quick_round is False
+    assert rows == ([["quick Spirit: 60 of 110 spent", 1.0]] if spent else [])
+
+
+def test_the_fast_fill_is_asked_however_much_time_there_is(monkeypatch):
+    """It is for a short time alone (SEARCHB49); in the quick turn it is the way Spirit is spent."""
+    from builder.search import gems as gems_mod
+    from builder.search import state
+
+    monkeypatch.setattr(state, "trials_that_fit", lambda *a, **k: 99)
+    seen = []
+    monkeypatch.setattr(gems_mod, "takeback_snapshot", lambda build: seen.append(build))
+    stand_in = types.SimpleNamespace(build=types.SimpleNamespace(score=1.0))
+    assert gems_mod.Gems.first_spirit(stand_in, 1e12, 0) is False and seen == []
+    stand_in.quick_round = True
+    assert gems_mod.Gems.first_spirit(stand_in, 1e12, 0) is False and len(seen) == 1

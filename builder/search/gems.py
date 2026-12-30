@@ -3845,7 +3845,7 @@ class Gems:
         if not SPIRIT_FILL or until is None:
             return False
         room = state.trials_that_fit(build, until - clock.now(), gems=True)
-        if room is None or room >= SPIRIT_FILL_SETTLES:
+        if (room is None or room >= SPIRIT_FILL_SETTLES) and not getattr(self, "quick_round", False):  # (U330 B: always in its turn)
             return False
         before, snap = build.score, takeback_snapshot(build)
         if snap is None:

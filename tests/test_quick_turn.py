@@ -150,7 +150,7 @@ def test_the_weighings_time_is_its_effects_but_never_most_of_the_turn(monkeypatc
     monkeypatch.setattr(inner, "_part_time", lambda search: dict.fromkeys(range(8)))
     monkeypatch.setattr(inner, "trial_price", lambda build: price)
     search = types.SimpleNamespace(build=None)
-    for price, seconds in ((1.6, 12.8), (0.1, 6.0), (9.0, 21.0)):
+    for price, seconds in ((0.8, 12.8), (0.1, 6.0), (9.0, 21.0)):  # (two prices an effect)
         assert quick_turn.weighing_seconds(search, 60.0) == pytest.approx(seconds)
     assert quick_turn.weighing_seconds(types.SimpleNamespace(), 60.0) == 6.0  # (no build to ask)
 

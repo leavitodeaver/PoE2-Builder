@@ -32,12 +32,13 @@ from typing import Any
 from builder import clock
 
 SWITCH = "POE2_SEARCH_QUICK_TURN"
-STEPS = ("passives", "gear", "supports", "ascendancy", "jewels", "flasks", "spirit", "gem levels")
+STEPS = ("passives", "gear", "supports", "spirit", "ascendancy", "jewels", "flasks", "gem levels")
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
 # groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
 WEIGHTS = {"passives": 4.0, "gear": 11.0, "supports": 6.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
            "gem levels": 0.5}
 WEIGHING = (0.1, 0.35)  # of the time, kept back for the one weighing at the end: at least, at most (weighing_seconds)
+WEIGH_TRIALS = 2.0  # trials' prices that weighing one effect takes (1.4 to 2.6 in seven quick turns on one engine, 30 Dec 2026)
 SLOTS = 10  # gear slots, for the weight above
 AGAIN = ("passives", "supports", "gear", "jewels")  # what is still open after the last step, in what is left of the time
 WORK = 0.75  # of a step's time, until it begins nothing new
@@ -52,7 +53,11 @@ FAR = 12  # points to a first jewel socket, while the tree has that many left
 TOGETHER = 12  # points left, until they go one by one
 MAIN = 0.75  # of the supports' time, at most, for the main skill's
 FIRST, AHEAD = 60, 12  # supports asked for the first socket, by their tags; the best of them, asked again for each next one
-MISSES = 6  # picks taken back, until the main skill's rest is the quick pass's
+MISSES = 6  # picks taken back, until the main skill's rest goes with the other groups'
+SIDE_MISSES = 3  # the same for one other group
+LAST_SOCKETS = 3.0  # seconds after which the finish's own fill of them begins nothing new (one settling for all is the rule)
+CHOICES = {"Str": 1, "Dex": 2, "Int": 3}  # an attribute passive's (tree.STRENGTH, DEXTERITY, INTELLIGENCE)
+EACH = 5.0  # what one gives, and what a socketed support asks of its colour's (Room)
 
 
 def on() -> bool:
@@ -87,12 +92,12 @@ def _open(search: Any, name: str) -> bool:
 
 
 def weighing_seconds(search: Any, whole: float) -> float:
-    """What the weighing at the end takes: a trial's price for each effect that is up for part of the fight (8 effects at 1.6 and
-    2.2 s took 15.6 and 15.4 s on a loaded PC). `whole`: the turn's seconds."""
+    """What the weighing at the end takes: WEIGH_TRIALS trials' prices for each effect that is up for part of the fight. `whole`:
+    the turn's seconds."""
     from builder.search import inner
 
     try:
-        cost = len(inner._part_time(search)) * inner.trial_price(search.build)
+        cost = WEIGH_TRIALS * len(inner._part_time(search)) * inner.trial_price(search.build)
     except Exception:  # noqa: BLE001 (a stand-in build)
         cost = 0.0
     return min(WEIGHING[1] * whole, max(WEIGHING[0] * whole, cost))
@@ -211,13 +216,249 @@ def main_supports(search: Any, until: float) -> list[str]:
     return put
 
 
+class Room:
+    """What the supports picked so far leave of the build's Spirit, attributes and budget. PoB asks 5 of its colour's attribute for
+    each socketed support (bridge.supportReservation), and an attribute passive gives 5 of the one it is set to: where
+    nothing else fits a socket, passives are set to what a support needs, from the attribute with most to spare."""
+
+    def __init__(self, search: Any) -> None:
+        from builder.search import coarse_fill
+
+        build = search.build
+        got = build.call("stats", fields=[*CHOICES, *("Req" + a for a in CHOICES)])
+        self.have = {a: float(got.get(a) or 0) for a in CHOICES}
+        self.needs = {a: float(got.get("Req" + a) or 0) for a in CHOICES}
+        self.spirit = coarse_fill._spirit_left(search)
+        budget, spent = coarse_fill._budget(search)
+        self.money = math.inf if budget is None else budget - spent
+        names = {v: k for k, v in CHOICES.items()}
+        self.passives = [(n["id"], names[n["attribute"]]) for n in build.call("attributeNodes")["nodes"] if n["attribute"] in names]
+        self.picked: dict[str, int] = dict.fromkeys(CHOICES, 0)
+        self.turned: dict[int, int] = {}  # {passive: the attribute it is set to}
+        self.groups = [{**g, "gems": list(g["gems"])} for g in build.groups()]  # (with the picks: a Lineage support goes in once)
+
+    def _turn(self, attribute: str, count: int) -> bool:
+        """`count` passives set to `attribute`, each from the one with most to spare; False (and nothing moved): not enough."""
+        have, passives, turned = dict(self.have), list(self.passives), {}
+        for _ in range(count):
+            spare = [(have[a] - self.needs[a], a, n) for n, a in passives if a != attribute and have[a] - EACH >= self.needs[a]]
+            if not spare:
+                return False
+            _, giver, node = max(spare)
+            passives.remove((node, giver))
+            turned[node] = CHOICES[attribute]
+            have[giver] -= EACH
+            have[attribute] += EACH
+        self.have, self.passives = have, passives
+        self.turned.update(turned)
+        return True
+
+    def takes(self, price: float, spirit: float, wall: tuple | None, turning: bool) -> bool:
+        """Whether one more support fits; it then counts for those after it. `wall`: (attribute, what PoB asks of it with this one
+        in, ...), without the picks not yet in the build."""
+        if (price > 0 and price > self.money + 1e-9) or (spirit > 0 and self.spirit is not None and spirit > self.spirit + 1e-9):
+            return False
+        if wall is not None:
+            attribute, need = wall[0], wall[1] + EACH * self.picked[wall[0]]
+            short = need - self.have[attribute]
+            if short > 1e-9 and not (turning and self._turn(attribute, math.ceil(short / EACH - 1e-9))):
+                return False
+            self.picked[attribute] += 1
+            self.needs[attribute] = max(self.needs[attribute], need)
+        self.money -= price
+        if self.spirit is not None:
+            self.spirit -= spirit
+        return True
+
+
+def side_picks(search: Any, target: dict, room: Room, orders: dict, most: int | None = None) -> tuple | None:
+    """(the group's index, its gems' names, picks for its open sockets), at most `most`; None: nothing to do. In the quick pass's order
+    (by their tags, or one what-if batch where the score reads the group's damage; `orders` keeps it), first what fits as the
+    build stands, then what fits once attribute passives are set for it."""
+    from builder.search import coarse_fill
+
+    gems = search.gems
+    group = next((g for g in room.groups if g["index"] == target["index"]), None)
+    if group is None:
+        return None
+    index = group["index"]
+    names, first, open_ = gems.socket_use(group, target.get("meta", True))
+    names = list(names)
+    options = gems._fill_options(index, names, first, room.groups) if open_ > 0 else []
+    if not options:
+        return None
+    if index not in orders:
+        orders[index] = coarse_fill.quick_order(search, group, target["kind"], names, options)
+    order, lower = orders[index]
+    left = set(options) - set(lower) - set((getattr(search, "coarse_barred", None) or {}).get(index, ()))
+    order = [c for c in order if c in left]
+    adds = coarse_fill._spirit_adds(search, group, order)
+    walls = getattr(search, "quick_attr_walls", None) or {}
+    taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
+    picks: list[str] = []
+    full: set[str] = set()  # (what the build may hold no more of, these picks counted)
+    for turning in (False, True):
+        for c in order:
+            if len(picks) >= min(open_, most or open_):
+                break
+            if c not in picks and c not in full and not gems.families(c) & taken and room.takes(
+                    coarse_fill._price(search, c), adds.get(c, 0.0), walls.get(c), turning):
+                picks.append(c)
+                taken |= gems.families(c)
+                group["gems"].append({"name": c, "support": True})
+                full = gems.used_supports(room.groups, index)
+    return (index, names, picks) if picks else None
+
+
+def _by_tags(search: Any, group: dict, kind: str) -> bool:
+    """Whether the score reads nothing of this group's damage (coarse_fill.quick_order's own test)."""
+    from builder.search import roles
+
+    if kind not in ("side", "free"):
+        return False
+    try:
+        return search.gems.light_role(group) != roles.DAMAGE
+    except Exception:  # noqa: BLE001 (a stand-in)
+        return True
+
+
+def side_supports(search: Any, until: float, rows: list, slack: float | None = None) -> dict[int, list[str]]:
+    """Every other open socket: all groups' picks together, settled once, the group with the fewest supports to choose from
+    first; where the build can't keep them, one group after the other, and a group it can't keep socket by socket, as the main
+    skill's. Where sockets stay open, the picks made here by their tags alone are chosen anew with them: Bow Shot, with 216
+    supports to choose from, had taken the Intelligence that the 36 of Elemental Conflux ask for (30 Dec 2026).
+    `slack`: what the picks may cost (coarse_fill.QUICK_SLACK: the fine turns judge them). {group: its picks}."""
+    from builder.search import coarse_fill
+
+    build, gems = search.build, search.gems
+    slack = coarse_fill.QUICK_SLACK if slack is None else slack
+    rank = {"main": 0, "meta": 1, "granted": 1}
+    done = getattr(search, "quick_side_tried", None)  # (no second try at an unchanged build)
+    if done is None:
+        done = search.quick_side_tried = set()
+
+    def key(target: dict) -> tuple:
+        return target["index"], tuple(target.get("gems") or ()), round(build.score, 6)
+
+    def open_groups() -> list[dict]:
+        groups = {g["index"]: g for g in build.groups()}
+        few = {}
+        for t in (found := coarse_fill.open_sockets(search)):
+            names, first, _ = gems.socket_use(groups[t["index"]], t.get("meta", True))
+            few[t["index"]] = len(gems._fill_options(t["index"], names, first, list(groups.values())))
+        return sorted(found, key=lambda t: (rank.get(t["kind"], 2), few[t["index"]], t["index"]))
+
+    targets = [t for t in open_groups() if key(t) not in done]
+    if not targets or clock.now() >= until:
+        return {}
+    put: dict[int, list[str]] = {}
+    orders: dict[int, tuple] = {}
+    shorts = gems._shorts()
+
+    def go(some: list[dict], most: int | None = None) -> tuple[str, list]:
+        """These groups' picks into the build: ("kept", plans), ("out", plans) where the build can't keep them and is as it was,
+        ("none", []) where nothing is left to pick."""
+        room = Room(search)
+        plans = [p for t in some if (p := side_picks(search, t, room, orders, most))]
+        if not plans:
+            return "none", []
+        snap, before = build.snapshot(), build.score
+        if room.turned:
+            build.set_attributes(room.turned)
+        groups = {g["index"]: g for g in build.groups()}
+        for index, names, picks in plans:
+            gems.commit(index, names + picks, groups[index], resolve=False)
+        coarse_fill._settled(search)
+        if coarse_fill._blocking(search, shorts) or build.score < before - slack:
+            build.restore(snap)
+            return "out", plans
+        for index, _, picks in plans:
+            put.setdefault(index, []).extend(picks)
+        if room.turned:
+            rows.append([f"{len(room.turned)} attribute passive(s) set for supports", round(build.score, 4)])
+        return "kept", plans
+
+    if go(targets)[0] == "out":
+        for target in targets:
+            if clock.now() >= until:
+                break
+            if len(targets) > 1 and go([target])[0] != "out":
+                continue
+            misses = 0
+            while misses < SIDE_MISSES and clock.now() < until:
+                how, plans = go([target], 1)
+                if how == "none":
+                    break
+                if how == "out":
+                    misses += 1
+                    barred = getattr(search, "coarse_barred", None)
+                    if barred is None:
+                        barred = search.coarse_barred = {}
+                    barred.setdefault(target["index"], set()).add(plans[0][2][0])
+    by_tags = search.__dict__.setdefault("quick_by_tags", {})  # {group: (its gems without the picks, with them)}
+    kinds = {t["index"]: t["kind"] for t in targets}
+
+    def note() -> None:
+        for group in build.groups():
+            if group["index"] in put and _by_tags(search, group, kinds.get(group["index"], "side")):
+                names = [g["name"] for g in group["gems"]]
+                by_tags[group["index"]] = ([n for n in names if n not in put[group["index"]]], names)
+
+    note()
+    still = coarse_fill.open_sockets(search)
+    again = [g for g in build.groups() if [x["name"] for x in g["gems"]] == by_tags.get(g["index"], (None, None))[1]]
+    if still and again and clock.now() < until:
+        snap, before, had = build.snapshot(), build.score, dict(put)
+        for group in again:
+            gems.commit(group["index"], by_tags[group["index"]][0], group, resolve=False)
+            put.pop(group["index"], None)
+        if (go(open_groups())[0] == "kept" and build.score >= before - slack
+                and sum(t["open"] for t in coarse_fill.open_sockets(search)) < sum(t["open"] for t in still)):
+            note()
+        else:
+            build.restore(snap)
+            put = had
+    done.update(key(t) for t in coarse_fill.open_sockets(search))
+    return put
+
+
+def last_sockets(search: Any, trace: list) -> dict[int, list[str]]:
+    """In the finish, after its light support fill: what is still open, or was opened by a skill the finish put in when its time
+    was over (POE2T39920: nine sockets of Elemental Conflux and Mirage Deadeye), filled the same way, but never for a loss."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import coarse_fill
+    from builder.search.state import EPSILON
+
+    if not on() or not coarse_fill.open_sockets(search):
+        return {}
+    build = search.build
+    snap, score, armed, stopped = build.snapshot(), build.score, getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    build.stop_at, build.stopped, put = None, False, {}
+    try:
+        put = side_supports(search, clock.now() + LAST_SOCKETS, trace, EPSILON)
+        if put:
+            trace.append([f"last sockets ({len(put)} group(s), {sum(map(len, put.values()))} socket(s) filled by their tags)", round(build.score, 4)])
+    except (Cancelled, PobError) as error:
+        build.restore(snap)
+        trace.append([f"last sockets (stopped: {type(error).__name__}; the build as it was)", round(score, 4)])
+    finally:
+        build.stop_at, build.stopped = armed, stopped
+    return put
+
+
 def _supports(search: Any, until: float, rows: list) -> Any:
     from builder.search import coarse_fill
 
     main = main_supports(search, clock.now() + MAIN * max(0.0, until - clock.now()))
     if main:
         rows.append([f"quick supports of the main skill: {', '.join(main)}", round(search.build.score, 4)])
-    others = coarse_fill._quick_pass(search, until, "quick turn", clock.now(), rows).get("filled")
+    others = side_supports(search, until, rows)
+    if others:
+        rows.append([f"quick supports of {len(others)} other group(s): {sum(map(len, others.values()))} socket(s)", round(search.build.score, 4)])
+        if getattr(search, "coarse_parts", None) is None:
+            search.coarse_parts = []
+        coarse_fill._record_parts(search, search.coarse_parts, {"supports": others}, {}, [])  # (picks the fine turns may take out)
     return others or bool(main)
 
 
@@ -241,9 +482,25 @@ def _flasks(search: Any, until: float, rows: list) -> Any:
 
 
 def _spirit(search: Any, until: float, rows: list) -> Any:
+    """What the what-ifs say gains, the most for its Spirit first, all of it with one settling (Gems.first_spirit). Where they say
+    nothing does, the persistent round with its real trials: it asks each skill a model values for real first, which took 10 to 14 s
+    and mostly put nothing in; the what-ifs' Elemental Conflux took 2.4 s, 43,360 to 51,914 damage (Ice Shot, 30 Dec 2026)."""
     from builder.search import inner
 
-    return inner.spend_spirit_round(search, max(0.0, until - clock.now()), rows)
+    gems, before = search.gems, inner._spare_spirit(search)[0]
+    gems.quick_round = True
+    try:
+        gems.first_spirit(until, inner._spare_spirit(search)[1])
+    finally:
+        gems.quick_round = False
+    now, floor = inner._spare_spirit(search)
+    if now < before:
+        rows.append([f"quick Spirit: {before - now:.0f} of {before:.0f} spent", round(search.build.score, 4)])
+        if callable(getattr(search, "checkpoint", None)):
+            search.checkpoint()
+    elif now > floor and until - clock.now() > LEAST:
+        inner.spend_spirit_round(search, until - clock.now(), rows)
+    return inner._spare_spirit(search)[0] < before
 
 
 def _gem_levels(search: Any, until: float, rows: list) -> Any:
