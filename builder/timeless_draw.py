@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from array import array
 from functools import lru_cache
@@ -34,6 +35,10 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parent / "data" / "timeless_draw.json"
 KEPT = "POE2_TIMELESS_KEPT"  # another folder for every_seed's files (tests)
 HEROIC_TRAGEDY, UNDYING_HATE = 6, 7
+VERSIONS = {"Heroic Tragedy": HEROIC_TRAGEDY, "Undying Hate": UNDYING_HATE}
+CONQUERORS = {"Heroic Tragedy": ("Vorana", "Medved", "Olroth"),  # in the game's order (PoB's variants of the jewel are in it too)
+              "Undying Hate": ("Amanamu", "Kulemak", "Kurgal", "Tecrod", "Ulaman")}
+GIVEN = re.compile(r"(?<![\d-])(\d+)(?: songworthy deeds| souls)")  # (a price list's text has "(100-8000)")
 _M = 0xFFFFFFFF
 _MAT1, _MAT2, _TMAT = 0x8F7011EE, 0xFC78FF1F, 0x3793FDFF
 
@@ -222,6 +227,12 @@ def conquered(version: int, seed: int, socket: int, passives) -> dict[int, str] 
         return None
     number = hidden(seed, version, at)
     return {p: jewel["ids"][pick(p, number, jewel["weights"])] for p in passives}
+
+
+def seed_in(text: str) -> int | None:
+    """The seed in a Timeless jewel's text; None: it has none yet (a price list's says "(100-8000)")."""
+    found = GIVEN.search(text)
+    return int(found.group(1)) if found else None
 
 
 def seeds(version: int) -> range:

@@ -547,6 +547,8 @@ table.choices th[scope="row"] { text-align: left; font-weight: normal; color: va
 .chip .own, .slot .own, .skill-pin-head .own { display: inline-flex; align-items: center; gap: 3px; margin: 0; font-size: 0.7rem;
   color: var(--muted); flex-direction: row; cursor: pointer; }
 .chip .own input, .slot .own input, .skill-pin-head .own input { width: 12px; height: 12px; }
+.chip .seed-box input[type="number"], .chip-cell .seed-box input[type="number"] { width: 7em; height: auto; } /* (SEEDS1) a Timeless jewel's number and name */
+.chip .seed-box select { width: auto; font-size: inherit; padding: 0 2px; }
 .chip.forbid > .thing, .chip.forbid > span:not(.chip-ctl) { text-decoration: line-through; text-decoration-color: rgba(239, 125, 112, 0.7); }
 .chips[id^="chips-forbid"] { margin-top: 2px; }
 .skill-pin-head .chip-ctl { font-family: var(--font-body); }

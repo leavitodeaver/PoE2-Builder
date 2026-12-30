@@ -305,6 +305,28 @@ function setSwapOk(name, on) {
   drawChips("require", "item_classes");
   formChanged();
 }
+// (SEEDS1) A required Heroic Tragedy or Undying Hate: the number on it (its seed) and the name after it say what it makes of each
+// notable near it (request.timeless_seeds). Both empty: any one will do, and the result lists the best seeds for the build
+let seedBoxes = {}; // {jewel: {seed, conqueror}} as typed
+function seedList() {
+  return [...new Set(choices.require.uniques)].filter((name) => options.timeless?.[name] && seedBoxes[name]?.seed)
+    .map((name) => ({ name, seed: Number(seedBoxes[name].seed), conqueror: seedBoxes[name].conqueror || "" }));
+}
+function seedBox(key, name) {
+  const jewel = key === "uniques" ? options.timeless?.[name] : null;
+  if (!jewel) return null;
+  const [low, high] = jewel.seeds;
+  const typed = (part) => (event) => { seedBoxes[name] = { ...seedBoxes[name], [part]: event.target.value.trim() }; formChanged(); };
+  const now = seedBoxes[name] || {};
+  return el("span", { class: "own seed-box", title: `Do you have one, or one in mind? The number and the name on it decide what it does to the passives around it. `
+    + "Leave them empty if any will do: the result then lists the best numbers for your build" },
+  el("input", { type: "number", min: low, max: high, step: 1, placeholder: `${low}–${high}`, value: now.seed ?? "",
+    "aria-label": `${name}: the number on it`, onchange: typed("seed") }),
+  el("select", { "aria-label": `${name}: the name on it`, onchange: typed("conqueror") },
+    el("option", { value: "" }, "by whom?"),
+    jewel.conquerors.map((who) => el("option", { value: who, selected: who === now.conqueror }, who))));
+}
+
 /** (UI12) The inventory screen's row of the same ticks: one per required weapon / off-hand (inventory.js). */
 function swapTicks() {
   const names = [...new Set(choices.require.uniques)].filter((n) => isHandItem("uniques", n)).map((n) => ["uniques", n])
@@ -375,6 +397,7 @@ function choiceChip(mode, key, name, at = null) {
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
     key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name),
     mode === "require" && !nth ? swapBox(key, name) : null, // (UI12) the 'may go in weapon swap' tick
+    mode === "require" && !nth ? seedBox(key, name) : null,
     mode === "forbid" && parkedCopies[`${key}|${name}`] ? el("span", { class: "hint", title: "Switch it back to Require to get them again" },
       parkedHint(parkedCopies[`${key}|${name}`])) : null,
     nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
@@ -813,6 +836,7 @@ function formValues() {
     slot_picks: globalThis.Inventory ? Inventory.list() : [],
     // (UI12; A67-169) the 'may go in weapon swap' ticks on required weapons / off-hands (swapList)
     weapon_swap_items: swapList(),
+    timeless_seeds: seedList(),
     offhand: legacyOffhand || "any",
     weapon_swap: $("weapon_swap").value,
     defence: $("defence").value,
@@ -864,6 +888,7 @@ function writeForm(request) {
   legacyWeapons(request);
   writeOwnedBoxes(request);
   swapOk = new Set(request.weapon_swap_items ?? []); // (UI12)
+  seedBoxes = Object.fromEntries((request.timeless_seeds ?? []).map((asked) => [asked.name, { seed: asked.seed, conqueror: asked.conqueror }]));
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
@@ -1956,6 +1981,7 @@ function renderResult(result) {
           Object.entries(result.why_items).sort().map(([slot, w]) => [slot, w.item, w.reason, pct(w.dps_change),
             w.runner_up ? `${w.runner_up.name} (score ${w.runner_up.score_vs_chosen >= 0 ? "+" : ""}${w.runner_up.score_vs_chosen})` : "–"]))));
     }
+    tab.gear.push(...(result.timeless_seeds || []).map((found) => seedSection(found, result)));
     tab.skills.push(...skillCards(result));
     counts.skills = result.groups.filter((g) => g.enabled && g.gems?.length).length;
     tab.tree.push(el("div", { class: "result-tree-slot" }));
@@ -2269,6 +2295,39 @@ function tradeButton(shopping, item, part, onVersion) {
     },
   }, "Trade");
   return el("div", {}, button, status);
+}
+
+/** (SEEDS1) What is known of the market: the price of one with any number, and how many copies of one number are listed on average. */
+function seedMarket(found) {
+  const price = found.price != null ? `One with any number costs about ${formatPrice(found.price)} divine; a good number can cost more. ` : "";
+  if (!found.listed) return `${price}Whether anybody sells one of these isn't known. `;
+  const here = Math.round(100 * (1 - Math.exp(-found.listed)));
+  return `${price}By the number of jewels listed, a given number is for sale about ${here < 1 ? "less than 1" : here} times in 100 (if all are equally common *). `;
+}
+
+/** (SEEDS1) The best seeds of one Timeless jewel for this build (SeedSearch.lists), each with a search for it on the trade site. */
+function seedSection(found, result) {
+  const change = (v) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+  const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+  const ssf = result.shopping?.ssf;
+  const where = found.worn ? `Your build has seed ${found.worn} in it now.`
+    : found.instead_of?.length ? `The build doesn't wear one: it would take the place of ${found.instead_of.join(" and ")}.`
+      : "The build wears one without a chosen number, counted as the average of them all: the gains are against that.";
+  const by = found.conquerors.length > 1 ? "The name on it (whose line it is by) makes no difference to this build."
+    : `It has to be by ${found.conquerors[0]}: the name decides what a keystone near it becomes.`;
+  return el("div", { class: "result-section seed-list" },
+    el("h3", {}, `The best ${found.jewel} for this build, if you find it`),
+    el("p", { class: "hint" }, `The number on a ${found.jewel} decides what it makes of each notable around its socket (Jewel ${found.socket} here). `
+      + `These are the ${found.rows.length} numbers that do most for the finished build, its tree as it stands. ${where} ${by} `
+      + seedMarket(found)
+      + (ssf ? "" : "A link opens a search on the trade site; nothing is asked there before you click. ")),
+    simpleTable(["Number", { label: "DPS", num: true }, { label: "Whole build", num: true }, "What it changes", ...(ssf ? [] : ["Trade site"])],
+      found.rows.map((row) => [String(row.seed), found.dps ? change(row.dps / found.dps - 1) : "–",
+        `${row.gain >= 0 ? "+" : ""}${row.gain.toFixed(3)}`,
+        el("div", { class: "note" }, Object.entries(row.changes).map(([id, name]) => `${found.notables[id] ?? id} → ${name}`).join(" · ")),
+        ...(ssf ? [] : [row.link ? link(row.link, "look for it") : "–"])])),
+    ssf || !found.links?.length ? null : el("p", { class: "hint" }, `All ${found.rows.length} in one search: `,
+      ...found.links.flatMap((one, i) => [i ? " · " : "", link(one.link, `by ${one.conqueror}`)])));
 }
 
 function shoppingSection(shopping) {

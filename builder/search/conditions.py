@@ -5801,7 +5801,7 @@ def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
     avg = held + sum(p * (with_held - held) for p, with_held, *_ in parts)
     notes = [f"{name} ('Gain {gain}') {p:.2%} likely among {n} conquered notable(s): with it {with_held:.2f} "
              f"({with_how or 'none'})" for (p, with_held, with_how, name, n, _), gain in zip(parts, by_gain)]
-    note = (f"Timeless jewel, seed effects unproven (A42-4, LOW): Rage held {avg:.2f} = without the outcome {held:.2f} "
+    note = (f"Timeless jewel whose seed isn't known, so the average of all (A42-4, LOW): Rage held {avg:.2f} = without the outcome {held:.2f} "
             f"({how or 'none'}) + each outcome's chance x its change; " + "; ".join(notes))
     stats[RAGE_PATH_KEY] = None  # (MECHC92: a mix of outcomes' paths isn't one path: PoB's steps at the average)
     readings = [(1 - sum(p for p, *_ in parts), without)] + [(p, found) for p, *_, found in parts]

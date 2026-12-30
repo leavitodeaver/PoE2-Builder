@@ -281,8 +281,8 @@ def test_a_wrong_what_if_leaves_nothing_behind(engine):
     assert engine.call("setTimeless")["nodes"] == before
 
 
-def test_the_search_picks_jewel_seed_and_socket(engine):
-    """(Part C, whole) An Ice Shot search with its tree grown for a short while: timeless_trial leaves it better and legal, or as it was."""
+def searching(engine, seconds: float, **request):
+    """A search for Ice Shot, set up and its tree grown for so long."""
     from builder import clock
     from builder.data.prices import PriceFeed
     from builder.request.schema import BuildRequest
@@ -295,13 +295,52 @@ def test_the_search_picks_jewel_seed_and_socket(engine):
         table = PriceFeed().table(refresh=False)
     except Exception as error:  # no cached prices: nothing to buy
         pytest.skip(f"no price data ({error})")
-    payload = make_payload(BuildRequest(main_skill="Ice Shot", budget={"gear_tier": "endgame"}), table)
+    payload = make_payload(BuildRequest(main_skill="Ice Shot", budget={"gear_tier": "endgame"}, **request), table)
     ctx = Context(payload)
     if not set(timeless_seeds.VERSIONS) <= {o.name for o in ctx.item_options.get("Jewel", [])}:
         pytest.skip("the two jewels aren't priced")
     search = Search(engine, None, payload, enumerate_skeletons(ctx, ["Ice Shot"])[0][0].as_dict(), 0)
     search.setup(quests=False)
-    search.tree.grow(clock.now() + 20)
+    search.tree.grow(clock.now() + seconds)
+    return search
+
+
+def test_the_jewel_the_request_names_is_the_one_worn(engine):
+    """(Part D) A required jewel given with its seed and conqueror: that very one, free as an owned one is, in the socket where it does
+    most, its lock moved with it; and the list shows what other seeds would do there."""
+    from builder import clock
+    from builder.search import timeless_seeds, unfinished
+
+    search = searching(engine, 10, require={"uniques": ["Heroic Tragedy"]}, owned_uniques=["Heroic Tragedy"],
+                       timeless_seeds=[{"name": "Heroic Tragedy", "seed": 4242, "conqueror": "Medved"}])
+    build, jewels = search.build, search.jewels
+    ((first, mine),) = jewels.seeds().held().items()
+    assert timeless_seeds.given(mine) == 4242 and "by the line of Medved" in mine.raw and mine.price == 0.0
+    assert first in build.locked_slots
+    assert [row["part"] for row in unfinished.rows(build)].count(timeless_seeds.SOCKET_PART) == 1  # (no other socket was tried yet)
+    before = build.score
+    better = jewels.timeless_trial(clock.now() + 120)
+    ((slot, worn),) = jewels.seeds().held().items()
+    print(better, first, "->", slot, round(before, 4), round(build.score, 4), jewels.seeds().record)
+    record = jewels.seeds().record
+    assert worn.raw == mine.raw and worn.price == 0.0 and record["glance"]
+    assert timeless_seeds.SOCKET_PART not in [row["part"] for row in unfinished.rows(build)]
+    assert {row[2] for row in record["study"]} <= {4242} and (build.score > before if better else build.score == pytest.approx(before))
+    assert {s for s in build.locked_slots if s.startswith("Jewel ")} == {slot} and int(slot.split()[-1]) in search.tree.required
+    assert slot == first or int(first.split()[-1]) not in search.tree.required
+    assert not search.ensure_required_items(after_search=True)  # (nothing had to go back)
+    now, (found,) = build.score, jewels.seed_lists()
+    assert found["worn"] == 4242 and found["jewel"] == "Heroic Tragedy" and len(found["rows"]) == 20
+    assert found["rows"][0]["gain"] > -1e-6 and build.score == pytest.approx(now)
+    assert build.call("treeCheck")["ok"] and search.tree.points_left() >= 0
+
+
+def test_the_search_picks_jewel_seed_and_socket(engine):
+    """(Part C, whole) An Ice Shot search with its tree grown for a short while: timeless_trial leaves it better and legal, or as it was."""
+    from builder import clock
+    from builder.search import timeless_seeds
+
+    search = searching(engine, 20)
     build, jewels = search.build, search.jewels
     before, worn = build.score, dict(build.equipped)
     better = jewels.timeless_trial(clock.now() + 240)
@@ -313,10 +352,18 @@ def test_the_search_picks_jewel_seed_and_socket(engine):
         assert build.score > before and len(held) == 1  # (Limited to: 1 Historic)
         option = next(iter(held.values()))
         assert "if you find it" in option.price_note
-        rows = found.best_seeds(20)
-        assert len(rows) == 20 and [r["score"] for r in rows] == sorted((r["score"] for r in rows), reverse=True)
-        assert rows[0]["gain"] < 0.01  # (the worn one is the best there is, or as good as)
-        assert all(r["changes"] for r in rows)
+        now, wears = build.score, dict(build.equipped)
+        began, lists = clock.now(), found.lists(20)
+        print(round(clock.now() - began, 1), "s", [(x["jewel"], x["socket"], x["worn"], x["instead_of"], x["conquerors"], x["rows"][:2]) for x in lists])
+        assert [x["jewel"] for x in lists][0] == option.name and lists[0]["worn"] == timeless_seeds.given(option)
+        assert all(x["instead_of"] and option.name in x["instead_of"] for x in lists[1:])  # (Limited to: 1 Historic)
+        assert lists[0]["rows"][0]["gain"] < 0.01  # (the worn one is the best there is, or as good as)
+        assert 0.0 < found.ranking and found.listing(20.0) <= 20.0
+        for row in lists:
+            gains = [r["gain"] for r in row["rows"]]
+            assert len(gains) == 20 and gains == sorted(gains, reverse=True) and row["conquerors"] and row["price"] is not None
+            assert all(r["changes"].keys() == row["notables"].keys() and r["dps"] > 0 for r in row["rows"])
+        assert build.score == pytest.approx(now) and build.equipped == wears  # (the lists leave the build as it was)
     else:
         assert build.score == pytest.approx(before) and build.equipped == worn
     assert build.call("treeCheck")["ok"] and search.tree.points_left() >= 0

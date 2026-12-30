@@ -2129,6 +2129,7 @@ class Search:
         self.gear.put(slot, option)
         build.locked_slots.add(slot)
         self.tree.required.add(sockets[0])
+        jewels.seed_socket_open(name)
         return True
 
     def swap_notes(self) -> None:
@@ -10683,6 +10684,7 @@ def cpu_share(cpu_started: float, wall_started: float) -> float:
     return round(max(0.0, time.process_time() - cpu_started) / took, 3)
 
 
+SEED_LIST_SECONDS = 20.0  # (SEEDS1 part D) the most a Timeless jewel's list of best seeds may take at the finish
 CUT_ROW = ": cut by the run's time limit"  # (FinalizeClock.cut's trace row: its step's name before it)
 
 
@@ -11339,6 +11341,49 @@ def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
     trace.append([f"empty jewel sockets ({filled} of {len(empty)} filled)", round(search.build.score, 4)])
 
 
+def seed_lists(search: "Search", hard: "FinalizeClock", owe: float, assumptions: list, trace: list) -> list[dict]:
+    """(SEEDS1 part D) The best seeds of each Timeless jewel for the finished build (SeedSearch.lists). The worn one's list is made whatever
+    the time, for at most SEED_LIST_SECONDS: which seeds to look for is what such a build needs, and the finish runs to its end nearly
+    always (POE2T39903: 160 s past it, this list cut). The other jewel's only while there is time, for as long again."""
+    from builder.pob.pool import Cancelled
+
+    build, seeds, found, ended = search.build, search.jewels.seeds(), [], None
+    worn, by = bool(seeds.held()), hard.before(owe + seeds.listing(SEED_LIST_SECONDS))
+    if not worn and clock.now() > by:
+        return []
+    try:
+        most = SEED_LIST_SECONDS * (2 if worn and clock.now() <= by else 1)
+        ended = _bounded(search, clock.now() + most, "the best seeds", lambda: search.jewels.seed_lists(by, found))
+    except Cancelled:
+        pass
+    except Exception as error:  # noqa: BLE001 (a list beside the build: its failure is said, the build stands)
+        assumptions.append({"label": "The best seeds for the Timeless jewel", "value": "not made", "confidence": "HIGH",
+                            "basis": f"making the list failed: {error}"[:300]})
+        return found
+    if found:
+        trace.append(["seed lists", round(build.score, 4)])
+    left = [o.name for o in seeds.options().values() if o.name not in {x["jewel"] for x in found}]
+    if worn and left and (ended is None or clock.now() > by):
+        hard.cut(build, "the best seeds", f"no time was left to list the best {' and '.join(left)} seeds for this build", trace)
+    return found
+
+
+def last_seed(search: "Search", end: float, trace: list) -> None:
+    """(SEEDS1 part D) A Timeless jewel's seed suits one tree, and the finish has changed the tree: the best seed for it once more, where
+    the search over seeds runs and the worn jewel's seed is free to choose."""
+    from builder.pob.pool import Cancelled
+
+    jewels = search.jewels
+    if not jewels.by_seed or not jewels.seeds().held():
+        return
+    end = min(clock.now() + SEED_LIST_SECONDS, end)
+    try:
+        better = _bounded(search, end, "last seed", jewels.seeds().reseed, jewels.seeds().choices(), end, search.weigh_uptimes)
+    except Cancelled:
+        return
+    trace.append([f"last seed ({'another one' if better else 'the same'})", round(search.build.score, 4)])
+
+
 def finalize_sweep_end(deadline: float, hard: "FinalizeClock", tail: float) -> float | None:
     """(SEARCHB48, FINALIZE_SWEEP_MAX's note) When finalize's support sweep is stopped; None: never (no hard end, or off)."""
     if FINALIZE_SWEEP_MAX <= 0 or hard.end is None:
@@ -11822,6 +11867,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if tree_pass > 0:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
         tree_pass_round(search, tree_pass, trace)
     if whole:
+        last_seed(search, hard.before(owed(light, "gem levels")), trace)  # (SEEDS1: the tree stands now)
         polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill;
     # FINALIZE4, A67-167: never cut by the hard end, RELEVEL_ALWAYS)
@@ -12316,6 +12362,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     else:
         why_items, why_items_error = why_items_safe(search.gear)
         trace.append(["why items", round(build.score, 4)])  # (FINALIZE3: its cost in the trace)
+    timeless_seeds = seed_lists(search, hard, owed(light, "export"), assumptions, trace)  # (SEEDS1 part D)
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
     coarse_lines: list[str] = []
     if whole and coarse_fill.on():  # (SEARCHB34: each coarse pick the fine pass never judged, and the safety net if it fired)
@@ -12369,6 +12416,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "squire_gear": squire_gear.describe(build, getattr(search.ctx, "data", None)),
         "squire": squire_gear.panel(build, getattr(search.ctx, "request", None)),
         "coins": [{"lines": c["lines"], "note": c["note"]} for c in getattr(build, "coins", None) or []],  # (ITEMS24)
+        "timeless_seeds": timeless_seeds,  # (SEEDS1 part D; run.py adds the links to the trade site)
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
         "verified": not mismatched, "verify_mismatch": mismatched,
