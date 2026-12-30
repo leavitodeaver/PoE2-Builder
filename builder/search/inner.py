@@ -99,6 +99,7 @@ from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build ca
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import fine_turns  # (U330 C: the improving rounds' steps take turns; OFF)
+from builder.search import turn_notes  # (U330 F: the result names what got only the quick turn; OFF)
 from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -2867,6 +2868,7 @@ class Search:
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
             "jewel_turns": dict(self.jewels.turns),  # (U330 D: jewel_turns, empty while it is off)
             "fine_turns": fine_turns.saved(self),  # (U330 C: empty while it is off)
+            "part_turns": turn_notes.saved(self),  # (U330 F: empty while it is off)
             "jewels_unfinished": {raw: dict(info) for raw, info in self.jewels.unfinished.items()
                                   if any(o is not None and o.raw == raw for o in self.build.equipped.values())},
             "press_choices": press_choices(self.build), "press_rows": copy.deepcopy(self.press_rows),
@@ -3102,6 +3104,7 @@ class Search:
         self.jewels.unfinished.update({raw: dict(info) for raw, info in (state.get("jewels_unfinished") or {}).items()})  # (JEWEL4)
         self.jewels.turns = dict(state.get("jewel_turns") or {})  # (U330 D)
         fine_turns.loaded(self, state.get("fine_turns"))  # (U330 C)
+        turn_notes.loaded(self, state.get("part_turns"))  # (U330 F)
         setattr(self.build.objective, PRESS_CHOICES, dict(state.get("press_choices") or {}))
         self.press_rows = copy.deepcopy(state.get("press_rows") or {})
         self.totem_main_name, self.totem_main_rows = copy.deepcopy(state.get("totem_main") or (None, {}))  # (MECHR45)
@@ -7447,6 +7450,7 @@ class Search:
         if halves is not None:  # (MISSING6, U104)
             halves.before_step(phase)
         self.build.phase = phase
+        turn_notes.had(self, phase)  # (U330 F; OFF)
         before, evals, started = self.build.score, self.build.evals, clock.now()
         stopped = False
         held = getattr(self, "held_limits", None)
@@ -11646,6 +11650,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     with contextlib.suppress(AttributeError):  # (a stand-in's report)
         report.hurry = hurry
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
+    turn_notes.close(search)  # (U330 F: the finish's own steps are no improving turns)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)
     build = search.build
     held = held_parts(search)  # (UI10: a one-part run's other parts; None: a whole build)
@@ -12354,8 +12359,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 coarse_fill.shed_side(search, min(deadline, clock.now() + coarse_fill.MIN_SHARE * polish_seconds))
             except Cancelled:  # (the shed restores a group whose trial PoB refused; a cancel keeps what came off)
                 pass
-        coarse_fill.unreached_notes(search)
+        if not turn_notes.on():  # (U330 F: one row a part, below, instead of one a pick)
+            coarse_fill.unreached_notes(search)
         coarse_lines = coarse_fill.safety_net_notes(search, coarse_fill.open_sockets(search))
+    if whole and turn_notes.on():
+        turn_notes.notes(search)
     spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
     spent_jewels_row(search)  # (FINALIZE1: "N allocated jewel sockets empty", the same)
     added = build.objective.added_report()
