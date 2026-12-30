@@ -88,6 +88,12 @@ class Trial:
     keep: Callable[[], None] = lambda: None  # after it's kept
 
 
+def _kept_reading(sources: Any) -> dict:
+    """What the line's turns have read of this step on the build as it is now (fine_turns.trials_read); off, an empty one that
+    nothing keeps, and the gems aren't asked."""
+    return fine_turns.trials_read(sources.gems, "sources", sources.build.score) if fine_turns.on() else {}
+
+
 class Sources:
     def __init__(self, build: Build, conditions: Conditions, gems: Gems, tree, gear, jewels: Jewels,
                  resolve: Callable[[], bool]) -> None:
@@ -266,13 +272,13 @@ class Sources:
         """Conditions that are off, by what switching them on would gain (at least MIN_GAIN). (U330 C) What an earlier turn read on
         this build isn't read again: the list alone took about 4 s, as long as most turns, so 14 of the 18 logged runs of this
         step were cut, and those of 4 s began with the list anew each time."""
-        read = fine_turns.trials_read(self.gems, "sources", self.build.score)  # (OFF: an empty one)
+        read = _kept_reading(self)
         base, found = self.build.score, []
         self._used = None  # (SEARCHB31, A67-203: the charge kinds the build uses, read once a call when needed)
         for condition in CONDITIONS:
             gain = read.get(condition.var)
             if gain is None or condition.var in self.conditions.active:
-                gain = self.gain_of(condition, base)
+                gain = Sources.gain_of(self, condition, base)  # (a stand-in for the step holds no methods)
                 if gain is not None:
                     read[condition.var] = gain
             if gain is not None and gain >= MIN_GAIN:
@@ -377,7 +383,7 @@ class Sources:
         before = build.score
         start = build.snapshot()
         best = None
-        made = fine_turns.trials_read(self.gems, "sources", before).setdefault("made", [])
+        made = _kept_reading(self).setdefault("made", [])
         for trial in self.trials(condition):
             if clock.now() > deadline:
                 break
@@ -401,7 +407,7 @@ class Sources:
 
     def round(self, deadline: float) -> bool:
         improved = False
-        self.tried.update(fine_turns.trials_read(self.gems, "sources", self.build.score).get("made", ()))  # (the line's last task)
+        self.tried.update(_kept_reading(self).get("made", ()))  # (the line's last task)
         for _, condition in self.worth()[:CONDITIONS_PER_ROUND]:
             if clock.now() > deadline:
                 break
