@@ -110,6 +110,26 @@ def test_the_best_seed_is_the_best_of_all(version):
     assert build.asked < 160
 
 
+@pytest.mark.parametrize("name, line", [("Heroic Tragedy", "Remembrancing 4242 songworthy deeds by the line of Olroth"),
+                                        ("Undying Hate", "Glorifying the defilement of 12321 souls in tribute to Kurgal")])
+def test_a_jewel_given_with_its_seed_is_judged_by_that_one_alone(name, line):
+    """The same what-if as in the search over all seeds (walked to, left, kept), and no other seed asked for."""
+    version, named = draw.VERSIONS[name], SimpleNamespace(name=name, raw=f"{name}\nTimeless Jewel\n{line}\nHistoric")
+    notables = draw.data()["sockets"][str(SOCKET)]["notables"]
+    ways = {notables[0]: (1, 2, notables[0]), notables[3]: (notables[3],)}
+    build = Known(version, worth_of(version), ways, branches={notables[1]: (9,)})
+    found, seed = search(build), T.given(named)
+    circle = found.open(version, SOCKET, (), costs(0.012), named=named)
+    found.ways(circle)
+    found.rank(circle)
+    (best,) = circle.best
+    assert list(circle.seeds) == [seed] and best[1] == seed and best[0] == pytest.approx(brute(build, circle, [seed])[seed])
+    circle.values, every = found.values_in(circle), looked_at(found, version, costs(0.012))
+    every.values = circle.values
+    assert found.case(circle, seed) == found.case(every, seed)
+    assert T.conqueror_of(named) == 3
+
+
 def test_two_notables_that_add_nothing_together_are_seen():
     """The sum takes each notable for its own worth; tried two by two, the second of these is seen to be worth nothing."""
     ids = T.pool_ids(6)
@@ -259,7 +279,7 @@ def test_a_look_cut_short_goes_on_where_it_stopped(monkeypatch):
         now[0] += seconds
         did.append(what)
 
-    def opened(version, socket, path, costs):
+    def opened(version, socket, path, costs, named=None):
         spend(2.0, "glance", version, socket)
         circle = T.Circle(version, socket, path, costs)
         circle.places, circle.glance = [T.Place(1, "one")], 10.0 + worth[version, socket]
@@ -274,7 +294,8 @@ def test_a_look_cut_short_goes_on_where_it_stopped(monkeypatch):
         build.score = 10.0 + gain[0]
 
     gain = [-0.1]
-    found.options, found.signature = lambda: {6: "HT", 7: "UH"}, lambda: ("tree", round(build.score, 4))
+    found.choices, found.signature = lambda: {6: "HT", 7: "UH"}, lambda: ("tree", round(build.score, 4))
+    found.home = lambda: None
     found.costs_of_points, found.sockets = lambda: [0.0] * (T.MOST_POINTS + 1), lambda: {1: (), 2: (), 3: ()}
     found.take_out, found.socket_it, found.reseed = lambda: None, lambda *args: True, lambda *args: False
     found.at_rest = lambda: found.worth_it()
