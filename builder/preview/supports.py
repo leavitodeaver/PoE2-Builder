@@ -306,7 +306,8 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     galv_best = None  # (AUDIT99 NIT: Galvanising in two groups: only the best group's more counts, not their sum)
     for group in groups:
         names = supports(group)
-        galv = next((n for n in GALVANISING_10 if n in names), None)  # (R10 GEMR3: the 1.0 names I / II too)
+        galv = next((n for n in GALVANISING_10 if n in names  # (R10 GEMR3: the 1.0 names I / II too)
+                     and not (n == GALVANISING and rules10.on())), None)  # (U320: no gem of 1.0 has the preview's name)
         if galv is None:
             continue
         each = GALVANISING_10[galv]
