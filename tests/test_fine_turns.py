@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from builder.search import fine_turns, inner
+from builder.search import fine_turns, inner, quick_turn
 from builder.search.inner import Search
 from tests.test_jewel_turns import StandIn, Time
 
@@ -293,3 +293,59 @@ def test_off_the_steps_are_as_they_were(monkeypatch):
     fine_turns.visited(gems, True, 3)
     fine_turns.main_idle(gems, 1.0)
     assert not fine_turns.main_rests(gems, 1.0) and vars(tree) == vars(gems) == {}
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_condition_a_what_if_only_supposed_isnt_kept(monkeypatch, on):
+    """Sources.worth switches a condition on to see what it would bring. A turn's stop inside it kept a Shocked boss (x1.2) that nothing
+    in the build Shocks: a settle takes off only what is on record (POE2T39933; on the real engine: +0.1823 kept, now 0)."""
+    from builder.search import inner
+    from builder.search.conditions import CONDITIONS, Conditions
+    from builder.search.state import OutOfTime
+
+    shocked = next(c.var for c in CONDITIONS if c.var == "conditionEnemyShocked")
+    if on:
+        monkeypatch.setenv(fine_turns.SWITCH, "1")
+    else:
+        monkeypatch.delenv(fine_turns.SWITCH, raising=False)
+        monkeypatch.delenv(quick_turn.SWITCH, raising=False)
+
+    class Build:
+        stop_at, stopped, stats = None, False, {}
+        config: dict = {}
+
+        def call(self, name, **_):
+            return {"input": dict(self.config)}
+
+        def set_config(self, values):
+            self.config = {**self.config, **values}
+            self.score = 10.0 + 0.1823 * bool(self.config.get(shocked))
+
+        def snapshot(self):
+            return dict(self.config)
+
+        def restore(self, snap):
+            self.config = {}
+            self.set_config(snap)
+
+    build = Build()
+    build.set_config({})
+    build.objective = types.SimpleNamespace(score=lambda stats: build.score, deficits=lambda stats: [])
+    conditions = types.SimpleNamespace(build=build, active={}, main_types=set(), main_skill="Comet", distance=None)
+    conditions.sync = lambda: Conditions.sync(conditions)
+
+    def settle():  # (Conditions.resolve: what is on record and has no source goes off)
+        gone = [var for var in conditions.active if var == shocked]
+        for var in gone:
+            del conditions.active[var]
+            build.set_config({var: False})
+        return bool(gone)
+
+    def supposes(deadline):
+        build.set_config({shocked: True})
+        raise OutOfTime()
+
+    monkeypatch.setattr("builder.search.conditions.sprint_stance", lambda *_: True)
+    search = types.SimpleNamespace(build=build, conditions=conditions, settle=settle, step=lambda phase, fn, *args: fn(*args))
+    assert inner.kept_stop(search, 50.0, "condition sources", supposes, 40.0) == (None, True)
+    assert build.score == pytest.approx(10.0 if on else 10.1823)  # (switches off: as before)

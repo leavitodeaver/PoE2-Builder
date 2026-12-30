@@ -10493,6 +10493,10 @@ def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, s
     build = search.build
     build.stop_at, build.stopped = armed, stopped
     try:
+        if (fine_turns.on() or quick_turn.on()) and callable(getattr(getattr(search, "conditions", None), "sync", None)):
+            # (U330, an OVERCOUNT) a stop inside a what-if that supposes a condition (Sources.worth) leaves it on in the Configuration
+            # and in no record, so no settle takes it off: POE2T39933's Comet carried x1.2 from "condition sources" into its finish
+            search.conditions.sync()
         for _ in range(KEPT_SETTLES):
             if not search.settle():
                 break
