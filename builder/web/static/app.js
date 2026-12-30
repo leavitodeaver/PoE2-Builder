@@ -1933,7 +1933,7 @@ function renderResult(result) {
     if (result.focus) tab.summary.push(focusSection(result));
     if (result.code && result.saved_as) tab.search.push(keepWorkingSection(result));
     if (result.shopping) {
-      tab.gear.push(shoppingSection(result.shopping));
+      tab.gear.push(shoppingSection({ ...result.shopping, level: result.request?.level }));
     } else {
       const gear = Object.entries(result.gear).sort();
       tab.gear.push(section(`Gear · ${result.spent.toFixed(2)} divine`,
@@ -2232,6 +2232,12 @@ function tradeButton(shopping, item, part, onVersion) {
   const button = el("button", {
     type: "button",
     onclick: async () => {
+      if (Trade.inWindow) {  // (WIN1) the search opens beside the page, ready; Check price does the counting
+        try {
+          Trade.open((await api("/api/trade/link", { method: "POST", body: { item, part, league: shopping.league, ready: true } })).url);
+        } catch (error) { status.textContent = error.message; }
+        return;
+      }
       // Open the tab now, while the click still counts as the user's (popup blockers), then point it at the search
       const tab = window.open("about:blank", "_blank");
       button.disabled = true;
@@ -2272,7 +2278,7 @@ function tradeButton(shopping, item, part, onVersion) {
 }
 
 function shoppingSection(shopping) {
-  const rows = [];
+  const rows = [], checks = [];
   const budget = shopping.budget == null || shopping.ssf ? "" : ` of ${shopping.budget} budget`;
   const totalCell = el("td", { class: "num" });
   const totalNote = el("td", {});
@@ -2305,7 +2311,13 @@ function shoppingSection(shopping) {
       showTotal();
     };
     const trade = shopping.ssf || item.kind === "normal" || item.kind === "owned" ? "–" : tradeButton(shopping, item, "item", onVersion);
-    rows.push(el("tr", {}, el("td", {}, item.slot), el("td", {}, cell), priceCell, confidenceCell, el("td", {}, trade)));
+    // (WIN1) what sellers ask for one like it, by a click; the answer stands in a row of its own under the item
+    const check = shopping.ssf || item.kind === "normal" || item.kind === "owned" ? null : Trade.check(shopping, item, "item", onVersion);
+    rows.push(el("tr", {}, el("td", {}, item.slot), el("td", {}, cell), priceCell, confidenceCell, el("td", { class: "buy" }, check?.button, trade)));
+    if (check) {
+      rows.push(check.row);
+      checks.push(check);
+    }
     for (const rune of item.runes || []) {
       // (SEARCHC1) the augment's lines, its Bonded lines marked "(inactive: no Bonded source)" without an unlock, and a
       // quality-of-life filler's note (the player's choice)
@@ -2325,6 +2337,7 @@ function shoppingSection(shopping) {
         el("td", {}, "–")));
     }
   }
+  Trade.known(shopping, checks);
   showTotal();
   rows.push(el("tr", { class: "total" }, el("td", {}, "Total"), el("td", {}, ""), totalCell, totalNote, el("td", {}, "")));
   if (shopping.on_top) { // (MISSING9 O10; THE USER 24 Dec) required, and dearer than the whole budget: counted as already owned
@@ -2344,6 +2357,7 @@ function shoppingSection(shopping) {
       + "what they traded for on the game's own exchange, or poe.ninja's price where nobody traded; "
       + "a unique whose version the optimizer chose (Megalomaniac's notables, From Nothing's keystone, a ring size) is "
       + `priced from the trade site's listings of that exact version once you click its Trade. ${rareNote} `
+      + (Trade.state.own ? "Check price looks up what sellers ask for one like it, by what its lines are worth to this build. " : "")
       + "Trade opens an official trade-site search for that line, made when you click (one search, or a few "
       + "looser ones when nothing matches). T1 is the best tier the base can roll; the search asks for at least "
       + "the modeled roll first, then any roll within each tier. The trade site shows a search only when you're "

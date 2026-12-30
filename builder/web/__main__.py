@@ -24,7 +24,7 @@ import uvicorn
 
 from builder import window
 from builder.web.identity import described, identity
-from builder.window.link import NoWindow, Window
+from builder.window.link import NoWindow, Window, command
 
 FIRST_PORT = 8765
 
@@ -90,19 +90,31 @@ def to_front(port: int) -> bool:
         return False
 
 
-def show_page(url: str, port: int, shell: Window, wait: float = 120.0) -> None:
-    """Open the window at once, and our page in it as soon as the server answers; the browser where there is no window."""
+def show_page(url: str, port: int, shell: Window, wait: float = 120.0, instead: bool = True) -> str | None:
+    """Open the window at once, and our page in it as soon as the server answers; the browser where there is no window
+    (`instead`). None, or why there is none."""
     try:
         shell.open()
     except NoWindow as error:
         window.current, window.why_not = None, str(error)
-        print(f"No window of its own ({error}); opening the page in your browser instead.")
-        webbrowser.open(url)
-        return
+        if instead:
+            print(f"No window of its own ({error}); opening the page in your browser instead.")
+            webbrowser.open(url)
+        return str(error)
     until = time.monotonic() + wait
     while time.monotonic() < until and shell.alive and running_page(port) is None:
         time.sleep(0.2)
-    shell.tell(do="page", url=url)
+    shell.tell(do="page", url=f"{url}?window=1")  # (the page knows by this where it stands: static/window.js)
+    return None
+
+
+def no_window() -> str | None:
+    """Why this PC can't open the window, known before trying; None when it may."""
+    try:
+        command()
+    except NoWindow as error:
+        return str(error)
+    return None
 
 
 def main() -> None:
@@ -129,18 +141,26 @@ def main() -> None:
     url = f"http://127.0.0.1:{port}/"
     server = uvicorn.Server(uvicorn.Config("builder.web.app:app", host="127.0.0.1", port=port, log_level="warning",
                                            timeout_graceful_shutdown=3))
+
+    def end() -> None:
+        server.should_exit = True
+
+    def open_window(instead: bool = False) -> str | None:
+        window.current = Window(on_closed=end, busy=search_runs)
+        return show_page(url, port, window.current, instead=instead)
+
+    window.stop, window.open_now = end, open_window
     if args.browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     elif not args.no_browser:
-        window.current = Window(on_closed=lambda: setattr(server, "should_exit", True), busy=search_runs)
-        threading.Thread(target=show_page, args=(url, port, window.current), daemon=True).start()
+        threading.Thread(target=open_window, args=(True,), daemon=True).start()
     # (UI1) the game's own art and font, extracted once from the user's game install in the background
     from builder.web import gameart
 
     gameart.ensure_background()
     print(f"PoE2 Builder is running at {url} ({described(identity())})")
-    print("Closing the PoE2 Builder window stops it." if window.current else
-          "Keep this window open while you use it. Close it to stop.")
+    print("Keep this window open while you use it. Close it to stop." if args.browser or args.no_browser or no_window() else
+          "Closing the PoE2 Builder window stops it.")
     try:
         server.run()
     finally:

@@ -452,8 +452,14 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             crafted_ids = {mod_id for ids in JEWEL_CRAFTS.values() for mod_id in ids} | set(MELANCHOLY_CRAFTS) | ANCIENT_CRAFTS
             effect = next(((m.group(1), m.group(2)) for line in gear["affixes"] if (m := EFFECT.search(line))), None)
             mods = []  # (affix entry, mod) for the crafting estimate
+            # (WIN1) for the price check: what each line is worth to the build, or at least which only fill a free place
+            worth = (result.get("line_worth") or {}).get(slot, {}) if not his else {}
+            if gear.get("utility_affixes"):
+                entry["utility"] = list(gear["utility_affixes"])
             for mod, tier, lines in identify(gear, data, fraction):
                 affix = {"text": " / ".join(lines), "tier": tier, "searchable": False}
+                if any(line in worth for line in lines):
+                    affix["worth"] = round(sum(worth.get(line, 0.0) for line in lines), 6)
                 if mod is not None:
                     mods.append((affix, mod))
                 if mod is not None and mod["id"] in crafted_ids:
@@ -675,6 +681,11 @@ def trade_link(client: TradeClient, league: str, entry: dict, part: str = "item"
     except TradeStopped as stop:
         if stop.kind != "check":
             raise
+    return ready_link(client, league, entry, part)
+
+
+def ready_link(client: TradeClient, league: str, entry: dict, part: str = "item") -> dict:
+    """The first search for one shopping-list line, ready to open: the trade site isn't asked."""
     if entry.get("kind") == "unique" and part == "item":
         entry = {**entry, "name": client.site_unique_name(entry["name"], offline=True)}
     label, query = ladder(entry, part)[0]

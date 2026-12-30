@@ -17,6 +17,7 @@ from builder.window.link import NoWindow, Window
 ENTER = 25.0  # seconds for the trade site's page to load
 CHECK_WORDS = "The trade site wants to see that you are a person. Pass its check here, then go back and click the price again."
 CHECK = "The trade site shows its check for people. Pass it, then click again."
+CHECK_JOB = "The trade site wants to see a person first: open it from Settings, pass its check, then start this again."
 
 
 class Door:
@@ -59,7 +60,7 @@ class Door:
         shell.trade = {"state": "check", "status": 403}
         if show:
             shell.tell(do="trade", words=CHECK_WORDS, path=None if there else self.page, show=True)
-        raise TradeStopped(CHECK, kind="check")
+        raise TradeStopped(CHECK if show else CHECK_JOB, kind="check")
 
     def ask(self, method: str, path: str, body: dict | None) -> tuple[int, dict, str]:
         try:

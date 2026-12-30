@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from builder.window.link import ROOT, folder
+from builder.window.link import ROOT, NoWindow, command, folder
 
 
 def open_log(home: Path):
@@ -42,9 +42,24 @@ def tell(words: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, words, "PoE2 Builder", 0x10 | 0x10000)  # an error sign, in front
 
 
+def as_before(arguments: list[str]) -> bool:
+    """Whether the page will be in a browser: then a console stays open beside it, as it did before there was a window,
+    because closing that console is how the user stops the tool."""
+    if "--browser" in arguments or "--no-browser" in arguments:
+        return True
+    try:
+        command()
+    except NoWindow:
+        return True
+    return False
+
+
 def main() -> int:
-    path, log = open_log(folder().parent)
     python = Path(sys.executable).with_name("python.exe" if os.name == "nt" else Path(sys.executable).name)
+    if os.name == "nt" and as_before(sys.argv[1:]):
+        return subprocess.Popen([str(python), "-X", "utf8", "-m", "builder.web", *sys.argv[1:]], cwd=ROOT,
+                                creationflags=subprocess.CREATE_NEW_CONSOLE).wait()
+    path, log = open_log(folder().parent)
     quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     with log:
         code = subprocess.Popen([str(python), "-u", "-X", "utf8", "-m", "builder.web", *sys.argv[1:]], cwd=ROOT, stdin=subprocess.DEVNULL,

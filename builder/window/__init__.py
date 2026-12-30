@@ -27,7 +27,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from builder.window.link import Window
 
 current: Window | None = None  # this server's window, set by the launcher (builder/web/__main__.py); None: the page is in a browser
 why_not: str | None = None  # why the window couldn't start, for the page
+open_now: Callable[[], str | None] | None = None  # opens it while the server runs (None, or why not); set by web/__main__.py
+stop: Callable[[], None] | None = None  # ends the server, for a page in a browser that has no other way
