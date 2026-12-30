@@ -762,6 +762,12 @@ class Jewels:
                 self._traits[raw] = traits
         return [self._traits[o.raw] for o in options]
 
+    @property
+    def by_seed(self) -> bool:
+        """The search over the Timeless jewels' seeds runs: switched on, or the request names one's seed (then only its socket and
+        the tree round it are looked for)."""
+        return TIMELESS_JEWEL or bool(getattr(getattr(getattr(self, "ctx", None), "request", None), "timeless_seeds", None))
+
     def uniques(self, slot: str) -> list[ItemOption]:
         others = {o.name for s, o in self.build.equipped.items() if s != slot and o.unique}
         left = self.gear.left_for(slot)
@@ -770,7 +776,7 @@ class Jewels:
         kept = []
         for option, traits in zip(options, self.traits(options)):
             if reason := miscalculated(traits):
-                if TIMELESS_JEWEL and option.name in TIMELESS_NAMES:
+                if self.by_seed and option.name in TIMELESS_NAMES:
                     reason = "a socket what-if can't conquer: tried by the search over its seeds (timeless_seeds.py)"
                 self.left_out[option.name] = reason
             else:
@@ -1617,8 +1623,9 @@ class Jewels:
         improved = False
         self.full_rounds += 1 if full else 0
         sockets, whole, share = self.sync(), deadline, None
-        first = full and TIMELESS_JEWEL and self.seeds().goes_on()
-        if full and TIMELESS_JEWEL and math.isfinite(deadline):
+        by_seed = full and self.by_seed
+        first = by_seed and self.seeds().goes_on()
+        if by_seed and math.isfinite(deadline):
             share = TIMELESS_SHARE * max(deadline - clock.now(), 0.0)
             if not first and self.seeds().due(deadline):
                 deadline -= share
@@ -1639,7 +1646,7 @@ class Jewels:
                 if (checkpoint := getattr(self, "checkpoint", None)) is not None:
                     checkpoint()  # (SEARCHD1 hook, F1: as above, an item's jewel socket)
         deadline = whole
-        if full and clock.now() < deadline and TIMELESS_JEWEL and not first:
+        if by_seed and clock.now() < deadline and not first:
             improved = self._part("timeless_trial", self.timeless_trial, deadline, share) or improved
         if full and clock.now() < deadline:
             improved = self._part("item_socket_trial", self.item_socket_trial, deadline) or improved
@@ -1675,6 +1682,12 @@ class Jewels:
         """(TIMELESS1; SEEDS1 part C, POE2_SEARCH_TIMELESS=1) Heroic Tragedy or Undying Hate with the seed, the conqueror and
         the socket that suit this build: timeless_seeds.SeedSearch. `share`: the seconds of the round it may use."""
         return self.seeds().run(deadline, share)
+
+    def seed_lists(self, deadline: float = float("inf"), found: list | None = None) -> list[dict]:
+        """(SEEDS1 part D) The best 20 seeds of each Timeless jewel for the finished build: when it wears one, or when the search over
+        their seeds is on (POE2_SEARCH_TIMELESS=1); a build that has nothing to do with them doesn't pay for the lists."""
+        seeds = self.seeds()
+        return seeds.lists(deadline=deadline, found=found) if TIMELESS_JEWEL or seeds.held() else []
 
     def timeless_notes(self) -> list[dict]:
         """(TIMELESS1; SEEDS1) For a socketed timeless jewel: what its seed makes of each notable the build takes; where the

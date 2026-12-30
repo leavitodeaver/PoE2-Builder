@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from builder import settings
+from builder import settings, timeless_draw
 from builder.data import GameData, search_tree_refusal, skill_parts, tree_file_override, unique_versions
 from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
@@ -297,6 +297,9 @@ def options() -> dict:
         # (UI12, additive) the endgame level (constraints.ENDGAME_LEVEL): the page ticks Olroth's Boon from it (GGG6)
         "endgame_level": ENDGAME_LEVEL,
         "hand_classes": sorted(set(data.weapon_types) | set(shown.weapon_types) | set(OFF_HAND_ITEMS)),
+        # (SEEDS1, additive) the Timeless jewels: the seeds and the names one can have, for the boxes beside a required one
+        "timeless": {name: {"seeds": timeless_draw.pool(version)["seeds"], "conquerors": timeless_draw.CONQUERORS[name]}
+                     for name, version in timeless_draw.VERSIONS.items()},
         # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
         # (uniques and augments are all priced)
         "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),

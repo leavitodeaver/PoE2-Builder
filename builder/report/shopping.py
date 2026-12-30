@@ -267,6 +267,14 @@ def granted_filters(level: int, skill: str, index: dict[tuple[str, str], str]) -
              **({"any_of": ids} if len(ids) > 1 else {})}]
 
 
+def timeless_filter(gear: dict) -> dict | None:
+    """The trade filter for a Timeless jewel's seed and conqueror; None: another item, or one with no seed chosen."""
+    from builder.data.trade_links import OPTIONS, seed_filter
+
+    seed, name = gear.get("seed"), next((v for v in gear.get("variants") or () if v in OPTIONS), None)
+    return {"text": f"seed {seed}, {name}", **seed_filter(name, seed)} if seed and name else None
+
+
 def version_entry(entry: dict, gear: dict, data: GameData, versions: dict | None, index: dict) -> None:
     """A unique whose variants the search chose: the lines to search it by, and the trade price of
     this exact version once a Trade click priced it (else the feed's, which is for any version)."""
@@ -278,8 +286,14 @@ def version_entry(entry: dict, gear: dict, data: GameData, versions: dict | None
     else:
         raw = next((u["raw"] for u in data.uniques if u["name"] == gear["name"] and version_lines(u["raw"], chosen)), None)
         entry["version_lines"] = version_filters(raw, chosen, index) if raw else []
+        if asked := timeless_filter(gear):  # (SEEDS1 part D: this very seed, not any one of that conqueror's)
+            entry.update(version_lines=[asked], seed=asked["value"]["min"])
     known = unique_versions.lookup(versions, gear["name"], chosen)
     feed = entry["feed_price"] = entry["price"]
+    if entry.get("seed") is not None:
+        entry["note"] = (f"Buy seed {entry['seed']} by {chosen[0]}, if you find it: another seed changes other passives. The price is "
+                         "for any seed; what this one costs, or whether anybody sells it, isn't known")
+        return
     if known is None:
         entry["note"] = ("buy this version: the price shown is poe.ninja's for the cheapest copy of any version, and "
                          "this one can cost far more; Trade prices this exact version")
@@ -681,7 +695,8 @@ def trade_link(client: TradeClient, league: str, entry: dict, part: str = "item"
     if rates and (asked := asking_prices(client, answer, rates, max_wait=max_wait)):
         link["asking"] = asked
     lines = entry.get("version_lines") or []
-    if part == "item" and entry.get("kind") == "unique" and any(line.get("id") for line in lines):
+    # (a Timeless jewel's seed isn't one of the versions unique_versions keeps a price of)
+    if part == "item" and entry.get("kind") == "unique" and any(line.get("id") for line in lines) and entry.get("seed") is None:
         link["version"] = version_priced(tried, link, all(line.get("id") for line in lines))
     return link
 

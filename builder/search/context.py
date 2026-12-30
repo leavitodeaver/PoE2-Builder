@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from xml.etree import ElementTree
 
+from builder import timeless_draw
 from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, unique_versions
 from builder.data.rules import rules as game_rules
 from builder.data.rules import set_preview
@@ -488,6 +489,8 @@ class ItemOption:
             described["sockets"] = self.sockets
         if self.variants:
             described["variants"] = list(self.variants)
+        if self.name in timeless_draw.VERSIONS and (seed := timeless_draw.seed_in(self.raw)):
+            described["seed"] = seed  # (SEEDS1: which one; the shopping list searches for it)
         if self.granted_assumed:
             described["granted_level"] = self.granted_assumed  # an endgame copy, assumed until priced (granted_versions)
         if self.version:
@@ -1259,10 +1262,10 @@ class Context:
             if priced is None:
                 continue
             price, confidence = priced
-            options.setdefault(base["type"], []).extend(self.granted_versions(ItemOption(
+            options.setdefault(base["type"], []).extend(self.granted_versions(self.seed_asked(ItemOption(
                 unique["name"], base["name"], base["type"], base.get("subType"),
                 self.corrected_raw(unique["name"], unique["raw"]), True,
-                price, confidence, (base.get("req") or {}).get("level") or 0)))
+                price, confidence, (base.get("req") or {}).get("level") or 0))))
             # (ITEMS17) a unique rolling ONE of several optional lines (Serpent's Egg): one copy per line, priced as it
             for copy in unique_line_variants.line_variant_copies(unique["name"], unique["raw"]):
                 options[base["type"]].extend(self.granted_versions(ItemOption(
@@ -1344,8 +1347,16 @@ class Context:
                                         unique["raw"], (*grants, *self.compiled.request.require.skills))), True,
                                     priced[0], priced[1], (base.get("req") or {}).get("level") or 0)
                 # Required: the cheapest level the trade site sells (granted_versions), else an endgame copy
-                return min(self.granted_versions(option, capped=False), key=lambda o: (o.price or 0.0))
+                return min(self.granted_versions(self.seed_asked(option), capped=False), key=lambda o: (o.price or 0.0))
         return None
+
+    def seed_asked(self, option: ItemOption) -> ItemOption:
+        """(SEEDS1 part D) A Timeless jewel with the seed and conqueror the request gives for it (timeless_seeds.as_asked)."""
+        if not self.request.timeless_seeds:
+            return option
+        from builder.search.timeless_seeds import as_asked
+
+        return as_asked(self.request, option)
 
     def unique_cost(self, name: str) -> tuple[float | None] | None:
         """(ITEMS30) (what unique_option's copy costs,), with None in it where no price is known; None for no such unique.

@@ -18,8 +18,8 @@ A seed makes something else of every notable in every socket (builder/timeless_d
    0.26 of score came down to 0.04 once settled (2b75b, POE2T39815), so the real build alone decides.
 A look keeps to its share of the round (jewels.TIMELESS_SHARE) but carries its best circle through; what the time cut short
 goes on in the next round (Look), nothing done twice.
-A jewel given with its seed (an owned one) keeps its seed, its conqueror and its lines: it is socketed as it is in each
-socket, and only the socket and the tree round it are chosen.
+A jewel given with its seed (an owned one, one the request names) keeps its seed, its conqueror and its lines: each of its circles
+has that one seed, and only the socket and the tree round it are chosen, from more sockets (NAMED_REACH), for there the choice is.
 What so many points cost comes from the build's own weakest branches, all of them gone at once (costs_of_points). The conqueror's name changes nothing but the keystone, so
 it is chosen by the keystones in reach, for and against.
 
@@ -33,7 +33,6 @@ import dataclasses
 import heapq
 import itertools
 import operator
-import re
 from dataclasses import dataclass, field
 
 from builder import clock, timeless_draw
@@ -42,10 +41,11 @@ from builder.search.radius import compact, variants_of
 from builder.search.state import EPSILON, SETTLE_NOISE
 from builder.search.tree import FULL_EVERY
 
-VERSIONS = {"Heroic Tragedy": timeless_draw.HEROIC_TRAGEDY, "Undying Hate": timeless_draw.UNDYING_HATE}
+VERSIONS = timeless_draw.VERSIONS
 REACH = 5  # points walked to a conquered notable or keystone, at most
 SOCKET_REACH = 4  # points walked to a socket the tree doesn't have yet
 NEW_SOCKETS = 3  # the nearest of them looked at
+NAMED_REACH, NAMED_SOCKETS = 8, 10  # the same for a jewel given with its seed: one seed a circle, so a socket costs little
 STUDIED = 4  # circles studied
 MARGIN = 0.02  # a circle whose best sum is this much below the build isn't studied
 WHOLE = 8  # seeds scored whole a round
@@ -64,8 +64,8 @@ LOOKING = 0.4  # of a look's time for finding the circles; then the best is made
 MAKING = 0.7  # of it, until which another circle is begun
 MADE = 3.0  # times the build's way to rest: a circle made, grown and at rest again takes about so long
 AGAIN_SHARE = 0.3  # a further whole look only where the last one's time is no more than this of what is left
+LISTED = 4.0  # times a ranking of 8 seeds in 2 rounds: a list ranks 40 in 3 and reads 20 once more
 NEVER = float("-inf")
-GIVEN = re.compile(r"(?<![\d-])(\d+)(?: songworthy deeds| souls)")  # (a pasted or owned jewel's line; a feed's has "(100-8000)")
 
 
 @dataclass
@@ -92,6 +92,7 @@ class Circle:
     bare: float = 0.0  # the same, nothing paid
     tribute: float = 0.0
     places: list[Place] = field(default_factory=list)
+    seeds: range = range(0)  # the seeds to choose from, in the order of `known`
     conqueror: int = 1  # 1 to 3 / 1 to 5
     keystones: dict[int, str] = field(default_factory=dict)  # {passive the tree takes: its legion id}
     keystone_paths: set[int] = field(default_factory=set)
@@ -121,28 +122,50 @@ class Circle:
 
 def given(option) -> int | None:
     """The seed of a jewel whose text has one; None: any seed may be chosen."""
-    found = GIVEN.search(option.raw)
-    return int(found.group(1)) if found else None
+    return timeless_draw.seed_in(option.raw)
+
+
+def conqueror_of(option) -> int:
+    """The conqueror in the jewel's text, 1 = the first of the game's order; 1 too where it names none."""
+    names = timeless_draw.CONQUERORS[option.name]
+    return next((i for i, name in enumerate(names, 1) if name in option.raw), 1)
 
 
 def pool_ids(version: int) -> list[str]:
     return timeless_draw.pool(version)["ids"]
 
 
-def candidate(jewels, option, conqueror: int, seed: int):
-    """The jewel with this conqueror (its variant) and this seed, priced as the jewel is (rolled_price), and the note that the
-    seed itself has no known price. One given with its seed: itself."""
+def with_seed(option, conqueror: int, seed: int):
+    """The jewel with this conqueror (its variant, 1 = the first) and this seed; None: it has no such variant."""
     from builder.search.jewels import SEED_RANGE
 
-    if given(option) is not None:
-        return option
     variants = variants_of(option.raw)
     if variants is None or conqueror not in variants.usable:
         return None
     raw = SEED_RANGE.sub(lambda m: f"{seed}{m.group(3)}", compact(option.raw, (conqueror,)))
-    label = variants.label((conqueror,))
-    priced = jewels.rolled_price(dataclasses.replace(option, raw=raw, variants=label), variants)
-    note = f"seed {seed} ({label[0]}): if you find it. The price is for any seed; what this one costs is not known"
+    return dataclasses.replace(option, raw=raw, variants=variants.label((conqueror,)))
+
+
+def as_asked(request, option):
+    """A Timeless jewel whose seed and conqueror the request gives (BuildRequest.timeless_seeds): that very jewel; else as it is."""
+    asked = next((a for a in getattr(request, "timeless_seeds", None) or () if a.name == option.name), None)
+    if asked is None:
+        return option
+    note = f"seed {asked.seed} ({asked.conqueror}), as you asked. The price is for any seed; what this one costs is not known"
+    return dataclasses.replace(with_seed(option, timeless_draw.CONQUERORS[option.name].index(asked.conqueror) + 1, asked.seed),
+                               price_note="; ".join(n for n in (option.price_note, note) if n))
+
+
+def candidate(jewels, option, conqueror: int, seed: int):
+    """The jewel with this conqueror (its variant) and this seed, priced as the jewel is (rolled_price), and the note that the
+    seed itself has no known price. One given with its seed: itself."""
+    if given(option) is not None:
+        return option
+    chosen = with_seed(option, conqueror, seed)
+    if chosen is None:
+        return None
+    priced = jewels.rolled_price(chosen, variants_of(option.raw))
+    note = f"seed {seed} ({chosen.variants[0]}): if you find it. The price is for any seed; what this one costs is not known"
     return dataclasses.replace(priced, price_note="; ".join(n for n in (priced.price_note, note) if n))
 
 
@@ -167,6 +190,7 @@ class SeedSearch:
         self.took = 0.0  # its seconds
         self.begun: Look | None = None  # the look the time cut short
         self.resting = 0.0  # the seconds the last at_rest took
+        self.ranking = 0.0  # the seconds the last rank of the worn jewel's seeds took
         self.spare: list[frozenset[int]] = []  # what pays for more points, in this order (costs_of_points)
 
     def at_rest(self) -> float:
@@ -187,17 +211,37 @@ class SeedSearch:
         return {s: o for s, o in self.build.equipped.items() if o is not None and o.name in VERSIONS}
 
     def options(self) -> dict[int, object]:
-        """{version: the jewel} the request leaves to choose from. A required one is the only one; an owned one the build
-        wears is the only one too, with its seed."""
+        """{version: the jewel} the request leaves to choose from. A required one is the only one; one the build wears with the
+        seed the request gives, or as an owned one, is the only one too, with its seed."""
         from builder.search.gear import OWNED
 
         ctx = self.jewels.ctx
+        asked = {a.name for a in getattr(ctx.compiled.request, "timeless_seeds", None) or ()}
         for worn in self.held().values():
-            if worn.confidence == OWNED and given(worn) is not None:
+            if given(worn) is not None and (worn.confidence == OWNED or worn.name in asked):
                 return {VERSIONS[worn.name]: worn}
         found = {VERSIONS[o.name]: o for o in ctx.item_options.get("Jewel", []) if o.unique and o.name in VERSIONS}
         required = [VERSIONS[n] for n in ctx.compiled.request.require.uniques if n in VERSIONS]
         return {v: o for v, o in found.items() if not required or v in required}
+
+    def choices(self) -> dict[int, object]:
+        """options() less an owned jewel whose seed the request doesn't give: it has one already, which one isn't known, so none is chosen
+        for it (it counts with the average of what it can be, and lists() shows which seeds would do)."""
+        owned = set(getattr(self.jewels.ctx.compiled.request, "owned_uniques", None) or ())
+        return {v: o for v, o in self.options().items() if given(o) is not None or o.name not in owned}
+
+    def home(self) -> int | None:
+        """The socket of a Historic jewel the request requires (Search.place_required_jewel locks it like a required passive)."""
+        return next((int(s.split()[-1]) for s in self.held() if s in self.build.locked_slots and s.startswith("Jewel ")), None)
+
+    def move_lock(self, old: int | None, new: int) -> None:
+        """A required jewel in another socket: the lock goes with it, and the tree may leave the old one."""
+        if old is not None and old != new:
+            locked, required, slot = self.build.locked_slots, self.tree.required, self.jewels.slot
+            locked.discard(slot(old))
+            locked.add(slot(new))
+            required.discard(old)
+            required.add(new)
 
     def signature(self) -> tuple:
         build = self.build
@@ -252,10 +296,15 @@ class SeedSearch:
     def walk(self, place: Place, nodes: dict[str, str]) -> dict:
         return {"nodes": nodes, "add": [place.id], "addPaths": True, "attribute": self.tree.attribute}
 
-    def open(self, version: int, socket: int, path: tuple[int, ...], costs: list[float]) -> Circle | None:
-        """The circle of the jewel socketed now: its base, its places, its keystones. None: it would take a passive the
-        request asks for."""
-        tree, circle = self.tree, Circle(version, socket, path, costs)
+    def open(self, version: int, socket: int, path: tuple[int, ...], costs: list[float], stays: bool = False,
+             named=None) -> Circle | None:
+        """The circle of the jewel socketed now: its base, its places, its keystones (`stays`: the tree leaves none of them;
+        `named`: a jewel given with its seed, the one there is to choose). None: it would take a passive the request asks for."""
+        tree, every = self.tree, timeless_draw.seeds(version)
+        circle = Circle(version, socket, path, costs, seeds=every)
+        if named is not None:
+            circle.seeds = range(given(named), given(named) + 1)
+        at = slice(circle.seeds.start - every.start, circle.seeds.stop - every.start)
         nodes = self.build.call("timelessCircle", reach=REACH)["nodes"]
         if any(n["id"] in tree.required for n in nodes):
             return None
@@ -264,7 +313,7 @@ class SeedSearch:
             place = Place(node["id"], node["name"], tuple(node.get("path") or ()))
             if node["allocated"]:
                 branch = {node["id"], *(node.get("depends") or ())}
-                if not node.get("granted") and socket not in branch and not branch & protected:
+                if not stays and not node.get("granted") and socket not in branch and not branch & protected:
                     place.branch = tuple(sorted(branch))
             elif not place.path or place.id in forbidden or forbidden.intersection(place.path):
                 continue
@@ -272,8 +321,10 @@ class SeedSearch:
                 keystones.append(place)
             else:
                 circle.places.append(place)
-                circle.known[place.id] = timeless_draw.every_seed_of(version, socket, place.id)
+                circle.known[place.id] = timeless_draw.every_seed_of(version, socket, place.id)[at]
         blank, legions = circle.held, {int(k): row["id"] for k, row in timeless.jewel(version)["keystones"].items()}
+        if named is not None:
+            legions = {k: v for k, v in legions.items() if k == conqueror_of(named)}
         cases, asked = [{"nodes": blank}], []
         for place in keystones:
             for conqueror, legion in legions.items():
@@ -380,7 +431,7 @@ class SeedSearch:
 
     def sums(self, circle: Circle, values: list[float]) -> list[float]:
         """Every seed's sum over the circle, in seeds()' order."""
-        totals = [circle.base + circle.keystone_gain] * len(timeless_draw.seeds(circle.version))
+        totals = [circle.base + circle.keystone_gain] * len(circle.seeds)
         for place in circle.places:
             table = self.gains(circle, place, values)
             totals = list(map(operator.add, totals, map(table.__getitem__, circle.known[place.id])))
@@ -432,7 +483,7 @@ class SeedSearch:
     def case(self, circle: Circle, seed: int) -> tuple[dict, int]:
         """(the what-if that is this seed's whole answer: what each place becomes, what is walked to, what is left; the
         points it takes more than the tree has, a new socket's aside)."""
-        ids, at = pool_ids(circle.version), seed - timeless_draw.seeds(circle.version).start
+        ids, at = pool_ids(circle.version), seed - circle.seeds.start
         nodes, add, walked, left = {}, [], set(circle.keystone_paths), set(circle.dropped)
         wanted = {p.id for p in circle.places if not p.path and circle.values[circle.known[p.id][at]] >= p.without}
         for place in self.worth_walking(circle, [(circle.values[circle.known[p.id][at]] + p.own, len(p.path), p)
@@ -464,7 +515,7 @@ class SeedSearch:
     def rank(self, circle: Circle, count: int = WHOLE, rounds: int = ROUNDS) -> None:
         """circle.best: the best seeds by their whole score."""
         circle.values = self.values_in(circle)
-        first, scored, leader = timeless_draw.seeds(circle.version).start, {}, None
+        first, scored, leader = circle.seeds.start, {}, None
         for turn in range(rounds):
             # (valued beside the best seed's others, a notable's worth has what they take from it already)
             pairs = self.together(circle, circle.values) if turn == 0 else {}
@@ -495,23 +546,24 @@ class SeedSearch:
         build.equip(slot, jewel)
         return True
 
-    def sockets(self) -> dict[int, tuple[int, ...]]:
+    def sockets(self, reach: int = SOCKET_REACH, new: int = NEW_SOCKETS) -> dict[int, tuple[int, ...]]:
         """{socket: the points to it}: the tree's own that take a unique, those with most conquered notables of the tree in
-        reach first, and the nearest free ones."""
+        reach first, and the `new` nearest free ones."""
         jewels, tree, facts = self.jewels, self.tree, timeless_draw.data()["sockets"]
         nodes = {n["id"] for n in self.build.call("allocatedNodes")["nodes"]}
         own = [s for s in jewels.sync() if str(s) in facts and not jewels.plain_only(s) and not jewels.holds(s)]
         own.sort(key=lambda s: (-len(nodes.intersection(facts[str(s)]["notables"])), s))
-        near = [n for n in self.build.call("frontier", maxDistance=SOCKET_REACH, sockets="only")["nodes"]
+        near = [n for n in self.build.call("frontier", maxDistance=reach, sockets="only")["nodes"]
                 if str(n["id"]) in facts and not tree.forbidden.intersection(n["path"])]
         near.sort(key=lambda n: (n["distance"], n["id"]))
-        return {**{s: () for s in own}, **{n["id"]: tuple(n["path"]) for n in near[:NEW_SOCKETS]}}
+        return {**{s: () for s in own}, **{n["id"]: tuple(n["path"]) for n in near[:new]}}
 
     def look(self, options: dict[int, object], snap: dict, look: Look, deadline: float) -> bool:
         """Every circle, each jewel in each socket, at a glance, into `look`; False: not all, for the time. Leaves the build
         without a Historic jewel."""
         build, jewels, whole = self.build, self.jewels, True
-        sockets = self.sockets()
+        named = all(given(option) is not None for option in options.values())
+        sockets = self.sockets(NAMED_REACH, NAMED_SOCKETS) if named else self.sockets()
         self.take_out()
         for socket, path in sockets.items():
             if all((version, socket) in look.glanced for version in options):
@@ -534,14 +586,10 @@ class SeedSearch:
                 jewel = candidate(jewels, option, 1, timeless_draw.seeds(version).start)
                 if jewel is None or not self.socket_it(socket, (), jewel):
                     continue
-                circle = self.open(version, socket, path, look.costs)
+                circle = self.open(version, socket, path, look.costs, named=option if given(option) is not None else None)
                 if circle is None:
                     continue
-                if given(option) is not None:  # (as it stands there: nothing to choose but the socket)
-                    circle.glance = build.score - circle.cost(len(path))
-                    circle.places, circle.best = [], [(circle.glance, given(option))]
-                    look.circles.append(circle)
-                elif circle.places:
+                if circle.places:
                     circle.values = self.values_in(circle)
                     circle.glance = self.shortlist(circle, self.sums(circle, circle.values), 1, {}, GLANCED)[0][0]
                     look.circles.append(circle)
@@ -555,8 +603,6 @@ class SeedSearch:
 
     def study(self, circle: Circle, option, snap: dict) -> None:
         circle.studied = True
-        if given(option) is not None:
-            return
         self.build.restore(snap)
         self.socket_it(circle.socket, circle.path, candidate(self.jewels, option, 1, timeless_draw.seeds(circle.version).start))
         self.ways(circle)
@@ -567,7 +613,7 @@ class SeedSearch:
         tree grows on."""
         build, tree = self.build, self.tree
         seed = circle.best[0][1]
-        case = self.case(circle, seed)[0] if circle.places else {}
+        case = self.case(circle, seed)[0]
         jewel = candidate(self.jewels, option, circle.conqueror, seed)
         if not self.socket_it(circle.socket, circle.path, jewel):
             return
@@ -615,38 +661,50 @@ class SeedSearch:
         """The circle of the worn jewel, the tree as it stands: nothing is left, nothing walked to."""
         if not slot.startswith("Jewel "):
             return None
-        circle = self.open(VERSIONS[worn.name], int(slot.split()[-1]), (), [0.0] * (MOST_POINTS + 1))
+        circle = self.open(VERSIONS[worn.name], int(slot.split()[-1]), (), [0.0] * (MOST_POINTS + 1), stays=True)
         if circle is None:
             return None
         circle.places = [p for p in circle.places if not p.path]
         circle.keystones = {k: v for k, v in circle.keystones.items() if k not in circle.keystone_paths}
-        circle.keystone_paths, circle.dropped = set(), ()
+        circle.keystone_paths = set()
         return circle if circle.places else None
 
-    def reseed(self, options: dict[int, object], deadline: float) -> bool:
-        """The best seed for the tree as it stands, the jewel staying in its socket."""
+    def reseed(self, options: dict[int, object], deadline: float, weigh=None) -> bool:
+        """The best seed for the tree as it stands, the jewel staying in its socket. The finish gives its `weigh` (Search.weigh_uptimes)
+        and judges by it, as its tree pass does: coming to rest twice took a big build 57 s."""
         build = self.build
+
+        def judged() -> float:
+            if weigh is None:
+                return self.at_rest()
+            weigh()
+            return self.worth_it()
+
         for slot, worn in self.held().items():
             option = options.get(VERSIONS[worn.name])
             free = option is not None and given(option) is None and clock.now() < deadline
             circle = self.fixed(slot, worn) if free else None
             if circle is None:
                 continue
+            began = clock.now()
             self.rank(circle, rounds=2)
+            self.ranking = clock.now() - began
             jewel = candidate(self.jewels, option, circle.conqueror, circle.best[0][1])
             if jewel is None or jewel.raw == worn.raw or circle.best[0][0] <= build.score + EPSILON:
                 continue
-            snap, before = build.snapshot(), self.at_rest()
+            snap, before = build.snapshot(), judged()
             build.equip(slot, jewel)
-            if self.at_rest() > before + SETTLE_NOISE:
+            if judged() > before + SETTLE_NOISE:
                 return True
             build.restore(snap)
+            if weigh is not None:
+                weigh()
         return False
 
     def due(self, deadline: float) -> bool:
         """There is a jewel to choose, and a look to go on with; or the build isn't the one the last look left, and that look
         was short beside what is left."""
-        if not self.options():
+        if not self.choices():
             return False
         return self.goes_on() or (self.signature() != self.seen and self.took <= AGAIN_SHARE * (deadline - clock.now()))
 
@@ -657,7 +715,7 @@ class SeedSearch:
     def run(self, deadline: float, share: float | None = None) -> bool:
         """One whole look, and the best circles made for real, in `share` seconds (None: all until the deadline) or a little
         more: the best circle found by then is made if that ends before the deadline. True if the build got better."""
-        build, tree, options = self.build, self.tree, self.options()
+        build, tree, options, home = self.build, self.tree, self.choices(), self.home()
         if not self.due(deadline):
             return False
         began, evals, times = clock.now(), build.evals, {}
@@ -695,6 +753,7 @@ class SeedSearch:
             if clock.now() + MADE * self.resting > deadline:
                 whole = False
                 break
+            self.move_lock(home, circle.socket)
             self.make(circle, options[circle.version], max(making, clock.now()))
             circle.made = True
             self.reseed(options, deadline)
@@ -702,6 +761,8 @@ class SeedSearch:
             if self.worth_it() > look.still + SETTLE_NOISE:
                 improved, kept = True, circle
                 break
+            if home is not None:
+                self.move_lock(circle.socket, home)
             build.restore(snap)
             tree.round += 1
         if kept is None and look.still is not None:
@@ -717,20 +778,90 @@ class SeedSearch:
                        "gain": made[-1][-1] if kept else round(build.score - began_at, 4)}
         return improved
 
-    def best_seeds(self, count: int = 20) -> list[dict]:
-        """For the jewel the build wears: the best seeds for the finished tree, each scored whole, with what it makes of each
-        notable the tree holds. [{"seed", "score", "gain" over the worn one, "changes": {passive: notable's name}}]"""
-        out = []
+    def listed(self, circle: Circle, count: int, now: float) -> list[dict]:
+        """The circle's best seeds for the tree as it stands, best first, each scored whole (`now`: the build's score), with what it
+        makes of each notable the tree holds."""
+        self.rank(circle, count=2 * count)
+        names, rows = dict(zip(pool_ids(circle.version), timeless_draw.pool(circle.version)["names"])), []
+        dps = self.build.objective.dps
+        stats = [seen for _, seen in self.build._deltas("timelessDeltas", [self.case(circle, seed)[0] for _, seed in circle.best[:count]])]
+        for (score, seed), seen in zip(circle.best, stats):
+            made = timeless_draw.conquered(circle.version, seed, circle.socket, [p.id for p in circle.places])
+            rows.append({"seed": seed, "gain": score - now, "dps": dps(seen), "changes": {p.id: names[made[p.id]] for p in circle.places}})
+        return rows
+
+    def lists(self, count: int = 20, deadline: float = float("inf"), found: list | None = None) -> list[dict]:
+        """(Part D) The best seeds of each of the two jewels for the finished build, the tree as it stands: the worn one's in its
+        socket; the other's in the tree's own socket where it does most, instead of what the build has there. The build is as before
+        afterwards. A jewel that isn't worn isn't begun after `deadline`. Each goes into `found` as it is done, so a hard stop in the
+        second leaves the first.
+        [{"jewel", "version", "socket", "worn": its seed or None, "instead_of": [names], "conquerors": the ones to look for,
+        "notables": {passive: name}, "price": the market's, for any seed, "listed": how many copies of one seed the market should
+        have (expected), "dps": the build's now, "rows": listed()'s}]"""
+        build, out = self.build, [] if found is None else found
+        snap, now, dps = build.snapshot(), build.score, build.objective.dps(build.stats)
+        worn = {VERSIONS[o.name]: (s, o) for s, o in self.held().items()}
         self.worth, self.pairs = {}, {}
-        for slot, worn in self.held().items():
-            circle = self.fixed(slot, worn)
+        try:
+            for version, option in sorted(self.options().items(), key=lambda o: o[0] not in worn):
+                if version not in worn and clock.now() > deadline:
+                    break
+                seed, instead = None, []
+                if version in worn:
+                    slot, jewel = worn[version]
+                    seed, circle = given(jewel), self.fixed(slot, jewel)
+                    if circle is not None and circle.keystones:  # (the worn conqueror's keystone stands in the build)
+                        circle.conqueror = conqueror_of(jewel)
+                        circle.keystones, circle.keystone_gain, only = {}, 0.0, [circle.conqueror]
+                    else:
+                        only = []
+                else:
+                    circle, instead = self.best_place(version, option, snap)
+                    only = [circle.conqueror] if circle is not None and circle.keystones else []
+                if circle is not None:
+                    names = list(timeless_draw.CONQUERORS[option.name])
+                    out.append({"jewel": option.name, "version": version, "socket": circle.socket, "worn": seed, "instead_of": instead,
+                                "conquerors": [names[c - 1] for c in only] or names,
+                                "price": (self.jewels.ctx.market_price(option.name) or (None,))[0],
+                                "listed": self.expected(option.name, len(only) or len(names)),
+                                "notables": {p.id: p.name for p in circle.places}, "dps": dps, "rows": self.listed(circle, count, now)})
+        finally:
+            build.restore(snap)
+        return out
+
+    def listing(self, most: float) -> float:
+        """The seconds one jewel's list may take on this build: LISTED rankings of the worn jewel's seeds; `most` where none was made."""
+        return min(LISTED * self.ranking, most) if self.ranking else most
+
+    def expected(self, name: str, conquerors: int) -> float | None:
+        """How many copies of one seed by one of so many conquerors the price feed's listings should hold, if every seed and conqueror
+        is as common as the next (LOW: nothing says so, and nothing says otherwise). None: no number of listings known."""
+        listings = (self.jewels.ctx.unique_prices.get(name) or (None, None))[1]
+        if not listings:
+            return None
+        return listings / len(timeless_draw.seeds(timeless_draw.VERSIONS[name])) * conquerors / len(timeless_draw.CONQUERORS[name])
+
+    def best_place(self, version: int, option, snap: dict) -> tuple[Circle | None, list[str]]:
+        """(the circle in the tree's own socket where this jewel does most, the jewels it takes the place of), socketed; (None, []):
+        no socket for it, or it costs more than is left."""
+        build, best = self.build, None
+        jewel = candidate(self.jewels, option, 1, timeless_draw.seeds(version).start)
+        if jewel is None or given(option) is not None:
+            return None, []
+        for turn, socket in enumerate([s for s, path in self.sockets().items() if not path]):
+            if turn:  # (the build stands as in `snap` at first; a restore took a big one 1.4 s)
+                build.restore(snap)
+            slot = self.jewels.slot(socket)
+            goes = [o.name for o in [build.equipped.get(slot), *(o for s, o in self.held().items() if s != slot)] if o is not None]
+            circle = self.fixed(slot, jewel) if self.socket_it(socket, (), jewel) else None
             if circle is None:
                 continue
-            circle.keystones, circle.keystone_gain = {}, 0.0  # (its keystone is the worn conqueror's)
-            self.rank(circle, count=2 * count)
-            names = dict(zip(pool_ids(circle.version), timeless_draw.pool(circle.version)["names"]))
-            for score, seed in circle.best[:count]:
-                made = timeless_draw.conquered(circle.version, seed, circle.socket, [p.id for p in circle.places])
-                out.append({"seed": seed, "score": score, "gain": score - self.build.score,
-                            "changes": {p.id: names[made[p.id]] for p in circle.places}})
-        return out
+            circle.values = self.values_in(circle)
+            circle.glance = self.shortlist(circle, self.sums(circle, circle.values), 1, {}, GLANCED)[0][0]
+            if best is None or circle.glance > best[0].glance:
+                best = circle, goes
+        build.restore(snap)
+        if best is None:
+            return None, []
+        self.socket_it(best[0].socket, (), jewel)
+        return best
