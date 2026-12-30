@@ -144,7 +144,8 @@ def test_a_second_lines_finish_is_not_waited_for_past_the_grace(monkeypatch):
 
 @pytest.mark.parametrize("on", [False, True])
 def test_a_one_part_run_keeps_its_finishs_time_and_ends_it(stubbed, monkeypatch, on):  # noqa: F811
-    """POE2T39914: "the jewels" for 360 s took 759, its finish had 36 s kept back and no end."""
+    """POE2T39914: "the jewels" for 360 s took 759, its finish had 36 s kept back and no end. POE2T39934: 545 s; without the
+    steps' measured costs nothing in the finishing passes was bounded, and they searched the choices once more (40 s)."""
     monkeypatch.setenv(turn_plan.SWITCH, "1" if on else "0")
     given, answer = {}, FloorPool.run_tasks
 
@@ -161,9 +162,10 @@ def test_a_one_part_run_keeps_its_finishs_time_and_ends_it(stubbed, monkeypatch,
         assert given["focus_task"]["seconds"] <= 360.0 - kept
         assert kept <= given["finalize_task"]["hard_end"] <= 360.0
         assert given["seed_finalize_task"]["hard_end"] == given["finalize_task"]["hard_end"]
+        assert given["finalize_task"]["light"]["finish pass"] > 0.0
     else:
         assert given["focus_task"]["seconds"] > 300.0
-        assert "hard_end" not in given["finalize_task"] and "hard_end" not in given["seed_finalize_task"]
+        assert not {"hard_end", "light"} & set(given["finalize_task"]) and "hard_end" not in given["seed_finalize_task"]
 
 
 def test_a_step_of_the_finish_has_no_window_of_its_own_past_the_end_unless_something_is_empty(monkeypatch):

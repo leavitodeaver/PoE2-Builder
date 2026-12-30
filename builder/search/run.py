@@ -2316,7 +2316,8 @@ class Run:
             finals = self.finish(pool, [
                 ("builder.search.inner:finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
                                                          "state": best["state"], "seconds": 0.0,
-                                                         **({"hard_end": hard_end} if hard_end is not None else {})})],
+                                                         **({"hard_end": hard_end, **finalize_costs_args(self, False)}
+                                                            if hard_end is not None else {})})],
                 {**self.more_floors(), **self.part_floor(best)}, hard_end=hard_end)
             if self.edited() and isinstance(finals[0], WorkerError):
                 return self.result_handed()
