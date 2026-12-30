@@ -1,0 +1,121 @@
+"""(U330, part A) The time asked is shared out before the search begins, the finish last (POE2_SEARCH_PLAN_TURNS=1, OFF).
+
+As it was, Run.plan kept the whole finish back first (333 of 600 s), the skill screen could take a quarter of the time
+asked and the probes two fifths of the rest, and the improving rounds got what was left: -57 s of 180, -45 s of 600, on
+any number of engines (tools/plan_table.py's table in the report on U330). A build then went to the finish with its
+points unspent and its slots empty, and never saw its supports, its tree or its jewels.
+
+Here, of the time asked less the start (measured) and the delivery:
+
+- choosing the skill and the setup (screen and probes together) gets CHOOSE, or CHOOSE_NAMED where the request names it;
+- the quick turn, every stage once on every line kept (quick_turn), at most QUICK and QUICK_MOST;
+- the fine turns get the rest, and what the stages before them leave over;
+- the delivery is what has to be read on the finished build: tail_costs' reading steps, at most DELIVERY_MOST of the time
+  asked. The finish's filling steps get no time of their own: what they fill, the quick turn has filled.
+
+A stage that runs over takes its time from all that follow, not from the fine turns alone (left_for_quick), and the
+skill screen hands out one setup at a time, so that it runs over by one setup at most, not by a chunk of six.
+
+The seconds behind the delivery are LOW (tail_costs).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import os
+from typing import Any
+
+SWITCH = "POE2_SEARCH_PLAN_TURNS"
+CHOOSE = 0.25
+CHOOSE_NAMED = 0.12
+SCREEN = 2.0 / 3.0  # of choosing, where the skill is still open; the rest is for the probes
+QUICK = 0.35
+QUICK_MOST = 200.0  # seconds
+DELIVERY_MOST = 0.35  # of the time asked
+# tail_costs' steps that read or settle the finished build; the others there fill what is still open
+READINGS = ("opening", "finish pass", "confirm pass", "press rates", "uptimes", "play", "choices", "export", "re-settle")
+POLISH = 5.0  # what the finish's own polish gets (its least)
+
+
+def on() -> bool:
+    return os.environ.get(SWITCH, "0") == "1"
+
+
+@dataclasses.dataclass(frozen=True)
+class Shares:
+    """Seconds of the run; the ends are run times."""
+    start: float
+    choose: float
+    screen_end: float
+    choose_end: float
+    quick: float
+    fine: float
+    delivery: float
+
+
+def delivery(asked: float, costs: dict[str, float]) -> float:
+    return min(DELIVERY_MOST * asked, sum(float(costs.get(step, 0.0) or 0.0) for step in READINGS))
+
+
+def shares(asked: float, start: float, named: bool, screened: bool, costs: dict[str, float]) -> Shares:
+    """`start`: the run time as the choosing begins. `named`: the request says which skill the build is made round.
+    `screened`: a skill screen runs before the probes."""
+    last = delivery(asked, costs)
+    rest = max(0.0, asked - start - last)
+    choose = (CHOOSE_NAMED if named else CHOOSE) * rest
+    quick = min(QUICK * rest, QUICK_MOST)
+    return Shares(start=start, choose=choose, screen_end=start + (SCREEN * choose if screened else 0.0),
+                  choose_end=start + choose, quick=quick, fine=rest - choose - quick, delivery=last)
+
+
+def of(run: Any, screened: bool = False, named: bool = True) -> Shares:
+    """The run's shares, made the first time they are asked for (`run.shares`): by the skill screen, or by the plan where
+    the request leaves no skill to choose."""
+    from builder.search import stage_log, tail_costs
+
+    found = getattr(run, "shares", None)
+    if found is None:
+        costs = tail_costs.costs(getattr(run, "workers", 1) or 1, measured=not getattr(run, "cpu_clock", False))
+        found = run.shares = shares(run.seconds, run.elapsed(), named, screened, costs)
+        stage_log.event("shares", **{k: round(v, 1) for k, v in dataclasses.asdict(found).items()})
+    return found
+
+
+def screen_seconds(run: Any, share: float, named: bool) -> float:
+    """The skill screen's seconds from now: `share` of the time asked, as before, or up to the screen's end. `named`: the
+    request names a skill the build may be made round."""
+    return max(5.0, of(run, True, named).screen_end - run.elapsed()) if on() else share * run.seconds
+
+
+def screen_chunk(size: int) -> int:
+    """How many setups one of the screen's tasks has."""
+    return 1 if on() else size
+
+
+def left_for_quick(run: Any, finalize: float, fresh: bool = False) -> float:
+    """The quick turn's seconds as it begins: its share, or its part of what is left when the choosing ran over. `fresh`:
+    nothing was chosen by probes, what is left of that time is the quick turn's too."""
+    found = of(run)
+    both = found.quick + found.fine
+    unused = max(0.0, found.choose_end - run.elapsed()) if fresh else 0.0
+    left = max(0.0, run.remaining() - finalize - unused)
+    return unused + (min(found.quick, left * found.quick / both) if both > 0 else 0.0)
+
+
+def plan(run: Any, count: int, least: float, most: float, fit: float) -> tuple[float, float]:
+    """Run.plan's (probe seconds, finish seconds) for `count` setups, and the reserves the run and the finish read: no
+    filling step has one. `least`, `most`: a probe's bounds; `fit`: the share of the window the probes are fitted to."""
+    found = of(run)
+    run.regrow_seconds = run.complement_seconds = run.tree_pass_seconds = run.fill_extra_seconds = run.tail_seconds = 0.0
+    run.spend_seconds = 0.0
+    run.required_tail_seconds = max(0.0, found.delivery - POLISH)
+    window = max(0.0, found.choose_end - run.elapsed())
+    run.probe_finalize = max(found.delivery, run.remaining() - window)  # (the probes end with the choosing)
+    waves = math.ceil(count / max(1, run.workers))
+    return min(most, max(least, fit * window / max(1, waves))), found.delivery
+
+
+def choosing_over(run: Any, probe: float, setups: int) -> bool:
+    """Whether another round of `setups` probes would run past the choosing's end."""
+    return on() and run.elapsed() + probe * math.ceil(setups / max(1, run.workers)) > of(run).choose_end

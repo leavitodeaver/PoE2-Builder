@@ -25,6 +25,7 @@ from builder import clock
 from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
+from builder.search import turn_plan  # (U330 A: every stage gets its turn in the time asked; OFF)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
@@ -1265,13 +1266,14 @@ class Run:
         # (SEARCHB46 row 2) in real time each worker's first setups come back one by one, and their builds are kept
         # (screen_first); the gates' clock keeps its chunks
         live = not self.cpu_clock
-        chunks = (screen_first.chunks(screen, named, self.workers, SCREEN_CHUNK) if live
+        chunks = (screen_first.chunks(screen, named, self.workers, turn_plan.screen_chunk(SCREEN_CHUNK)) if live
                   else [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)])
         self.warm_workers(pool)  # (FINALIZE3: the workers' first-task cost before the share starts)
-        deadline = self.elapsed() + SCREEN_SHARE * self.seconds
+        share = turn_plan.screen_seconds(self, SCREEN_SHARE, bool(mains_wanted))  # (U330 A; off: SCREEN_SHARE of the time)
+        deadline = self.elapsed() + share
         work_cut = SCREEN_WORK_CUT and self.cpu_clock  # (SEARCH59: the gates' clock cuts the screen by its own work)
         done: list = [None] * len(chunks)
-        budget = self.workers * SCREEN_SHARE * self.seconds
+        budget = self.workers * share
         cut = screen_first.Cut(self, len(chunks), deadline, named=named)
 
         def finished(index: int, result: Any) -> None:
@@ -1299,7 +1301,7 @@ class Run:
         if work_cut:
             results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
-            self.handed_out += SCREEN_SHARE * self.seconds
+            self.handed_out += share
 
         def rank_all(chunks_done: list) -> dict[str, float]:
             ranked: dict[str, float] = {}
@@ -1540,6 +1542,11 @@ class Run:
 
     def plan(self, count: int) -> tuple[float, float]:
         """(probe seconds, finalize seconds) for `count` skeletons in the time left."""
+        if turn_plan.on():  # (U330 A)
+            probe, finalize = turn_plan.plan(self, count, MIN_PROBE, MAX_PROBE, PROBE_FIT_SHARE)
+            stage_log.event("plan", setups=count, workers=self.workers, left=round(self.remaining(), 1), probe=round(probe, 1),
+                            finish=round(finalize, 1))
+            return probe, finalize
         finalize = min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0))
         steps = int(FINAL_REGROW) + int(joint_regrow_on()) + int(final_round_on(getattr(self, "request", None)))  # (SEARCH36: the joint move's time, as the final regrow's; JEWEL7 / JEWEL9: the finishing jewel round's)
         regrow = min(FINAL_REGROW_MAX, FINAL_REGROW_SHARE * self.seconds)
@@ -1727,6 +1734,7 @@ class Run:
                 survivors = coarse.guard(ranked, half) if coarse_on else ranked[:half]
                 survivors = self.with_required(survivors, ranked)  # (SEARCHB47)
                 if (len(ranked) <= max(keep, self.workers)  # (FINALIZE8: the halving rounds are skeleton tries too)
+                        or turn_plan.choosing_over(self, probe, len(survivors))  # (U330 A)
                         or self.remaining() < halving_stop(finalize, getattr(self, "probe_finalize", finalize), probe,
                                                            len(survivors), self.workers, coarse_on)):
                     alive = [Skeleton(**r["skeleton"]) for r in self.with_required(ranked[:keep], ranked)]
@@ -1848,7 +1856,8 @@ class Run:
                 finalists = (self.finalists(best, min(final_lines(self.cpu_clock), 1 + spare)) if attempt == 0 else [best])
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
                 # (SEARCHB47 row 1, finish_search: the engines the finish leaves idle search on first, then finish)
-                further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1)
+                further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1
+                                                    or turn_plan.on())  # (U330 A: the rounds had their time)
                 if further:
                     finalists = [finalists[0], *finish_search.targets(finalists, self.required_setups(), spare)]
                     self.emit("status", message=f"{spare} more engine(s) search on for {further:.0f} s, then finish what they find")
