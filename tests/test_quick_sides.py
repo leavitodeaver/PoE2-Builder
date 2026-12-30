@@ -293,8 +293,9 @@ def test_the_finish_fills_what_its_own_steps_opened_but_never_for_a_loss(sides, 
 
 
 def test_what_costs_only_once_all_is_read_again_comes_out_in_the_finish(sides, monkeypatch):
-    """The fill's own settlings leave the part-time effects as they were; one with all of them read decides."""
-    _, build, search = sides({"a": {}}, {"Aura": "a"}, seconds=0.0)
+    """The fill's own settlings leave the part-time effects as they were; one with all of them read decides. Without what
+    it shows to cost something the socket gets its next one, while there is time."""
+    _, build, search = sides({"a": {}, "b": {}}, {"Aura": "ab"}, sockets=1, seconds=0.0)
     monkeypatch.setenv(quick_turn.SWITCH, "1")
     search.follow_uptimes = every = lambda: None
     settled = coarse_fill._settled
@@ -306,8 +307,10 @@ def test_what_costs_only_once_all_is_read_again_comes_out_in_the_finish(sides, m
 
     monkeypatch.setattr(coarse_fill, "_settled", reads)
     trace: list = []
-    assert quick_turn.last_sockets(search, trace) == {} and build.held == {1: ["Aura"]} and build.score == 1.0
-    assert trace == [["last sockets: what they cost shows once all is read again; the build as it was", 1.0]]
+    lost = ["last sockets: what a cost(s) shows once all is read again; the build as it was", 1.0]
+    assert quick_turn.last_sockets(search, trace, 0.0) == {} and build.held == {1: ["Aura"]} and trace == []  # (no time: nothing begun)
+    assert quick_turn.last_sockets(search, trace, 9.0) == {1: ["b"]} and build.held == {1: ["Aura", "b"]} and build.score == 1.0
+    assert trace[0] == lost and len(trace) == 2
 
 
 def test_an_engine_error_leaves_the_finished_build_as_it_was(sides, monkeypatch):
@@ -349,6 +352,41 @@ def test_a_support_held_more_often_than_the_game_allows_comes_out_where_it_costs
     assert trace[0] == ["one copy: rift out of Aura (more skills held it than the game allows)", 1.5]
     settles = build.settled
     assert quick_turn.one_copy(search, trace) == [] and build.settled == settles  # (nothing over: nothing asked)
+
+
+def test_the_side_support_that_breaks_the_build_comes_out_before_the_finish_judges_by_it(sides, monkeypatch):
+    """Comet, 30 Dec 2026: 12.23 as loaded, -21.4 once the side skills' presses were read, for one support of one of them."""
+    _, build, search = sides({"dear": {}, "a": {}, "b": {}, "c": {}}, {"Aura": "ab", "Agony": ["c", "dear"]}, seconds=0.0)
+    search.gems.fill_targets = lambda side=None: [(False, None, "main"), (True, 1, "side"), (True, 2, "side")]
+    search.gems._shorts = lambda: {"Skill costs": 1.0} if "dear" in build.held[2] else {}
+    settled = coarse_fill._settled
+
+    def reads(search):
+        settled(search)
+        build.score -= 33.0 * ("dear" in build.held[2])
+        return build.score
+
+    monkeypatch.setattr(coarse_fill, "_settled", reads)
+    build.held = {1: ["Aura", "a", "b"], 2: ["Agony", "c", "dear"]}
+    assert reads(search) < -30.0
+    trace: list = []
+    assert quick_turn.misfits(search, trace, {}) == [] and trace == []  # (OFF)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    assert quick_turn.misfits(search, trace, {"Skill costs": 1.0}) == []  # (short as it was loaded: the polish's work)
+    assert quick_turn.misfits(search, trace, {}) == ["dear"] and build.score == 1.0
+    assert build.held == {1: ["Aura", "a", "b"], 2: ["Agony", "c"]} and search.coarse_barred == {2: {"dear"}}
+    assert trace == [["misfit: dear out of Agony (Skill costs)", 1.0]]
+    settles = build.settled
+    assert quick_turn.misfits(search, trace, {}) == [] and build.settled == settles  # (nothing short: nothing asked)
+
+
+def test_where_no_side_skill_is_at_fault_the_build_stays_as_it_was(sides, monkeypatch):
+    _, build, search = sides({"a": {}, "b": {}}, {"Aura": "ab", "Agony": "ab"}, seconds=0.0)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    search.gems.fill_targets = lambda side=None: [(True, 1, "side"), (True, 2, "side")]
+    search.gems._shorts = lambda: {"Fire Resistance": 8.0}
+    build.held = {1: ["Aura", "a"], 2: ["Agony", "b"]}
+    assert quick_turn.misfits(search, [], {}) == [] and build.held == {1: ["Aura", "a"], 2: ["Agony", "b"]}
 
 
 def test_both_fills_of_the_finish_are_followed_by_it():

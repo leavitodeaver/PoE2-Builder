@@ -11696,6 +11696,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # number (Full DPS, exact uptimes)
     trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
     trace.append(["loaded", round(build.score, 4)])
+    loaded_short = search.gems._shorts() if quick_turn.on() else {}  # (U330 B: misfits, below)
     search.include_in_full_dps()
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
@@ -11729,6 +11730,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if whole:
+        quick_turn.misfits(search, trace, loaded_short)  # (U330 B; OFF)
     if halves is not None:
         halves.start()
         trace.append(["both halves read", round(build.score, 4)])

@@ -77,6 +77,7 @@ FIRST_SOCKETS = 12.0  # the same before the finish's "open sockets" step, which 
 # empty socket: 21 to 24 s in seven finishes of POE2T39924 to 39933, for +0.0001 at most, and six and eight sockets stayed open. One unfit
 # support among ten is found in four or five readings (LOW)
 LAST_GRACE = 5.0  # and after this many more it is stopped (LOW)
+MISFITS = 10.0  # seconds to find the side support that breaks the build as the finish first reads it whole (LOW)
 LAST_SOCKETS = 3.0  # seconds after which the finish's own fill of them begins nothing new (one settling for all is the rule)
 CHOICES = {"Str": 1, "Dex": 2, "Int": 3}  # an attribute passive's (tree.STRENGTH, DEXTERITY, INTELLIGENCE)
 EACH = 5.0  # what one gives, and what a socketed support asks of its colour's (Room)
@@ -571,15 +572,60 @@ def one_copy(search: Any, trace: list) -> list[str]:
         trace.append([f"one copy: {out[-1]} (more skills held it than the game allows)", round(build.score, 4)])
 
 
+def misfits(search: Any, trace: list, shorts: dict[str, float], seconds: float = MISFITS) -> list[str]:
+    """In the finish, once the side skills' own damage, their presses and the part-time effects are read: where the build now
+    lacks something that it had as it was loaded (`shorts`), the one side skill whose supports are at fault, and of those
+    the one support, comes out before anything is judged by it. Comet, 30 Dec 2026: 12.23 loaded, -21.4 so read, for one
+    support of Inevitable Agony; 40 s of the finish went into mending Mana (quests, gear) that nothing lacked without it.
+    [what came out]."""
+    from builder.pob.engine import PobError
+    from builder.search import coarse_fill
+
+    if not on() or not coarse_fill._blocking(search, shorts):
+        return []
+    build, gems, until = search.build, search.gems, clock.now() + seconds
+    snap, before, by_tags = build.snapshot(), build.score, _tag_picks(search)
+    why = ", ".join(coarse_fill._blocking(search, shorts))
+
+    def cures(group: dict, out: list[str]) -> bool:
+        """The build without these supports lacks nothing new, and is no worse."""
+        build.restore(snap)
+        try:
+            gems.commit(group["index"], [g["name"] for g in group["gems"] if g["name"] not in out], group, resolve=False)
+            coarse_fill._settled(search)
+        except PobError:
+            return False
+        return build.score > before and not coarse_fill._blocking(search, shorts)
+
+    sides = {index: meta for meta, index, kind in gems.fill_targets(side=True) if kind in ("side", "free")}
+    groups = [g for g in build.groups() if g["index"] in sides]
+    for group in sorted(groups, key=lambda g: g["index"] not in by_tags):  # (picks made by their tags alone first)
+        names, first, _ = gems.socket_use(group, sides[group["index"]])
+        held = list(names[first:])
+        if clock.now() >= until:
+            break
+        if not held or not cures(group, held):
+            continue
+        guessed = set(names) - set(by_tags.get(group["index"], (names, names))[0])
+        out = next(([one] for one in sorted(held, key=lambda n: n not in guessed) if clock.now() < until and cures(group, [one])), held)
+        if len(out) == len(held) and not cures(group, held):  # (as it was read a moment ago)
+            break
+        barred = search.__dict__.setdefault("coarse_barred", {})
+        if len(out) == 1:
+            barred.setdefault(group["index"], set()).update(out)
+        trace.append([f"misfit: {', '.join(out)} out of {names[0]} ({why})", round(build.score, 4)])
+        return out
+    build.restore(snap)
+    return []
+
+
 def last_sockets(search: Any, trace: list, seconds: float = LAST_SOCKETS) -> dict[int, list[str]]:
     """In the finish, before its full support fill and after the light one: what is still open, or was opened by a skill the finish put in when its time
     was over (POE2T39920: nine sockets of Elemental Conflux and Mirage Deadeye), filled the same way, but never for a loss:
-    judged as in the quick turn, then once with everything read again. By the clock: POE2T39925 spent 18 and 19 s here,
-    each settling reading every part-time effect anew. {group: what went in}."""
-    from builder.pob.engine import PobError
-    from builder.pob.pool import Cancelled
+    judged as in the quick turn, then once with everything read again; picks that this shows to cost something stay out, and the
+    next ones get their try. By the clock: POE2T39925 spent 18 and 19 s here, each settling reading every part-time effect
+    anew. {group: what went in}."""
     from builder.search import coarse_fill
-    from builder.search.state import EPSILON, OutOfTime
 
     if not on():
         return {}
@@ -589,16 +635,32 @@ def last_sockets(search: Any, trace: list, seconds: float = LAST_SOCKETS) -> dic
         one_copy(search, trace)
     finally:
         build.stop_at = armed
-    if not coarse_fill.open_sockets(search):
-        return {}
-    shorts = search.gems._shorts()
+    until = clock.now() + seconds
+    while coarse_fill.open_sockets(search):
+        put, lost = _last_fill(search, trace, until)
+        barred = search.__dict__.setdefault("coarse_barred", {})
+        for index, picks in lost.items():  # (for the finish's next fill too)
+            barred.setdefault(index, set()).update(picks)
+        if not lost or clock.now() >= until:
+            return put
+    return {}
+
+
+def _last_fill(search: Any, trace: list, until: float) -> tuple[dict[int, list[str]], dict[int, list[str]]]:
+    """({group: what went in}, {group: what came out again})."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import coarse_fill
+    from builder.search.state import EPSILON, OutOfTime
+
+    build, shorts = search.build, search.gems._shorts()
     snap, score, armed, stopped = build.snapshot(), build.score, getattr(build, "stop_at", None), getattr(build, "stopped", False)
     follow, trials = getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
     had = {g["index"]: [x["name"] for x in g["gems"]] for g in build.groups()}
-    now, end = clock.now(), ""
-    build.stop_at, build.stopped, build.reassume, search.follow_uptimes = now + seconds + LAST_GRACE, False, None, lambda: None
+    end = ""
+    build.stop_at, build.stopped, build.reassume, search.follow_uptimes = until + LAST_GRACE, False, None, lambda: None
     try:
-        side_supports(search, now + seconds, trace, EPSILON)
+        side_supports(search, until, trace, EPSILON)
     except (Cancelled, OutOfTime):
         end = ", stopped"  # (what it had kept by then is in)
     except PobError as error:
@@ -608,17 +670,18 @@ def last_sockets(search: Any, trace: list, seconds: float = LAST_SOCKETS) -> dic
         build.stop_at, build.stopped, build.reassume, search.follow_uptimes = armed, stopped, trials, follow
     put = {g["index"]: new for g in build.groups() if (new := [x["name"] for x in g["gems"] if x["name"] not in had.get(g["index"], ())])}
     if not put:
-        return {}
+        return {}, {}
     try:
         lost = coarse_fill._settled(search) < score - EPSILON or bool(coarse_fill._blocking(search, shorts))
     except (Cancelled, OutOfTime, PobError):
         lost = True
     if lost:
         build.restore(snap)
-        trace.append(["last sockets: what they cost shows once all is read again; the build as it was", round(score, 4)])
-        return {}
+        names = ", ".join(n for new in put.values() for n in new)
+        trace.append([f"last sockets: what {names} cost(s) shows once all is read again; the build as it was", round(score, 4)])
+        return {}, put
     trace.append([f"last sockets ({len(put)} group(s), {sum(map(len, put.values()))} socket(s) filled by their tags{end})", round(build.score, 4)])
-    return put
+    return put, {}
 
 
 def _supports(search: Any, until: float, rows: list) -> Any:
