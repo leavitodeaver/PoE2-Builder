@@ -19068,6 +19068,17 @@ class Conditions:
         share, how = model(found, main, stats, gate=gate) if gate is not None else model(found, main, stats)
         return min(max(float(share), 0.0), 1.0), (f"Infernal Legion's minions ({how})" if how else "")
 
+    def _own_burn(self, name: str) -> dict:
+        """(FIX1, U315) PoB's row of the item-granted skill `name` scored by itself: its Ignite on the boss with every modifier of
+        yours that reaches it (LedgerBurnDPS, one Ignite standing) and its radius (areaRadius, 0.1 m); {} where the build has no such group."""
+        group = next((g for g in self.build.groups() if g.get("enabled", True)
+                      and any(s.get("name") == name for s in g.get("skills") or [])), None) if callable(
+                          getattr(self.build, "groups", None)) else None
+        if group is None:
+            return {}
+        at = next(i for i, s in enumerate(group["skills"], 1) if s.get("name") == name)
+        return next(iter(self.build.call("useRates", indices=[group["index"]], actives=[at])["rates"]), None) or {}
+
     def _legion_burn(self) -> float:
         """(MECH112, item 3) The strongest burn a supported minion Ignites the boss as though dealing: its Life (PoB's
         useRates minionLife, the minion group set as main) x its share (Infernal Legion / Catha's Brilliance 10%, the
@@ -22082,14 +22093,17 @@ class Conditions:
         # only while the boss holds 50% Flammability (no_hit_ignite, ground_ignite)
         oil = self._oil_ground(texts, stats, ground_pieces)  # (MECH82: lit Oil Ground, another no-Hit Ignite source)
         aura = presence_ignite(texts, stats)
+        radiance, glow, alight = (0.0, "", 0.0), {}, None
         aura_fire = (float(PRESENCE_IGNITE.match(next(t.strip() for t in texts if PRESENCE_IGNITE.match(t.strip())))
                            .group(1)) if aura[0] > 0 else 0.0)
         if any(mecha2.RADIANCE_LINE.search(t) for t in texts):  # (R10 MECHAB1, 1.0.0 line 317: Radiant Grief's Radiance)
+            glow = self._own_burn("Radiance")  # (FIX1, U315: PoB's radius and burn of it)
             radiance = mecha2.radiance_ignite(
-                texts, number(stats.get("PresenceRadius")) / 10, _boss_distance(texts, stats)[0] / 10,
+                texts, max(_boss_distance(texts, stats)[0] / 10 - bosses.hit_radius(stats)[0], 0.0),
                 number(self.build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")) or 1.0,
                 models.item_skill_built_level(self.build.groups() if callable(getattr(self.build, "groups", None))
-                                              else [], "Radiance"))  # (MECHR30: PoB's built level)
+                                              else [], "Radiance"),  # (MECHR30: PoB's built level)
+                number(glow.get("areaRadius")) / 10)
             if radiance[0] > aura[0] or not aura[1]:
                 aura, aura_fire = radiance[:2], radiance[2]
         if aura[0] > 0 or any(p[1] > 0 and p[3] for p in ground_pieces):  # (the build's Flammability Magnitude lines)
@@ -22097,6 +22111,7 @@ class Conditions:
         if aura[0] > 0:
             reach, how = no_hit_ignite(stats, aura_fire, FLAMMABILITY_SECONDS)
             aura = (aura[0] * reach, f"{aura[1]}; it Ignites only at 50% Flammability: {how}")
+            alight = aura if radiance[0] > 0 else None
         legion = self.minion_ignite(names)
         if legion[0] > 0:  # (MECH112, item 3: the 50% Flammability gate on the minions' Ignited share)
             burn = self._legion_burn()
@@ -22126,7 +22141,12 @@ class Conditions:
             carried = [*carried, *core_pieces]
         # (MECH83: the Ignite damage of grounds that name their Fire, Beira's Anguish / Birth of Fury: models.
         # ground_life_ignite_model) (label, share the ground Ignites the boss, its Ignite's DPS, how)
+        # (FIX1, U315) a fifth part, True: the DPS is PoB's own Ignite of the skill on the boss (your modifiers and the boss's
+        # resistance in it): Radiance's, and Flamewalker's trail
         stats["_ground_life_ignite"] = []
+        if alight is not None and alight[0] > 0:
+            own = number(glow.get("LedgerBurnDPS"))
+            stats["_ground_life_ignite"].append(("Radiance", alight[0], own or models.IGNITE_BASE * aura_fire, alight[1], own > 0))
         # (MECH100: with the Whirlwind's carry, as the Ignited share. A lit Oil Ground's Ignite is models.oil_ignite_model's
         # (below): it was added here too, the same Ignite twice, an OVERCOUNT; its piece stays in ground_ignite's state)
         for label, up, seconds, damage in carried:
@@ -22134,9 +22154,10 @@ class Conditions:
                 continue
             if up > 0 and damage:
                 reach, how = no_hit_ignite(stats, damage, seconds)
+                own = number(self._own_burn("Flamewalker").get("LedgerBurnDPS")) if label.startswith("Flamewalker's trail") else 0.0
                 stats["_ground_life_ignite"].append((
-                    label, up * reach, models.IGNITE_BASE * damage,
-                    f"{label} under the boss {up:.0%} of the fight, as though dealing {damage:,.0f} Fire; {how}"))
+                    label, up * reach, own or models.IGNITE_BASE * damage,
+                    f"{label} under the boss {up:.0%} of the fight, as though dealing {damage:,.0f} Fire; {how}", own > 0))
         stats["_oil_ignite"] = []  # (MECH82: models.oil_ignite_model) (skill, share Ignited by it, its Ignite's DPS, how)
         oil_carried = {label[:-len(OIL_PIECE)]: up for label, up, _, _ in carried if label.endswith(OIL_PIECE)}
         for name, lit, damage, oilings in oil:

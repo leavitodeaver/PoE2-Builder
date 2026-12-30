@@ -564,7 +564,7 @@ def side_burns(build: Any, main: Any) -> list[tuple]:
         resist = number(build.call("getConfig")["input"].get("enemyFireResist"))
         wide = live_stats.value(FLAMEWALKER_SET, "flamewalker_ignite_proliferation_radius", 20.0) / 10
         who = f"{FLAMEWALKER}'s trail"
-        out.append(((trail[2] * (1 - resist / 100), IGNITE_LASTS, ((wide, WILDFIRE_STAY),), min(trail[1], 1.0), 0.0),
+        out.append(((models.ground_burn(trail, resist), IGNITE_LASTS, ((wide, WILDFIRE_STAY),), min(trail[1], 1.0), 0.0),
                     [(wide, WILDFIRE_STAY, who)], [], who))
     traps = [(g, k) for g in groups if g.get("enabled", True) for k, s in enumerate(g.get("skills") or [], 1)
              if s.get("name") == models.CONCUSSIVE_TRAP]

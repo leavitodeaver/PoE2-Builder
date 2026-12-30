@@ -277,13 +277,15 @@ def flamewalker_fire(text: str, level: int | None = None) -> float | None:
 # AilmentMagnitude INC for the Ignite keyword, as "x% increased Ignite Magnitude" parses), as PoB applies Corona
 # Solaris' / Wreath of Phrecia's Light Radius lines to Accuracy / Damage (CalcOffence 1077-1096). Radiant Grief's own
 # "30% increased Light Radius" counts among them.
-# (317) Radiance: "ignites enemies in an area": no 1.0 numbers yet (poe2db's Radiance page 404, 8 Dec). Best judgment
-# (LOW, RE-CHECK at 1.0): the skill Ignites the boss as the aura it replaces did, around you out to your Presence radius
-# with its area x the Light Radius modifier (radius x its square root), Igniting as though dealt the old aura's 200 Base
-# Fire Damage (RADIANCE_BASE_FIRE), behind the same 50% Flammability gate (conditions.no_hit_ignite) and its own Ignite's
-# damage not added (as the aura's: only the strongest Ignite deals damage; an UNDERCOUNT where the build has no Ignite of
-# its own). Rows kept: the radius from the Presence (chosen) or a 2 m Ignited-Ground-sized pulse (then it reaches only a
-# boss in melee).
+# (317) Radiance: "Emit radiant light from your helmet, Igniting enemies in an Area around you based on your Light Radius". Behind
+# the 50% Flammability gate (conditions.no_hit_ignite).
+# (FIX1, U315) ITS REACH AND ITS BURN, from the game (27643583, RadiancePlayer): active_skill_base_area_of_effect_radius 24 = 2.4 m
+# (+0.02 m a quality point; "Ignite radius is {0} metres"), additive_modifiers_to_light_radius_also_apply_to_area_of_effect.
+# Before, the radius was your Presence's (a guess of 8 Dec, before the export): an OVERCOUNT of the Ignited boss for whoever fights
+# from range. And its burn was added nowhere (an UNDERCOUNT, large on a build made for it: Fire, Area, Ignite Magnitude and the
+# supports in it count). Now both are Path of Building's own for the skill (conditions._own_burn), and the burn joins the grounds'
+# (models.ground_life_ignite_model: the strongest Ignite alone counts). Without PoB's row: the base radius and the plain burn.
+RADIANCE_RADIUS = 2.4
 LIGHT_RADIUS_IGNITE_LINE = re.compile(r"Increases and Reductions to Light Radius also apply to Ignite Magnitude", re.I)
 RADIANCE_LINE = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Radiance\b", re.I)
 THUNDEROUS_IMPACT_GRANT = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Thunderous Impact\b", re.I)
@@ -313,26 +315,25 @@ def light_radius_ignite_mods(texts: list[str], light_mod: float) -> tuple[list[d
                        "Magnitude, as PoB applies its other 'Light Radius also apply to' lines"}])
 
 
-def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mod: float,
-                    built_level: int | None = None) -> tuple[float, str, float]:
+def radiance_ignite(texts: list[str], boss_m: float, light_mod: float, built_level: int | None = None,
+                    reach_m: float = 0.0) -> tuple[float, str, float]:
     """(share of the fight Radiance keeps the boss in reach of its Ignite, how, the Fire damage it Ignites as though
-    dealing) from Radiant Grief's 1.0 skill (the note above); (0.0, "", 0.0) without it."""
+    dealing) from Radiant Grief's 1.0 skill (the note above); (0.0, "", 0.0) without it. `reach_m`: PoB's own radius of the
+    skill (every Area line of yours in it), 0 where it wasn't read."""
     line = next((t for t in texts if RADIANCE_LINE.search(t)), None)
     if line is None:
         return 0.0, "", 0.0
     scale = max(number(light_mod), 0.0) ** 0.5 if number(light_mod) > 0 else 1.0
-    radius = number(presence_m) * scale
+    radius = number(reach_m) or RADIANCE_RADIUS * scale
     level = granted_level(line) or 20
     if built_level:  # (MECHR30: PoB's built level, capped by the character level / attributes, 0.5.4 line 49)
         level = min(level, int(built_level))
     fire = level_fire(RADIANCE_FIRE_BY_LEVEL_1_0, level)
-    head = (f"Radiance (Radiant Grief's 1.0 skill; LOW, RE-CHECK at 1.0 (its reach): your {number(presence_m):.1f} m "
-            f"Presence x {scale:.3g} from Light Radius = {radius:.1f} m, Igniting as though dealing {fire:,.0f} Fire on "
-            f"average at level {level} (the 1.0 export's radiance.csd / RadiancePlayer, RECHECK3B); row: a 2 m pulse "
-            "would " + ("reach" if number(boss_m) <= 2.0 else "miss") + " the boss")
+    head = (f"Radiance (Radiant Grief's skill): {radius:.1f} m around you ({RADIANCE_RADIUS:g} m in the game's data, wider with "
+            f"Light Radius and Area of Effect), Igniting as though dealing {fire:,.0f} Fire on average at level {level}")
     if radius >= number(boss_m):
-        return 1.0, f"{head}): the boss {number(boss_m):g} m away is in reach all fight", fire
-    return 0.0, f"{head}): the boss {number(boss_m):g} m away is out of reach: 0", fire
+        return 1.0, f"{head}: the boss, {number(boss_m):.1f} m to its edge, is in reach all fight", fire
+    return 0.0, f"{head}: the boss, {number(boss_m):.1f} m to its edge, is out of reach: 0", fire
 
 
 # Empire's Grasp's 1.0 line (1.0.0 lines 409-411; an UNDERCOUNT): "Now grants Sundered Armour on Knocking back enemies with

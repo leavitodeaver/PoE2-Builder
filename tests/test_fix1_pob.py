@@ -93,3 +93,39 @@ def test_the_weavers_trap_costs_the_same_in_every_what_if(engine):
     plain = engine.call("stats", fields=["ManaCost"])["ManaCost"]
     rows = tried(engine, group_of(engine, "Weaver's Trap"), 4, ["ManaCost"])
     assert plain > 0 and rows[1:] == [rows[0]] * (len(IDLE) - 1)
+
+
+# ---- a skill that only burns (U315)
+GRIEF = "Rarity: UNIQUE\nRadiant Grief\nLace Hood\nImplicits: 0\nGrants Skill: Level 20 Radiance\n30% increased Light Radius\n{more}"
+FURY = "Rarity: UNIQUE\nBirth of Fury\nWrapped Sandals\nImplicits: 0\nGrants Skill: Level 20 Flamewalker\n{more}"
+
+
+def burn(engine, slot, raw, name):
+    """(the useRates row of the item's own skill, PoB's IgniteDPS with it as the main group)."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Fireball 20/0 1", main=True)
+    engine.call("equip", slot=slot, raw=raw)
+    group = next(g for g in engine.call("groups")["groups"] if any(s.get("name") == name for s in g.get("skills") or []))
+    at = next(i for i, s in enumerate(group["skills"], 1) if s.get("name") == name)
+    row = engine.call("useRates", indices=[group["index"]], actives=[at])["rates"][0]
+    engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=at)
+    return row, engine.call("stats", fields=["IgniteDPS"])["IgniteDPS"]
+
+
+@pytest.mark.parametrize("slot, raw, name", [("Helmet", GRIEF, "Radiance"), ("Boots", FURY, "Flamewalker")])
+def test_what_one_of_its_ignites_deals_is_read(engine, slot, raw, name):
+    """(U315) 20% a second of the Fire it Ignites as though dealing, through the enemy's 50%; your Fire in it. It was 0."""
+    row, own = burn(engine, slot, raw.format(more=""), name)
+    assert row["LedgerBurnDPS"] == pytest.approx(0.2 * row["FireHitAverage"], rel=0.02) and own == 0
+    hot = burn(engine, slot, raw.format(more="100% increased Fire Damage\n"), name)[0]
+    assert hot["LedgerBurnDPS"] == pytest.approx(2 * row["LedgerBurnDPS"], rel=0.02)
+    fierce = burn(engine, slot, raw.format(more="50% increased Ignite Magnitude\n"), name)[0]
+    assert fierce["LedgerBurnDPS"] == pytest.approx(1.5 * row["LedgerBurnDPS"], rel=0.02)
+
+
+def test_light_radius_widens_radiance_in_full(engine):
+    """(U315) 2.4 m x the square root of 1.3, and of 2.3 with another 100% Light Radius."""
+    assert burn(engine, "Helmet", GRIEF.format(more=""), "Radiance")[0]["areaRadius"] == pytest.approx(24 * 1.3 ** 0.5, abs=1)
+    wide = burn(engine, "Helmet", GRIEF.format(more="100% increased Light Radius\n"), "Radiance")[0]["areaRadius"]
+    assert wide == pytest.approx(24 * 2.3 ** 0.5, abs=1)

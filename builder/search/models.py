@@ -28070,28 +28070,37 @@ def oil_ignite_model(found: list | None, fire_resist: float, own_ignite: float) 
 # their Ignite, each counts where it is the strongest one up (its share x the shares the stronger ones are off,
 # independent) and only by what it beats the build's own Ignite by (PoB's IgniteDPS). Lit Oil Ground's Ignite
 # (oil_ignite_model) is added apart: a build with both double counts their overlap (an OVERCOUNT only there, labelled).
+def ground_burn(row: tuple, fire_resist: float) -> float:
+    """(FIX1, U315) The Ignite's DPS on the boss of one build.ground_life_ignite row: PoB's own figure as it is, else the plain
+    burn through the boss's Fire resistance."""
+    return number(row[2]) if len(row) > 4 and row[4] else number(row[2]) * (1 - fire_resist / 100)
+
+
 def ground_life_ignite_model(found: list | None, fire_resist: float, own_ignite: float) -> tuple[float, list[dict]]:
     """(added DPS, notes) from Conditions' build.ground_life_ignite = [(label, share the ground Ignites the boss, its
-    Ignite's DPS before resistance, how)] (the note above)."""
-    rows = sorted(((label, share, base, base * (1 - fire_resist / 100), how) for label, share, base, how in found or ()
-                   if share > 0 and base > 0), key=lambda r: -r[3])
+    Ignite's DPS before resistance, how[, True: that DPS is PoB's own on the boss])] (the note above)."""
+    rows = sorted(((*r[:3], ground_burn(r, fire_resist), r[3], len(r) > 4 and bool(r[4])) for r in found or ()
+                   if r[1] > 0 and r[2] > 0), key=lambda r: -r[3])
     added, notes, stronger_off = 0.0, [], 1.0
-    for label, share, base, ignite, how in rows:
+    for label, share, base, ignite, how, own in rows:
         top = share * stronger_off
         gain = top * max(0.0, ignite - own_ignite)
         stronger_off *= 1 - share
         added += gain
         notes.append({
             "label": (f"{label} Ignite the boss*" if label.endswith("cores") else  # (MISSING8 15)
+                      f"{label} Ignites the boss*" if label == "Radiance" else  # (FIX1, U315)
                       f"{label}: its Ignited Ground Ignites the boss*"), "value": f"+{gain:,.1f} DPS",
-            "confidence": "LOW",
-            "basis": (f"{how}. Its Ignite: {base:,.1f} a second "
-                      f"(20% of the Fire it Ignites as though dealing; your Ignite modifiers not applied, UNVERIFIED) "
-                      f"through the boss's {fire_resist:g}% Fire resistance = {ignite:,.1f} DPS; only the strongest "
-                      f"Ignite counts: +{max(0.0, ignite - own_ignite):,.1f} over the build's own {own_ignite:,.1f}, "
+            "confidence": "MEDIUM-LOW" if own else "LOW",
+            "basis": (f"{how}. Its Ignite: "
+                      + (f"{ignite:,.1f} DPS on the boss by Path of Building, with your modifiers; " if own else
+                         f"{base:,.1f} a second (20% of the Fire it Ignites as though dealing; your Ignite modifiers not applied, "
+                         f"UNVERIFIED) through the boss's {fire_resist:g}% Fire resistance = {ignite:,.1f} DPS; ")
+                      + f"only the strongest Ignite counts: +{max(0.0, ignite - own_ignite):,.1f} over the build's own {own_ignite:,.1f}, "
                       f"{top:.0%} of the fight (Ignited by it {share:.0%}, less the time a stronger ground's Ignite is "
                       "up; with lit Oil Ground in the build too, their overlap counts twice: an overcount)"),
-            "play": (f"Keep the boss in {label}: without it +0 DPS; with it +{gain:,.1f} DPS.")})
+            "play": (f"Stay close enough for {label} to reach the boss: " if label == "Radiance" else f"Keep the boss in {label}: ")
+                    + f"without it +0 DPS; with it +{gain:,.1f} DPS."})
     return added, notes
 
 

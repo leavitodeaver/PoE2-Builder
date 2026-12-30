@@ -6688,6 +6688,16 @@ function bridge.setNoUseAilments(env)
 			or (skill.skillData and skill.skillData.triggeredOnDeath) then
 		return
 	end
+	-- (FIX1, U315; an UNDERCOUNT) A SKILL THAT ONLY BURNS and is always on (Radiance; Flamewalker's trail) has no use rate either, so
+	-- its Ignite went with the never-used ones': 0, whatever Fire, Area or Ignite Magnitude the build has. Nobody uses it, it
+	-- stands: what ONE Ignite of it deals a second on the boss is kept apart here, for the reader that knows how much of the
+	-- fight it holds the boss (conditions.py: its reach, 50% Flammability). The skill's own figures stay 0, so nothing counts it
+	-- twice or as always up. (PoB's IgniteDPS is that Ignite x the share one hit's chance gives, its stack potential.)
+	local burns = bridge.noHitTypes(skill.activeEffect and skill.activeEffect.statSet)
+	local potential = num(output.IgniteStackPotential)
+	if burns and next(burns) and potential > 0 and num(output.IgniteDPS) > 0 then
+		output.LedgerBurnDPS = output.IgniteDPS / math.min(potential, 1)
+	end
 	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
 	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
 	output.LedgerNoUse = 1
@@ -6896,6 +6906,34 @@ local function installCorpseExplosionHits()
 			set.baseFlags = set.baseFlags or { }
 			set.baseFlags.hit = true
 		end
+	end
+end
+
+-- (FIX1, U315) Radiance's Area takes Increases and Reductions to Light Radius in full (additive_modifiers_to_light_radius_also_
+-- apply_to_area_of_effect, "... also apply to Radiance Area of Effect"). PoB maps the stat to nothing (checked: its own
+-- LightRadiusAppliesToAreaOfEffect is an item line at half their value; probe POE2T40100: 100% more Light Radius, the same 2.4 m),
+-- so they are added to that skill's own Area. By the stat: any other skill that carries it has it too.
+function bridge.installLightRadiusArea()
+	local calcs = require("Modules.CalcBase")
+	if bridge.lightRadiusAreaInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.lightRadiusAreaInstalled = true
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local effect, list = activeSkill and activeSkill.activeEffect, activeSkill and activeSkill.skillModList
+		local held = effect and (env.mode == "CALCS" and effect.statSetCalcs or effect.statSet)
+		if held and held.statSet and list and not list.ledgerLightArea then  -- (calcs.perform makes a new list each time)
+			list.ledgerLightArea = true
+			for _, stat in ipairs(held.statSet.stats or { }) do
+				if stat == "additive_modifiers_to_light_radius_also_apply_to_area_of_effect" then
+					for _, row in ipairs(list:Tabulate("INC", { }, "LightRadius")) do
+						list:NewMod("AreaOfEffect", "INC", row.value or row.mod.value, row.mod.source)
+					end
+				end
+			end
+		end
+		return offence(env, actor, activeSkill, ...)
 	end
 end
 
@@ -9736,6 +9774,7 @@ local function installDerived()
 	bridge.installNoAreaDamage()  -- (MISSING13, U266)
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
+	bridge.installLightRadiusArea()  -- (FIX1, U315: Radiance)
 	installAttackSetFlags()
 	installBossSlow()
 	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
@@ -15539,7 +15578,7 @@ function bridge.useRates(args)
 			-- (R10 MECH148: LedgerNoHit, a group whose damage is all "as though dealing": its uses aren't hits, models.hit_fraction)
 			-- (MECHR24: ChainMax, a beam maker's Chains: the Buried Blades its beams reach, mechr1.blade_beam_rate)
 			for _, field in ipairs({ "ChainMax", "ElectrocuteLightningMax", "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
-					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
+					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit", "LedgerBurnDPS",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
 					"LedgerImpaleCount", "LedgerImpaleCountNotes", "LedgerImpaleExtract", "LedgerImpaleExtractEach", "AverageHit", "TotalDPS",
