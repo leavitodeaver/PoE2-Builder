@@ -26,6 +26,7 @@ from builder.search import tail_costs  # (FINALIZE5: the required tail's measure
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import quick_turn, turn_plan  # (U330 A and B: every stage gets its turn in the time asked; OFF)
+from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
@@ -1347,6 +1348,7 @@ class Run:
                 results = list(results) + list(more)
                 self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
         screened = count(results)
+        self.setup_seconds = probe_drop.screened(results)  # (U330 E; {} with it off)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
@@ -1629,7 +1631,8 @@ class Run:
                               len(skeletons))  # (FINALIZE8: without the required tail's reserve)
         if fit >= len(skeletons):
             return skeletons, probe, finalize
-        kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))
+        spread = probe_drop.slow_last(spread_by_skill(skeletons), getattr(self, "setup_seconds", {}), MIN_PROBE, self.named_mains())
+        kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread)  # (U330 E; off: the spread as it is)
         self.notes.append(f"The search had time to probe {fit} of {len(skeletons)} skeletons on {self.workers} worker(s) "
                           f"in the time asked; not probed: {', '.join(s.label for s in left)}. A longer search time or "
                           "more workers probes them all.")
@@ -1702,7 +1705,9 @@ class Run:
                     "payload": self.payload, "skeleton": s.as_dict(), "seconds": probe,
                     "seed": self.task_seed(round_index * 1000 + 31 * r + i),
                     "state": self.line_state(lines, states, s.label, r, goals[r % replicas]),
-                    "goal": goals[r % replicas]})
+                    "goal": goals[r % replicas],
+                    **({"drop": True} if s.label not in {label for label, _ in states}
+                       and probe_drop.may_drop(s, alive, self.named_mains()) else {})})  # (U330 E: a setup's first probe)
                     for i, s in enumerate(alive) for r in range(replicas + (i < self.idle_places(len(alive), replicas)))]
                 if coarse_fill.probes_on():  # (SEARCHB34: each probe coarse-fills its line at its end)
                     reserve = coarse_fill.probe_reserve(probe, getattr(self, "probe_coarse_seconds", None))
@@ -1730,6 +1735,7 @@ class Run:
                     if len(best_of) > 1:
                         coarse.coarse_close(self, pool, best_of, states, probe)
                 ranked = sorted(best_of.values(), key=trial_pick.trial_key)  # (SEARCHB47: not as finished builds)
+                ranked = probe_drop.ready_first(ranked, self.named_mains())  # (U330 E)
                 for r in ranked:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
@@ -1988,6 +1994,13 @@ class Run:
             of = {djinn_main.centre(n) for n in request_mains(self.request) if djinn_main.command(n)}
             found = trial_pick.required_use.must(found, gems, is_button) | {n for n in found if n in of}
         return {n.lower() for n in found}
+
+    def named_mains(self) -> set[str]:
+        """(U330 E) The skills the request names, in lower case, as the setups are called (a djinn's Command by its djinn);
+        none with the switch off."""
+        if not probe_drop.on():
+            return set()
+        return self.required_setups() | {str(n).lower() for n in djinn_main.centres(request_mains(self.request))}
 
     def with_required(self, kept: list[dict], ranked: list[dict]) -> list[dict]:
         """(SEARCHB47 row 1) The setups a round keeps, and the best one built around a required damage skill when none of

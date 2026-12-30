@@ -100,6 +100,7 @@ from builder.search import play_state  # (SEARCHB44: the delivered play, carried
 from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import fine_turns  # (U330 C: the improving rounds' steps take turns; OFF)
 from builder.search import turn_notes  # (U330 F: the result names what got only the quick turn; OFF)
+from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -8965,19 +8966,20 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
-                  coarse_only: bool = False, half: str | None = None, quick: bool = False) -> dict:
+                  coarse_only: bool = False, half: str | None = None, quick: bool = False, drop: bool = False) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage). `half` (MISSING6,
     U104, POE2_BALANCED_MAP): the side, "boss" or "map", a balanced line's first pass works on; None: the map side is
-    only read, once, at the task's end. `quick` (U330 B): the task is the setup's quick turn (quick_turn), no fine step."""
+    only read, once, at the task's end. `quick` (U330 B): the task is the setup's quick turn (quick_turn), no fine step.
+    `drop` (U330 E): a new setup that isn't ready when half of the task is over ends there ("not_ready", probe_drop)."""
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
     halves = both_halves.begin(search, half)
     start = floor = seed_start = None
-    coarse_row = None
+    coarse_row, not_ready = None, False
     only = coarse_only and state is not None and coarse_fill.on()  # (SEARCHB38: run.py's coarse round)
     if state is not None:
         search.load(state)
@@ -9036,6 +9038,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         getattr(search, "press_unpressed", list)()  # (AUDIT111 A67-576: `start` above is the build as delivered, and the floor of what follows)
     else:
         search.setup()
+        if drop and probe_drop.late(deadline - seconds, seconds):  # (U330 E)
+            only = not_ready = True
     if clock.now() > deadline:  # setup doesn't stop for the deadline: say so if it took the task's time
         search.overrun["setup"] = round(clock.now() - deadline, 2)
     from builder.pob.pool import Cancelled
@@ -9086,6 +9090,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     summary = search.summary()
     if coarse_row is not None:
         summary["coarse"] = coarse_row
+    if not_ready:
+        summary["not_ready"] = True
     if getattr(search, "line_regrow_rows", None) is not None:
         summary["line_regrow"] = search.line_regrow_rows
     # The task's wall time and what its clock left out as suspended (the queue's holds), to check the budget held
@@ -9445,6 +9451,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             # failed on a fresh engine, and passes on its own Quarterstaff, whose Strike builds it)
             search.setup(quests=False)
             ready = True
+            setup_took = {"setup": round(clock.now() - started, 2)} if probe_drop.on() else {}  # (U330 E)
             # (SEARCHB47 row 3; POE2T37276) on the real clock the screen's one gear step reads its what-ifs only: the real
             # trials of the best few took 13 of a setup's ~50 s, whatever `seconds_each` said, and moved no reading
             # (four of four skills). The search's own gear rounds make them
@@ -9492,7 +9499,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
                             "rank": screen_rank.rank_value(build.objective, build.stats,
                                                            getattr(search.assumptions, "mods", None)),
-                            "score": build.score, "work": clock.now() - started, **fed,
+                            "score": build.score, "work": clock.now() - started, **fed, **setup_took,
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
             if keep_build:
