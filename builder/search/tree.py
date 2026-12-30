@@ -1509,7 +1509,12 @@ class Tree:
         # ... and its what-if is scored with today's gear still on (a rare body armour: an overcount until the next gear
         # round swaps it): the best few such allocations are scored for real with the slot made legal instead
         held = {i for i in restricting if i in current}  # (already allocated: the gear obeys it already)
-        if restricting and self.enforce is not None:
+        quick = getattr(self, "quick_round", False)  # (U330 B, quick_turn: the what-ifs alone, no trial for real)
+        if quick and restricting:
+            allocations, scored = zip(*[(ids, s) for ids, s in zip(allocations, scored) if not (set(restricting) - held) & set(ids)]
+                                      or [(allocations[0], scored[0])])
+            allocations, scored = list(allocations), list(scored)
+        elif restricting and self.enforce is not None:
             fresh = [k for k, ids in enumerate(allocations) if (set(restricting) - held) & set(ids)]
             trial = sorted(fresh, key=lambda k: -scored[k][0])[:TRIALS]
             snap = build.snapshot()
@@ -1543,7 +1548,7 @@ class Tree:
                                    key=lambda x: (spent(x[1]), x[0]))
         # Nodes granting a skill an assumption depends on (e.g. a Remnant source) only show their
         # worth once the assumption updates: try the best few such allocations for real
-        if self.resolve is not None and self.relevant_skill is not None:
+        if self.resolve is not None and self.relevant_skill is not None and not quick:
             granting = {i for i in adjacency for line in (nodes[i].get("stats") or [])
                         if (m := GRANTS_SKILL.match(line)) and self.relevant_skill(m.group(1).strip())}
             if granting:
@@ -1561,7 +1566,7 @@ class Tree:
                     build.allocate(remove=ids, add=previous)
                     self.resolve()
         # A notable granting a meta skill adds nothing until its group holds what it uses (PLAN.md meta slice 8)
-        if self.fill_granted is not None and not required - set(current) - {start}:
+        if self.fill_granted is not None and not quick and not required - set(current) - {start}:
             for node in adjacency:
                 skill = next((m.group(1).strip() for line in (nodes[node].get("stats") or [])
                               if (m := GRANTS_SKILL.match(line)) and m.group(1).strip() in GRANTED_METAS), None)

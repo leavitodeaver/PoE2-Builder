@@ -21,6 +21,8 @@ class Search:
         self.time, self.build = time, StandIn(time)
         self.ran: list[tuple[str, float, float]] = []  # (step, when it began, its deadline)
         self.build.objective.score = lambda stats: self.build.score
+        self.build.objective.value = lambda stats: self.deals
+        self.deals = 1.0
         self.weighed = self.kept = 0
 
     def step(self, phase: str, fn, *args) -> bool:
@@ -43,8 +45,9 @@ def filled(monkeypatch):
     monkeypatch.setattr(quick_turn.clock, "now", time.now)
     monkeypatch.setattr(coarse_fill, "census", lambda search: {"supports": [], "gear": [], "passives": 0, "jewels": []})
 
-    def go(seconds: float, takes: dict | None = None, scores: dict | None = None, shut: tuple = (), errors: tuple = ()):
-        search = Search(time)
+    def go(seconds: float, takes: dict | None = None, scores: dict | None = None, shut: tuple = (), errors: tuple = (),
+           deals: dict | None = None, in_part: tuple = ()):
+        search, done = Search(time), set(shut)
 
         def part(name: str):
             def run(search: Search, until: float, rows: list) -> bool:
@@ -52,12 +55,15 @@ def filled(monkeypatch):
                 if name in errors:
                     search.build.score = 99.0
                     raise PobError("no such gem")
+                search.deals = (deals or {}).get(name, search.deals)
                 search.build.work((takes or {}).get(name, 1.0), (scores or {}).get(name, search.build.score + 0.1))
+                if name not in in_part or sum(1 for ran, *_ in search.ran if ran == name) > 1:
+                    done.add(name)
                 return True
             return run
 
         monkeypatch.setattr(quick_turn, "FILL", {name: part(name) for name in ALL})
-        monkeypatch.setattr(quick_turn, "_open", lambda search, name: name not in shut)
+        monkeypatch.setattr(quick_turn, "_open", lambda search, name: name not in done)
         return search, quick_turn.run(search, time.now() + seconds)
 
     return go
@@ -73,11 +79,11 @@ def test_every_step_has_a_turn_the_points_first_then_the_gear(filled):
 
 def test_a_step_that_takes_too_long_is_stopped_and_the_others_still_have_their_turn(filled):
     search, row = filled(60.0, takes={"gear": 500.0, "supports": 500.0})
-    assert [name for name, _, _ in search.ran] == ALL
+    assert [name for name, _, _ in search.ran] == [*ALL, "gear", "supports"]  # (what is still open goes again)
     assert row["cut"] == ["gear", "supports"]
     assert search.time.at <= 1000.0 + 60.0 + 1.0
-    assert search.build.score == pytest.approx(1.8)  # (what the two had found when they were stopped is kept)
-    assert row["filled"]["gear"] == "in part" and search.kept == len(ALL)
+    assert search.build.score == pytest.approx(2.0)  # (what the two had found when they were stopped is kept)
+    assert row["filled"]["gear"] == "in part" and search.weighed == 1
 
 
 def test_a_stopped_step_that_left_the_build_worse_gives_it_back(filled):
@@ -90,11 +96,37 @@ def test_a_fill_that_costs_is_put_back(filled):
     assert search.build.score == pytest.approx(1.7) and "flasks" not in row["filled"]
 
 
+def test_supports_that_deal_more_stay_though_a_requirement_reads_lower(filled):
+    """POE2T39916: ten good picks came out again for the Mana they cost, and the sockets stayed empty."""
+    search, row = filled(60.0, scores={"supports": 0.2}, deals={"supports": 9.0})
+    assert "supports" in row["filled"] and search.build.score == pytest.approx(0.7)
+    search, row = filled(60.0, scores={"supports": 0.2}, deals={"supports": 0.5})
+    assert "supports" not in row["filled"]
+    search, row = filled(60.0, scores={"gear": 0.2}, deals={"gear": 9.0})
+    assert "gear" not in row["filled"]
+
+
+def test_what_is_still_open_goes_again_in_the_time_left(filled):
+    search, row = filled(60.0, in_part=("passives", "ascendancy"))
+    assert [name for name, _, _ in search.ran] == [*ALL, "passives"]
+    assert row["cut"] == [] and row["steps"]["passives"] == 2.0
+
+
+def test_the_steps_weigh_nothing_themselves(filled, monkeypatch):
+    """The Spirit step weighed twice and had no time left for a trial (POE2T39916)."""
+    search, _ = filled(60.0)
+    assert search.weighed == 1
+    monkeypatch.setattr(quick_turn, "_open", lambda search, name: name == "spirit")
+    monkeypatch.setitem(quick_turn.FILL, "spirit", lambda search, until, rows: search.weigh_uptimes())
+    quick_turn.run(search, search.time.at + 60.0)
+    assert search.weighed == 2
+
+
 def test_an_engine_error_costs_its_step_alone(filled):
-    search, row = filled(60.0, errors=("supports",))
-    assert [name for name, _, _ in search.ran] == ALL and row["cut"] == ["supports"]
+    search, row = filled(60.0, errors=("flasks",))
+    assert [name for name, _, _ in search.ran] == ALL and row["cut"] == ["flasks"]
     assert search.build.score == pytest.approx(1.7)
-    assert any("supports failed: no such gem" in r[0] for r in row["rows"])
+    assert any("flasks failed: no such gem" in r[0] for r in row["rows"])
 
 
 def test_a_step_with_nothing_open_leaves_its_time_to_the_next(filled):
@@ -115,7 +147,7 @@ def test_what_had_no_turn_is_named(filled):
 @pytest.mark.parametrize("seconds", [20.0, 60.0, 200.0])
 def test_no_step_asks_for_more_than_its_part(filled, seconds):
     search, _ = filled(seconds, takes={name: 0.0 for name in ALL})
-    for i, (name, began, until) in enumerate(search.ran):
+    for i, (name, began, until) in enumerate(search.ran[:len(ALL)]):
         left = 1000.0 + seconds - began
         part = quick_turn.WEIGHTS[name] / sum(quick_turn.WEIGHTS[s] for s in ALL[i:])
         assert until - began <= part * left + 1e-6

@@ -30,8 +30,9 @@ SWITCH = "POE2_SEARCH_QUICK_TURN"
 STEPS = ("passives", "gear", "supports", "ascendancy", "jewels", "flasks", "spirit", "gem levels")
 # The steps' parts of the time (LOW: from their seconds in POE2T39913's two finishes, on two engines of a shared PC). What a
 # step leaves goes to those behind it
-WEIGHTS = {"passives": 2.0, "gear": 8.0, "supports": 6.0, "ascendancy": 2.5, "jewels": 3.0, "flasks": 1.5, "spirit": 2.0,
-           "gem levels": 1.0}
+WEIGHTS = {"passives": 3.0, "gear": 9.0, "supports": 5.0, "ascendancy": 2.0, "jewels": 3.0, "flasks": 1.5, "spirit": 2.0,
+           "gem levels": 0.5}
+AGAIN = ("passives", "gear", "supports", "jewels")  # what is still open after the last step, in what is left of the time
 WORK = 0.75  # of a step's time, until it begins nothing new
 LEAST = 1.0  # seconds under which no step begins
 LINES = 2  # setups that get a quick turn, at least
@@ -59,8 +60,11 @@ def _open(search: Any, name: str) -> bool:
         return bool(coarse_fill.open_gear(search))
     if name == "supports":
         return bool(coarse_fill.open_sockets(search))
-    if name == "jewels":
-        return True  # (a tree without a socket takes one)
+    if name == "jewels":  # (a tree without a socket takes one)
+        sockets = search.jewels.sync()
+        return not sockets or any(build.equipped.get(search.jewels.slot(s)) is None for s in sockets)
+    if name == "ascendancy":
+        return build.call("summary").get("ascendancyAllocated", 0) < search.tree.ascendancy_points()
     if name == "flasks":
         return any(inner.is_flask_slot(s) and build.equipped.get(s) is None and s not in build.locked_slots
                    for s in search.gear.slots)
@@ -68,6 +72,11 @@ def _open(search: Any, name: str) -> bool:
         unreserved, floor = inner._spare_spirit(search)
         return unreserved > floor
     return True
+
+
+def _deals(build: Any) -> float:
+    """What the build deals, on the request's goal."""
+    return float(build.objective.value(build.stats) or 0.0)
 
 
 def _passives(search: Any, until: float, rows: list) -> Any:
@@ -96,7 +105,14 @@ def _supports(search: Any, until: float, rows: list) -> Any:
 
 
 def _ascendancy(search: Any, until: float, rows: list) -> Any:
-    return search.spend_ascendancy()
+    """The best full allocation by one batch of what-ifs, without the round's real trials (POE2T39916: with them 5 and 8 s
+    weren't enough for any; in the finish the same points brought +0.7 and +1.5)."""
+    tree = search.tree
+    tree.quick_round = True
+    try:
+        return tree._ascendancy_round(None)
+    finally:
+        tree.quick_round = False
 
 
 def _jewels(search: Any, until: float, rows: list) -> Any:
@@ -104,7 +120,7 @@ def _jewels(search: Any, until: float, rows: list) -> Any:
 
 
 def _flasks(search: Any, until: float, rows: list) -> Any:
-    return search.gear.flask_fill(None, until)
+    return search.gear.flask_fill(None, clock.now() - 1.0)  # (a stop already past: its light form, a short list for each slot)
 
 
 def _spirit(search: Any, until: float, rows: list) -> Any:
@@ -134,19 +150,23 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
     build, started = search.build, clock.now()
     before = coarse_fill.census(search)
     rows: list = []
+    order = list(STEPS)
+    weigh = search.weigh_uptimes  # (once, after the last step: the Spirit step weighed twice and had no time left to try)
     steps: dict[str, float] = {}
     filled: dict[str, Any] = {}
     cut: list[str] = []
     busy, search._coarse_busy = getattr(search, "_coarse_busy", False), True  # (no refill inside)
+    search.weigh_uptimes = lambda: None
     try:
-        for i, name in enumerate(STEPS):
-            now = clock.now()
+        for i, name in enumerate(order + list(AGAIN)):
+            now, again = clock.now(), i >= len(order)
             if end - now <= LEAST:
-                cut += [s for s in STEPS[i:] if _open(search, s)]
+                cut += [s for s in order[i:] if _open(search, s)]
                 break
             if not _open(search, name):
                 continue
-            stop = now + (end - now) * WEIGHTS[name] / sum(WEIGHTS[s] for s in STEPS[i:])
+            later = AGAIN[i - len(order):] if again else order[i:]
+            stop = now + (end - now) * WEIGHTS[name] / sum(WEIGHTS[s] for s in later)
             until = now + WORK * (stop - now)
             got: list = []
 
@@ -154,7 +174,7 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
                 got.append(FILL[name](search, until, rows))
                 return bool(got[0])
 
-            snap, score = build.snapshot(), build.score
+            snap, score, deals = build.snapshot(), build.score, _deals(build)
             try:
                 _, stopped = inner.kept_stop(search, stop, f"quick {name}", fill)
             except (PobError, Cancelled) as error:  # (as coarse_fill: the build as it was, the next step goes on)
@@ -163,22 +183,27 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
                     raise
                 rows.append([f"quick {name} failed: {str(error)[:120]}; the build as it was", round(build.score, 4)])
                 stopped = True
-            if build.score < score - coarse_fill.QUICK_SLACK:  # (a fill never costs; Build.worse is the steps' own)
+            # (a fill never costs. Supports that deal more stay though a requirement reads lower: their cost, which the gear and
+            # the fine turns mend. POE2T39916: ten good picks came out again for that, and the sockets stayed empty)
+            if build.score < score - coarse_fill.QUICK_SLACK and not (name == "supports" and _deals(build) > deals):
                 build.restore(snap)
                 got = []
             elif stopped and not got and build.score > score:
                 got = ["in part"]
-            if stopped:
+            if stopped and name not in cut:
                 cut.append(name)
             if got and got[0]:
                 filled[name] = got[0]
                 if callable(getattr(search, "checkpoint", None)):
                     search.checkpoint()
-            steps[name] = round(clock.now() - now, 2)
-            rows.append([f"quick {name} ({steps[name]:.0f} s{', stopped' if stopped else ''})", round(build.score, 4)])
-        search.weigh_uptimes()
+            took = clock.now() - now
+            steps[name] = round(steps.get(name, 0.0) + took, 2)
+            rows.append([f"quick {name}{' again' if again else ''} ({took:.0f} s{', stopped' if stopped else ''})",
+                         round(build.score, 4)])
+        cut = [name for name in cut if _open(search, name)]
+        weigh()
     finally:
-        search._coarse_busy = busy
+        search._coarse_busy, search.weigh_uptimes = busy, weigh
     fine_turns.quick_steps(search, {name: True for name in filled})  # (U330 C)
     after = coarse_fill.census(search)
     row = {"where": where, "quick": True, "seconds": round(clock.now() - started, 2), "before": coarse_fill._counts(before),

@@ -9058,7 +9058,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         try:
             if curses:  # (SEARCH29, the manager 19 Nov 06:50: the seeded curse trial once per RUN: run.py flags one task)
                 search.gems.curse_task = True
-                search.step("curses", search.gems.curse_round, deadline)
+                search.step("curses", search.gems.curse_round, fine_turns.turn_end(deadline))  # (U330 C; off: the deadline)
             regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
             jewels_module.last_task_round(search, last, seconds, deadline)  # (JEWEL10: POE2_SEARCH_JEWEL_LAST_TASK, OFF)
             # (SEARCHB34, COARSE_PROBES: a probe keeps `coarse_probe` seconds at its end to coarse-fill its line, so the

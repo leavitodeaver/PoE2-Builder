@@ -183,6 +183,13 @@ def test_a_search_ends_when_no_turn_fits_any_more(line, monkeypatch):
     assert not fine_turns.over(now + 1.0)
 
 
+def test_the_seeded_curse_trial_has_a_turn_not_the_round(line, monkeypatch):
+    now = line().time.at
+    assert fine_turns.turn_end(now + 100.0) == now + 100.0 * fine_turns.SHARE
+    monkeypatch.delenv(fine_turns.SWITCH)
+    assert fine_turns.turn_end(now + 100.0) == now + 100.0
+
+
 def test_an_ascendancy_round_that_was_stopped_waits_for_a_longer_turn():
     parts = {"ascendancy": {"last": 0, "rate": 9.0, "given": 20.0, "cut": True, "rest": None},
              "gear": {"last": 1, "rate": 0.0, "given": 20.0, "cut": True, "rest": None}}

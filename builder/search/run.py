@@ -1871,6 +1871,7 @@ class Run:
                 spare = max(0, self.workers - 1 - len(floors))
                 finalists = (self.finalists(best, min(final_lines(self.cpu_clock), 1 + spare)) if attempt == 0 else [best])
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
+                hard_end = turn_plan.finish_seconds(self, hard_end)  # (U330 A)
                 # (SEARCHB47 row 1, finish_search: the engines the finish leaves idle search on first, then finish)
                 further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1
                                                     or turn_plan.on())  # (U330 A: the rounds had their time)
@@ -2128,7 +2129,7 @@ class Run:
         spares = range(len(tasks), len(tasks) + len(floors))
         stopped = bool(self.should_cancel())  # (then the hard end was set for it)
         found = pool.run_tasks([*tasks, *floors.values(), *helpers], on_progress=self._progress(),
-                               **({"spare": spares, "give_up": give_up} if floors else {}),
+                               **({"spare": spares, "give_up": give_up} if floors else turn_plan.other_lines(self, len(tasks))),
                                **({"should_cancel": self.edited, "hurry": lambda: not stopped and bool(self.should_cancel())}
                                   if self.hands_over else {}))
         self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)

@@ -13,6 +13,10 @@ Here, of the time asked less the start (measured) and the delivery:
 - the delivery is what has to be read on the finished build: tail_costs' reading steps, at most DELIVERY_MOST of the time
   asked. The finish's filling steps get no time of their own: what they fill, the quick turn has filled.
 
+The finish's hard end, after which only the required reading goes on, is the time asked (finish_seconds); it was a tenth
+past it, and the finish filled and looked again until then (POE2T39916: 300 s asked, 669 taken on a loaded PC). A second
+line's finish isn't waited for past that tenth once the best line's is done (other_lines): there it held the run for 146 s.
+
 A stage that runs over takes its time from all that follow, not from the fine turns alone (left_for_quick), and the
 skill screen hands out one setup at a time, so that it runs over by one setup at most, not by a chunk of six.
 
@@ -36,6 +40,9 @@ DELIVERY_MOST = 0.35  # of the time asked
 # tail_costs' steps that read or settle the finished build; the others there fill what is still open
 READINGS = ("opening", "finish pass", "confirm pass", "press rates", "uptimes", "play", "choices", "export", "re-settle")
 POLISH = 5.0  # what the finish's own polish gets (its least)
+FINISH_LEAST = 20.0  # seconds
+QUICK_NEED = 75.0  # what a quick turn takes on a loaded PC (POE2T39916: 3.5 s placed a third of the points, 15 s four of ten items)
+QUICK_NEED_MOST = 0.45  # of the rest, for a run so short that QUICK of it is less than that
 
 
 def on() -> bool:
@@ -64,7 +71,7 @@ def shares(asked: float, start: float, named: bool, screened: bool, costs: dict[
     last = delivery(asked, costs)
     rest = max(0.0, asked - start - last)
     choose = (CHOOSE_NAMED if named else CHOOSE) * rest
-    quick = min(QUICK * rest, QUICK_MOST)
+    quick = min(max(QUICK * rest, min(QUICK_NEED, QUICK_NEED_MOST * rest)), QUICK_MOST)
     return Shares(start=start, choose=choose, screen_end=start + (SCREEN * choose if screened else 0.0),
                   choose_end=start + choose, quick=quick, fine=rest - choose - quick, delivery=last)
 
@@ -114,6 +121,24 @@ def plan(run: Any, count: int, least: float, most: float, fit: float) -> tuple[f
     run.probe_finalize = max(found.delivery, run.remaining() - window)  # (the probes end with the choosing)
     waves = math.ceil(count / max(1, run.workers))
     return min(most, max(least, fit * window / max(1, waves))), found.delivery
+
+
+def finish_seconds(run: Any, hard_end: float | None) -> float | None:
+    """The finish's seconds to its hard end: until the time asked, and FINISH_LEAST where the search ran over."""
+    return hard_end if hard_end is None or not on() else min(hard_end, max(FINISH_LEAST, run.remaining()))
+
+
+def other_lines(run: Any, lines: int) -> dict:
+    """pool.run_tasks' arguments for `lines` finishes side by side, the best line's first: the others are given up once that
+    one is done and the run is past the time asked and its grace."""
+    if not on() or lines < 2:
+        return {}
+    from builder.search.run import finalize_hard_seconds
+
+    def give_up(waited: float, results: list) -> bool:
+        return isinstance(results[0], dict) and finalize_hard_seconds(run.seconds, run.elapsed()) == 0.0
+
+    return {"spare": range(1, lines), "give_up": give_up}
 
 
 def choosing_over(run: Any, probe: float, setups: int) -> bool:

@@ -78,7 +78,8 @@ def test_the_shares_add_up_and_leave_every_stage_its_time(asked, named):
     found = turn_plan.shares(asked, STARTS, named, not named, tail_costs.DEFAULTS)
     assert found.start + found.choose + found.quick + found.fine + found.delivery == pytest.approx(asked)
     assert min(found.choose, found.quick, found.fine, found.delivery) > 0
-    assert found.fine >= found.quick or found.quick < 40  # (the fine turns get the most, but for the shortest runs)
+    assert found.fine >= 0.6 * found.quick and (asked < 600 or found.fine >= found.quick)
+    assert found.quick >= min(turn_plan.QUICK_NEED, 0.4 * (asked - found.start - found.delivery))  # (enough to fill a build)
     assert found.delivery <= turn_plan.DELIVERY_MOST * asked + 1e-9
     assert found.start <= found.screen_end <= found.choose_end
 
@@ -103,3 +104,38 @@ def test_off_the_plan_is_the_old_one(make, monkeypatch):
     assert turn_plan.screen_seconds(made, 0.25, True) == 150.0
     made.execute()
     assert "quick turn" not in [kind for kind, *_ in Timed.log]
+
+
+class Clock:
+    """A run at `at` seconds of 600."""
+    seconds = 600.0
+
+    def __init__(self, at: float) -> None:
+        self.at = at
+
+    def elapsed(self) -> float:
+        return self.at
+
+    def remaining(self) -> float:
+        return self.seconds - self.at
+
+
+def test_the_finish_improves_until_the_time_asked(monkeypatch):
+    """Before: until a tenth past it, and the reading came after that."""
+    monkeypatch.setenv(turn_plan.SWITCH, "1")
+    assert turn_plan.finish_seconds(Clock(470.0), 280.0) == 130.0
+    assert turn_plan.finish_seconds(Clock(640.0), 110.0) == turn_plan.FINISH_LEAST
+    assert turn_plan.finish_seconds(Clock(1.0), None) is None
+    monkeypatch.delenv(turn_plan.SWITCH)
+    assert turn_plan.finish_seconds(Clock(470.0), 280.0) == 280.0
+
+
+def test_a_second_lines_finish_is_not_waited_for_past_the_grace(monkeypatch):
+    monkeypatch.setenv(turn_plan.SWITCH, "1")
+    asked = turn_plan.other_lines(Clock(760.0), 3)
+    assert list(asked["spare"]) == [1, 2] and asked["give_up"](5.0, [{}, None, None])
+    assert not asked["give_up"](5.0, [run_module.WorkerError("lost"), None, None])  # (then it is the only build)
+    assert not turn_plan.other_lines(Clock(650.0), 2)["give_up"](5.0, [{}, None])
+    assert turn_plan.other_lines(Clock(760.0), 1) == {}
+    monkeypatch.delenv(turn_plan.SWITCH)
+    assert turn_plan.other_lines(Clock(760.0), 3) == {}

@@ -72,6 +72,12 @@ def over(deadline: float) -> bool:
     return on() and deadline - clock.now() <= LEAST
 
 
+def turn_end(deadline: float) -> float:
+    """The end of a turn that begins now, for a step outside a pass (the seeded curse trial: 62 of the first round's 69 s in
+    POE2T39916); the deadline with the switch off."""
+    return clock.now() + SHARE * max(0.0, deadline - clock.now()) if on() and math.isfinite(deadline) else deadline
+
+
 def part_of(phase: str) -> str:
     """The part a step stands in; one this table doesn't know goes with the other skills, so none is lost."""
     return next((part for part, phases in PARTS.items() if phase in phases), "other skills")
