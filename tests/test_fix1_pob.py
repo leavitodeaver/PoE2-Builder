@@ -117,7 +117,7 @@ IDLE = ["Admixture", "Ambrosia I", "Bounty", "Ambrosia II"]  # (supports that ch
 def tried(engine, index, slot, fields):
     """`fields` for each of IDLE tried in the group, in ONE call: from the second on PoB's environment is a reused one."""
     cases = [{"group": index, "slot": slot, "gem": n, "level": 1} for n in IDLE]
-    return [r["stats"] for r in engine.call("gemDeltas", cases=cases, fields=fields)["results"]]
+    return engine.call("gemDeltas", cases=cases, fields=fields)["results"]
 
 
 def group_of(engine, first):
@@ -151,6 +151,9 @@ def test_your_banner_stays_with_him_in_every_what_if(engine):
 
 def test_the_weavers_trap_costs_the_same_in_every_what_if(engine):
     """(FIX1) Its throws' summed costs added up from one what-if to the next."""
+    from builder.preview import traps
+
+    traps.install(engine)
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("addItem", raw="Rarity: Normal\nSpike Trap\n")
@@ -212,3 +215,56 @@ def test_a_minion_line_by_a_condition_loses_no_other(engine):
     both = more("Minions deal 50% increased Damage\nMinions deal 40% increased Damage with Command Skills")
     engine.call("setConfig", vars={"customMods": "nil"})
     assert both == pytest.approx(plain * 1.5, rel=0.01)
+
+
+# ---- what the search takes from Path of Building's own way of counting (U332, U337)
+def test_a_line_against_shocked_enemies_raises_the_chance_to_shock(engine):
+    """(U332) The chance is read from the hit as the box leaves it: with such a line the first Shock is rarer than the next.
+    Without one the Shock's own "more damage taken" isn't in the chance."""
+    def chances(line):
+        used(engine, None, "Spark 20/0 1")
+        engine.call("setConfig", vars={"customMods": line or "nil"})
+        out = [engine.call("setConfig", vars={"conditionEnemyShocked": on}, fields=["ShockChancePerHit"])["stats"]["ShockChancePerHit"]
+               for on in (False, True)]
+        engine.call("setConfig", vars={"conditionEnemyShocked": False, "customMods": "nil"})
+        return out
+
+    off, on = chances("")
+    assert 0 < off == pytest.approx(on)
+    line = "100% increased Damage with Hits against Shocked Enemies"
+    off, on = chances(line)
+    assert 0 < off < on * 0.8
+    # what the search asks for that build: the ratio of the two, and the box is left as it was
+    from types import SimpleNamespace
+
+    from builder.search import conditions
+
+    reader = conditions.Conditions.__new__(conditions.Conditions)
+    reader.build = SimpleNamespace(call=engine.call)
+    engine.call("setConfig", vars={"conditionEnemyShocked": True, "customMods": line})
+    got = reader._fresh_chances([{"text": line}], {"ShockChancePerHit": on})
+    assert got == {"Shock": pytest.approx(off / on, rel=1e-6)}
+    assert engine.call("getConfig")["input"].get("conditionEnemyShocked") is True
+    assert reader._fresh_chances([{"text": "100% increased Damage"}], {"ShockChancePerHit": on}) == {}
+    engine.call("setConfig", vars={"conditionEnemyShocked": False, "customMods": "nil"})
+
+
+def test_what_the_hits_bring_follows_the_caps_cut_and_reads_back_whole(engine):
+    """(U337) Path of Building's gain on hit and Leech hold the cap's cut already; read back, they are the full pace's."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, models, recovery
+
+    fields = sorted({f for names in models.COST_HIT_FIELDS.values() for f in names} | set(recovery.LEECH_FIELDS))
+    lines = "Gain 15 Mana per Enemy Hit with Attacks\nLeeches 7% of Physical Damage as Mana\n"
+    used(engine, MACE + lines, "Boneshatter 20/0 1")
+    whole = engine.call("setAssumptions", mods=[], fields=fields)["stats"]
+    assert whole["ManaOnHitRate"] > 0 and whole["ManaLeechRate"] > 0
+    cap = models.raw_mod("DPS", "MORE", -60.0, "Boneshatter", tag=assumptions.MANA_CAP_TAG)
+    held = engine.call("setAssumptions", mods=[cap], fields=fields)["stats"]
+    assert held["ManaOnHitRate"] == pytest.approx(0.4 * whole["ManaOnHitRate"], rel=1e-6)
+    build = SimpleNamespace(call=engine.call)
+    back = assumptions.full_pace_income(build, dict(held), 0.4)
+    engine.call("setAssumptions", mods=[])
+    for f in ("ManaOnHitRate", "ManaLeechRate"):
+        assert back[f] == pytest.approx(whole[f], rel=1e-3), f
