@@ -347,6 +347,41 @@ def curse_read(gems: Any, score: float) -> dict:
     return kept[1]
 
 
+def _play(search: Any) -> dict | None:
+    """The play choices that the line's turns have made on this build; None outside a turn, so every other round makes them all."""
+    if not (on() and getattr(search, "in_turn", False)):
+        return None
+    kept = memory(search).get("play")
+    if kept is None or abs(search.build.score - kept["score"]) > MOVED:
+        kept = memory(search)["play"] = {"score": search.build.score, "made": []}
+    return kept
+
+
+def play_made(search: Any, choice: str) -> bool:
+    """A turn has made this play choice (Search.choose_play) on the build as it is: the next one goes on after it. The step was cut in
+    32 of its 34 logged turns of 0.7 to 5.6 s, and each began again with the distance to the boss; the two whole ones took 9 and
+    10 s. So the later choices (curses, Remnants, rolls) had little chance; no log says which were reached (30 Dec 2026)."""
+    kept = _play(search)
+    return kept is not None and choice in kept["made"]
+
+
+def play_making(search: Any, choice: str, changed: bool) -> None:
+    """Made. Where it changed something the build has moved by it, and a stop in the next choice comes back to it."""
+    kept = memory(search).get("play") if on() and getattr(search, "in_turn", False) else None
+    if kept is None:
+        return
+    kept["made"].append(choice)
+    kept["score"] = search.build.score
+    if changed and callable(getattr(search, "checkpoint", None)):
+        search.checkpoint()
+
+
+def play_through(search: Any) -> None:
+    """The step came to its end: the next one makes them all again."""
+    if on():
+        memory(search).pop("play", None)
+
+
 def main_rests(gems: Any) -> bool:
     """The main skill's last whole sweep found nothing, and neither its gems nor the build have moved since (as side_idle
     has it for the other skills)."""

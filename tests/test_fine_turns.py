@@ -427,3 +427,118 @@ def test_after_a_cut_nothing_is_settled_that_wont_be_kept(monkeypatch, found, se
     else:
         assert inner.kept_stop(search, 50.0, "gear", trials, 9.0) == (None, True)
     assert (build.state == "reached") is kept and len(calls) == settlings
+
+
+class Marked:
+    """A stand-in search whose step keeps things (Search.checkpoint) and is stopped in the middle of the next trial."""
+
+    checkpoint = Search.checkpoint
+
+    def __init__(self, deadline: float | None = None) -> None:
+        self.time, self.deadline, self.boundary, self.kicked = Time(), deadline, None, set()
+        self.build = StandIn(self.time)
+        self.build.objective.score = lambda stats: self.build.score
+
+    def step(self, phase: str, fn, *args) -> bool:
+        fn(*args)
+        return True
+
+    def settle(self) -> bool:
+        return False
+
+    def finds(self, *scores: float, then: float = -5.0, short: float = 0.0):
+        """A step: each of `scores` found and kept, then a trial that reads `then` when the stop comes."""
+        def run() -> None:
+            for score in scores:
+                self.build.work(1.0, score)
+                self.checkpoint()
+            self.build.work(1000.0, then, short)
+        return run
+
+
+@pytest.mark.parametrize("switch", [fine_turns.SWITCH, quick_turn.SWITCH, None])
+@pytest.mark.parametrize("deadline", [2000.0, None])
+def test_a_stop_in_a_trial_costs_the_trial_and_not_what_was_found_before_it(monkeypatch, switch, deadline):
+    """Gear, supports, passives and jewels mark each thing they keep; a turn's stop went back to where the step began."""
+    from builder.search import gear
+
+    for name in (fine_turns.SWITCH, quick_turn.SWITCH):
+        monkeypatch.setenv(name, "1" if name == switch else "0")
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: build.stats["short"])
+    search = Marked(deadline)
+    assert inner.kept_stop(search, search.time.at + 10.0, "gear", search.finds(1.3, 1.5)) == (None, True)
+    assert search.build.score == (1.5 if switch else 1.0)
+    assert inner.kept_stop(search, search.time.at + 10.0, "gear", search.finds(1.7, then=1.6))[1] is True
+    assert search.build.score == (1.7 if switch else 1.6)  # (as it was: better than the start, though not than what it had)
+    assert inner.kept_stop(search, search.time.at + 10.0, "gear", search.finds(1.8, then=1.9))[1] is True
+    assert search.build.score == 1.9  # (what the stop reached is better still)
+    assert inner.kept_stop(search, search.time.at + 10.0, "gear", search.finds(2.0, then=2.5, short=1.0))[1] is True
+    assert search.build.score == (2.0 if switch else 1.9) and search.build.stats["short"] == 0.0
+    assert getattr(search, "keeping", None) is None
+
+
+def test_a_mark_worse_than_the_start_isnt_gone_back_to(monkeypatch):
+    from builder.search import gear
+
+    monkeypatch.setenv(fine_turns.SWITCH, "1")
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: build.stats["short"])
+    search = Marked()
+    inner.kept_stop(search, search.time.at + 10.0, "gear", search.finds(0.7))
+    assert search.build.score == 1.0
+
+
+class Player(Marked):
+    """Search.choose_play over choices of three seconds each; `pays`: {choice: what it brings}."""
+
+    choose_play = Search.choose_play
+
+    def __init__(self, pays: dict) -> None:
+        super().__init__()
+        self.made: list[str] = []
+        self.conditions, self.pays = types.SimpleNamespace(moving=False), dict(pays)
+        self.weigh_life = self.note_curse_reach = lambda: None
+        for name in inner.PLAY_CHOICES:
+            setattr(self, name, lambda name=name: self.choice(name))
+
+    def choice(self, name: str) -> bool:
+        gain = self.pays.pop(name, 0.0)
+        self.build.work(3.0, self.build.score + gain)
+        self.made.append(name)
+        return gain > 0
+
+    def round(self) -> None:
+        self.choose_play()
+        self.build.work(1.0)
+        fine_turns.play_through(self)
+
+    def turn(self, seconds: float) -> bool:
+        """Whether the step was cut."""
+        return fine_turns.turn(self, "play", [("conditions", self.round, ())], self.time.at + seconds, True)[1]
+
+
+def test_the_play_choices_go_on_where_a_turn_stopped_them(monkeypatch):
+    """The distance to the boss, again and again: 32 of the step's 34 logged turns were cut."""
+    from builder.search import gear
+
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: 0.0)
+    monkeypatch.setattr(inner, "play_once_on", lambda: False)
+    monkeypatch.setenv(fine_turns.SWITCH, "1")
+    search = Player({"choose_distance": 0.2, "choose_roll_pace": 0.1})
+    turns = 1
+    while search.turn(7.0):
+        turns += 1
+    assert search.made == list(inner.PLAY_CHOICES) and turns == 4  # (two a turn, none twice)
+    assert search.build.score == pytest.approx(1.3)
+    assert search.turn(100.0) is False and search.made == 2 * list(inner.PLAY_CHOICES)  # (through: all of them again)
+    search.turn(7.0)
+    search.build.score += 2 * fine_turns.MOVED
+    search.turn(7.0)
+    assert search.made[16:] == 2 * ["choose_distance", "choose_stationary"]  # (another build: from the first one)
+    search.made.clear()
+    search.choose_play()  # (outside a turn: all of them)
+    assert search.made == list(inner.PLAY_CHOICES)
+    monkeypatch.delenv(fine_turns.SWITCH)
+    search.made.clear()
+    for _ in range(2):
+        inner.kept_stop(search, search.time.at + 7.0, "conditions", search.round)
+    assert search.made == 2 * ["choose_distance", "choose_stationary"]

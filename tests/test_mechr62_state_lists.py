@@ -90,7 +90,7 @@ ROUNDS = {"choose_distance": "distance", "choose_stationary": "stationary_off", 
 
 
 def test_every_round_that_chooses_the_play_has_its_choice_in_the_code():
-    rounds = set(re.findall(r"self\.(choose_\w+)\(\)", inspect.getsource(Search.choose_play)))
+    rounds = {*inner.PLAY_CHOICES, *re.findall(r"self\.(choose_\w+)\(\)", inspect.getsource(Search.choose_play))}
     assert rounds == set(ROUNDS), "a new round: put its choice in play_state (FIELDS, or read / put for the conditions') and here"
     source = inspect.getsource(play_state.read)
     for field in ROUNDS.values():

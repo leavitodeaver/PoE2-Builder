@@ -1673,6 +1673,10 @@ def main_group_of(groups: list[dict], skill: str) -> tuple[int, int] | None:
 ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach its own fixed point; choose_roll_pace)
 
 
+PLAY_CHOICES = ("choose_distance", "choose_stationary", "choose_moving", "choose_curse_lapse", "choose_remnant_walk",
+                "choose_remnant_press", "choose_communion_feed", "choose_roll_pace")  # (Search.choose_play, in this order)
+
+
 class Search:
     def __init__(self, engine: Any, report: Any, payload: dict, skeleton: dict, seed: int, full: bool = False,
                  goal: str | None = None) -> None:
@@ -7134,17 +7138,17 @@ class Search:
         held = play_choices(self) if play_once_on() else None  # (PERF192 row 3: play_settled)
         self.play_made = None
         moving = getattr(self.conditions, "moving", False)  # (choose_stationary's trial sets it off; choose_moving chooses)
-        changed = self.choose_distance()
-        changed = self.choose_stationary() or changed
-        changed = self.choose_moving() or changed or self.conditions.moving != moving
-        changed = self.choose_curse_lapse() or changed
-        changed = self.choose_remnant_walk() or changed
-        changed = self.choose_remnant_press() or changed
-        changed = self.choose_communion_feed() or changed
-        changed = self.choose_roll_pace() or changed
+        changed = skipped = False
+        for name in PLAY_CHOICES:
+            if fine_turns.play_made(self, name):  # (U330 C; OFF: none)
+                skipped = True
+                continue
+            made = getattr(self, name)() or (name == "choose_moving" and self.conditions.moving != moving)
+            changed = made or changed
+            fine_turns.play_making(self, name, made)
         self.weigh_life()
         self.note_curse_reach()
-        if held is not None and play_choices(self) == held:
+        if held is not None and not skipped and play_choices(self) == held:
             self.play_made = (held, self.build.objective.dps(self.build.stats))
         return changed
 
@@ -7431,6 +7435,7 @@ class Search:
         """A conditions round (_conditions_round), then the partial uptimes weighed (weigh_uptimes)."""
         self._conditions_round()
         self.weigh_uptimes()
+        fine_turns.play_through(self)
 
     def _conditions_round(self) -> None:
         """Resolve, and choose the calculated skill and stat set again: which one scores best
@@ -7523,8 +7528,13 @@ class Search:
         """A step's commit that leaves the build whole (the tree's kept passive): the hard stop goes back here, not to
         the step's start. A probe's tree step cut by the stop lost all it had allocated (POE2T225: 23 s, 1,740
         evaluations, gain 0; the five lines started round 1 at 7.8K and ended x0.46)."""
+        keeping = getattr(self, "keeping", None)  # (U330: kept_stop's step; None with its switches off)
         if self.deadline is not None and self.build.stop_at is not None:
             self.boundary = self.build.snapshot()
+            if keeping is not None:
+                keeping[:] = [self.boundary]
+        elif keeping is not None:
+            keeping[:] = [self.build.snapshot()]
 
     def blocks(self, deadline: float) -> bool:
         """One pass over every block. Full sweeps (every support in every slot, every item, every
@@ -10463,9 +10473,14 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
     found) search.step(phase, fn, *args) under the build's hard stop at `end`. On the stop (OutOfTime: raised at an
     evaluation, after its score is set) the state it reached is KEPT when it scores no worse and moves no floor
     (gear.shortfall_of) than where the step began, else the step's start comes back (a trial cut half-way may read
-    lower). The finish passes after it settle whatever it left. Returns (the step's gain or None when cut, cut)."""
+    lower). The finish passes after it settle whatever it left. Returns (the step's gain or None when cut, cut).
+    (U330 B / C) With the quick or the fine turns on it goes back to the last thing the step kept (Search.checkpoint: an item, a
+    support, a passive), not to its start: one find and then a trial cut in the middle lost the find too. Up to 45
+    cut steps in the logged searches of 30 Dec 2026, 219 s of turns, ended so with nothing."""
     from builder.search.gear import shortfall_of
 
+    if fine_turns.on() or quick_turn.on():
+        return _marked_stop(search, end, phase, fn, *args)
     build = search.build
     start = build.snapshot()
     base = (build.score, shortfall_of(build))
@@ -10480,6 +10495,43 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
             build.restore(start)  # (FINALIZE8: the kept state, settled, reads below where the step began)
         return None, True
     finally:
+        build.stop_at, build.stopped = armed, stopped
+
+
+def _marked_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
+    """kept_stop with the marks its step makes as it goes: the state a stop reached stays only where it is better than the last of
+    them (or the start), settled too."""
+    from builder.search.gear import shortfall_of
+
+    build = search.build
+    start, base = build.snapshot(), (build.score, shortfall_of(build))
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    outer, marks = getattr(search, "keeping", None), []
+    build.stop_at = end if armed is None else min(armed, end)
+    search.keeping = marks
+
+    def back() -> None:
+        if marks and marks[0].get("score", -math.inf) >= base[0] - EPSILON:
+            build.restore(marks[0])
+            if build.score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9:
+                return
+        build.restore(start)
+
+    try:
+        gain = search.step(phase, fn, *args)
+        if marks and outer is not None:  # (a step inside a step)
+            outer[:] = marks
+        return gain, False
+    except OutOfTime:
+        reached = build.score, shortfall_of(build)
+        floor = max(base[0], marks[0].get("score", base[0])) if marks else base[0]
+        if reached[0] < floor - EPSILON or reached[1] > base[1] + 1e-9 or fine_turns.nothing_yet(search, floor):
+            back()
+        elif KEPT_SETTLE and not kept_settles_back(search, (floor, base[1]), armed, stopped):
+            back()
+        return None, True
+    finally:
+        search.keeping = outer
         build.stop_at, build.stopped = armed, stopped
 
 
