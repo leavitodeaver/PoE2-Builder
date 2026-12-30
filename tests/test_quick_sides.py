@@ -507,3 +507,49 @@ def test_the_finish_steers_by_plain_weighings_and_delivers_none():
     kept = types.SimpleNamespace(weigh_plain=False, _ratios_at=(1, 2, 3, 4.0), _weigh_last={"key": 1})
     quick_turn.weigh_exactly(kept)  # (the switch off: as before, an unchanged build isn't read twice)
     assert kept._ratios_at and kept._weigh_last
+
+
+class Seeds:
+    """The curse step's seeds: what each costs and which families it belongs to."""
+
+    COST = {"Hex": 0.0, "Undoing": 0.0, "Fulmination": 0.5, "Imminent": 0.0, "Impending": 0.0, "Dear": 9.0}
+    FAMILY = {"Undoing": "ground", "Fulmination": "ground", "Imminent": "doom", "Impending": "doom"}
+
+
+@pytest.fixture
+def seeds(monkeypatch):
+    from builder.search import gems as gems_mod
+
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    monkeypatch.setattr(gems_mod, "CURSE_SEEDS_PRICED", True)
+    own = gems_mod.Gems.__new__(gems_mod.Gems)
+    own.ctx = types.SimpleNamespace(budget=1.0, gem_price=lambda name: (Seeds.COST[name], "a price"),
+                                    gems={n: {"families": [f]} for n, f in Seeds.FAMILY.items()}, any_gems={})
+    own.build = types.SimpleNamespace(spent=lambda: 0.0)
+    return own
+
+
+def test_the_seeded_curse_never_holds_two_supports_of_one_family(seeds):
+    """Doedre's Undoing beside Hayoxi's Fulmination: the finish took one out and its socket stayed open (Comet, 30 Dec 2026)."""
+    sets = seeds.seed_sets(list(Seeds.COST))
+    assert sets[0] == ["Hex", "Undoing", "Imminent"]  # (the dear one stays out for its price)
+    for names in sets:
+        families = [f for n in names for f in seeds.families(n)]
+        assert len(families) == len(set(families)), names
+    assert {n for names in sets for n in names} == set(Seeds.COST) - {"Dear"}  # (each one that was left out has a set of its own)
+    assert len(sets) == 3
+
+
+def test_a_seed_left_out_for_its_family_leaves_its_room_to_the_next(seeds, monkeypatch):
+    from builder.search import gems as gems_mod
+
+    monkeypatch.setattr(gems_mod, "SUPPORT_SLOTS", 3)
+    assert seeds.seed_sets(["Undoing", "Fulmination", "Imminent", "Hex"])[0] == ["Undoing", "Imminent", "Hex"]
+    assert seeds.seed_sets(["Undoing", "Fulmination"], beside=0.8) == [["Undoing"]]  # (no money for the other)
+    assert seeds.seed_sets(["Dear"]) == [[]]
+
+
+def test_without_the_switch_the_curse_step_tries_what_it_tried(seeds, monkeypatch):
+    monkeypatch.delenv(quick_turn.SWITCH)
+    assert seeds.seed_sets(list(Seeds.COST)) == [seeds.priced_seeds(list(Seeds.COST))[1]]
+    assert seeds.seed_sets(list(Seeds.COST))[0] == ["Hex", "Undoing", "Fulmination", "Imminent", "Impending"]

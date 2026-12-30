@@ -3990,6 +3990,36 @@ class Gems:
                 left -= self.gem_cost(name)
         return seeds, together
 
+    def seed_sets(self, seeds: list[str], beside: float = 0.0) -> list[list[str]]:
+        """(U330 B) The sets of seeds the curse step tries together. As it was: one, all that fit the budget (priced_seeds). With
+        the quick turn on, never two of one family, which the game doesn't let into one skill: Doedre's Undoing stood beside
+        Hayoxi's Fulmination and Imminent Doom beside Impending Doom until the finish took two of them out and delivered their
+        sockets open (Comet, 30 Dec 2026). The first of each family, then one more set for each seed left out, in its rival's
+        place."""
+        from builder.search import quick_turn
+
+        if not quick_turn.on():
+            return [self.priced_seeds(seeds, beside)[1]]
+
+        def pack(order: list[str]) -> list[str]:
+            out: list[str] = []
+            taken: set[str] = set()
+            left = self.budget_left() - beside
+            for name in order:
+                if len(out) < SUPPORT_SLOTS and not self.families(name) & taken and (
+                        not CURSE_SEEDS_PRICED or self.affordable(name, 0.0, left)):
+                    out.append(name)
+                    taken |= self.families(name)
+                    left -= self.gem_cost(name)
+            return out
+
+        sets = [first := pack(seeds)]
+        held = set().union(*(self.families(n) for n in first)) if first else set()
+        for name in seeds:
+            if name not in first and self.families(name) & held and (other := pack([name, *first])) not in sets:
+                sets.append(other)
+        return sets
+
     def curse_round(self, deadline: float) -> bool:
         """(SEARCH29) A hand-cast curse seeded with its curse-damage supports (CURSE_SEEDS' note), kept only if higher."""
         build = self.build
@@ -4062,7 +4092,7 @@ class Gems:
             head = {"name": curse, "level": self.usable_level(curse) or GEM_LEVEL, "quality": GEM_QUALITY}
             if CURSE_REACH and curse not in held and not self.curse_reaches(curse, [head]):
                 continue  # (SEARCH62: its usable level can't curse the boss; a trial would land nothing)
-            together = self.priced_seeds(seeds, self.gem_cost(curse))[1]
+            together = self.seed_sets(seeds, self.gem_cost(curse))[0]
             if not together:
                 continue
             score, _ = trial([head] + [{"name": n} for n in together], False)
@@ -4070,8 +4100,8 @@ class Gems:
                 screened.append((score, curse, head))
         best: tuple[float, list[dict]] | None = None
         for _, curse, head in sorted(screened, key=lambda x: -x[0])[:CURSE_SCREEN_KEEP]:
-            single, together = self.priced_seeds(seeds, self.gem_cost(curse))
-            variants = [together] + ([[n] for n in single] if len(single) > 1 else [])
+            single = self.priced_seeds(seeds, self.gem_cost(curse))[0]
+            variants = self.seed_sets(seeds, self.gem_cost(curse)) + ([[n] for n in single] if len(single) > 1 else [])
             for variant in variants:
                 if clock.now() > stop:
                     cut = True
