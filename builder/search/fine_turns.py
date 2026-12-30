@@ -67,6 +67,11 @@ def on() -> bool:
     return os.environ.get(SWITCH, "0") == "1"
 
 
+def over(deadline: float) -> bool:
+    """Whether no turn fits before `deadline` any more: the search ends there instead of kicking until it."""
+    return on() and deadline - clock.now() <= LEAST
+
+
 def part_of(phase: str) -> str:
     """The part a step stands in; one this table doesn't know goes with the other skills, so none is lost."""
     return next((part for part, phases in PARTS.items() if phase in phases), "other skills")

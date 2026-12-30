@@ -176,6 +176,13 @@ def test_a_step_that_overruns_its_turn_is_stopped_and_what_it_found_is_kept(line
     assert found.build.score == before
 
 
+def test_a_search_ends_when_no_turn_fits_any_more(line, monkeypatch):
+    now = line().time.at
+    assert fine_turns.over(now + 1.0) and not fine_turns.over(now + 10.0)
+    monkeypatch.delenv(fine_turns.SWITCH)
+    assert not fine_turns.over(now + 1.0)
+
+
 def test_an_ascendancy_round_that_was_stopped_waits_for_a_longer_turn():
     parts = {"ascendancy": {"last": 0, "rate": 9.0, "given": 20.0, "cut": True, "rest": None},
              "gear": {"last": 1, "rate": 0.0, "given": 20.0, "cut": True, "rest": None}}

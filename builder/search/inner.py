@@ -8036,7 +8036,7 @@ class Search:
             # (a pass that finishes at the deadline is still compared: else a line whose pass takes about a task never
             # raises a weight; the raise costs one recalculation. Past the deadline nothing else runs: no tree reset
             # (M2's tree rebuild regrows the tree once per line), no kick)
-            late = clock.now() >= deadline
+            late = clock.now() >= deadline or fine_turns.over(deadline)  # (U330 C: no turn fits any more)
             if escalate and short > 0 and short >= last_short - 1e-4 and objective.escalate(self.build.stats):
                 self.escalations += 1
                 start = None  # the search now trades score for requirements on purpose
