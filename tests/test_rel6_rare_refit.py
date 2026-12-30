@@ -105,6 +105,54 @@ def test_the_censored_fit_is_the_plain_fit_of_the_samples_it_keeps():
     assert {k: v for k, v in model.covered.items() if k != "by_category"} == GLOBAL
 
 
+# (PRICE1; the manager 27 Dec 01:10) Two cheap tier-3 packages and none with a tier-4 line: the free fit puts tier 3 far
+# below 1 and leaves tier 4 at the prior's 1.05, so a rare got cheaper by a better roll
+UPSIDE_DOWN = SAMPLES + [_sample("gloves", [3, 3, 3], 0.003, listed=9000), _sample("amulet", [2, 3, 3], 0.003, listed=9000),
+                         _sample("ring", [3, 3], 0.003, listed=9000)]
+
+
+def test_a_better_tier_never_costs_less():
+    model = rare_prices.fit(UPSIDE_DOWN, "L")
+    tier = model.params["tier"]
+    assert rare_prices.tiers_in_order(tier)
+    assert tier["3"] == pytest.approx(tier["4"]) and tier["2"] > tier["3"]  # (only what broke the order is tied)
+    assert _predict(model, {"slot": "Ring 1", "tiers": [2, 2, 3, 3]}) >= _predict(model, {"slot": "Ring 1", "tiers": [2, 2, 4, 4]})
+    # the best fit of all that keep the order: a small step from it, still in order, fits no better
+    def loss(tier3, tier4):
+        total = 0.0
+        for s in UPSIDE_DOWN:
+            p = {**model.params, "tier": {**tier, "3": tier3, "4": tier4}}
+            y = (p["base"][s["category"]] + sum(p["tier"][str(t)] for t in s["tiers"])
+                 + p["stack"]["t1"] * rare_prices.stacked(s["tiers"]))
+            total += min(1.0, s["listed"] / rare_prices.FULL_SUPPORT) * (y - math.log(s["price"])) ** 2
+        prior = rare_prices.prior()["tier"]
+        return total + sum(rare_prices.PRIOR_WEIGHT_TIER * (v - prior[k]) ** 2 for k, v in (("3", tier3), ("4", tier4)))
+    here = loss(tier["3"], tier["4"])
+    for up, down in ((0.05, 0.0), (0.05, 0.05), (0.0, -0.05), (-0.05, -0.05)):
+        assert loss(tier["3"] + up, tier["4"] + down) > here
+
+
+def test_a_fit_already_in_order_is_left_alone():
+    params = rare_prices.fit(SAMPLES, "L").params  # (the numbers the fit gave before it knew the order)
+    assert rare_prices.tiers_in_order(params["tier"])
+    assert [params["tier"][str(n)] for n in (1, 2, 3, 4)] == pytest.approx([1.966449107, 0.746424905, 0.368251039, 0.048790164], abs=1e-8)
+    assert params["stack"]["t1"] == pytest.approx(0.100840796, abs=1e-8)
+
+
+def test_a_saved_model_with_the_tiers_upside_down_is_fitted_again(tmp_path):
+    model = rare_prices.fit(UPSIDE_DOWN, "L", now=1000.0)
+    wrong = {**model.payload(), "params": {**model.params, "tier": {**model.params["tier"], "4": 0.05}}}
+    (tmp_path / "L").mkdir()
+    path = tmp_path / "L" / rare_prices.MODEL_FILE
+    path.write_text(json.dumps({**wrong, "samples_detail": UPSIDE_DOWN}), encoding="utf-8")
+    read = rare_prices.RarePriceModel.load("L", tmp_path)
+    assert rare_prices.tiers_in_order(read.params["tier"]) and read.fitted_at == 1000.0
+    assert _flat(read.params) == pytest.approx(_flat(model.params))
+    # (without its samples there is nothing to fit: as saved)
+    path.write_text(json.dumps(wrong), encoding="utf-8")
+    assert rare_prices.RarePriceModel.load("L", tmp_path).params["tier"]["4"] == 0.05
+
+
 def test_calibration_marks_floor_prices_censored():
     rates = {"divine": 1.0, "exalted": 0.008679}
     assert calibrate.censored(0.008679, rates) and calibrate.censored(0.005, rates)
