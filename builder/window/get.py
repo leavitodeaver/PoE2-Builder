@@ -1,12 +1,13 @@
 """How to get the window on a PC that can't open it yet: said on the page, and done by one click where that is safe (WIN1).
 
-Safe means: Windows, the tool's own .venv inside its own folder (never another copy's), and uv there to do it. Then pywebview and
-its helpers are added in the versions and with the checksums of uv.lock; no other package is touched, so nothing the running
-server uses can change under it.
+Safe means: Windows, the tool's own .venv inside its own folder (never another copy's), and uv there to do it. Then those of
+pywebview and its helpers that are missing are added, in the versions and with the checksums of uv.lock; what is installed stays
+as it is, so nothing the running server uses can change under it.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import os
 import shutil
@@ -58,8 +59,20 @@ def pinned(lock: Path = ROOT / "uv.lock", name: str = WANTED) -> list[str]:
         package = packages[one]
         files = [*package.get("wheels", []), *([package["sdist"]] if package.get("sdist") else [])]
         found[one] = " ".join([f"{one}=={package['version']}", *(f"--hash={f['hash']}" for f in files)])
-        queue += [d["name"] for d in package.get("dependencies", []) if "win32" in d.get("marker", "win32") and "!=" not in d.get("marker", "")]
+        queue += [d["name"] for d in package.get("dependencies", []) if not elsewhere(d.get("marker", ""))]
     return [found[key] for key in sorted(found)]
+
+
+def elsewhere(marker: str) -> bool:
+    """Whether a condition of uv.lock is for other systems. Any other condition counts as met: one package too many does no harm."""
+    return "sys_platform != 'win32'" in marker or ("sys_platform == '" in marker and "sys_platform == 'win32'" not in marker)
+
+
+def there(requirement: str) -> bool:
+    try:
+        return bool(importlib.metadata.version(requirement.split("==")[0]))
+    except importlib.metadata.PackageNotFoundError:
+        return False
 
 
 def fetch() -> str | None:
@@ -68,11 +81,11 @@ def fetch() -> str | None:
         return "this can't be done from the page here"
     with tempfile.TemporaryDirectory() as folder:
         wanted = Path(folder) / "window.txt"
-        wanted.write_text("\n".join(pinned()) + "\n", encoding="utf-8")
+        wanted.write_text("\n".join(p for p in pinned() if not there(p)) + "\n", encoding="utf-8")
         quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         try:
-            done = subprocess.run([uv(), "pip", "install", "--python", sys.executable, "--require-hashes", "-r", str(wanted)], cwd=folder,
-                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, **quiet)
+            done = subprocess.run([uv(), "pip", "install", "--python", sys.executable, "--no-deps", "--require-hashes", "-r", str(wanted)],
+                                  cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, **quiet)
         except (OSError, subprocess.TimeoutExpired) as error:
             return str(error)
     importlib.invalidate_caches()

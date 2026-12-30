@@ -101,9 +101,9 @@ def test_a_click_shows_the_check_first_then_the_price_and_keeps_it(drive, shop):
     assert "Pass it, then click again" in first["CHECK"]
     assert shop.site.seen == [] and shop.told[-1]["show"] and "person" in shop.told[-1]["words"]  # nothing asked; the user sees the check
     shop.user_passes_the_check()
-    said = drive([{"eval": shown(MEASURED)}, {"click": CLICK}, until("sellers"), text_as("PRICE"),
+    said = drive([{"eval": shown(MEASURED)}, {"click": CLICK}, until("sellers ·"), text_as("PRICE"),
                   {"eval": "document.querySelector('#shop details').open = true, 'OPENED it'"}, text_as("ASKED"),
-                  {"eval": shown(MEASURED)}, until("sellers"), text_as("KEPT")])
+                  {"eval": shown(MEASURED)}, until("sellers ·"), text_as("KEPT")])
     assert "0.5 to 0.7 divine · 9 sellers · their offers 2 h to 10 h old · looked at" in said["PRICE"] and ", just now" in said["PRICE"] and "Left out: 2 exalted." in said["PRICE"]
     assert "Asked for: rings with at least 10 of 12 points" in said["PRICE"] and "Nobody" not in said["PRICE"]
     assert "+120 to maximum Life · 6 points: one each from 16, 36, 56, 76, 96, 116" in said["ASKED"]
