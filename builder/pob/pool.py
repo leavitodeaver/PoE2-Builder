@@ -86,6 +86,8 @@ class Cancelled(Exception):
 
 
 def _run_task(conn: Connection, engine: Any, name: str, kwargs: dict) -> Any:
+    from builder.search import stage_log
+
     module_name, function_name = name.split(":")
     function = getattr(importlib.import_module(module_name), function_name)
     cancelled = False
@@ -104,7 +106,8 @@ def _run_task(conn: Connection, engine: Any, name: str, kwargs: dict) -> Any:
             raise Cancelled()
 
     report.hurry = None
-    return function(engine, report, **kwargs)
+    with stage_log.stage(None, function_name):  # (U330: the whole task's line; OFF)
+        return function(engine, report, **kwargs)
 
 
 def allow_bytecode() -> None:

@@ -43,6 +43,7 @@ from collections.abc import Callable
 from builder import clock, rules10
 from builder.data import rare_prices, unique_versions
 from builder.search import affinity  # (ITEMS30: Pale Sovereign's Demand)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import anoints, desecrated, pool_uniques  # (ITEMS20: pool_uniques.SIDED_10)
 from builder.search.context import ItemOption
 from builder.search.radius import Variants, compact, miscalculated, tree_changing, unlocks, variants_of, with_variants
@@ -1591,13 +1592,17 @@ class Jewels:
     def _part(self, name: str, fn, *args) -> bool:
         """(JEWEL10, ROUND_LOG) One part of a jewel round, timed: [seconds, evaluations, score gain, calls, calls kept]."""
         parts = getattr(self, "_round_parts", None)
-        if parts is None:
+        if parts is None and not stage_log.on():
             return fn(*args)
+        if parts is None:
+            with stage_log.stage(self.build, name):  # (U330)
+                return fn(*args)
         build = self.build
         started, evals, before = clock.now(), build.evals, build.score
         kept = False
         try:
-            kept = bool(fn(*args))
+            with stage_log.stage(build, name):
+                kept = bool(fn(*args))
             return kept
         finally:
             entry = parts.setdefault(name, [0.0, 0, 0.0, 0, 0])

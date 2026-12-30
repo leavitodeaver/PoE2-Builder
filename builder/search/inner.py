@@ -97,6 +97,7 @@ from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -1807,6 +1808,7 @@ class Search:
 
     # Setup and state ---------------------------------------------------------------------------
 
+    @stage_log.timed("setup")
     def setup(self, quests: bool = True) -> None:
         build, sk = self.build, self.skeleton
         build.phase = "setup"
@@ -1857,9 +1859,10 @@ class Search:
         self.problems += pins.required_support_problems(self.ctx, sk.main_skill, missing)  # (MAINRULE5: a ban says so)
 
         self.problems += pins.place(self.gems)
-        self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
-                                         + ([sk.requires_unique] if sk.requires_unique else []),
-                                         *([self.item_grants()] if self.item_grants() else []))
+        with stage_log.stage(build, "starting items"):  # (U330; OFF)
+            self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
+                                             + ([sk.requires_unique] if sk.requires_unique else []),
+                                             *([self.item_grants()] if self.item_grants() else []))
         self.problems += self.gear.put_suffixes()  # (U270: a required skill that a rare's suffix gives)
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3: a required Jewel into a socket; Gear.setup has no jewel slots)
@@ -1869,7 +1872,8 @@ class Search:
             self.adopt_granted_skill(source)
         self.tree.allocate_required_ascendancy()  # (MISSING11, U193: from the start, not when the ascendancy round is reached)
         self.start_presses()
-        self.resolve()
+        with stage_log.stage(build, "first settling"):
+            self.resolve()
         self.gems.choose_active_skill()
         if quests:
             self.conditions.choose_quests()
@@ -2192,6 +2196,7 @@ class Search:
                 raws[there], raws[here] = raws[here], None
                 break
 
+    @stage_log.timed("setup from the code")
     def setup_seed(self, quests: bool = True) -> None:
         """Start from the request's PoB code (PLAN.md §5.1, gate 4) and take out what the request
         doesn't allow: banned gems, uniques, item classes and passives; skill groups over the button
@@ -6894,6 +6899,7 @@ class Search:
         """The effects on for only part of the fight: var -> (share, info) (_part_time)."""
         return _part_time(self)
 
+    @stage_log.timed("weighing")
     def weigh_uptimes(self) -> None:
         """One weighing (_weigh_uptimes); (PERF192 row 4) the readings finalize's idle engines made for it, side_ahead,
         belong to the state it weighs and go with it however it ends."""
@@ -7441,7 +7447,8 @@ class Search:
         held = getattr(self, "held_limits", None)
         guard = (self.build.snapshot(), self.held_short()) if held else None  # (HELD_LIMITS: finalize only)
         try:
-            fn(*args)
+            with stage_log.stage(self.build, phase, self.deadline):  # (U330: a line for each stage; OFF)
+                fn(*args)
             if guard is not None and (broken := self.held_short() - guard[1]):
                 # (SEARCHB41 row 1, HELD_LIMITS) the step left the build short of a game limit finalize was handed
                 # meeting: undone, whatever it gained (POE2T35494: finalize's gear step swapped the Body Armour's
@@ -7860,6 +7867,7 @@ class Search:
         return {"empty": empty, "resume": self.gear.resume, "spent": round(self.build.spent(), 1),
                 "lam": self.gear.lam}
 
+    @stage_log.timed("kick")
     def kick(self) -> None:
         self.kicks += 1
         self.build.phase = "kick"
@@ -9423,7 +9431,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             if light:
                 search.build.reassume = None
             try:
-                search.gear.gear_round(clock.now() + seconds_each)
+                with stage_log.stage(search.build, "screen: gear"):  # (U330; OFF)
+                    search.gear.gear_round(clock.now() + seconds_each)
             finally:
                 if light:
                     search.build.reassume = reassume
@@ -9435,7 +9444,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                 # (GEMR24, FREE_MAIN_FEEDERS: POE2T31361, Eviscerate stopped here, "1 frenzy charges per use", before
                 # any feeder was tried) a main barred only for want of a charge it consumes tries its best feeder
                 # first, then the check runs again on the fed build
-                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                with stage_log.stage(search.build, "screen: supports"):
+                    search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
                 supported = True
                 fed = screen_feeder(search)
                 if fed:
@@ -9448,7 +9458,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                                 **fed})
                 continue
             if not supported:
-                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                with stage_log.stage(search.build, "screen: supports"):
+                    search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
                 fed = screen_feeder(search)
             minion_counts.screened(search, main)  # (SEARCHB50 row 14: a minion skill at the number its Spirit holds)
             build = search.build
@@ -10754,6 +10765,8 @@ class TimedTrace(list):
     def append(self, entry: list) -> None:
         super().append([*entry, round(clock.now() - self.started, 1), round(time.perf_counter() - self.wall, 1),
                         getattr(self.build, "evals", 0) - self.evals])
+        stage_log.event("finish step", step=str(entry[0]), score=entry[1] if len(entry) > 1 else None,  # (U330; OFF)
+                        line=getattr(self.build, "label", None))
 
 
 # (SEARCHT1; the manager's grant 9 Dec 17:59) finalize's tree pass: Tree.grow on the finished build, up to
@@ -12061,7 +12074,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     def timed(name: str, call):
         mark = clock.now()
         try:
-            return call()
+            with stage_log.stage(build, "finish pass: " + name):  # (U330; OFF)
+                return call()
         finally:
             parts[name] = parts.get(name, 0.0) + clock.now() - mark
 

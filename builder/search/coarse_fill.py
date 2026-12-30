@@ -41,7 +41,7 @@ import os
 from typing import Any
 
 from builder import clock
-from builder.search import unfinished
+from builder.search import stage_log, unfinished
 
 # The step order: the biggest DPS levers first (supports, then gear), the cheap completions after.
 # (POE2T33860, the first real run: supports first starved the rest. Its lines reached the focus stage with 79 passive
@@ -1645,7 +1645,8 @@ def _coarse_pass(search: Any, end: float, where: str, started: float, rows: list
             had_work = _open_for(name, found)
             t0 = clock.now()
             try:
-                got = _run_step(search, name, step_end, found, rows)
+                with stage_log.stage(search.build, f"{name} (coarse)", step_end):  # (U330; OFF)
+                    got = _run_step(search, name, step_end, found, rows)
             finally:
                 steps[name] = round(steps.get(name, 0.0) + clock.now() - t0, 2)
             if had_work and clock.now() < step_end:

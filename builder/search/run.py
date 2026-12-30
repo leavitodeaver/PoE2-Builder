@@ -44,6 +44,7 @@ from builder.search import missing9  # (O10)
 from builder.search import granted_sources  # (U270: the last check of a delivered build)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import djinn_main  # (SEARCHB49: a djinn's Command a request names)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
@@ -858,6 +859,8 @@ class Run:
 
     def emit(self, kind: str, **data: Any) -> None:
         self.on_event({"kind": kind, "t": round(clock.now() - self.started, 2), **data})
+        if kind != "progress":  # (U330: the stage log; OFF)
+            stage_log.event(kind, **data)
 
     def elapsed(self) -> float:
         return self.handed_out if getattr(self, "cpu_clock", False) else clock.now() - self.started
@@ -1582,6 +1585,9 @@ class Run:
         search = max(self.remaining() - self.probe_finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
+        stage_log.event("plan", setups=count, workers=self.workers, left=round(self.remaining(), 1), probe=round(probe, 1),
+                        finish=round(finalize, 1), finish_required=round(self.required_tail_seconds, 1),
+                        finish_tail=round(self.tail_seconds, 1))  # (U330; OFF)
         return probe, finalize
 
     def pool_started(self, pool) -> None:
