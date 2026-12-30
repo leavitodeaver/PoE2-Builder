@@ -99,6 +99,7 @@ from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" reco
 from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import stage_log  # (U330: where a search's time goes; OFF)
+from builder.search import share_finds  # (U330 G: the engines of one setup share what they find; OFF)
 from builder.search import fine_turns  # (U330 C: the improving rounds' steps take turns; OFF)
 from builder.search import quick_turn  # (U330 B: every part of a build filled once, quickly; OFF)
 from builder.search import turn_notes  # (U330 F: the result names what got only the quick turn; OFF)
@@ -9001,13 +9002,16 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
-                  coarse_only: bool = False, half: str | None = None, quick: bool = False, drop: bool = False) -> dict:
+                  coarse_only: bool = False, half: str | None = None, quick: bool = False, drop: bool = False,
+                  apart: list | None = None, offers: list | None = None, exchange: bool = False) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage). `half` (MISSING6,
     U104, POE2_BALANCED_MAP): the side, "boss" or "map", a balanced line's first pass works on; None: the map side is
     only read, once, at the task's end. `quick` (U330 B): the task is the setup's quick turn (quick_turn), no fine step.
-    `drop` (U330 E): a new setup that isn't ready when half of the task is over ends there ("not_ready", probe_drop)."""
+    `drop` (U330 E): a new setup that isn't ready when half of the task is over ends there ("not_ready", probe_drop).
+    `apart`, `offers`, `exchange` (U330 G, share_finds): which of its setup's engines this is, of how many; what the others
+    found, tried first; and whether the task is only that."""
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
@@ -9023,6 +9027,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             halves.resume(state.get("halves"))
         if full:
             search.include_in_full_dps()
+        if apart:
+            share_finds.begin(search, apart)
         if only:
             # (SEARCHB38, THE USER 18 Dec: "a coarse pass that goes thru each part of the build and fills in everything
             # ... after that's done, then the fine pass starts") run.py's coarse round: this task runs ONLY the coarse
@@ -9088,6 +9094,13 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             search.build.report = None  # (as below: its state is what the run gets)
         if start is not None and start["score"] > search.build.score:  # (never below the PoB code it started from)
             search.build.restore(start)
+    if offers:  # (U330 G)
+        try:
+            share_finds.take(search, offers, deadline if exchange else min(deadline, clock.now() + share_finds.window(seconds)))
+        except Cancelled:
+            search.build.report = None  # (as above)
+            only = True
+    only = only or exchange
     if not only:  # (SEARCHB38: a coarse-round task runs no fine step)
         try:
             if fine_turns.on():  # (U330 C: a step of the other skills' turns, for each line)
@@ -9142,6 +9155,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         summary["seed_start"] = {**seed_start, "notes": search.seed_notes}
     summary["alt_advice"] = advice.task_field(search.build.objective)  # (ADVICE1: the best named-main rule-breaker)
     handed = search.state()
+    if apart:
+        handed["finds"] = share_finds.finds(search)
     if halves is not None:
         handed["halves"] = halves.carried()
         halves.close()

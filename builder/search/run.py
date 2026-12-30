@@ -26,6 +26,7 @@ from builder.search import tail_costs  # (FINALIZE5: the required tail's measure
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import quick_turn, turn_plan  # (U330 A and B: every stage gets its turn in the time asked; OFF)
+from builder.search import share_finds  # (U330 G: the engines of one setup share what they find; OFF)
 from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.data import unique_versions
@@ -1069,7 +1070,7 @@ class Run:
             (top_short, top_value), _, top = entries[0]
             for (short, value), replica, _ in entries[1:]:
                 if short > top_short or -value < RESTART_BELOW * -top_value:
-                    lines[(label, replica, goal)] = {**top["state"], "restarted": True}  # (kicked first: optimize_task)
+                    lines[(label, replica, goal)] = share_finds.restarted(top["state"], lines.get((label, replica, goal)))
                     restarted += 1
                     if os.environ.get("POE2_SEARCH_COARSE_DEBUG") == "1":  # (SEARCHB41 row 2)
                         print("COARSE_DEBUG lines restart", label, "replica", replica, "goal", goal, "from the top line",
@@ -1083,7 +1084,7 @@ class Run:
         """A focus task starting from the same state as an earlier one on its skeleton and goal is marked to kick first
         (optimize_task): the search is deterministic from a state until its first kick, which a 235 s round seldom
         reaches, so such tasks repeated each other whatever their seeds (2b75b POE2T656: five round-2 tasks, two
-        outcomes; POE2T649: one). Returns how many were marked."""
+        outcomes; POE2T649: one). Returns how many were marked. (U330 G: engines that begin apart do different things.)"""
         seen: set = set()
         marked = 0
         for _, args in tasks:
@@ -1091,7 +1092,7 @@ class Run:
             if not state:
                 continue
             key = (Skeleton(**args["skeleton"]).label, args.get("goal") or "", same_state_text(state.get("xml")))
-            if key in seen and not state.get("restarted"):
+            if key in seen and not state.get("restarted") and not args.get("apart"):
                 args["state"] = {**state, "restarted": True}
                 marked += 1
             seen.add(key)
@@ -1783,18 +1784,20 @@ class Run:
                 goals = replica_goals(self.request.objective, replicas)
                 self.emit("status", message=f"Improving the best {len(alive)} skeleton(s) with {replicas} search(es) each "
                                             f"for {focus_seconds:.0f}s" + self.boss_share(goals))
-                end = self.elapsed() + focus_seconds
+                rounds = share_finds.rounds(FOCUS_ROUNDS, focus_seconds, replicas)  # (U330 G; OFF: FOCUS_ROUNDS and 0 s)
+                exchange = share_finds.last_seconds(focus_seconds, replicas)
+                end, tasks = self.elapsed() + focus_seconds - exchange, []
                 coarse_round = bool(turned) or (coarse_fill.round_on() and self.coarse_round(
                     pool, alive, replicas, goals, lines, states, end))
-                for focus_round in range(FOCUS_ROUNDS):
-                    seconds = (end - self.elapsed()) / (FOCUS_ROUNDS - focus_round)
+                for focus_round in range(rounds):
+                    seconds = (end - self.elapsed()) / (rounds - focus_round)
                     # (PERF186 row 3) the round ends on its own deadline: its tasks' close-out, measured last round, comes
                     # off the seconds each is asked to search (POE2T32786: 43.9 s asked, 69 s taken; 18.8 s, 33.7 s)
                     # (PERF188 row 1: at most TASK_CLOSE_SHARE of them, so one slow task can't cancel the fine pass)
                     seconds -= close_cut(getattr(self, "task_close", 0.0), seconds) if TASK_CLOSE else 0.0
                     if seconds <= 5 or self.should_cancel():
-                        unfinished.note(self, "search rounds", "the best skeletons", focus_round, FOCUS_ROUNDS, "rounds",
-                                        "the last improvement round" + ("s" if FOCUS_ROUNDS - focus_round > 1 else "")
+                        unfinished.note(self, "search rounds", "the best skeletons", focus_round, rounds, "rounds",
+                                        "the last improvement round" + ("s" if rounds - focus_round > 1 else "")
                                         + " didn't run")
                         break
                     if self.more_engines(pool):  # (UI10: a new replica starts from its setup's best state)
@@ -1804,10 +1807,10 @@ class Run:
                         "payload": self.payload, "skeleton": s.as_dict(), "seconds": seconds,
                         "seed": self.task_seed(7919 * (r + 1) + i + 104729 * focus_round),
                         "state": self.line_state(lines, states, s.label, r, goals[r % replicas]), "goal": goals[r % replicas],
-                        "full": FOCUS_FULL_DPS or (FULL_LAST and focus_round == FOCUS_ROUNDS - 1),
+                        "full": FOCUS_FULL_DPS or (FULL_LAST and focus_round == rounds - 1),
                         # (SEARCH29: the seeded curse trial, gems.CURSE_SEEDS, once per run: the first focus task only)
                         "curses": focus_round == 0 and i == 0 and r == 0,
-                        "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
+                        "last": focus_round == rounds - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
                         for i, s in enumerate(alive)
                         for r in range(replicas + (i < self.idle_places(len(alive), replicas)))]
                     if both_halves.on(self.request):  # (MISSING6, U104: which side each balanced line starts on)
@@ -1822,6 +1825,7 @@ class Run:
                                   else coarse_fill.TOPUP_SHARE * seconds)
                         for _, args in tasks:
                             args["coarse"] = window
+                    share_finds.give(tasks)  # (U330 G; OFF)
                     self.diverge(tasks)
                     if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
                         tasks = [coarse.wrap(t) for t in tasks]
@@ -1835,8 +1839,9 @@ class Run:
                     if coarse_on:
                         coarse.note_results(self, raw)
                     self.keep_states(states, results)
-                    if focus_round < FOCUS_ROUNDS - 1:
+                    if focus_round < rounds - 1:
                         self.restart_behind(lines, tasks, raw)
+                share_finds.exchange(self, pool, tasks, lines, states, exchange)  # (U330 G; OFF)
 
             if coarse_on and self.best is not None and alive and not self.should_cancel():
                 # (SEARCHB18: "look harder first": the final lines' floors closed, the delivered line picked among them)

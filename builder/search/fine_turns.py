@@ -64,6 +64,7 @@ PARTS: dict[str, tuple[str, ...]] = {
 ORDER = ("gear", "supports", "tree", "jewels", "ascendancy", "play", "other skills")
 ORDER_FRESH = ("gear", "ascendancy", "supports", "tree", "jewels", "play", "other skills")
 STARTS_ANEW = ("ascendancy",)  # (the parts that make the same trials again when they were stopped)
+WHOLE = ("jewels", "ascendancy", "play", "other skills")  # (share_finds: parts that engines on one setup can't split among them)
 SWEEPS = ("ascendancy", "condition sources", "low life bundle", "meta gems", "meta spells", "totems", "marks", "mirages", "roar",
           "eclipse", "side presses")  # (Search.blocks: the steps that a sweep alone runs)
 KICKS = {"tree": "tree", "supports": "supports", "gear": "gear", "meta": "other skills"}  # what a kick touched (Search.kick)
@@ -124,7 +125,7 @@ def choose(kept: dict, parts: list[str], score: float, kicked: set[str], left: f
     awake = [p for p in awake if not (p in STARTS_ANEW and had.get(p, {}).get("cut") and given < MORE * had[p]["given"])]
     if not awake:
         return None
-    order = ORDER if kept.get("quick") else ORDER_FRESH
+    order = apart_order(kept, ORDER if kept.get("quick") else ORDER_FRESH)
     if new := [p for p in order if p in awake and p not in had]:
         return new[0]
     if behind := [p for p in awake if had[p].get("undone")]:
@@ -133,6 +134,17 @@ def choose(kept: dict, parts: list[str], score: float, kicked: set[str], left: f
             return min(behind, key=lambda p: had[p]["last"])
     waited = min(awake, key=lambda p: had[p]["last"])
     return waited if kept["n"] % WAITED == WAITED - 1 else max(awake, key=lambda p: (had[p]["rate"], -had[p]["last"]))
+
+
+def apart_order(kept: dict, order: tuple[str, ...]) -> tuple[str, ...]:
+    """(U330 G, share_finds) The order of the first turns for this one of the engines on a setup: the parts that they can't split
+    among them (WHOLE) begin with another one in each. An engine by itself: as given."""
+    at, engines = kept.get("apart") or (0, 1)
+    whole = [p for p in order if p in WHOLE]
+    if not at or engines < 2:
+        return order
+    turned = iter(whole[at % len(whole):] + whole[:at % len(whole)])
+    return tuple(next(turned) if p in WHOLE else p for p in order)
 
 
 def _call(search: Any, phase: str, fn: Any, args: tuple, until: float, full: bool) -> tuple[Any, tuple]:
@@ -343,12 +355,14 @@ def _tried(owner: Any) -> dict[str, float]:
 
 
 def untried(tree: Any, ranked: list[tuple[float, frozenset]], attempts: int) -> list[tuple[float, frozenset]]:
-    """The branches Tree.swap_round tries now: the weakest `attempts` that it hasn't tried on this build. Off: the weakest."""
+    """The branches Tree.swap_round tries now: the weakest `attempts` that it hasn't tried on this build; of several engines on a
+    setup (share_finds) each its own. Off: the weakest."""
     if not on():
         return ranked[:attempts]
     tried, score = _tried(tree), tree.build.score
-    return [(loss, branch) for loss, branch in ranked
-            if abs(score - tried.get(_key(branch), math.inf)) > MOVED][:attempts]
+    left = [(loss, branch) for loss, branch in ranked if abs(score - tried.get(_key(branch), math.inf)) > MOVED]
+    skip = (getattr(tree, "apart", None) or (0, 1))[0] * attempts
+    return left[skip if skip < len(left) else 0:][:attempts]
 
 
 def began(tree: Any, branch: frozenset) -> None:
@@ -361,10 +375,12 @@ def _key(branch: frozenset) -> str:
 
 
 def waiting_first(gems: Any, groups: list[tuple[bool, int | None]]) -> list[tuple[bool, int | None]]:
-    """The skills in the order in which the supports step works on them: whoever has waited longest first. Off: as given."""
+    """The skills in the order in which the supports step works on them: whoever has waited longest first; of several engines on a
+    setup (share_finds) each begins with another. Off: as given."""
     if not on():
         return groups
-    visits = _tried(gems)
+    visits, at = _tried(gems), (getattr(gems, "apart", None) or (0, 1))[0] % max(1, len(groups))
+    groups = groups[at:] + groups[:at]
     return sorted(groups, key=lambda g: visits.get(f"{g[0]}:{g[1]}", 0))
 
 
