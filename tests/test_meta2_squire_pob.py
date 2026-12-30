@@ -46,11 +46,14 @@ def engine10():
                 os.environ[k] = v
 
 
-def score(engine, weapon, *gems, level=90):
+def score(engine, weapon, *gems, level=90, bare=False):
+    """`bare`: an enemy without Armour, for exact ratios (Armour takes less off a bigger hit, so x1.4 reads x1.6)."""
     engine.call("newBuild")
     engine.call("setLevel", level=level)
     engine.call("equip", slot="Weapon 1", raw=weapon)
     engine.call("addSkillGroup", text="\n".join(gems), main=True)
+    if bare:
+        engine.call("setConfig", vars={"enemyArmour": 0}, fields=[])
     return engine.call("stats", fields=FIELDS), {s["name"]: s["disabled"] for s in engine.call("activeSkills")["skills"]}
 
 
@@ -64,17 +67,17 @@ def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     """Probe POE2T24429-31: the Squire's hit over yours (the gem at its minion level's cap, 19 at minion level 89) is
     the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%).
     (FIX1, U328: 20% for the socketed skill and 20% for his weapon's own attack, seen in game: x1.4 with one)"""
-    mine, _ = score(engine10, MACE, "Boneshatter 19/0 1")
+    mine, _ = score(engine10, MACE, "Boneshatter 19/0 1", bare=True)
     empty, _ = score(engine10, MACE, "Summon Squire 20/0 1")
     assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
-    one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", bare=True)
     # you can't use it yourself; the mace's own attack is there on live data too (TRAIN195, U231)
     assert skills == {"Mace Strike": False, "Summon Squire": False, "Boneshatter": True}
     assert one["Minion.TotalDPS"] > 0
     ratio = (one["Minion.AverageDamage"] / one["Minion.HitChance"]) / (mine["AverageDamage"] / mine["HitChance"])
-    assert 1.4 <= ratio <= 1.4 * 1.06  # the 20% more twice, and the crit's few per cent
-    two, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Armour Breaker 20/0 1")
-    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] >= 1.60 / 1.40 * 0.999  # 20% more a skill
+    assert 1.4 * 0.94 <= ratio <= 1.4 * 1.06  # the 20% more twice; his crit and a gem level's step a few per cent either way
+    two, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Armour Breaker 20/0 1", bare=True)
+    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] == pytest.approx(1.60 / 1.40, rel=0.01)  # 20% more a skill
 
 
 @pytest.mark.parametrize("base, swing", [("Slim Mace", "Mace Strike"), ("Shortsword", "Sword Slash"), ("Long Quarterstaff", "Quarterstaff Strike"),
@@ -159,13 +162,13 @@ def test_the_supports_in_his_gem_reach_his_skill_by_its_own_types(engine10):
     from builder.search import models
 
     fire = MACE + "Adds 100 to 200 Fire Damage\n"
-    plain, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
-    armed, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Elemental Armament II 1/0 1")
+    plain, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", bare=True)
+    armed, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Elemental Armament II 1/0 1", bare=True)
     assert 1.05 < armed["Minion.AverageDamage"] / plain["Minion.AverageDamage"] < 1.26  # (25% more, on the Fire part alone)
     # a support for the summoning gem still counts once, not again on the copy
-    frenzy, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Feeding Frenzy II 1/0 1")
-    assert 1.2 < frenzy["Minion.AverageDamage"] / plain["Minion.AverageDamage"] < 1.4
-    quick, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Rage III 1/0 1")
+    frenzy, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Feeding Frenzy II 1/0 1", bare=True)
+    assert frenzy["Minion.AverageDamage"] / plain["Minion.AverageDamage"] == pytest.approx(1.35, rel=0.01)
+    quick, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Rage III 1/0 1", bare=True)
     assert 1.05 < quick["Minion.TotalDPS"] / plain["Minion.TotalDPS"] < 1.2  # (its Attack speed; the Rage itself is the model's)
     asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED, "trigger_ballistic_ice_chunks_on_killing_frozen_enemy"]
     row = next(s for s in engine10.call("activeSkills", supportStats=asked)["skills"] if s["name"] == "Summon Squire")

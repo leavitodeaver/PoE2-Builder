@@ -1,0 +1,95 @@
+"""FIX1 on real PoB (the newest 1.0 overlay): what Path of Building lost or never counted, asked of it directly."""
+from __future__ import annotations
+
+import faulthandler
+import os
+from pathlib import Path
+
+import pytest
+
+OVERLAY = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27643583"
+MACE = "Rarity: Rare\nProbe Mace\nSlim Mace\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    if not (OVERLAY / "stubs.tsv").exists():
+        pytest.skip("no 1.0 PoB data overlay 27643583")
+    keep = {k: os.environ.get(k) for k in ("POE2_RULES", "POE2_POB_DATA", "POE2_POB_DATA_DIR", "POE2_TREE")}
+    os.environ.pop("POE2_RULES", None)
+    os.environ.update({"POE2_TREE": "1.0", "POE2_POB_DATA": "1.0", "POE2_POB_DATA_DIR": str(OVERLAY)})
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    try:
+        made = PobEngine()
+        try:
+            yield made
+        finally:
+            made.close()
+    finally:
+        if enabled:
+            faulthandler.enable()
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def used(engine, weapon, *gems, fields=()):
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    if weapon:
+        engine.call("equip", slot="Weapon 1", raw=weapon)
+    engine.call("addSkillGroup", text="\n".join(gems), main=True)
+    return engine.call("stats", fields=["AverageDamage", "TotalDPS", "Speed", *fields])
+
+
+# ---- what a quick what-if keeps (PoB reuses one environment for them all)
+SWORD = "Rarity: Rare\nProbe Sword\nShortsword\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+IDLE = ["Admixture", "Ambrosia I", "Bounty", "Ambrosia II"]  # (supports that change nothing of his hit or speed)
+
+
+def tried(engine, index, slot, fields):
+    """`fields` for each of IDLE tried in the group, in ONE call: from the second on PoB's environment is a reused one."""
+    cases = [{"group": index, "slot": slot, "gem": n, "level": 1} for n in IDLE]
+    return [r["stats"] for r in engine.call("gemDeltas", cases=cases, fields=fields)["results"]]
+
+
+def group_of(engine, first):
+    return next(g["index"] for g in engine.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == first)
+
+
+def test_the_squire_keeps_his_level_in_every_what_if(engine):
+    """(FIX1) From the second what-if on he fought at his gem's level (40 at gem level 20), at 0.64 of his damage."""
+    fields = ["Minion.AverageDamage", "Minion.Speed"]
+    plain = used(engine, SWORD, "Summon Squire 20/0 1", "Perforate 20/0 1", fields=fields)
+    rows = tried(engine, group_of(engine, "Summon Squire"), 3, fields)
+    assert [r["Minion.AverageDamage"] for r in rows] == pytest.approx([plain["Minion.AverageDamage"]] * len(IDLE), rel=1e-6)
+
+
+def test_your_banner_stays_with_him_in_every_what_if(engine):
+    """(FIX1) War Banner's Attack speed: his own Speed the same in all of them, and higher than without the Banner."""
+    fields = ["Minion.Speed"]
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", raw=SWORD)
+    engine.call("addSkillGroup", text="War Banner 20/0 1", main=False)
+    engine.call("addSkillGroup", text="Summon Squire 20/0 1\nPerforate 20/0 1", main=True)
+    without = engine.call("stats", fields=fields)["Minion.Speed"]
+    engine.call("setConfig", vars={"bannerPlanted": True})
+    planted = engine.call("stats", fields=fields)["Minion.Speed"]
+    rows = tried(engine, group_of(engine, "Summon Squire"), 3, fields)
+    engine.call("setConfig", vars={"bannerPlanted": False})
+    assert planted > without * 1.01
+    assert [r["Minion.Speed"] for r in rows] == pytest.approx([planted] * len(IDLE), rel=1e-6)
+
+
+def test_the_weavers_trap_costs_the_same_in_every_what_if(engine):
+    """(FIX1) Its throws' summed costs added up from one what-if to the next."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw="Rarity: Normal\nSpike Trap\n")
+    engine.call("addSkillGroup", text="Weaver's Trap 20/0 1\nFire Trap 20/0 1\nPoison Trap 20/0 1", main=True)
+    plain = engine.call("stats", fields=["ManaCost"])["ManaCost"]
+    rows = tried(engine, group_of(engine, "Weaver's Trap"), 4, ["ManaCost"])
+    assert plain > 0 and rows[1:] == [rows[0]] * (len(IDLE) - 1)

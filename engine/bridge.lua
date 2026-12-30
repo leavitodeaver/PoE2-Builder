@@ -4446,11 +4446,29 @@ function bridge.weaverLevelCosts(activeSkill)  -- (not a local: the main chunk i
 	return out
 end
 
+-- (FIX1, 30 Dec 2026) WHAT IS DONE ONCE A CALCULATION. PoB's quick what-ifs (GetMiscCalculator's fast path: every gem, item and
+-- passive the search compares) keep ONE environment and only clear its modifiers, conditions and multipliers before each
+-- calculation (CalcSetup's wipeEnv). A mark kept on the environment itself outlived the modifier it stood for, so from the second
+-- what-if on that modifier was missing: the Squire fought at his gem's level (40 at gem level 20) instead of one under yours, at
+-- 0.64 of his damage (probe POE2T40100: 351 of 352 supports), your Banners left your minions, a Wildwood Empowerment's
+-- bonuses and an off-hand rule's refusal were gone, and the Weaver's Trap summed the throws of every what-if before. The mark now
+-- stands among the conditions, which are cleared with the modifiers (no line reads it: its name is ours).
+function bridge.onceACalculation(modDB, name)
+	local marks = modDB.conditions
+	if marks["Ledger1:" .. name] then
+		return false
+	end
+	marks["Ledger1:" .. name] = true
+	return true
+end
+
 function bridge.weaverSumCosts(env, activeSkill)
 	if not (env and activeSkill.socketGroup and activeSkill.skillModList) then
 		return
 	end
-	env.weaverThrows = env.weaverThrows or { }
+	if bridge.onceACalculation(env.modDB, "WeaverThrows") then  -- (FIX1: else the throws of every what-if before added up)
+		env.weaverThrows = { }
+	end
 	local list = env.weaverThrows[activeSkill.socketGroup] or { }
 	env.weaverThrows[activeSkill.socketGroup] = list
 	for k = #list, 1, -1 do  -- (a rebuilt throw: its old mod list is gone)
@@ -4838,8 +4856,7 @@ function bridge.installSocketCompanions()
 			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
 			bridge.squireOffHand = bridge.squireOther()  -- (FIX1: his swing goes by it, and his second weapon counts through it)
 			squire.minionUses = not own and bridge.squireWeapon and { ["Weapon 1"] = true } or nil
-			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
-				env.squireLevelMod = true
+			if env.build and bridge.onceACalculation(env.modDB, "SquireLevel") then  -- "Squire is one level lower than you"
 				env.modDB:NewMod("SkillData", "LIST", { key = "minionLevel",
 					value = math.max(1, (env.build.characterLevel or 1) - 1) }, "Summon Squire: one level lower than you",
 					{ type = "SkillId", skillId = "SquireCompanionPlayer" })
@@ -6390,14 +6407,16 @@ function bridge.installMinionBanners()
 	bridge.bannerLines = mapped
 	local plain = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
-		if env.modDB and not env.minionBannerMod then
-			env.minionBannerMod = true
-			if env.modDB:Flag(nil, "Condition:BannerPlanted") then
-				env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("Condition:BannerPlanted", "FLAG", true,
-					"Your Banner") }, "Your Banner")
-			end
-		end
+		bridge.minionBanner(env)
 		return plain(env, activeSkill, ...)
+	end
+end
+-- (FIX1: also before each calculation, wrappedPerform: PoB's Full DPS clears the modifiers between two skills without
+-- building the skills anew)
+function bridge.minionBanner(env)
+	if env and env.modDB and bridge.onceACalculation(env.modDB, "MinionBanner") and env.modDB:Flag(nil, "Condition:BannerPlanted") then
+		env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("Condition:BannerPlanted", "FLAG", true, "Your Banner") },
+			"Your Banner")
 	end
 end
 
@@ -8126,10 +8145,9 @@ function BRIDGE_R10.wildwoodFound(env)
 end
 -- Each calculation (wrappedPerform): the found bonuses' whole-parsed lines into the player's modifiers, once per env
 function BRIDGE_R10.applyWildwood(env)
-	if not env or env.uniq10Wildwood then
+	if not env or not env.modDB or not bridge.onceACalculation(env.modDB, "Wildwood") then
 		return
 	end
-	env.uniq10Wildwood = true
 	local ww = BRIDGE_R10.wildwood
 	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
 		for _, line in ipairs(found.lines) do
@@ -8818,10 +8836,8 @@ function bridge.installOffHandKinds()
 		local need = env and env.player and bridge.offHandRefused(env, activeSkill)
 		activeSkill.ledgerOffHand = need or nil
 		if need then
-			env.ledgerOffHand = env.ledgerOffHand or { }
 			local id = activeSkill.activeEffect.grantedEffect.id
-			if not env.ledgerOffHand[id] then
-				env.ledgerOffHand[id] = true
+			if bridge.onceACalculation(activeSkill.actor.modDB, "OffHand" .. id) then
 				activeSkill.actor.modDB:NewMod("DisableSkill", "FLAG", true, "LedgerOffHand: needs " .. need,
 					{ type = "SkillId", skillId = id })
 			end
@@ -9845,6 +9861,9 @@ local function installDerived()
 		if own.active then  -- (MISSING11, U182: a skill calculated inside another's calculation isn't its own reading)
 			own.depth = own.depth + 1
 			own.fresh = nil
+		end
+		if calcs.ledgerMinionBanners then
+			bridge.minionBanner(env)
 		end
 		BRIDGE_R10.applyWildwood(env)  -- (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses from this env's charms)
 		setAugmentCounts(env)
