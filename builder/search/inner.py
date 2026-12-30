@@ -12133,11 +12133,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # "choices" kept its DEFAULT: a row either way, so its cost is recorded)
     if promise.go("final choices"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("final choices"):
-            if LATE_SKIPS and scoring.past():  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
+            final_choices, owe = turn_plan.last_choice(search, scoring, owed(light, "choices"))  # (U330 A; off: as it is, and 0)
+            if LATE_SKIPS and scoring.past(owe):  # (PERF190 row 2: a search, not a guard; the passes below still read the state)
                 hard.cut(build, "final choices", "the run's time limit came before the main skill's stat set and the boss "
                          "distance were chosen again in the finished state: the choices the search made are kept (a choice "
                          "is kept only when it scores higher, so the delivered number is not raised by this)", trace)
-            elif own_clock(seen, "choices", search.final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
+            elif own_clock(seen, "choices", final_choices):  # (SEARCH39: the stat set and the distance chosen again in the finished state)
                 trace.append(["choices", round(build.score, 4)])
             else:
                 trace.append(["choices (unchanged)", round(build.score, 4)])
