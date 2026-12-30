@@ -62,7 +62,8 @@ def his_skills(engine):
 
 def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     """Probe POE2T24429-31: the Squire's hit over yours (the gem at its minion level's cap, 19 at minion level 89) is
-    the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%)."""
+    the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%).
+    (FIX1, U328: 20% for the socketed skill and 20% for his weapon's own attack, seen in game: x1.4 with one)"""
     mine, _ = score(engine10, MACE, "Boneshatter 19/0 1")
     empty, _ = score(engine10, MACE, "Summon Squire 20/0 1")
     assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
@@ -71,9 +72,31 @@ def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     assert skills == {"Mace Strike": False, "Summon Squire": False, "Boneshatter": True}
     assert one["Minion.TotalDPS"] > 0
     ratio = (one["Minion.AverageDamage"] / one["Minion.HitChance"]) / (mine["AverageDamage"] / mine["HitChance"])
-    assert 1.2 <= ratio <= 1.2 * 1.06  # the 20% more, and the crit's few per cent
+    assert 1.4 <= ratio <= 1.4 * 1.06  # the 20% more twice, and the crit's few per cent
     two, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Armour Breaker 20/0 1")
-    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] >= 1.40 / 1.20 * 0.999  # 20% more a skill
+    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] >= 1.60 / 1.40 * 0.999  # 20% more a skill
+
+
+@pytest.mark.parametrize("base, swing", [("Slim Mace", "Mace Strike"), ("Shortsword", "Sword Slash"), ("Long Quarterstaff", "Quarterstaff Strike"),
+                                         ("Hardwood Spear", "Spear Stab")])
+def test_his_weapons_own_attack_stands_beside_his_socketed_skill(engine10, base, swing):
+    """(FIX1, U328) Seen in game, 30 Dec 2026: he uses his plain attack beside the socketed one, and it counts as a skill."""
+    from builder.search import squire
+
+    weapon = f"Rarity: Rare\nProbe Weapon\n{base}\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+    skill = {"Slim Mace": "Boneshatter", "Shortsword": "Perforate", "Long Quarterstaff": "Ice Strike", "Hardwood Spear": "Rapid Assault"}[base]
+    score(engine10, weapon, "Summon Squire 20/0 1", f"{skill} 20/0 1")
+    index = next(g["index"] for g in engine10.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Summon Squire")
+    rows = engine10.call("companionSkills", index=index)["skills"]
+    if skill not in [r["name"] for r in rows]:
+        pytest.skip(f"this data has no {skill} for a {base}")
+    assert [(r["name"], bool(r.get("swing"))) for r in rows] == [(skill, False), (swing, True)]
+    hit = rows[1]["sets"][0]
+    assert hit["AverageDamage"] > 0 and hit["Speed"] > 0, hit
+    # a second weapon's worth of nothing: his gem alone still does nothing
+    score(engine10, weapon, "Summon Squire 20/0 1")
+    assert not engine10.call("companionSkills", index=index)["skills"]
+    assert squire.SWING
 
 
 @pytest.mark.parametrize("base, skill, part, count", [
@@ -87,7 +110,7 @@ def test_every_hit_of_his_skills_is_read_from_its_stat_sets(engine10, base, skil
 
     weapon = f"Rarity: Rare\nProbe Weapon\n{base}\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
     score(engine10, weapon, "Summon Squire 20/0 1", f"{skill} 20/0 1")
-    (row,) = his_skills(engine10)
+    row = his_skills(engine10)[0]  # (the second: his weapon's own attack, FIX1 U328)
     if not any((s.get("AverageDamage") or 0) > 0 for s in row["sets"]):
         pytest.skip(f"this data has no {skill} for a {base}")
     got = squire.parts_of(row["name"], row["sets"])

@@ -1063,9 +1063,13 @@ def companion_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, tup
                     n.get("support") or (gems.get(n["name"]) or {}).get("support"))})]
         # (SQUIRE2, U143) the bridge's order (companionIds): a Combo skill, a Warcry or a Mark after the plain ones
         # (MISSING12: and one whose own part deals no damage, the bridge's word on its gem)
+        # (FIX1: and a Warcry or a Mark last of all)
         empty = {n["name"] for n in listed if n.get("noDamageFirst")}
-        first = next((n for n in used if n not in empty and not {"HasUsageCondition", "Warcry", "Mark"}
-                      & set((gems.get(n) or {}).get("skillTypes") or [])), used[0] if used else None)
+
+        def is_a(name: str, *kinds: str) -> bool:
+            return bool(set(kinds) & set((gems.get(name) or {}).get("skillTypes") or []))
+        first = next((n for n in used if n not in empty and not is_a(n, "HasUsageCondition", "Warcry", "Mark")),
+                     next((n for n in used if not is_a(n, "Warcry", "Mark")), used[0] if used else None))
         if first:
             out[g["index"]] = (first, companion)
     return out

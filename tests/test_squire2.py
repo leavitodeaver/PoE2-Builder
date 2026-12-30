@@ -329,8 +329,8 @@ def test_his_skills_are_his_and_yours_stay_yours(monkeypatch):
     his, mine = _squire_group("Tempest Bell", "Whirling Assault"), {"index": 3, "enabled": True, "gems": [_gem("Tempest Bell")]}
     assert squire.own_skill(his, "Tempest Bell", GEMS) and not squire.own_skill(mine, "Tempest Bell", GEMS)
     assert not squire.own_skill(his, "Summon Squire", GEMS)
-    assert squire.own_strikes(his, "Tempest Bell", GEMS.get) == ["Whirling Assault"]
-    assert squire.own_strikes(_squire_group("Tempest Bell"), "Tempest Bell", GEMS.get) == []
+    assert squire.own_strikes(his, "Tempest Bell", GEMS.get) == [squire.SWING, "Whirling Assault"]  # (FIX1, U328: his weapon's own)
+    assert squire.own_strikes(_squire_group("Tempest Bell"), "Tempest Bell", GEMS.get) == [squire.SWING]
     # the bridge gives a Bell or a Warcry after the plain Attacks: so does the reader of "its first skill"
     monkeypatch.setattr(conditions, "rules10_on", lambda: True)
     assert conditions.companion_firsts([his], GEMS) == {2: ("Whirling Assault", "Summon Squire")}

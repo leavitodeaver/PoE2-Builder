@@ -5144,8 +5144,8 @@ COMPANION_ASSUMED = {
         "panel seen): the ones you say it wears, else the search's choice (squire_gear.py, SQUIRE2). Until it has a weapon "
         "of its own it holds a second copy of your main-hand weapon where that is a non-Talisman melee martial weapon, paid "
         "a second time (Build.squire_weapon_price); with neither it is unarmed, and a skill naming its weapons does nothing. "
-        "It uses every socketed skill in turn (the row on its rotation), no higher than its minion level allows (MEDIUM); 20% "
-        "more damage per different socketed skill used in the past 8 s"),
+        "It uses every socketed skill in turn (the row on its rotation), no higher than its minion level allows (MEDIUM), and its "
+        "weapon's own attack beside them (seen in game, 30 Dec 2026); 20% more damage per different skill used in the past 8 s"),
 }
 
 

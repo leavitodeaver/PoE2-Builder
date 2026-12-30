@@ -136,11 +136,22 @@ def linked_kills(kills, taken: float, count: float):
 #   one exact pace a hair's change of speed made every third spin every fourth, and the build's number jumped by 10% between two
 #   values (POE2T38424). His speed isn't one number either: his Souls go from 0 to 50 within a fight, 1% Skill Speed each.
 #   Also read: Ancestral Crescendo on a series' last step, and the spear's own line on his weapon (one timer for his Strikes).
+# - HIS WEAPON'S OWN SWING (FIX1, U328; an UNDERCOUNT). Seen in game, 30 Dec 2026, on his panel: with ONE Attack socketed his damage
+#   goes x1.2, then x1.4: his plain slash is a second "different Skill used in the past 8 seconds" (and he is seen using it beside
+#   the socketed one). Second source: patch 1.0.1, he should "fall back on default attacks, parry and other inherent skills less
+#   often". The bridge gives him the basic attack of the weapon he holds (companionIds, bridge.squireSwing). He swings it
+#   - in every gap where no skill of his gem is ready (a gem of a Mark and a skill that needs its Charge; one Combo skill), so it
+#     also builds his Combo, being a Strike;
+#   - once every BONUS_WINDOW beside an Attack he can use at will: the least that keeps the bonus he was seen to keep. How often he
+#     really does it is in no data (LOW), so the note has both ends: never, and every second use (swing_said).
+#   With two or more Attacks socketed whether he still does it isn't seen (UNVERIFIED): read the same way, with the same rows.
+#   Not counted: its waves and disks from a Stance (Sword Slash), his Parry and Raise Shield, his Command skills (the low side).
 # Caveats checked: what changes a use's hits or time is in PoB's own numbers for him (his weapon, supports, the lines PoB
 # gives a minion); Durability's extra Hits and "Tempest Bells are destroyed after an additional N Hits" are read; Ako's
 # Answer (his Quarterstaff's Hits not counting) is read from his own weapon.
 COMPANIONS = ("Summon Squire", "Keeper of the Flame")  # (the two whose companion fights with socketed Attacks)
 ROTATION_ENTRY = "model-squire2-rotation"
+SWING = "his weapon's own attack"
 BONUS_WINDOW = 8.0  # s (dynamic_minion_skills_used_in_8_seconds_damage_+%_final)
 # name -> when in a use each hit on one enemy lands (shares of the use's time)
 HITS_A_USE = {"Whirling Assault": (0.12, 0.19, 0.32, 0.38, 0.45, 0.54, 0.63, 0.73),
@@ -455,12 +466,35 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False, s
             "strike": {"Attack", "Melee"} <= types and "Slam" not in types, "area": "Area" in types, "attack": "Attack" in types,
             "stun": number(used.get("HeavyStunBuildupAvg")), "sure": number(used.get("HitChance", 100.0)) / 100,
             "kaom": embodied_as(getattr(build, "ctx", None), r["name"], types),
-            "counted": squire_use.pob_counts(r["name"], first)})
+            "counted": squire_use.pob_counts(r["name"], first), "swing": bool(r.get("swing"))})
+    if any(at_will(m) and not m["swing"] for m in moves):  # (FIX1, U328: beside an Attack at will, no more than the bonus asks)
+        moves = [{**m, "every": BONUS_WINDOW} if m["swing"] else m for m in moves]
     if any(m["name"] == squire_use.BAIT for m in moves):  # (A67-650; asked only then)
         on_him = squire_use.hits_on_him(build, index, told.get("position"), seen["_boss"])
         moves = [squire_use.baited(m, on_him) if m["name"] == squire_use.BAIT else m for m in moves]
     return squire_use.settled(moves, rotation, squire_use.boss_state(build) if boss and squire_use.wants_boss(moves) else {},
                               seen, stretch)
+
+
+def at_will(move: dict) -> bool:
+    """Whether he can use `move` whenever he likes, for damage: what fills his time."""
+    return not (move.get("blocked") or move.get("combo") or move.get("cooldown") or move.get("every") or move.get("needs")
+                or move.get("glory")) and bool(move["hit"] > 0 or move.get("wants") or move.get("leaves"))
+
+
+def swing_said(moves: list[dict], got: dict, counted: float) -> str:
+    """The note's words on his weapon's own swing, with what the number would be if he never used it, or in every second use."""
+    swing = next((m for m in moves if m.get("swing")), None)
+    if swing is None or got["uses"].get(swing["name"], 0.0) <= 0:
+        return ""
+    never = rotation([{**m, "blocked": "never"} if m is swing else m for m in moves])["dps"] / counted
+    out = (f" {swing['name']} is his weapon's own attack: he uses it beside his gem's skills, and it counts for the 20% more a "
+           "different skill (seen in game, 30 Dec 2026).")
+    if not swing.get("every"):
+        return out + f" It fills every gap in which none of them is ready. If he never did: x{never:.3f}."
+    often = rotation([{**m, "every": 0.0} if m is swing else m for m in moves])["dps"] / counted
+    return out + (f" How often is in no data (LOW): here once every {BONUS_WINDOW:g} s, the least that keeps that bonus. If he never "
+                  f"did: x{never:.3f}; in turn with his other Attacks: x{often:.3f}.")
 
 
 def every_of(types: set[str], cooldown: float, duration: float) -> float:
@@ -508,7 +542,7 @@ def rotation_model(name: str, group: int | None, moves: list[dict]) -> tuple[lis
                   f"{got['hits']:.1f} hits a second. The hits a use are the game's own (Whirling Assault: 17 damage areas a "
                   f"use, an enemy in every second one); at one hit a use x{once:.3f}. It builds its own Combo, one a use "
                   "of a Strike, and takes none of yours. How it picks between its skills is in no data: in turn, each "
-                  f"waiting one as soon as it is ready.{spirits_said(moves, got, counted)}"
+                  f"waiting one as soon as it is ready.{swing_said(moves, got, counted)}{spirits_said(moves, got, counted)}"
                   f"{squire_use.said(moves, got, rotation, counted)} "
                   f"Not counted: your hits on its Bell{yours}"),
         "play": f"{name} fights on its own: {said}."}
@@ -540,8 +574,9 @@ def own_skill(group: dict, gem: str, gems: dict[str, dict]) -> bool:
 
 
 def own_strikes(group: dict, name: str, gem) -> list[str]:
-    """The other Strikes a companion uses in `group`, which build the Combo of its own skill `name`. gem(name): a gem's row."""
-    out = []
+    """The other Strikes a companion uses in `group`, which build the Combo of its own skill `name`. gem(name): a gem's row.
+    (FIX1, U328) The Squire's weapon has a Strike of its own."""
+    out = [SWING] if companion_groups([group]).get(group.get("index")) == "Summon Squire" else []
     for x in group.get("gems") or []:
         row = gem(x["name"]) or {}
         if x["name"] != name and x.get("enabled", True) and own_skill(group, x["name"], {x["name"]: row}):

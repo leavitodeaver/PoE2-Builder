@@ -4514,8 +4514,9 @@ end
 -- it yet (a FOR item). Where yours is not one (a bow, crossbow, wand, sceptre, caster staff, talisman, focus, trap tool)
 -- it is taken as UNARMED (its monster damage x0.45; a skill naming its weapons doesn't fit: a lower bound). Its off-hand
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
--- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
--- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
+-- taken as used within 8 s (MEDIUM: the companion's rotation is in no data), and his weapon's own swing with them (FIX1, U328:
+-- seen in game); its Command skills' own uses (Rapid Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills), his
+-- Parry and his Raise Shield aren't counted (UNVERIFIED, the low side).
 -- (MISSING1 O1, AUDIT90 A67-221) What a companion whose Spells YOU pay for (kind.paid, the game's parent_pays_for_me)
 -- spends and deals: its copy's Mana a second as PoB costs it (the socketed gem's cost at the copy's level x its supports'
 -- cost multipliers, at its own cast rate; a channel's Mana a second) x the gem's "Spells cast by Minion cost N% less", and
@@ -4659,21 +4660,55 @@ function bridge.installSocketCompanions()
 		end
 		return not (types[SkillType.HasUsageCondition] or types[SkillType.Warcry] or types[SkillType.Mark])
 	end
+	-- (FIX1, U328) What the Squire swings with nothing of his gem at hand: the basic attack of the weapon he holds, by the
+	-- game's table CharacterMeleeSkills (27643583): { alone, beside a shield, beside a second weapon of its kind }; two of
+	-- different kinds have no row of their own there and fall under "beside anything".
+	-- Seen in game, 30 Dec 2026: with one Attack socketed his damage goes x1.2, then x1.4 ("20% more Damage for each different
+	-- Skill used in the past 8 seconds"), and he is seen using his plain slash beside it. Second source: patch 1.0.1, "It should
+	-- now use skills more intelligently, and fall back on default attacks, parry and other inherent skills less often".
+	-- Its level: its gem's highest whose requirement his level meets, 20 at most (his items' "+N to Level of all Melee Skills" on
+	-- top, as on a socketed gem). His gem's supports reach it where they fit (MEDIUM: in the same recording his Rage from a
+	-- support climbed while ONE skill was counted, so his first Hits, whichever they were, were supported).
+	-- (never with an empty gem: "nothing socketed: it does nothing" stays, a LOW side: the search needs a skill in it anyway)
+	local SWINGS = {
+		["One Hand Sword"] = { "Melee1HSwordPlayer", "MeleeSwordShieldPlayer", "MeleeSwordSwordPlayer" },
+		["Two Hand Sword"] = { "Melee2HSwordPlayer", nil, "MeleeSwordSwordPlayer" },
+		["One Hand Axe"] = { "Melee1HAxePlayer", nil, "MeleeAxeAxePlayer" }, ["Two Hand Axe"] = { "Melee2HAxePlayer", nil, "MeleeAxeAxePlayer" },
+		["One Hand Mace"] = { "Melee1HMacePlayer", nil, "MeleeMaceMacePlayer" }, ["Two Hand Mace"] = { "Melee2HMacePlayer", nil, "MeleeMaceMacePlayer" },
+		Claw = { "MeleeClawPlayer", nil, "MeleeClawClawPlayer" }, Dagger = { "MeleeDaggerPlayer", nil, "MeleeDaggerDaggerPlayer" },
+		Spear = { "MeleeSpearPlayer", "MeleeSpearOffHandPlayer" }, Flail = { "MeleeFlailPlayer" }, Staff = { "MeleeQuarterstaffPlayer" },
+		None = { "MeleeUnarmedPlayer" },
+	}
+	function bridge.squireSwing()
+		local held, other = bridge.squireWeapon or "None", bridge.squireOffHand
+		local row = SWINGS[held]
+		local twin = other and other:gsub("^%a+ Hand ", "") == held:gsub("^%a+ Hand ", "")
+		return row and (twin and row[3] or other and row[2] or row[1])
+	end
 	bridge.companionIds = function(kind, gemList)
-		local ids, later, seen, levels = { }, { }, { }, { }
+		local ids, later, last, seen, levels = { }, { }, { }, { }, { }
 		for _, gem in ipairs(gemList or { }) do
 			local effect = gem.enabled ~= false and ((gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect)
 			if effect and fits(kind, effect) and not seen[effect.id] then
 				seen[effect.id] = true
-				local list = opens(effect) and ids or later
+				-- (FIX1: a Warcry or a Mark after a Combo or Charge skill: a Mark socketed first made PoB score him at 0)
+				local quiet = effect.skillTypes[SkillType.Warcry] or effect.skillTypes[SkillType.Mark]
+				local list = opens(effect) and ids or quiet and last or later
 				list[#list + 1] = effect.id
 				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
 			end
 		end
-		for _, id in ipairs(later) do
-			ids[#ids + 1] = id
+		local swing = kind.squire and next(seen) and bridge.squireSwing() or nil
+		if swing and data.skills[swing] then
+			later[#later + 1] = swing
+			levels[swing] = { level = 20, quality = 0 }
 		end
-		return ids, levels
+		for _, list in ipairs({ later, last }) do
+			for _, id in ipairs(list) do
+				ids[#ids + 1] = id
+			end
+		end
+		return ids, levels, swing
 	end
 	local calcs = require("Modules.CalcBase")
 	local create = calcs.createMinionSkills
@@ -4748,6 +4783,8 @@ function bridge.installSocketCompanions()
 				kindName = (base.subType == "Warstaff") and "Staff" or nil
 			end
 			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
+			local off = bridge.squireGear and bridge.squireGear["Weapon 2"]
+			bridge.squireOffHand = off and off.item and off.item.base and off.item.base.type or nil  -- (FIX1: his swing goes by it)
 			squire.minionUses = not own and bridge.squireWeapon and { ["Weapon 1"] = true } or nil
 			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
 				env.squireLevelMod = true
@@ -15698,12 +15735,12 @@ function bridge.companionSkills(args)
 	if not position or not bridge.companionIds then
 		return { skills = { }, reason = "no companion Meta gem in the group" }
 	end
-	local ids = bridge.companionIds(kind, group.gemList)
+	local ids, _, swing = bridge.companionIds(kind, group.gemList)
 	data.minions[kind.minion].skillList = ids
 	local skills, movement = { }, nil
 	for i, id in ipairs(ids) do
 		local effect = data.skills[id]
-		local row = { id = id, name = effect.name, types = { }, sets = { } }
+		local row = { id = id, name = effect.name, types = { }, sets = { }, swing = id == swing or nil }  -- (swing: FIX1, U328)
 		for _, name in ipairs({ "Attack", "Melee", "Area", "Slam", "Spell", "Warcry", "Mark", "HasUsageCondition", "Detonator" }) do
 			if effect.skillTypes[SkillType[name]] then
 				row.types[#row.types + 1] = name
