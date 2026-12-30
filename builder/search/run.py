@@ -2747,8 +2747,9 @@ class Run:
             result["warnings"] = [*(result.get("warnings") or []), line]
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
-        from builder.data.trade_links import with_links
-        result["timeless_seeds"] = with_links(final.get("timeless_seeds") or [], result["shopping"].get("league"))  # (SEEDS1 part D)
+        if final.get("timeless_seeds"):  # (SEEDS1 part D: the best seeds of each Timeless jewel for this build)
+            from builder.data.trade_links import with_links
+            result["timeless_seeds"] = with_links(final["timeless_seeds"], result["shopping"].get("league"))
         from builder.report.rare_flags import flag_extrapolated
         flag_extrapolated(result)  # (R10 REL6, A67-360: extrapolated rares labelled on the card and in the Budget check)
         from builder.report import budget_verdict
