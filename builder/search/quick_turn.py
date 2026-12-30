@@ -333,6 +333,17 @@ def _by_tags(search: Any, group: dict, kind: str) -> bool:
         return True
 
 
+def _tag_picks(search: Any) -> dict[int, tuple[list[str], list[str]]]:
+    """{group: (its gems without the picks made by their tags alone, with them)}; from the build's own rows (coarse_parts, which
+    travel with it) where another process made them: the finish left four sockets of Elemental Conflux open beside Bow Shot's
+    three such picks (POE2T39924)."""
+    known = search.__dict__.setdefault("quick_by_tags", {})
+    for row in getattr(search, "coarse_parts", None) or []:
+        if row.get("by_tags") and row.get("index") not in known:
+            known[row["index"]] = ([n for n in row["key"] if n not in row["pick"]], list(row["key"]))
+    return known
+
+
 def side_supports(search: Any, until: float, rows: list, slack: float | None = None) -> dict[int, list[str]]:
     """Every other open socket: all groups' picks together, settled once, the group with the fewest supports to choose from
     first; where the build can't keep them, one group after the other, and a group it can't keep socket by socket, as the main
@@ -407,7 +418,7 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
                     if barred is None:
                         barred = search.coarse_barred = {}
                     barred.setdefault(target["index"], set()).add(plans[0][2][0])
-    by_tags = search.__dict__.setdefault("quick_by_tags", {})  # {group: (its gems without the picks, with them)}
+    by_tags = _tag_picks(search)
     kinds = {t["index"]: t["kind"] for t in targets}
 
     def note() -> None:
@@ -471,6 +482,10 @@ def _supports(search: Any, until: float, rows: list) -> Any:
         if getattr(search, "coarse_parts", None) is None:
             search.coarse_parts = []
         coarse_fill._record_parts(search, search.coarse_parts, {"supports": others}, {}, [])  # (picks the fine turns may take out)
+        known = _tag_picks(search)
+        for row in search.coarse_parts:
+            if row.get("kind") == "supports" and row.get("key") == known.get(row.get("index"), (None, None))[1]:
+                row["by_tags"] = True
     return others or bool(main)
 
 

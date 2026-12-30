@@ -3,6 +3,7 @@ empty for want of an attribute that a passive could give, no support is held mor
 
 from __future__ import annotations
 
+import json
 import types
 from collections import Counter
 
@@ -182,6 +183,26 @@ def test_picks_made_by_their_tags_give_way_to_a_skill_that_comes_later(sides):
     search.gems.skills["Conflux"] = "cd"
     assert quick_turn.side_supports(search, build.time.at + 60.0, []) == {2: ["c", "d"], 1: ["w", "x"]}
     assert build.held == {1: ["Bow Shot", "w", "x"], 2: ["Conflux", "c", "d"]}
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_the_finish_knows_them_in_its_own_process(sides, monkeypatch, changed):
+    """POE2T39924: the finish, a process of its own, left four sockets of Elemental Conflux open beside such picks. The rows that
+    travel with the build name them; a group the fine turns have changed since keeps what it holds."""
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    monkeypatch.setattr(quick_turn, "main_supports", lambda search, until: [])
+    supports = {**{c: {"colour": "Int"} for c in "abcd"}, **{c: {"colour": "Dex"} for c in "wx"}}
+    _, build, search = sides(supports, {"Bow Shot": "abwx"}, have={"Str": 0.0, "Dex": 100.0, "Int": 10.0}, seconds=0.0)
+    quick_turn._supports(search, build.time.at + 60.0, [])
+    assert build.held == {1: ["Bow Shot", "a", "b"]}
+    finish = types.SimpleNamespace(build=build, gems=search.gems)
+    coarse_fill.load(finish, json.loads(json.dumps(coarse_fill.state(search))))
+    if changed:
+        build.held[1] = ["Bow Shot", "b", "a"]
+    build.held[2] = ["Conflux"]
+    search.gems.skills["Conflux"] = "cd"
+    quick_turn.last_sockets(finish, [])
+    assert build.held == ({1: ["Bow Shot", "b", "a"], 2: ["Conflux"]} if changed else {1: ["Bow Shot", "w", "x"], 2: ["Conflux", "c", "d"]})
 
 
 def test_what_doesnt_fill_more_sockets_leaves_the_picks_alone(sides):
