@@ -538,3 +538,25 @@ def test_a_main_that_deals_nothing_is_fed_before_anything_is_chosen_for_it(starv
     rows: list = []
     assert quick_turn._feed(search, 7.0, rows) and asked == [7.0]
     assert rows == [[f"quick feed ({', '.join(starved)}): Sacrifice + Skeletal Sniper, 2 tried", -102.0]]
+
+
+def test_a_companion_without_a_skill_gets_one_first(monkeypatch):
+    """Summon Squire as the main skill: 0 damage through the whole quick turn, its sockets full of supports."""
+    monkeypatch.setattr(quick_turn.clock, "now", lambda: 100.0)
+    group = {"index": 3, "main": True, "gems": [{"name": "Summon Squire", "support": False}]}
+    other = {"index": 1, "main": False, "gems": [{"name": "Spellslinger", "support": False}]}
+    empty = lambda: [g for g in (other, group) if len(g["gems"]) == 1]
+    asked: list = []
+
+    def fills(end: float, only: set) -> bool:
+        asked.append((end, only))
+        group["gems"].append({"name": "Shield Wall", "support": False})
+        return True
+
+    search = types.SimpleNamespace(build=types.SimpleNamespace(score=-102.5, groups=lambda: [other, group]), starved_reads=dict,
+                                   gems=types.SimpleNamespace(granted_meta_groups=empty, granted_meta_round=fills))
+    assert quick_turn._open(search, "feed")
+    rows: list = []
+    assert quick_turn._feed(search, 120.0, rows) and asked == [(100.0 + 20.0 * quick_turn.COMPANION, {3})]
+    assert rows == [["quick feed (skills for your companion): Shield Wall", -102.5]]
+    assert not quick_turn._open(search, "feed")  # (the item's own meta group isn't the main skill: the fine turns')

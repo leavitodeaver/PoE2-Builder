@@ -54,6 +54,7 @@ SLOTS = 10  # gear slots, for the weight above
 AGAIN = ("passives", "supports", "gear", "jewels")  # what is still open after the last step, in what is left of the time
 WORK = 0.75  # of a step's time, until it begins nothing new
 LEAST = 1.0  # seconds under which no step begins
+COMPANION = 0.5  # of the feeding step's time, for a companion's skills (17 s for five of them; LOW)
 LINES = 2  # setups that get a quick turn, at least
 SHARE = 0.35  # of what is left before the finish, where no plan gives the turn its seconds (POE2_SEARCH_PLAN_TURNS off)
 SHARE_LEAST = 0.15  # and never less than this of the time asked: the finish gives way
@@ -89,7 +90,7 @@ def _open(search: Any, name: str) -> bool:
 
     build = search.build
     if name == "feed":
-        return callable(getattr(search, "starved_reads", None)) and bool(search.starved_reads())
+        return bool(_unskilled(search)) or callable(getattr(search, "starved_reads", None)) and bool(search.starved_reads())
     if name == "passives":
         return search.tree.points_left() > 0
     if name == "gear":
@@ -173,9 +174,21 @@ def points_at_once(tree: Any, until: float) -> int:
     return start - tree.points_left()
 
 
+def _unskilled(search: Any) -> set[int]:
+    """The main group while its companion has no skill to use (Summon Squire, Demon Magus ...: models.GRANTED_FILLED)."""
+    held = getattr(search.gems, "granted_meta_groups", None) if hasattr(search, "gems") else None
+    return {g["index"] for g in held() if g.get("main")} if callable(held) else set()
+
+
 def _feed(search: Any, until: float, rows: list) -> Any:
-    """The skill that makes what the main skill lives on (Search.starved_finish: persistent ones, then those it would press), if
-    the build is better with it."""
+    """What the main skill lives on, if the build is better with it: skills for a companion that has none (a Squire dealt 0
+    through a whole quick turn, 30 Dec 2026), for COMPANION of the time at most, so that supports get sockets too; else the
+    skill that makes what it reads (Search.starved_finish: persistent ones, then those it would press)."""
+    if alone := _unskilled(search):
+        fed = search.gems.granted_meta_round(clock.now() + COMPANION * max(0.0, until - clock.now()), only=alone)
+        skills = [x["name"] for g in search.build.groups() if g["index"] in alone for x in g["gems"][1:] if not x["support"]]
+        rows.append([f"quick feed (skills for your companion): {', '.join(skills) or 'none kept'}", round(search.build.score, 4)])
+        return fed
     fed = search.starved_finish(until)
     row = getattr(search, "starved_row", None) or {}
     made = row.get("persistent") or {}
