@@ -7,11 +7,11 @@ tree or the jewels.
 
 Here the steps stand in seven parts (PARTS), and a pass is a lap of turns:
 
-- **A turn** is SHARE of what is left at most (more when fewer than 1 / SHARE parts are awake), and its end is by the
+- **A turn** is SHARE of what is left (more when fewer than 1 / SHARE parts are awake), TURN seconds at least, and its end is by the
   clock: inner.kept_stop, the hard stop that keeps what a step had found. A part of several steps begins next time with
   the step after the one it ended at.
 - **Whose turn:** a part that a kick touched; then the parts that had no turn yet, in the order of what they gained most
-  in measured searches; then every second turn a part with steps that never had one (undone), until all have; else
+  in measured searches; then every second turn, near the end every one, a part with steps that never had one (undone); else
   whoever gained most a second lately, and every WAITED-th turn whoever has waited longest. (Ice Shot, 10 minutes, 30 Dec
   2026: "other skills", last of seven parts, had turns of 10, 8, 3 and 0.5 s; the last three of its twelve steps never began.)
 - **A part rests** when a whole turn of it found nothing, until the build has moved by MOVED since: its trials would only
@@ -21,7 +21,7 @@ Here the steps stand in seven parts (PARTS), and a pass is a lap of turns:
 - **The quick turn's points** (quick_turn) are the first thing the tree's turn looks at again: grown anew with real
   trials when the turn is long enough, else branch by branch, the weakest first. Kept only if better.
 
-What each part had goes on with the line (saved, loaded). LOW, search-effort settings: SHARE, WORK, WAITED, MOVED, ORDER.
+What each part had goes on with the line (saved, loaded). LOW, search-effort settings: SHARE, TURN, WORK, WAITED, MOVED, ORDER.
 """
 
 from __future__ import annotations
@@ -38,6 +38,8 @@ SWITCH = "POE2_SEARCH_FINE_TURNS"
 SHARE = 0.25  # of what is left, for one turn
 WORK = 0.75  # of a turn, until it begins no further trial; the rest is for ending the one it is in
 LEAST = 2.0  # seconds under which no turn begins
+TURN = 4.0  # seconds that a turn has at least, where so many are left: in a search of 3 minutes 17 turns of 0.6 to 3.7 s gained
+# 0.015 of score together, for one step takes 3 to 8 s on a busy PC (Essence Drain, 30 Dec 2026)
 WAITED = 3  # every so many turns the part that has waited longest
 MOVED = math.log1p(0.05)  # how far the score has moved when a resting part's trials are worth making again
 FULL_EVERY = 3  # a part's turns between two whole sweeps of it (as inner.SWEEP_EVERY passes)
@@ -104,6 +106,11 @@ def rests(entry: dict | None, score: float) -> bool:
     return bool(entry) and entry.get("rest") is not None and abs(score - entry["rest"]) <= MOVED
 
 
+def length(left: float, awake: int) -> float:
+    """The seconds of the next turn, `awake` parts sharing what is left."""
+    return max(left * max(SHARE, 1.0 / max(1, awake)), min(TURN, left))
+
+
 def choose(kept: dict, parts: list[str], score: float, kicked: set[str], left: float) -> str | None:
     """Whose turn it is; None when every part rests."""
     had = kept["parts"]
@@ -111,15 +118,17 @@ def choose(kept: dict, parts: list[str], score: float, kicked: set[str], left: f
     if touched:
         return touched[0]
     awake = [p for p in parts if not rests(had.get(p), score)]
-    given = left * max(SHARE, 1.0 / max(1, len(awake)))
+    given = length(left, len(awake))
     awake = [p for p in awake if not (p in STARTS_ANEW and had.get(p, {}).get("cut") and given < MORE * had[p]["given"])]
     if not awake:
         return None
     order = ORDER if kept.get("quick") else ORDER_FRESH
     if new := [p for p in order if p in awake and p not in had]:
         return new[0]
-    if kept["n"] % 2 and (behind := [p for p in awake if had[p].get("undone")]):
-        return min(behind, key=lambda p: had[p]["last"])
+    if behind := [p for p in awake if had[p].get("undone")]:
+        need = TURN * sum(math.ceil(len(had[p]["undone"]) / 2) for p in behind)  # (most steps have nothing to do in a build)
+        if kept["n"] % 2 or left <= need + TURN:
+            return min(behind, key=lambda p: had[p]["last"])
     waited = min(awake, key=lambda p: had[p]["last"])
     return waited if kept["n"] % WAITED == WAITED - 1 else max(awake, key=lambda p: (had[p]["rate"], -had[p]["last"]))
 
@@ -204,7 +213,7 @@ def lap(search: Any, steps: list[tuple], deadline: float) -> bool:
         if part is None:
             break
         awake = sum(1 for p in names if not rests(kept["parts"].get(p), build.score))
-        given = left * max(SHARE, 1.0 / max(1, awake))
+        given = length(left, awake)
         entry = kept["parts"].get(part) or {}
         full = bool(entry.get("cut") and entry.get("full")) or entry.get("since", FULL_EVERY) >= FULL_EVERY - 1 or any(
             KICKS.get(k) == part for k in kicked)

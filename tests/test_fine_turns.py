@@ -130,6 +130,17 @@ def test_a_step_stopped_at_once_had_no_turn(line):
     assert "curses" not in fine_turns.undone(found, "other skills")
 
 
+def test_a_short_task_has_few_turns_that_are_long_enough_and_the_next_goes_on(line):
+    """A search of 3 minutes had 19 and 20 s for a line: turns of 0.6 to 3.7 s, in which no step came to its end."""
+    found = line(takes={phase: 9999.0 for phase in STEPS}, quick=True)
+    found.lap(20.0)
+    began = [at for _, at, _, _ in found.ran]
+    assert all(b - a >= fine_turns.TURN * fine_turns.WORK - 1e-6 for a, b in zip(began, began[1:]))
+    had = set(fine_turns.memory(found)["parts"])
+    found.lap(20.0)
+    assert set(fine_turns.memory(found)["parts"]) == set(fine_turns.PARTS) > had
+
+
 def test_a_turn_is_a_quarter_of_what_is_left(line):
     found = line(takes={phase: 9999.0 for phase in STEPS}, quick=True)
     found.lap(100.0)
