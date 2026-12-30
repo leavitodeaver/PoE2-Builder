@@ -6180,7 +6180,14 @@ class Search:
         # put back here for scoring under the unsettled 9.781, so 0 of 8 points were delivered
         self.resolve()
         before, snap = build.score, build.snapshot()
-        self.step("ascendancy points", self.tree.ascendancy_round)
+        if quick_turn.on():  # (U330 B: by the clock, the what-ifs' best allocation: tree.ASCENDANCY_CASES' note)
+            self.tree.quick_round = True
+            try:
+                kept_stop(self, clock.now() + quick_turn.LAST_POINTS, "ascendancy points", self.tree.ascendancy_round)
+            finally:
+                self.tree.quick_round = False
+        else:
+            self.step("ascendancy points", self.tree.ascendancy_round)
         if build.score < before - EPSILON:
             build.restore(snap)
             return False
@@ -11640,6 +11647,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
     search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
+    search.weigh_plain = "floors" if quick_turn.plain_on() else False  # (U330: up to its "uptimes" step, which reads all anew)
     search.load(state)
     if halves is not None:
         halves.resume(state.get("halves"))
@@ -12016,6 +12024,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         with promise.stop("flask charges"):
             if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
                 trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
+    quick_turn.weigh_exactly(search)
     if promise.go("uptimes"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("uptimes"):
             own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)

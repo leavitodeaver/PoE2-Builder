@@ -58,6 +58,12 @@ def level_ascendancy_points(build) -> int:
 # Artist's Hollow Form (the main melee Attack moved into it, gems.hollow_round).
 GRANTED_METAS = ("Called Shots", "Mirage Deadeye", "Fire Spell on Hit", "Hollow Form")
 ASCENDANCY_CASES = 1500  # most allocations scored exactly in one round
+# (U330 B, behind quick_turn's switch) A round with a stop asks as many as it has time for. A Smith of Kitava's 1,000 and more took
+# 12 to 18 s: every round of the improving tasks was stopped in the middle with nothing read, no point was spent, and the finish
+# then made the whole round, 141 and 184 s in a search of 300 (POE2T39925, 30 Dec 2026). The strongest notables come first,
+# as before (narrowed_allocations); what one what-if takes is read off the batch that ranks them
+CASES_SHARE = 0.5  # of the time to the stop, for the allocations; the rest settles the best and tries the next (LOW)
+CASES_LEAST = 40  # always asked (LOW)
 STRENGTH, DEXTERITY, INTELLIGENCE = 1, 2, 3
 GRANTS_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+)$")
 TRIALS = 2  # ascendancy allocations tried for real when they grant a skill an assumption uses
@@ -1785,10 +1791,17 @@ class Tree:
 
     def narrowed_allocations(self, start: int, core: dict[int, list[int]], options: dict[int, list[int]],
                              required: set[int], adjacency: dict[int, list[int]], current: list[int]) -> list[list[int]]:
-        """allocations(), narrowed to the strongest notables when there are more than ASCENDANCY_CASES."""
+        """allocations(), narrowed to the strongest notables when there are more than ASCENDANCY_CASES (or, U330, than the
+        time to the round's stop allows)."""
         allocations = self.allocations(start, core, options, required, adjacency)
-        if len(allocations) > ASCENDANCY_CASES:
+        most, until = ASCENDANCY_CASES, self.cases_until()
+        if len(allocations) > (most if until is None else CASES_LEAST):
+            began, asked = clock.now(), self.build.evals if until is not None else 0
             ranked = self.rank_notables(start, core, options, required, adjacency, current)
+            if until is not None:
+                each = (clock.now() - began) / max(1, self.build.evals - asked)
+                most = min(most, max(CASES_LEAST, int((until - clock.now()) / max(each, 1e-6))))
+        if len(allocations) > most:
             for keep in range(len(ranked), 0, -1):
                 allowed = {start} | required
                 for notable in ranked[:keep]:
@@ -1797,9 +1810,20 @@ class Tree:
                     allowed |= set(self.path_from(start, node, core))
                 narrowed = {i: [j for j in core[i] if j in allowed] for i in core if i in allowed}
                 allocations = self.allocations(start, narrowed, options, required, adjacency)
-                if len(allocations) <= ASCENDANCY_CASES:
+                if len(allocations) <= most:
                     break
         return allocations
+
+    def cases_until(self) -> float | None:
+        """(U330 B) By when an ascendancy round's allocations must be read: CASES_SHARE of the time to the stop it runs under;
+        None without the quick turn's switch or without a stop."""
+        from builder.search import quick_turn
+
+        stop = getattr(self.build, "stop_at", None)
+        if stop is None or not quick_turn.on():
+            return None
+        now = clock.now()
+        return now + CASES_SHARE * max(0.0, stop - now)
 
     def granted_trial(self, skill: str, beat: float, allocations: list[list[int]], current: list[int]) -> bool:
         """Take the best allocation with the notable granting this meta skill, fill the skill's group (fill_granted:

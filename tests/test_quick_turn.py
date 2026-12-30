@@ -466,3 +466,52 @@ def test_a_side_group_is_filled_too_once_the_quick_turn_is_on(monkeypatch):
 @pytest.mark.parametrize("workers, setups", [(1, 2), (2, 2), (4, 4), (10, 10)])
 def test_one_setup_for_each_engine_and_two_at_least(workers, setups):
     assert quick_turn.lines(workers) == setups
+
+
+# The ascendancy round's allocations, by the clock -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("switch, stop, price, kept", [
+    ("1", None, 0.01, 600),  # (no stop: all of them)
+    ("0", 10.0, 0.01, 600),  # (OFF)
+    ("1", 30.0, 0.01, 600),  # (time for 1,470)
+    ("1", 10.0, 0.01, 400),  # (time for 470: the four strongest notables)
+    ("1", 1.0, 0.1, 0),  # (time for none: the least number, 40, is below one notable's 100)
+])
+def test_an_ascendancy_round_asks_as_many_as_its_time_allows(monkeypatch, switch, stop, price, kept):
+    """POE2T39925: over a thousand allocations of a Smith of Kitava, every round stopped with nothing read."""
+    from builder.search import tree as tree_module
+
+    at = [100.0]
+    monkeypatch.setattr(tree_module.clock, "now", lambda: at[0])
+    monkeypatch.setenv(quick_turn.SWITCH, switch)
+    tree = tree_module.Tree.__new__(tree_module.Tree)
+    tree.build = types.SimpleNamespace(evals=0, stop_at=None if stop is None else at[0] + stop)
+
+    def rank(*_):
+        at[0] += 20 * price
+        tree.build.evals += 20
+        return [1, 2, 3, 4, 5, 6]
+
+    tree.rank_notables, tree.path_from = rank, lambda start, notable, core: [notable]
+    tree.allocations = lambda start, core, *_: [[n] for n in core if n for _ in range(100)]
+    core = {n: [m for m in range(7) if m != n] for n in range(7)}
+    found = tree.narrowed_allocations(0, core, {}, set(), {}, [])
+    assert len(found) == (kept or 100) and (switch == "1" and stop is not None) == (tree.build.evals > 0)
+
+
+def test_the_finish_spends_open_points_by_the_clock(monkeypatch):
+    """The finish made the whole round, 141 and 184 s in a search of 300."""
+    from builder.search import inner
+
+    seen: list = []
+    build = types.SimpleNamespace(score=1.0, stop_at=None, stopped=False, call=lambda name, **_: {"ascendancyAllocated": len(seen)},
+                                  snapshot=lambda: None, restore=lambda snap: seen.clear())
+    tree = types.SimpleNamespace(ascendancy_points=lambda: 8, quick_round=False)
+    tree.ascendancy_round = lambda: seen.append((getattr(tree, "quick_round"), build.stop_at)) or True
+    search = types.SimpleNamespace(build=build, tree=tree, resolve=lambda: None, step=lambda phase, fn, *a: fn(*a))
+    monkeypatch.setattr(inner, "kept_stop", lambda search, end, phase, fn, *a: (setattr(build, "stop_at", end), fn(*a), setattr(build, "stop_at", None)))
+    monkeypatch.setattr(inner.clock, "now", lambda: 50.0)
+    assert inner.Search.spend_ascendancy(search) and seen == [(False, None)]
+    seen.clear()
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    assert inner.Search.spend_ascendancy(search) and seen == [(True, 50.0 + quick_turn.LAST_POINTS)] and tree.quick_round is False

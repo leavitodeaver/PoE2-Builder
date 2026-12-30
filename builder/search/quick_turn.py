@@ -32,11 +32,12 @@ from typing import Any
 from builder import clock
 
 SWITCH = "POE2_SEARCH_QUICK_TURN"
-# (POE2_SEARCH_PLAIN_WEIGHING=1, OFF: the improving tasks too) An effect that is up for part of the fight is read with one plain
+# (POE2_SEARCH_PLAIN_WEIGHING=1, OFF: the improving tasks too, and the finish up to its last steps) An effect that is up for part of the fight is read with one plain
 # recalculation off and one on (Search.weigh_plain). A weighing applies every model after each of them until they rest: 10.9 s
 # against 0.6 s for nine effects of a Comet build, where the two that lower the damage read 0.8597 and 0.8325 at rest, 0.8605 and
 # 0.8333 plain (30 Dec 2026). "floors": with one pass of the models for the requirements' reading, every effect off at once, where one
-# counts through them alone (the boss's Shock). The finish weighs at rest: a delivered number is no plain one.
+# counts through them alone (the boss's Shock). The finish's "uptimes" step and its passes weigh at rest (weigh_exactly): a
+# delivered number is no plain one.
 PLAIN = "POE2_SEARCH_PLAIN_WEIGHING"
 STEPS = ("passives", "gear", "supports", "spirit", "ascendancy", "jewels", "flasks", "gem levels")
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
@@ -61,7 +62,9 @@ TOGETHER = 12  # points left, until they go one by one
 MAIN = 0.75  # of the supports' time, at most, for the main skill's
 FIRST, AHEAD = 60, 12  # supports asked for the first socket, by their tags; the best of them, asked again for each next one
 MISSES = 6  # picks taken back, until the main skill's rest goes with the other groups'
-SIDE_MISSES = 3  # the same for one other group
+SIDE_MISSES = 6  # supports of the other skills that may turn out unfit, each found by halving
+LAST_POINTS = 12.0  # seconds for ascendancy points still unspent in the finish (LOW)
+LAST_HARD = 8.0  # seconds after which last_sockets is stopped (LOW)
 LAST_SOCKETS = 3.0  # seconds after which the finish's own fill of them begins nothing new (one settling for all is the rule)
 CHOICES = {"Str": 1, "Dex": 2, "Int": 3}  # an attribute passive's (tree.STRENGTH, DEXTERITY, INTELLIGENCE)
 EACH = 5.0  # what one gives, and what a socketed support asks of its colour's (Room)
@@ -227,6 +230,14 @@ def main_supports(search: Any, until: float) -> list[str]:
     return put
 
 
+def weigh_exactly(search: Any) -> None:
+    """From here on every part-time effect is read with all models at rest, as a delivered number needs: what plain weighings
+    read before is forgotten (inner.RATIOS_ONCE and WEIGH_REUSE would take it as read). The finish of a search of 300 s
+    weighed two or three times on its way there, 17 to 37 s each (POE2T39924 to 39926)."""
+    if getattr(search, "weigh_plain", False):
+        search.weigh_plain, search._ratios_at, search._weigh_last = False, None, None
+
+
 class Room:
     """What the supports picked so far leave of the build's Spirit, attributes and budget. PoB asks 5 of its colour's attribute for
     each socketed support (bridge.supportReservation), and an attribute passive gives 5 of the one it is set to: where
@@ -246,6 +257,8 @@ class Room:
         self.passives = [(n["id"], names[n["attribute"]]) for n in build.call("attributeNodes")["nodes"] if n["attribute"] in names]
         self.picked: dict[str, int] = dict.fromkeys(CHOICES, 0)
         self.turned: dict[int, int] = {}  # {passive: the attribute it is set to}
+        self.order: list[tuple[int, str, dict[int, int]]] = []  # (each pick: its group, its name, the passives set for it)
+        self.names: dict[int, list[str]] = {}  # {group: its gems as the build stands}
         self.groups = [{**g, "gems": list(g["gems"])} for g in build.groups()]  # (with the picks: a Lineage support goes in once)
 
     def _turn(self, attribute: str, count: int) -> bool:
@@ -282,22 +295,22 @@ class Room:
         return True
 
 
-def side_picks(search: Any, target: dict, room: Room, orders: dict, most: int | None = None) -> tuple | None:
-    """(the group's index, its gems' names, picks for its open sockets), at most `most`; None: nothing to do. In the quick pass's order
-    (by their tags, or one what-if batch where the score reads the group's damage; `orders` keeps it), first what fits as the
-    build stands, then what fits once attribute passives are set for it."""
+def side_picks(search: Any, target: dict, room: Room, orders: dict) -> None:
+    """Picks for one group's open sockets into `room.order`. In the quick pass's order (by their tags, or one what-if batch where
+    the score reads the group's damage; `orders` keeps it), first what fits as the build stands, then what fits once
+    attribute passives are set for it."""
     from builder.search import coarse_fill
 
     gems = search.gems
     group = next((g for g in room.groups if g["index"] == target["index"]), None)
     if group is None:
-        return None
+        return
     index = group["index"]
     names, first, open_ = gems.socket_use(group, target.get("meta", True))
-    names = list(names)
+    names = room.names[index] = list(names)
     options = gems._fill_options(index, names, first, room.groups) if open_ > 0 else []
     if not options:
-        return None
+        return
     if index not in orders:
         orders[index] = coarse_fill.quick_order(search, group, target["kind"], names, options)
     order, lower = orders[index]
@@ -310,15 +323,16 @@ def side_picks(search: Any, target: dict, room: Room, orders: dict, most: int | 
     full: set[str] = set()  # (what the build may hold no more of, these picks counted)
     for turning in (False, True):
         for c in order:
-            if len(picks) >= min(open_, most or open_):
+            if len(picks) >= open_:
                 break
+            turned = set(room.turned)
             if c not in picks and c not in full and not gems.families(c) & taken and room.takes(
                     coarse_fill._price(search, c), adds.get(c, 0.0), walls.get(c), turning):
                 picks.append(c)
+                room.order.append((index, c, {n: a for n, a in room.turned.items() if n not in turned}))
                 taken |= gems.families(c)
                 group["gems"].append({"name": c, "support": True})
                 full = gems.used_supports(room.groups, index)
-    return (index, names, picks) if picks else None
 
 
 def _by_tags(search: Any, group: dict, kind: str) -> bool:
@@ -346,10 +360,12 @@ def _tag_picks(search: Any) -> dict[int, tuple[list[str], list[str]]]:
 
 def side_supports(search: Any, until: float, rows: list, slack: float | None = None) -> dict[int, list[str]]:
     """Every other open socket: all groups' picks together, settled once, the group with the fewest supports to choose from
-    first; where the build can't keep them, one group after the other, and a group it can't keep socket by socket, as the main
-    skill's. Where sockets stay open, the picks made here by their tags alone are chosen anew with them: Bow Shot, with 216
-    supports to choose from, had taken the Intelligence that the 36 of Elemental Conflux ask for (30 Dec 2026).
-    `slack`: what the picks may cost (coarse_fill.QUICK_SLACK: the fine turns judge them). {group: its picks}."""
+    first. Where the build can't keep them, halving finds the one at fault, which stays out of its group, and the others go
+    in with the next in its place: Atziri's Communion (a persistent skill reserves Life instead of Spirit; the what-ifs
+    didn't show the Life) had thrown out the picks of three groups for the boss's hits. Where sockets stay open, the picks
+    made here by their tags alone are chosen anew with them: Bow Shot, with 216 supports to choose from, had taken the
+    Intelligence that the 36 of Elemental Conflux ask for (Ice Shot, 30 Dec 2026). `slack`: what the picks may cost
+    (coarse_fill.QUICK_SLACK: the fine turns judge them). {group: its picks}."""
     from builder.search import coarse_fill
 
     build, gems = search.build, search.gems
@@ -373,51 +389,74 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
     targets = [t for t in open_groups() if key(t) not in done]
     if not targets or clock.now() >= until:
         return {}
-    put: dict[int, list[str]] = {}
     orders: dict[int, tuple] = {}
     shorts = gems._shorts()
 
-    def go(some: list[dict], most: int | None = None) -> tuple[str, list]:
-        """These groups' picks into the build: ("kept", plans), ("out", plans) where the build can't keep them and is as it was,
-        ("none", []) where nothing is left to pick."""
-        room = Room(search)
-        plans = [p for t in some if (p := side_picks(search, t, room, orders, most))]
-        if not plans:
-            return "none", []
+    def fill(some: list[dict]) -> dict[int, list[str]]:
+        """Picks for these groups into the build as it stands, as many as it keeps."""
         snap, before = build.snapshot(), build.score
-        if room.turned:
-            build.set_attributes(room.turned)
-        groups = {g["index"]: g for g in build.groups()}
-        for index, names, picks in plans:
-            gems.commit(index, names + picks, groups[index], resolve=False)
-        coarse_fill._settled(search)
-        if (grown := coarse_fill._blocking(search, shorts)) or build.score < before - slack:
-            rows.append([f"quick supports of {len(plans)} group(s) came out again: {', '.join(grown) or 'the score fell'}", round(build.score, 4)])
-            build.restore(snap)
-            return "out", plans
-        for index, _, picks in plans:
-            put.setdefault(index, []).extend(picks)
-        if room.turned:
-            rows.append([f"{len(room.turned)} attribute passive(s) set for supports", round(build.score, 4)])
-        return "kept", plans
+        best: tuple | None = None  # (the build with them, {group: picks}, passives set)
+        most, why = 0, ""
+        stands: Any = snap  # (what the build stands on now; None: a trial)
 
-    if go(targets)[0] == "out":
-        for target in targets:
-            if clock.now() >= until:
-                break
-            if len(targets) > 1 and go([target])[0] != "out":
-                continue
-            misses = 0
-            while misses < SIDE_MISSES and clock.now() < until:
-                how, plans = go([target], 1)
-                if how == "none":
+        def back(to: Any) -> None:
+            nonlocal stands
+            if stands is not to:
+                build.restore(to)
+                stands = to
+
+        def keeps(room: Room, count: int) -> bool:
+            nonlocal best, most, why, stands
+            back(snap)
+            stands = None
+            order = room.order[:count]
+            turned = {n: a for _, _, turns in order for n, a in turns.items()}
+            if turned:
+                build.set_attributes(turned)
+            picks: dict[int, list[str]] = {}
+            for index, pick, _ in order:
+                picks.setdefault(index, []).append(pick)
+            groups = {g["index"]: g for g in build.groups()}
+            for index, new in picks.items():
+                gems.commit(index, room.names[index] + new, groups[index], resolve=False)
+            coarse_fill._settled(search)
+            grown = coarse_fill._blocking(search, shorts) or (["the score fell"] if build.score < before - slack else [])
+            if grown:
+                why = ", ".join(grown)
+            elif count > most:
+                stands = build.snapshot()
+                best, most = (stands, picks, len(turned)), count
+            return not grown
+
+        try:
+            for _ in range(SIDE_MISSES):
+                back(snap)
+                room = Room(search)
+                for target in some:
+                    side_picks(search, target, room, orders)
+                low, high = 0, len(room.order)
+                if not high or keeps(room, high):
                     break
-                if how == "out":
-                    misses += 1
-                    barred = getattr(search, "coarse_barred", None)
-                    if barred is None:
-                        barred = search.coarse_barred = {}
-                    barred.setdefault(target["index"], set()).add(plans[0][2][0])
+                while high - low > 1 and clock.now() < until:
+                    middle = (low + high) // 2
+                    low, high = (middle, high) if keeps(room, middle) else (low, middle)
+                if high - low > 1:
+                    break
+                index, pick, _ = room.order[low]
+                barred = getattr(search, "coarse_barred", None)
+                if barred is None:
+                    barred = search.coarse_barred = {}
+                barred.setdefault(index, set()).add(pick)
+                rows.append([f"quick supports: {pick} stays out of {room.names[index][0]} ({why})", round(before, 4)])
+                if clock.now() >= until:
+                    break
+        finally:
+            back(snap if best is None else best[0])
+        if best is not None and best[2]:
+            rows.append([f"{best[2]} attribute passive(s) set for supports", round(build.score, 4)])
+        return {} if best is None else best[1]
+
+    put = fill(targets)
     by_tags = _tag_picks(search)
     kinds = {t["index"]: t["kind"] for t in targets}
 
@@ -431,42 +470,59 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
     still = coarse_fill.open_sockets(search)
     again = [g for g in build.groups() if [x["name"] for x in g["gems"]] == by_tags.get(g["index"], (None, None))[1]]
     if still and again and clock.now() < until:
-        snap, before, had = build.snapshot(), build.score, dict(put)
+        snap, before = build.snapshot(), build.score
         for group in again:
             gems.commit(group["index"], by_tags[group["index"]][0], group, resolve=False)
-            put.pop(group["index"], None)
-        if (go(open_groups())[0] == "kept" and build.score >= before - slack
-                and sum(t["open"] for t in coarse_fill.open_sockets(search)) < sum(t["open"] for t in still)):
+        anew = fill(open_groups())
+        if anew and build.score >= before - slack and sum(t["open"] for t in coarse_fill.open_sockets(search)) < sum(t["open"] for t in still):
+            kept = {i: p for i, p in put.items() if i not in {g["index"] for g in again}}
+            put = {**kept, **{i: kept.get(i, []) + p for i, p in anew.items()}}
             note()
         else:
             build.restore(snap)
-            put = had
     done.update(key(t) for t in coarse_fill.open_sockets(search))
     return put
 
 
 def last_sockets(search: Any, trace: list) -> dict[int, list[str]]:
     """In the finish, after its light support fill: what is still open, or was opened by a skill the finish put in when its time
-    was over (POE2T39920: nine sockets of Elemental Conflux and Mirage Deadeye), filled the same way, but never for a loss."""
+    was over (POE2T39920: nine sockets of Elemental Conflux and Mirage Deadeye), filled the same way, but never for a loss:
+    judged as in the quick turn, then once with everything read again. By the clock: POE2T39925 spent 18 and 19 s here,
+    each settling reading every part-time effect anew. {group: what went in}."""
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
     from builder.search import coarse_fill
-    from builder.search.state import EPSILON
+    from builder.search.state import EPSILON, OutOfTime
 
     if not on() or not coarse_fill.open_sockets(search):
         return {}
-    build = search.build
+    build, shorts = search.build, search.gems._shorts()
     snap, score, armed, stopped = build.snapshot(), build.score, getattr(build, "stop_at", None), getattr(build, "stopped", False)
-    build.stop_at, build.stopped, put = None, False, {}
+    follow, trials = getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
+    had = {g["index"]: [x["name"] for x in g["gems"]] for g in build.groups()}
+    now, end = clock.now(), ""
+    build.stop_at, build.stopped, build.reassume, search.follow_uptimes = now + LAST_HARD, False, None, lambda: None
     try:
-        put = side_supports(search, clock.now() + LAST_SOCKETS, trace, EPSILON)
-        if put:
-            trace.append([f"last sockets ({len(put)} group(s), {sum(map(len, put.values()))} socket(s) filled by their tags)", round(build.score, 4)])
-    except (Cancelled, PobError) as error:
+        side_supports(search, now + LAST_SOCKETS, trace, EPSILON)
+    except (Cancelled, OutOfTime):
+        end = ", stopped"  # (what it had kept by then is in)
+    except PobError as error:
         build.restore(snap)
         trace.append([f"last sockets (stopped: {type(error).__name__}; the build as it was)", round(score, 4)])
     finally:
-        build.stop_at, build.stopped = armed, stopped
+        build.stop_at, build.stopped, build.reassume, search.follow_uptimes = armed, stopped, trials, follow
+    put = {g["index"]: new for g in build.groups() if (new := [x["name"] for x in g["gems"] if x["name"] not in had.get(g["index"], ())])}
+    if not put:
+        return {}
+    try:
+        lost = coarse_fill._settled(search) < score - EPSILON or bool(coarse_fill._blocking(search, shorts))
+    except (Cancelled, OutOfTime, PobError):
+        lost = True
+    if lost:
+        build.restore(snap)
+        trace.append(["last sockets: what they cost shows once all is read again; the build as it was", round(score, 4)])
+        return {}
+    trace.append([f"last sockets ({len(put)} group(s), {sum(map(len, put.values()))} socket(s) filled by their tags{end})", round(build.score, 4)])
     return put
 
 

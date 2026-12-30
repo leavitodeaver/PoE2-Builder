@@ -161,17 +161,50 @@ def test_what_reserves_more_spirit_than_is_left_stays_out(sides):
 
 
 def test_a_pick_the_build_cant_keep_costs_the_others_nothing(sides):
-    """All together, then group by group, then socket by socket; the next one takes the place."""
+    """All together, then halves until the one at fault is found; the next one takes its place."""
     supports = {**{c: {} for c in "abcde"}, "bad": {"worth": -0.5}}
     put, build, search = sides(supports, {"Aura": ["bad", "a", "b", "c"], "Curse": ["d", "e"]})
     assert put == {2: ["d", "e"], 1: ["a", "b"]} and build.score == 1.0
-    assert search.coarse_barred == {1: {"bad"}}
+    assert search.coarse_barred == {1: {"bad"}} and build.settled == 4  # (de|bad a, de, de|bad, de|ab)
+    assert search.rows == [["quick supports: bad stays out of Aura (the score fell)", 1.0]]
+
+
+def test_each_of_several_is_found(sides):
+    supports = {**{c: {} for c in "abcde"}, "bad": {"worth": -0.5}, "worse": {"worth": -0.9}}
+    put, build, search = sides(supports, {"Aura": ["bad", "a", "b", "c"], "Curse": ["d", "worse", "e"]})
+    assert put == {2: ["d", "e"], 1: ["a", "b"]} and search.coarse_barred == {1: {"bad"}, 2: {"worse"}}
+
+
+def test_a_passive_is_set_only_with_the_support_that_asks_for_it(sides):
+    """The passive goes with its pick: one that comes out leaves the attribute where it was."""
+    supports = {"a": {}, "bad": {"colour": "Int", "worth": -0.5}}
+    put, build, _ = sides(supports, {"Aura": ["a", "bad"]}, have={"Str": 50.0, "Dex": 50.0, "Int": 0.0}, passives=(1, 1))
+    assert put == {1: ["a"]} and build.passives == {100: 1, 101: 1} and build.have["Int"] == 0.0
 
 
 def test_a_group_nothing_fits_is_given_up(sides):
-    put, build, _ = sides({c: {"worth": -0.5} for c in "abcdefgh"}, {"Aura": "abcdefgh"})
+    put, build, search = sides({c: {"worth": -0.5} for c in "abcdefgh"}, {"Aura": "abcdefgh"})
     assert put == {} and build.held == {1: ["Aura"]}
-    assert build.settled == 1 + quick_turn.SIDE_MISSES
+    assert len(search.coarse_barred[1]) == quick_turn.SIDE_MISSES
+
+
+def test_stopped_by_the_clock_it_keeps_what_the_build_kept(sides, monkeypatch):
+    """The first half held when the time ran out: it stays, the rest waits for the fine turns."""
+    from builder.search.state import OutOfTime
+
+    supports = {**{c: {} for c in "abc"}, "bad": {"worth": -0.5}}
+    _, build, search = sides(supports, {"Aura": ["a", "b", "c", "bad"]}, sockets=4, seconds=0.0)
+    settled = coarse_fill._settled
+
+    def slow(search):
+        if build.settled == 2:
+            raise OutOfTime
+        return settled(search)
+
+    monkeypatch.setattr(coarse_fill, "_settled", slow)
+    with pytest.raises(OutOfTime):
+        quick_turn.side_supports(search, build.time.at + 60.0, [])
+    assert build.held == {1: ["Aura", "a", "b"]} and build.score == 1.0
 
 
 def test_picks_made_by_their_tags_give_way_to_a_skill_that_comes_later(sides):
@@ -229,11 +262,31 @@ def test_the_finish_fills_what_its_own_steps_opened_but_never_for_a_loss(sides, 
     quick = quick_turn.side_supports(search, build.time.at + 60.0, [])
     assert put == {} and quick == {1: ["dear", "a"]}  # (in the quick turn: the fine turns judge it)
     build.held, build.score, build.stop_at, search.quick_side_tried, search.quick_by_tags = {1: ["Aura"]}, 1.0, build.time.at, None, {}
+    build.reassume = search.follow_uptimes = kept = lambda: None
     trace: list = []
     assert quick_turn.last_sockets(search, trace) == {} and trace == []  # (OFF)
     monkeypatch.setenv(quick_turn.SWITCH, "1")
     assert quick_turn.last_sockets(search, trace) == {1: ["a", "b"]} and build.score == 1.0
     assert trace[-1] == ["last sockets (1 group(s), 2 socket(s) filled by their tags)", 1.0] and build.stop_at is not None
+    assert build.reassume is kept and search.follow_uptimes is kept
+
+
+def test_what_costs_only_once_all_is_read_again_comes_out_in_the_finish(sides, monkeypatch):
+    """The fill's own settlings leave the part-time effects as they were; one with all of them read decides."""
+    _, build, search = sides({"a": {}}, {"Aura": "a"}, seconds=0.0)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    search.follow_uptimes = every = lambda: None
+    settled = coarse_fill._settled
+
+    def reads(search):
+        settled(search)
+        build.score -= 0.3 * (search.follow_uptimes is every and "a" in build.held[1])
+        return build.score
+
+    monkeypatch.setattr(coarse_fill, "_settled", reads)
+    trace: list = []
+    assert quick_turn.last_sockets(search, trace) == {} and build.held == {1: ["Aura"]} and build.score == 1.0
+    assert trace == [["last sockets: what they cost shows once all is read again; the build as it was", 1.0]]
 
 
 def test_an_engine_error_leaves_the_finished_build_as_it_was(sides, monkeypatch):
@@ -329,7 +382,7 @@ def test_a_plain_weighing_applies_the_models_only_for_what_counts_through_them(m
     assert inner._models_at_rest(search) == 100.0
 
 
-def test_the_improving_tasks_weigh_plainly_only_with_their_switch_and_the_finish_never(monkeypatch):
+def test_the_improving_tasks_weigh_plainly_only_with_their_switch(monkeypatch):
     import inspect
 
     from builder.search import focus, inner
@@ -339,4 +392,21 @@ def test_the_improving_tasks_weigh_plainly_only_with_their_switch_and_the_finish
     monkeypatch.setenv(quick_turn.PLAIN, "1")
     assert quick_turn.plain_on()
     assert all("quick_turn.plain_on()" in inspect.getsource(task) for task in (inner.optimize_task, focus.focus_task))
-    assert "weigh_plain" not in inspect.getsource(inner.finalize_task)
+
+
+def test_the_finish_steers_by_plain_weighings_and_delivers_none():
+    """Plain up to its "uptimes" step; there, before the weighing, every plain reading is forgotten. Nothing sets it again after."""
+    import inspect
+
+    from builder.search import inner
+
+    source = inspect.getsource(inner.finalize_task)
+    plain, exact, last = source.index("search.weigh_plain ="), source.index("quick_turn.weigh_exactly(search)"), source.index('promise.go("uptimes")')
+    assert plain < source.index("search.load(state)") < source.index('trace.append(["weighed"') < exact < last < source.index("finish_to_rest(")
+    assert source.count("weigh_plain") == 1 and "return" not in source[exact:last]
+    search = types.SimpleNamespace(weigh_plain="floors", _ratios_at=(1, 2, 3, 4.0), _weigh_last={"key": 1})
+    quick_turn.weigh_exactly(search)
+    assert (search.weigh_plain, search._ratios_at, search._weigh_last) == (False, None, None)
+    kept = types.SimpleNamespace(weigh_plain=False, _ratios_at=(1, 2, 3, 4.0), _weigh_last={"key": 1})
+    quick_turn.weigh_exactly(kept)  # (the switch off: as before, an unchanged build isn't read twice)
+    assert kept._ratios_at and kept._weigh_last
