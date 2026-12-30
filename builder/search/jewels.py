@@ -1678,6 +1678,11 @@ class Jewels:
             self.seed_search = SeedSearch(self)
         return self.seed_search
 
+    def seed_socket_open(self, name: str) -> None:
+        """(SEEDS1 part D) A required jewel stands in its first socket: SeedSearch.first_socket's row, for a Timeless one sought by its seed."""
+        if self.by_seed and name in TIMELESS_NAMES:
+            self.seeds().first_socket(name)
+
     def timeless_trial(self, deadline: float, share: float | None = None) -> bool:
         """(TIMELESS1; SEEDS1 part C, POE2_SEARCH_TIMELESS=1) Heroic Tragedy or Undying Hate with the seed, the conqueror and
         the socket that suit this build: timeless_seeds.SeedSearch. `share`: the seconds of the round it may use."""

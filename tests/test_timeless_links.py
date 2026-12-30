@@ -135,6 +135,30 @@ def test_a_required_jewels_lock_goes_with_it():
     assert build.locked_slots == {"Helmet", "Jewel 7"} and tree.required == {7, 60}  # (not a required one: nothing locked)
 
 
+def test_a_socket_not_compared_is_said():
+    from builder.search import timeless_seeds, unfinished
+    from builder.search.jewels import Jewels
+
+    asked = [{"name": "Heroic Tragedy", "seed": 4242, "conqueror": "Medved"}]
+    for seeds, told in ((asked, 1), ([], 0)):  # (no number and the switch off: any copy, counted as the average wherever it stands)
+        jewels = object.__new__(Jewels)
+        jewels.build = SimpleNamespace(equipped={})
+        jewels.ctx = SimpleNamespace(request=SimpleNamespace(timeless_seeds=seeds))
+        jewels.seed_search = timeless_seeds.SeedSearch(SimpleNamespace(build=jewels.build, tree=None, gear=None))
+        jewels.seed_socket_open("The Adorned")
+        assert not unfinished.rows(jewels.build)
+        jewels.seed_socket_open("Heroic Tragedy")
+        rows = unfinished.rows(jewels.build)
+        assert len(rows) == told
+    jewels.ctx.request.timeless_seeds = asked
+    jewels.seed_socket_open("Heroic Tragedy")
+    (row,) = unfinished.rows(jewels.build)
+    text, page = unfinished.describe(row), Path("builder/web/static/app.js").read_text(encoding="utf-8")
+    assert "Your Heroic Tragedy stands in the first socket" in text
+    for words in ("Keep working on this build", "One more jewel round", "Optimize this part only"):  # (the page's own words)
+        assert words in text and words in page
+
+
 def test_how_many_copies_of_one_number_are_listed():
     from builder.search.timeless_seeds import SeedSearch
 

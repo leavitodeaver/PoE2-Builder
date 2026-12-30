@@ -36,7 +36,7 @@ import operator
 from dataclasses import dataclass, field
 
 from builder import clock, timeless_draw
-from builder.search import timeless
+from builder.search import timeless, unfinished
 from builder.search.radius import compact, variants_of
 from builder.search.state import EPSILON, SETTLE_NOISE
 from builder.search.tree import FULL_EVERY
@@ -66,6 +66,7 @@ MADE = 3.0  # times the build's way to rest: a circle made, grown and at rest ag
 AGAIN_SHARE = 0.3  # a further whole look only where the last one's time is no more than this of what is left
 LISTED = 4.0  # times a ranking of 8 seeds in 2 rounds: a list ranks 40 in 3 and reads 20 once more
 NEVER = float("-inf")
+SOCKET_PART = "the Timeless jewel's socket"  # (Jewels.seed_socket_open's "Not finished" row, gone once a look is whole)
 
 
 @dataclass
@@ -242,6 +243,13 @@ class SeedSearch:
             locked.add(slot(new))
             required.discard(old)
             required.add(new)
+
+    def first_socket(self, name: str) -> None:
+        """A required jewel stands in the first socket that would do, and only a full jewel round tries the others, which a short search
+        doesn't reach (POE2T39907: none in 300 s on 2 engines): a "Not finished" row, gone once run() has looked at them all."""
+        unfinished.note(self.build, "jewels", SOCKET_PART, detail=(
+            f"your {name} stands in the first socket that would do: the time ran out before the round that tries the others and shapes the "
+            "tree round it. Under \"Keep working on this build\", choose \"One more jewel round\" and \"Optimize this part only\""))
 
     def signature(self) -> tuple:
         build = self.build
@@ -770,6 +778,7 @@ class SeedSearch:
         lap("make")
         if kept is not None or whole:
             self.seen, self.begun = self.signature(), None
+            unfinished.done(build, "jewels", SOCKET_PART)
         self.took = clock.now() - began
         self.record = {"seconds": times, "evals": build.evals - evals,
                        "glance": [(c.version, c.socket, len(c.path), len(c.places), round(c.glance - before, 4)) for c in look.circles],

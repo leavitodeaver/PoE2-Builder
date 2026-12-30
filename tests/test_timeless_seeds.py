@@ -309,7 +309,7 @@ def test_the_jewel_the_request_names_is_the_one_worn(engine):
     """(Part D) A required jewel given with its seed and conqueror: that very one, free as an owned one is, in the socket where it does
     most, its lock moved with it; and the list shows what other seeds would do there."""
     from builder import clock
-    from builder.search import timeless_seeds
+    from builder.search import timeless_seeds, unfinished
 
     search = searching(engine, 10, require={"uniques": ["Heroic Tragedy"]}, owned_uniques=["Heroic Tragedy"],
                        timeless_seeds=[{"name": "Heroic Tragedy", "seed": 4242, "conqueror": "Medved"}])
@@ -317,12 +317,14 @@ def test_the_jewel_the_request_names_is_the_one_worn(engine):
     ((first, mine),) = jewels.seeds().held().items()
     assert timeless_seeds.given(mine) == 4242 and "by the line of Medved" in mine.raw and mine.price == 0.0
     assert first in build.locked_slots
+    assert [row["part"] for row in unfinished.rows(build)].count(timeless_seeds.SOCKET_PART) == 1  # (no other socket was tried yet)
     before = build.score
     better = jewels.timeless_trial(clock.now() + 120)
     ((slot, worn),) = jewels.seeds().held().items()
     print(better, first, "->", slot, round(before, 4), round(build.score, 4), jewels.seeds().record)
     record = jewels.seeds().record
     assert worn.raw == mine.raw and worn.price == 0.0 and record["glance"]
+    assert timeless_seeds.SOCKET_PART not in [row["part"] for row in unfinished.rows(build)]
     assert {row[2] for row in record["study"]} <= {4242} and (build.score > before if better else build.score == pytest.approx(before))
     assert {s for s in build.locked_slots if s.startswith("Jewel ")} == {slot} and int(slot.split()[-1]) in search.tree.required
     assert slot == first or int(first.split()[-1]) not in search.tree.required

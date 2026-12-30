@@ -2129,6 +2129,7 @@ class Search:
         self.gear.put(slot, option)
         build.locked_slots.add(slot)
         self.tree.required.add(sockets[0])
+        jewels.seed_socket_open(name)
         return True
 
     def swap_notes(self) -> None:
