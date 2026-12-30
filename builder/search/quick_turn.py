@@ -35,7 +35,7 @@ SWITCH = "POE2_SEARCH_QUICK_TURN"
 STEPS = ("passives", "gear", "supports", "ascendancy", "jewels", "flasks", "spirit", "gem levels")
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
 # groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
-WEIGHTS = {"passives": 4.0, "gear": 11.0, "supports": 4.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
+WEIGHTS = {"passives": 4.0, "gear": 11.0, "supports": 6.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
            "gem levels": 0.5}
 WEIGHING = (0.1, 0.35)  # of the time, kept back for the one weighing at the end: at least, at most (weighing_seconds)
 SLOTS = 10  # gear slots, for the weight above
@@ -50,6 +50,9 @@ MOST = 200.0
 JEWEL = 0.7  # of a new socket's time for its jewel, the rest for the points it leaves
 FAR = 12  # points to a first jewel socket, while the tree has that many left
 TOGETHER = 12  # points left, until they go one by one
+MAIN = 0.75  # of the supports' time, at most, for the main skill's
+FIRST, AHEAD = 60, 12  # supports asked for the first socket, by their tags; the best of them, asked again for each next one
+MISSES = 6  # picks taken back, until the main skill's rest is the quick pass's
 
 
 def on() -> bool:
@@ -165,10 +168,57 @@ def _gear(search: Any, until: float, rows: list) -> Any:
     return got
 
 
+def main_supports(search: Any, until: float) -> list[str]:
+    """The main skill's open sockets, one after the other: the FIRST best by their tags in one what-if batch, then the best of it,
+    settled once and taken back where the build is worse with it (a cost paid in Life reads well until the models see it),
+    then the best AHEAD of the last batch asked again. What gains nothing still takes a socket, by its tags. The quick pass
+    asks 24 by their tags and judges all groups' picks together: for Comet most that raise it stood at places 27 to 54,
+    and Atalui's Bloodletting among the picks took all five out again (30 Dec 2026)."""
+    from builder.search import coarse_fill
+
+    gems, build, put = search.gems, search.build, []
+    target = next((t for t in coarse_fill.open_sockets(search) if t["kind"] == "main"), None)
+    group = None if target is None else next((g for g in build.groups() if g["index"] == target["index"]), None)
+    if group is None:
+        return put
+    index, data = group["index"], coarse_fill._role_gems(search)
+    names, first, open_ = gems.socket_use(group, target.get("meta", True))
+    names, barred, misses, ahead = list(names), set(), 0, None
+    budget, spent = coarse_fill._budget(search)
+    while len(put) < open_ and misses < MISSES and clock.now() < until:
+        options = [c for c in gems._fill_options(index, names, first, build.groups()) if c not in barred]
+        by_tags = sorted(options, key=lambda c: tuple(-x for x in coarse_fill.quick_prior(group, data, c)))[:FIRST]
+        asked = by_tags if ahead is None else [c for c in ahead if c in options] or by_tags
+        if not asked:
+            break
+        scored = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": c} for c in asked])
+        value = {c: score for (score, _), c in zip(scored, asked)}
+        order = sorted(asked, key=lambda c: (-round(value[c], 6), tuple(-x for x in coarse_fill.quick_prior(group, data, c))))
+        ahead = order[:AHEAD]
+        taken = set().union(*(gems.families(n) for n in names[first:])) if names[first:] else set()
+        pick = coarse_fill._choose(search, order, 1, taken, barred, budget, spent)
+        if not pick:
+            break
+        snap, before = build.snapshot(), build.score
+        gems.commit(index, names + pick, group, resolve=False)
+        if coarse_fill._settled(search) < before - coarse_fill.QUICK_SLACK:
+            build.restore(snap)
+            barred.add(pick[0])
+            misses += 1
+            continue
+        names += pick
+        put += pick
+    return put
+
+
 def _supports(search: Any, until: float, rows: list) -> Any:
     from builder.search import coarse_fill
 
-    return coarse_fill._quick_pass(search, until, "quick turn", clock.now(), rows).get("filled")
+    main = main_supports(search, clock.now() + MAIN * max(0.0, until - clock.now()))
+    if main:
+        rows.append([f"quick supports of the main skill: {', '.join(main)}", round(search.build.score, 4)])
+    others = coarse_fill._quick_pass(search, until, "quick turn", clock.now(), rows).get("filled")
+    return others or bool(main)
 
 
 def _ascendancy(search: Any, until: float, rows: list) -> Any:

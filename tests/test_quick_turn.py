@@ -198,6 +198,92 @@ def test_no_step_asks_for_more_than_its_part(filled, seconds):
         assert until - began <= part * left + 1e-6
 
 
+# The main skill's supports -------------------------------------------------------------------------------------------
+
+class Gems:
+    """A stand-in: `worth`: {support: (what the what-if reads, what the settled build reads)}; three open sockets."""
+
+    def __init__(self, build: StandIn, worth: dict) -> None:
+        self.build, self.worth, self.names, self.asked = build, worth, ["Comet"], []
+        build.groups = lambda: [{"index": 1}]
+        build.gem_deltas = self._deltas
+        restore = build.restore
+
+        def back(snap: dict) -> None:
+            restore(snap)
+            self.names = self.names[:-1]
+
+        build.restore = back
+
+    def _deltas(self, rows: list) -> list:
+        self.asked.append([r["gem"] for r in rows])
+        return [(self.build.score + self.worth[r["gem"]][0], {}) for r in rows]
+
+    def socket_use(self, group: dict, meta: bool) -> tuple:
+        return self.names, 1, 4 - len(self.names)
+
+    def _fill_options(self, index: int, names: list, first: int, groups: list) -> list:
+        return [c for c in self.worth if c not in names]
+
+    def families(self, name: str) -> set:
+        return {name.split()[0]}
+
+    def commit(self, index: int, names: list, group: dict, resolve: bool = True) -> None:
+        self.names = list(names)
+
+
+@pytest.fixture
+def supports(monkeypatch, time):
+    """A function: `worth` -> (the picks, the stand-in gems, the build's score)."""
+    monkeypatch.setattr(coarse_fill, "open_sockets", lambda search: [{"index": 1, "kind": "main"}])
+    monkeypatch.setattr(coarse_fill, "_role_gems", lambda search: {})
+    monkeypatch.setattr(coarse_fill, "_budget", lambda search: (None, 0.0))
+    monkeypatch.setattr(coarse_fill, "_price", lambda search, name: 0.0)
+    monkeypatch.setattr(coarse_fill, "quick_prior", lambda group, data, name: (len(name), 0))
+
+    def settled(search) -> float:
+        search.build.score += search.gems.worth[search.gems.names[-1]][1]
+        return search.build.score
+
+    monkeypatch.setattr(coarse_fill, "_settled", settled)
+
+    def go(worth: dict, seconds: float = 60.0) -> tuple:
+        build = StandIn(time)
+        search = types.SimpleNamespace(build=build, gems=Gems(build, worth))
+        return quick_turn.main_supports(search, time.at + seconds), search.gems, build.score
+
+    return go
+
+
+def test_the_main_skill_takes_what_brings_most_socket_by_socket(supports):
+    picks, gems, score = supports({"Echo": (0.3, 0.3), "Focus": (0.2, 0.2), "Focus II": (0.25, 0.25), "Area": (0.1, 0.1), "Chill": (0.0, 0.0)})
+    assert picks == ["Echo", "Focus II", "Area"]  # (never two of one family)
+    assert score == pytest.approx(1.65) and gems.names == ["Comet", *picks]
+
+
+def test_a_support_the_settled_build_is_worse_with_costs_its_socket_nothing(supports):
+    """Atalui's Bloodletting on Comet: +0.76 on its what-if, -0.47 settled; it took the other four out with it."""
+    picks, _, score = supports({"Bloodletting": (0.76, -0.47), "Echo": (0.3, 0.3), "Focus": (0.2, 0.2), "Area": (0.1, 0.1)})
+    assert picks == ["Echo", "Focus", "Area"] and score == pytest.approx(1.6)
+
+
+def test_no_socket_stays_empty_for_want_of_a_gain(supports):
+    picks, _, _ = supports({"Echo": (0.3, 0.3), "Chill": (0.0, 0.0), "Withering": (0.0, 0.0)})
+    assert picks == ["Echo", "Withering", "Chill"]  # (by their tags)
+
+
+def test_the_later_sockets_ask_fewer(supports, monkeypatch):
+    monkeypatch.setattr(quick_turn, "FIRST", 4)
+    monkeypatch.setattr(quick_turn, "AHEAD", 2)
+    _, gems, _ = supports({c * (9 - i): (0.1 * (i + 1), 0.0) for i, c in enumerate("abcdef")})
+    assert [len(asked) for asked in gems.asked] == [4, 1, 4]  # (none of the best left: by their tags once more)
+
+
+def test_a_main_skill_nothing_fits_is_given_up(supports):
+    picks, gems, _ = supports({c: (0.5, -0.5) for c in "abcdefghij"})
+    assert picks == [] and gems.names == ["Comet"] and len(gems.asked) == quick_turn.MISSES
+
+
 # Points -------------------------------------------------------------------------------------------------------------
 
 class Points:
