@@ -2298,7 +2298,7 @@ class Run:
             if not skeletons:
                 return self.result_infeasible(["the build couldn't be loaded to start from: " + "; ".join(self.notes[-1:])])
             seed = skeletons[0]
-            wrap = min(FINALIZE_MAX, max(FOCUS_WRAP, FINALIZE_SHARE * self.seconds))
+            wrap = turn_plan.part_wrap(self, min(FINALIZE_MAX, max(FOCUS_WRAP, FINALIZE_SHARE * self.seconds)))  # (U330 A)
             seconds = max(5.0, self.remaining() - wrap)
             self.more_engines(pool)
             replicas = self.workers if focus["kind"] == "tree" else 1  # (the tree's rounds draw: several draws, the best)
@@ -2312,10 +2312,12 @@ class Run:
                 return self.result_handed()
             best = self.best
             self.emit("status", message=f"Finalizing {best['label']}")
+            hard_end = turn_plan.part_end(self)  # (U330 A; None as it was: no end)
             finals = self.finish(pool, [
                 ("builder.search.inner:finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
-                                                         "state": best["state"], "seconds": 0.0})],
-                {**self.more_floors(), **self.part_floor(best)})
+                                                         "state": best["state"], "seconds": 0.0,
+                                                         **({"hard_end": hard_end} if hard_end is not None else {})})],
+                {**self.more_floors(), **self.part_floor(best)}, hard_end=hard_end)
             if self.edited() and isinstance(finals[0], WorkerError):
                 return self.result_handed()
             final = self.at_least_seed(finals[0], self.floor_finals.get("seed"))

@@ -128,6 +128,24 @@ def finish_seconds(run: Any, hard_end: float | None) -> float | None:
     return hard_end if hard_end is None or not on() else min(hard_end, max(FINISH_LEAST, run.remaining()))
 
 
+def part_wrap(run: Any, wrap: float) -> float:
+    """The seconds a one-part run (Run.execute_focus) keeps back for its finish: `wrap`, or what reading the finished build
+    takes. As it was, the finish had 36 of 360 s and no end: 759 s taken on a loaded PC (POE2T39914)."""
+    from builder.search import tail_costs
+
+    if not on():
+        return wrap
+    costs = tail_costs.costs(getattr(run, "workers", 1) or 1, measured=not getattr(run, "cpu_clock", False))
+    return max(wrap, delivery(run.seconds, costs))
+
+
+def part_end(run: Any) -> float | None:
+    """A one-part run's finish's seconds to its hard end, as a whole search's has (None: no end, as it was)."""
+    from builder.search.run import finalize_hard_seconds
+
+    return finish_seconds(run, finalize_hard_seconds(run.seconds, run.elapsed(), run.cpu_clock)) if on() else None
+
+
 def other_lines(run: Any, lines: int) -> dict:
     """pool.run_tasks' arguments for `lines` finishes side by side, the best line's first: the others are given up once that
     one is done and the run is past the time asked and its grace."""

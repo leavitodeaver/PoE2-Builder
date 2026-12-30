@@ -7,6 +7,7 @@ import pytest
 
 from builder.search import finish_search, run as run_module, tail_costs, turn_plan
 from tests.test_searchb46_partial_build import Pool, finished
+from tests.test_searchd11_floor_wiring import FloorPool, one_part, stubbed  # noqa: F401
 
 STARTS = 40.0  # engines and first tasks, as POE2T39842 read
 
@@ -139,3 +140,27 @@ def test_a_second_lines_finish_is_not_waited_for_past_the_grace(monkeypatch):
     assert turn_plan.other_lines(Clock(760.0), 1) == {}
     monkeypatch.delenv(turn_plan.SWITCH)
     assert turn_plan.other_lines(Clock(760.0), 3) == {}
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_a_one_part_run_keeps_its_finishs_time_and_ends_it(stubbed, monkeypatch, on):  # noqa: F811
+    """POE2T39914: "the jewels" for 360 s took 759, its finish had 36 s kept back and no end."""
+    monkeypatch.setenv(turn_plan.SWITCH, "1" if on else "0")
+    given, answer = {}, FloorPool.run_tasks
+
+    def seen(self, tasks, **more):
+        given.update({name.split(":")[-1]: args for name, args in tasks})
+        return answer(self, tasks, **more)
+
+    monkeypatch.setattr(FloorPool, "run_tasks", seen)
+    run = stubbed(one_part())
+    run.cpu_clock, run.seconds = False, 360.0
+    run.execute()
+    kept = turn_plan.delivery(360.0, tail_costs.costs(2, measured=True))
+    if on:
+        assert given["focus_task"]["seconds"] <= 360.0 - kept
+        assert kept <= given["finalize_task"]["hard_end"] <= 360.0
+        assert given["seed_finalize_task"]["hard_end"] == given["finalize_task"]["hard_end"]
+    else:
+        assert given["focus_task"]["seconds"] > 300.0
+        assert "hard_end" not in given["finalize_task"] and "hard_end" not in given["seed_finalize_task"]
