@@ -32,3 +32,18 @@ def test_a_state_saved_before_any_cap_pass_restores_to_the_defaults():
     search.build.cost_cap_paid = 0.2  # (a trial's cap pass)
     Search._put_scoring_state(search, saved)
     assert getattr(search.build, "cost_cap_paid", 1.0) == 1.0  # (dropped: state.added_stats reads its default 1)
+
+
+def test_the_share_the_what_ifs_read_goes_back_too(monkeypatch):
+    """(U330 B) A trial that paid for everything, rejected, left the what-ifs of the build that pays for 36% as if it did."""
+    from builder.search import models, quick_turn
+
+    search = _state_search()
+    search.build.mana_cap_scale, search.build.mana_cap_pace = 0.36, 0.8
+    for switch, scale, pace in (("0", 1.0, 1.0), ("1", 0.36, 0.8)):
+        monkeypatch.setenv(quick_turn.SWITCH, switch)
+        saved = Search._scoring_state(search)
+        search.build.mana_cap_scale = search.build.mana_cap_pace = 1.0  # (the trial)
+        Search._put_scoring_state(search, saved)
+        assert (models.mana_cap_scale(search.build), search.build.mana_cap_pace) == (scale, pace)
+        search.build.mana_cap_scale, search.build.mana_cap_pace = 0.36, 0.8

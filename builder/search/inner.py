@@ -2988,6 +2988,11 @@ class Search:
                 else:
                     held[k] = _carry_copy(v)
 
+    def _build_fields(self) -> tuple[str, ...]:
+        """BUILD_FIELDS, and with the quick turn on (U330 B) the share of its uses the main skill pays for: the what-ifs read each
+        case at the pace it would pay by it (state.cap_factor), and after a rejected trial they went on with the trial's."""
+        return (*self.BUILD_FIELDS, *(("mana_cap_scale", "mana_cap_pace") if quick_turn.on() else ()))
+
     def _scoring_state(self) -> dict:
         """What the score rests on outside PoB's XML, for Build.snapshot (Build.snapshot_state)."""
         objective, assumptions, conditions = self.build.objective, self.assumptions, self.conditions
@@ -3010,7 +3015,7 @@ class Search:
             # (ROLES10, FIX186D POE2T34221: the unfed granted metas gems.seed_unfed_spell noted; a restore used to keep the
             # last trial's, so the note named a meta the kept item doesn't hold)
             "unfed_metas": getattr(getattr(self, "gems", None), "unfed_metas", None),
-            "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})}
+            "build": {k: getattr(self.build, k) for k in Search._build_fields(self) if hasattr(self.build, k)}})}
 
     def _put_scoring_state(self, saved: dict) -> None:
         if saved.get("rest") is not None:
@@ -3042,7 +3047,7 @@ class Search:
         if saved.get("unfed_metas") is not None and getattr(self, "gems", None) is not None:  # (ROLES10)
             self.gems.unfed_metas = saved["unfed_metas"]
         kept = saved.get("build") or {}
-        for k in self.BUILD_FIELDS:  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
+        for k in Search._build_fields(self):  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
             if k in kept:
                 setattr(self.build, k, kept[k])
             else:
