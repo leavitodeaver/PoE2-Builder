@@ -23,10 +23,20 @@ def rows(search) -> dict[str, str]:
 def test_each_part_without_an_improving_turn_has_a_row(search):
     for phase in ("quick passives", "quick gear", "quick supports", "gear", "supports", "ascendancy", "press rates", "persistent"):
         turn_notes.had(search, phase)
+    turn_notes.found(search, ["passives", "gear", "gem levels"])
     turn_notes.notes(search)
     found = rows(search)
     assert set(found) == {"passive tree", "jewels"}
     assert "has the quick turn's picks" in found["passive tree"] and "before the search came to it" in found["jewels"]
+
+
+def test_a_quick_turn_that_found_nothing_is_not_said_to_have_picks(search):
+    """POE2T39919: "jewels: it has the quick turn's picks", and the quick turn had found no jewel."""
+    for phase in ("quick jewels", "quick passives"):
+        turn_notes.had(search, phase)
+    turn_notes.found(search, {"passives": 60})
+    turn_notes.notes(search)
+    assert "found nothing in its time" in rows(search)["jewels"] and "has the quick turn's picks" in rows(search)["passive tree"]
 
 
 def test_a_part_that_had_its_turn_since_loses_its_row(search):

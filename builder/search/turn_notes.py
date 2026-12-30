@@ -38,6 +38,13 @@ def had(search: Any, phase: str) -> None:
         counts[kind] += 1
 
 
+def found(search: Any, steps: Any) -> None:
+    """(quick_turn.run) The quick turn's steps that put something in, by their names without "quick"."""
+    counts = getattr(search, "part_turns", {})
+    for part in {QUICK.get(f"quick {name}") for name in steps} & set(counts):
+        counts[part]["found"] = 1
+
+
 def close(search: Any) -> None:
     """(finalize_task) From here on no step counts: the finish has its own, much shorter."""
     search.turns_closed = True
@@ -61,6 +68,8 @@ def notes(search: Any) -> list[dict]:
             unfinished.done(search.build, STEP, words)
             continue
         out.append(unfinished.note(search.build, STEP, words, detail=(
-            "it has the quick turn's picks: the time ran out before the search could improve them" if turns["quick"] else
+            "it has the quick turn's picks: the time ran out before the search could improve them" if turns.get("found") else
+            "its quick turn found nothing in its time, and the search didn't come to it again; what it has, the finish put in"
+            if turns["quick"] else
             "the time ran out before the search came to it; the finish filled what was empty")))
     return out

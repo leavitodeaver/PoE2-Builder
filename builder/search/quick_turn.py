@@ -262,7 +262,7 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
     after, filled, whole, cut (steps with something open that had no turn, or were stopped), steps (seconds each)."""
     from builder.pob.engine import PobError
     from builder.pob.pool import Cancelled
-    from builder.search import coarse_fill, fine_turns, inner
+    from builder.search import coarse_fill, fine_turns, inner, turn_notes
 
     build, started = search.build, clock.now()
     before = coarse_fill.census(search)
@@ -334,6 +334,7 @@ def run(search: Any, end: float, where: str = "quick turn") -> dict:
     finally:
         search._coarse_busy, search.weigh_uptimes, search.follow_uptimes, build.reassume = busy, weigh, follow, trials
     fine_turns.quick_steps(search, {name: True for name in filled})  # (U330 C)
+    turn_notes.found(search, filled)  # (U330 F)
     after = coarse_fill.census(search)
     row = {"where": where, "quick": True, "seconds": round(clock.now() - started, 2), "before": coarse_fill._counts(before),
            "after": coarse_fill._counts(after), "filled": {k: v if isinstance(v, (int, float, str)) else True for k, v in filled.items()},
