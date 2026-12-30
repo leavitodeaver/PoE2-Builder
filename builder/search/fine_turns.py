@@ -378,7 +378,8 @@ def trials_read(gems: Any, what: str, score: float) -> dict:
     """What a round of trials has read on this build so far: {trial: its score over the build's, and the gems}; anew once the build
     has moved. The seeded curses (Gems.curse_round) began from nothing in every turn: six turns of 0.4 to 7.6 s in POE2T39931,
     39936 and 39939, all cut, and the whole takes about 11 (39920 to 39926). So did the meta gems (Gems.meta_round): 14 to 15 s
-    whole on three engines of POE2T39960, nothing found, and 3 to 5 s again in each later turn. Off: an empty one each time, so
+    whole on three engines of POE2T39960, nothing found, and 3 to 5 s again in each later turn; and the condition sources
+    (sources.Sources): 4 s for the list of what a condition would bring, then the trials. Off: an empty one each time, so
     nothing is kept."""
     if not on():
         return {}
@@ -386,6 +387,11 @@ def trials_read(gems: Any, what: str, score: float) -> dict:
     if kept is None or abs(score - kept[0]) > MOVED:
         kept = _tried(gems)[what] = (score, {})
     return kept[1]
+
+
+def forget(gems: Any, what: str) -> None:
+    if on():
+        _tried(gems).pop(what, None)
 
 
 def _play(search: Any) -> dict | None:
