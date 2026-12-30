@@ -25,7 +25,7 @@ from builder import clock
 from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
-from builder.search import turn_plan  # (U330 A: every stage gets its turn in the time asked; OFF)
+from builder.search import quick_turn, turn_plan  # (U330 A and B: every stage gets its turn in the time asked; OFF)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
@@ -1686,7 +1686,11 @@ class Run:
             lines: dict[tuple[str, int, str], dict] = {}
             alive = skeletons
             round_index = 0
-            while alive and not self.should_cancel():
+            # (U330 B: as many setups as get a quick turn anyway need no probe to choose among them; it, if that turn fails)
+            unprobed = quick_turn.on() and len(skeletons) <= quick_turn.lines(self.workers)
+            turned = quick_turn.turn(self, pool, alive, states, lines, finalize) if unprobed else None
+            alive = turned or alive
+            while alive and not turned and not self.should_cancel():
                 self.more_engines(pool)
                 # With fewer skeletons than workers, each gets several searches (different seeds)
                 replicas = max(1, self.workers // len(alive))
@@ -1729,7 +1733,7 @@ class Run:
                 for r in ranked:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
-                keep = max(1, min(len(ranked), max(self.workers // 3, 1)))
+                keep = max(1, min(len(ranked), quick_turn.lines(self.workers) if quick_turn.on() else max(self.workers // 3, 1)))
                 half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
                 survivors = coarse.guard(ranked, half) if coarse_on else ranked[:half]
                 survivors = self.with_required(survivors, ranked)  # (SEARCHB47)
@@ -1744,6 +1748,12 @@ class Run:
                 alive += self.lazy_twins(alive, skeletons, round_index)
                 round_index += 1
 
+            if quick_turn.on() and not unprobed and alive and not self.should_cancel():  # (U330 B: every part of each once,
+                # then the choice)
+                self.more_engines(pool)
+                turned = quick_turn.turn(self, pool, alive, states, lines, finalize)
+                alive = turned or alive
+
             # Focus: the best K skeletons share every worker until it's time to finalize
             improved = False  # (SEARCHB47: whether an improving round ran)
             focus_seconds = self.remaining() - finalize - closing
@@ -1754,8 +1764,8 @@ class Run:
                 self.emit("status", message=f"Improving the best {len(alive)} skeleton(s) with {replicas} search(es) each "
                                             f"for {focus_seconds:.0f}s" + self.boss_share(goals))
                 end = self.elapsed() + focus_seconds
-                coarse_round = coarse_fill.round_on() and self.coarse_round(pool, alive, replicas, goals, lines, states,
-                                                                            end)
+                coarse_round = bool(turned) or (coarse_fill.round_on() and self.coarse_round(
+                    pool, alive, replicas, goals, lines, states, end))
                 for focus_round in range(FOCUS_ROUNDS):
                     seconds = (end - self.elapsed()) / (FOCUS_ROUNDS - focus_round)
                     # (PERF186 row 3) the round ends on its own deadline: its tasks' close-out, measured last round, comes

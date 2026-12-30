@@ -41,7 +41,7 @@ import os
 from typing import Any
 
 from builder import clock
-from builder.search import stage_log, unfinished
+from builder.search import quick_turn, stage_log, unfinished
 
 # The step order: the biggest DPS levers first (supports, then gear), the cheap completions after.
 # (POE2T33860, the first real run: supports first starved the rest. Its lines reached the focus stage with 79 passive
@@ -90,8 +90,9 @@ WOULD = {  # (plain words: the results page's "Not finished" rows read them, SEA
 
 
 def on() -> bool:
-    """POE2_SEARCH_COARSE_FILL=1 (read at call time, so a test or a run sets it per process)."""
-    return os.environ.get("POE2_SEARCH_COARSE_FILL", "0") == "1"
+    """POE2_SEARCH_COARSE_FILL=1 (read at call time, so a test or a run sets it per process), or the quick turn that is
+    built on it (U330 B, quick_turn)."""
+    return os.environ.get("POE2_SEARCH_COARSE_FILL", "0") == "1" or quick_turn.on()
 
 
 def round_on() -> bool:
@@ -845,7 +846,7 @@ def fine_owned(search: Any, group: dict, kind: str, names: list[str]) -> str | N
         if _main_reopened(search, group["index"], names[0] if names else ""):
             return "the fine pass's re-choice of the main is under way: its open sockets get real trials"
         return None
-    if kind in ("side", "free"):
+    if kind in ("side", "free") and not quick_turn.on():  # (U330 B: no socket stays empty after the quick turn)
         gems = search.gems
         role = gems.light_role(group) if hasattr(gems, "light_role") else None
         try:
@@ -861,7 +862,7 @@ def fine_owned(search: Any, group: dict, kind: str, names: list[str]) -> str | N
 
 def _flat_batch(search: Any, group: dict, kind: str) -> str | None:
     """(the note above) A meta / granted group that deals damage whose what-if batch read every candidate the same."""
-    if not (fine_owned_on() and quick_on()) or kind not in ("meta", "granted"):
+    if not (fine_owned_on() and quick_on()) or quick_turn.on() or kind not in ("meta", "granted"):
         return None
     if getattr(search, "quick_unread", False) and _deals_damage(search, group):
         return ("it deals damage the score can't read yet (every candidate's what-if read the same): the fine pass's "

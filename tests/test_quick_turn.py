@@ -1,0 +1,252 @@
+"""(U330 B) The quick turn: every part of a build filled once, each step ended by the clock (POE2_SEARCH_QUICK_TURN, OFF by
+default). No engine: steps that take a known time on a clock of their own. Its place in a run: test_turn_plan."""
+
+from __future__ import annotations
+
+import types
+
+import pytest
+
+from builder.pob.engine import PobError
+from builder.search import coarse_fill, quick_turn
+from tests.test_jewel_turns import StandIn, Time
+
+ALL = list(quick_turn.STEPS)
+
+
+class Search:
+    """A stand-in: a step takes the seconds it is told and leaves the score it is told."""
+
+    def __init__(self, time: Time) -> None:
+        self.time, self.build = time, StandIn(time)
+        self.ran: list[tuple[str, float, float]] = []  # (step, when it began, its deadline)
+        self.build.objective.score = lambda stats: self.build.score
+        self.weighed = self.kept = 0
+
+    def step(self, phase: str, fn, *args) -> bool:
+        return bool(fn(*args))
+
+    def settle(self) -> bool:
+        return False
+
+    def weigh_uptimes(self) -> None:
+        self.weighed += 1
+
+    def checkpoint(self) -> None:
+        self.kept += 1
+
+
+@pytest.fixture
+def filled(monkeypatch):
+    """A function: the steps' seconds and scores -> (search, the turn's row) after `seconds` of quick turn."""
+    time = Time()
+    monkeypatch.setattr(quick_turn.clock, "now", time.now)
+    monkeypatch.setattr(coarse_fill, "census", lambda search: {"supports": [], "gear": [], "passives": 0, "jewels": []})
+
+    def go(seconds: float, takes: dict | None = None, scores: dict | None = None, shut: tuple = (), errors: tuple = ()):
+        search = Search(time)
+
+        def part(name: str):
+            def run(search: Search, until: float, rows: list) -> bool:
+                search.ran.append((name, time.now(), until))
+                if name in errors:
+                    search.build.score = 99.0
+                    raise PobError("no such gem")
+                search.build.work((takes or {}).get(name, 1.0), (scores or {}).get(name, search.build.score + 0.1))
+                return True
+            return run
+
+        monkeypatch.setattr(quick_turn, "FILL", {name: part(name) for name in ALL})
+        monkeypatch.setattr(quick_turn, "_open", lambda search, name: name not in shut)
+        return search, quick_turn.run(search, time.now() + seconds)
+
+    return go
+
+
+def test_every_step_has_a_turn_the_points_first_then_the_gear(filled):
+    search, row = filled(60.0)
+    assert [name for name, _, _ in search.ran] == ALL and ALL[:3] == ["passives", "gear", "supports"]
+    assert row["cut"] == [] and set(row["steps"]) == set(row["filled"]) == set(ALL)
+    assert search.weighed == 1 and search.kept == len(ALL)  # (weighed once, after the last; each fill kept in reach)
+    assert set(quick_turn.WEIGHTS) == set(ALL) == set(quick_turn.FILL)
+
+
+def test_a_step_that_takes_too_long_is_stopped_and_the_others_still_have_their_turn(filled):
+    search, row = filled(60.0, takes={"gear": 500.0, "supports": 500.0})
+    assert [name for name, _, _ in search.ran] == ALL
+    assert row["cut"] == ["gear", "supports"]
+    assert search.time.at <= 1000.0 + 60.0 + 1.0
+    assert search.build.score == pytest.approx(1.8)  # (what the two had found when they were stopped is kept)
+    assert row["filled"]["gear"] == "in part" and search.kept == len(ALL)
+
+
+def test_a_stopped_step_that_left_the_build_worse_gives_it_back(filled):
+    search, _ = filled(60.0, takes={"gear": 500.0}, scores={"gear": -5.0})
+    assert search.build.score == pytest.approx(1.7)
+
+
+def test_a_fill_that_costs_is_put_back(filled):
+    search, row = filled(60.0, scores={"flasks": 0.5})
+    assert search.build.score == pytest.approx(1.7) and "flasks" not in row["filled"]
+
+
+def test_an_engine_error_costs_its_step_alone(filled):
+    search, row = filled(60.0, errors=("supports",))
+    assert [name for name, _, _ in search.ran] == ALL and row["cut"] == ["supports"]
+    assert search.build.score == pytest.approx(1.7)
+    assert any("supports failed: no such gem" in r[0] for r in row["rows"])
+
+
+def test_a_step_with_nothing_open_leaves_its_time_to_the_next(filled):
+    with_gear, _ = filled(60.0)
+    without, row = filled(60.0, shut=("passives", "gear"))
+    long = {name: until - began for name, began, until in without.ran}
+    short = {name: until - began for name, began, until in with_gear.ran}
+    assert "gear" not in long and "gear" not in row["steps"] and long["supports"] > short["supports"]
+
+
+def test_what_had_no_turn_is_named(filled):
+    search, row = filled(0.5)
+    assert search.ran == [] and row["cut"] == ALL
+    _, row = filled(0.5, shut=("spirit",))
+    assert "spirit" not in row["cut"]
+
+
+@pytest.mark.parametrize("seconds", [20.0, 60.0, 200.0])
+def test_no_step_asks_for_more_than_its_part(filled, seconds):
+    search, _ = filled(seconds, takes={name: 0.0 for name in ALL})
+    for i, (name, began, until) in enumerate(search.ran):
+        left = 1000.0 + seconds - began
+        part = quick_turn.WEIGHTS[name] / sum(quick_turn.WEIGHTS[s] for s in ALL[i:])
+        assert until - began <= part * left + 1e-6
+
+
+# Jewels -------------------------------------------------------------------------------------------------------------
+
+class Gear:
+    left = 1.0
+
+    def left_for(self, slot: str) -> float:
+        return self.left
+
+    def adjusted(self, score: float, item) -> float:
+        return score
+
+    def settle(self) -> None:
+        pass
+
+
+class Jewels:
+    """A stand-in for jewels.Jewels: a rare that adds `gain`, in `sockets` of the tree and `items` sockets of the gear."""
+
+    def __init__(self, time: Time, gain: float = 0.2, sockets: tuple = (), items: tuple = (), price: float = 0.1) -> None:
+        self.build, self.gear, self.gain, self.price = StandIn(time), Gear(), gain, price
+        self.sockets, self.items, self.filled = list(sockets), list(items), []
+        self.build.worse = lambda before: self.build.score < before - 1e-9
+        self.build.item_deltas = lambda rows: [(self.build.score + self.gain, {})]
+        self.build.equip = self._equip
+
+    def _equip(self, slot: str, item) -> None:
+        self.build.equipped[slot] = item
+        self.build.score += self.gain
+
+    def slot(self, socket: int) -> str:
+        return f"Jewel {socket}"
+
+    def sync(self) -> list[int]:
+        return self.sockets
+
+    def item_sockets(self) -> list:
+        return self.items
+
+    def build_rare(self, slot: str, until: float, bases=None):
+        return types.SimpleNamespace(raw="a rare", price=self.price)
+
+    def fill_item_socket(self, slot: str, bases, until: float) -> bool:
+        self.filled.append(slot)
+        return True
+
+
+@pytest.fixture
+def time(monkeypatch):
+    time = Time()
+    monkeypatch.setattr(quick_turn.clock, "now", time.now)
+    return time
+
+
+def test_every_empty_jewel_socket_gets_a_rare(time):
+    jewels = Jewels(time, sockets=(1, 2), items=(("Belt Jewel", ()),))
+    jewels.build.equipped["Jewel 1"] = "the player's own"
+    assert quick_turn.quick_jewels(jewels, time.at + 10)
+    assert set(jewels.build.equipped) == {"Jewel 1", "Jewel 2"} and jewels.filled == ["Belt Jewel"]
+    assert jewels.build.equipped["Jewel 1"] == "the player's own"
+
+
+def test_a_jewel_that_costs_damage_or_more_than_is_left_stays_out(time):
+    assert not quick_turn.quick_jewel(Jewels(time, gain=-0.1), 1, time.at + 10)
+    assert not quick_turn.quick_jewel(Jewels(time, price=2.0), 1, time.at + 10)
+
+
+class Tree:
+    """Two branches, the weaker first; `points` are spent on a new socket, what is left by the quick fill."""
+    forbidden: set = set()
+    attribute, round = "Strength", 0
+
+    def __init__(self, build, loses: float = 0.05) -> None:
+        self.build, self.loses, self.points, self.refilled = build, loses, 0, 0
+
+    def points_left(self) -> int:
+        return self.points
+
+    def weakest_branches(self) -> list:
+        return [(0.1, {7, 8}), (0.2, {9, 10, 11}), (0.9, {12, 13})]
+
+    def remove_branch(self, branch: set) -> None:
+        self.points += len(branch)
+        self.build.score -= self.loses
+
+    def quick_fill(self, until: float, rank: str) -> bool:
+        self.refilled, self.points = self.points, 0
+        return True
+
+
+@pytest.mark.parametrize("gain, taken", [(0.5, True), (0.02, False)])
+def test_a_tree_without_a_socket_takes_the_nearest_one_if_it_pays(time, gain, taken):
+    jewels = Jewels(time, gain=gain)
+    tree = jewels.tree = Tree(jewels.build)
+    near, far = {"id": 1, "distance": 4, "path": [5, 6]}, {"id": 2, "distance": 7, "path": [9]}
+    jewels.build.call = lambda what, **asked: {"nodes": [far, near]} if asked.get("sockets") == "only" else {}
+
+    def allocate(add, attribute):
+        assert add == [1]
+        tree.points -= 4
+
+    jewels.build.allocate = allocate
+    assert quick_turn.quick_jewels(jewels, time.at + 10) is taken
+    assert ("Jewel 1" in jewels.build.equipped) is taken
+    if taken:
+        assert tree.refilled == 1  # (five points came out for a way of four)
+    else:
+        assert jewels.build.score == 1.0
+
+
+# The filled sockets --------------------------------------------------------------------------------------------------
+
+def test_a_side_group_is_filled_too_once_the_quick_turn_is_on(monkeypatch):
+    """The quick pass left a side group that deals damage to the fine pass; after the quick turn no socket stays empty."""
+    monkeypatch.setattr(coarse_fill, "_main_reopened", lambda *a: False)
+    monkeypatch.setattr(coarse_fill, "_deals_damage", lambda *a: True, raising=False)
+    search = types.SimpleNamespace(gems=types.SimpleNamespace(light_role=lambda group: None), quick_unread=True)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    for kind in ("side", "free"):
+        assert coarse_fill.fine_owned(search, {"index": 3}, kind, ["Frost Bomb"]) is None
+    assert coarse_fill._flat_batch(search, {"index": 3}, "meta") is None
+    assert coarse_fill.on() and quick_turn.on()
+    monkeypatch.delenv(quick_turn.SWITCH)
+    monkeypatch.delenv("POE2_SEARCH_COARSE_FILL", raising=False)
+    assert not coarse_fill.on() and not quick_turn.on()
+
+
+@pytest.mark.parametrize("workers, setups", [(1, 2), (2, 2), (4, 4), (10, 10)])
+def test_one_setup_for_each_engine_and_two_at_least(workers, setups):
+    assert quick_turn.lines(workers) == setups

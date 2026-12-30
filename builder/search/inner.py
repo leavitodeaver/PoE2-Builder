@@ -8956,12 +8956,12 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
-                  coarse_only: bool = False, half: str | None = None) -> dict:
+                  coarse_only: bool = False, half: str | None = None, quick: bool = False) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage). `half` (MISSING6,
     U104, POE2_BALANCED_MAP): the side, "boss" or "map", a balanced line's first pass works on; None: the map side is
-    only read, once, at the task's end."""
+    only read, once, at the task's end. `quick` (U330 B): the task is the setup's quick turn (quick_turn), no fine step."""
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
@@ -9031,6 +9031,16 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         search.overrun["setup"] = round(clock.now() - deadline, 2)
     from builder.pob.pool import Cancelled
 
+    if quick:
+        from builder.search import quick_turn
+
+        only = True
+        try:
+            coarse_row = quick_turn.run(search, deadline)
+        except Cancelled:
+            search.build.report = None  # (as below: its state is what the run gets)
+        if start is not None and start["score"] > search.build.score:  # (never below the PoB code it started from)
+            search.build.restore(start)
     if not only:  # (SEARCHB38: a coarse-round task runs no fine step)
         try:
             if curses:  # (SEARCH29, the manager 19 Nov 06:50: the seeded curse trial once per RUN: run.py flags one task)
