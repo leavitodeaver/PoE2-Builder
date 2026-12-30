@@ -39,10 +39,13 @@ SWITCH = "POE2_SEARCH_QUICK_TURN"
 # counts through them alone (the boss's Shock). The finish's "uptimes" step and its passes weigh at rest (weigh_exactly): a
 # delivered number is no plain one.
 PLAIN = "POE2_SEARCH_PLAIN_WEIGHING"
-STEPS = ("passives", "gear", "supports", "spirit", "ascendancy", "jewels", "flasks", "gem levels")
+# "feed": a main that lives on something the build doesn't make (Raise Zombie: corpses) deals nothing, and every step then chooses
+# blind: gear, 114 points and its supports were in before the Spirit step happened to bring a skill that hits (30 Dec 2026). Its
+# weight: three trials took 6.3 s until Sacrifice and a Skeletal Sniper fed it, two were too few; what it leaves goes on
+STEPS = ("feed", "passives", "gear", "supports", "spirit", "ascendancy", "jewels", "flasks", "gem levels")
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
 # groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
-WEIGHTS = {"passives": 4.0, "gear": 11.0, "supports": 6.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
+WEIGHTS = {"feed": 14.0, "passives": 4.0, "gear": 11.0, "supports": 6.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
            "gem levels": 0.5}
 WEIGHING = (0.02, 0.1)  # of the time, kept back for the last weighing: at least, at most (weighing_seconds)
 WEIGH_TRIALS = 0.1  # trials' prices that weighing one effect plainly takes (0.05 on a Comet build)
@@ -85,6 +88,8 @@ def _open(search: Any, name: str) -> bool:
     from builder.search import coarse_fill, inner
 
     build = search.build
+    if name == "feed":
+        return callable(getattr(search, "starved_reads", None)) and bool(search.starved_reads())
     if name == "passives":
         return search.tree.points_left() > 0
     if name == "gear":
@@ -166,6 +171,17 @@ def points_at_once(tree: Any, until: float) -> int:
             tree.round += 1
             break
     return start - tree.points_left()
+
+
+def _feed(search: Any, until: float, rows: list) -> Any:
+    """The skill that makes what the main skill lives on (Search.starved_finish: persistent ones, then those it would press), if
+    the build is better with it."""
+    fed = search.starved_finish(until)
+    row = getattr(search, "starved_row", None) or {}
+    made = row.get("persistent") or {}
+    rows.append([f"quick feed ({', '.join(row.get('states') or ())}): {made.get('kept') or ('a skill to press' if fed else 'none kept')}, "
+                 f"{len(made.get('tried') or ()) + len(row.get('ranked') or ())} tried", round(search.build.score, 4)])
+    return fed
 
 
 def _passives(search: Any, until: float, rows: list) -> Any:
@@ -593,7 +609,7 @@ def _gem_levels(search: Any, until: float, rows: list) -> Any:
 
 
 FILL: dict[str, Callable[[Any, float, list], Any]] = {
-    "passives": _passives, "gear": _gear, "supports": _supports, "ascendancy": _ascendancy, "jewels": _jewels,
+    "feed": _feed, "passives": _passives, "gear": _gear, "supports": _supports, "ascendancy": _ascendancy, "jewels": _jewels,
     "flasks": _flasks, "spirit": _spirit, "gem levels": _gem_levels}
 
 
