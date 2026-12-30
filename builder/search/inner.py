@@ -10466,7 +10466,7 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
     try:
         return search.step(phase, fn, *args), False
     except OutOfTime:
-        if build.score < base[0] - EPSILON or shortfall_of(build) > base[1] + 1e-9:
+        if build.score < base[0] - EPSILON or shortfall_of(build) > base[1] + 1e-9 or fine_turns.nothing_yet(search, base[0]):
             build.restore(start)
         elif KEPT_SETTLE and not kept_settles_back(search, base, armed, stopped):
             build.restore(start)  # (FINALIZE8: the kept state, settled, reads below where the step began)
@@ -10500,6 +10500,8 @@ def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, s
         for _ in range(KEPT_SETTLES):
             if not search.settle():
                 break
+            if fine_turns.falls_back(search, base[0]):  # (U330 C)
+                return False
         score = build.objective.score(build.stats)
     except OutOfTime:
         return False

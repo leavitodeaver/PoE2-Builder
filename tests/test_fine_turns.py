@@ -387,3 +387,42 @@ def test_a_condition_a_what_if_only_supposed_isnt_kept(monkeypatch, on):
     search = types.SimpleNamespace(build=build, conditions=conditions, settle=settle, step=lambda phase, fn, *args: fn(*args))
     assert inner.kept_stop(search, 50.0, "condition sources", supposes, 40.0) == (None, True)
     assert build.score == pytest.approx(10.0 if on else 10.1823)  # (switches off: as before)
+
+
+@pytest.mark.parametrize("found, settled, turn, kept, settlings", [
+    (0.0, [0.0], True, False, 0),  # (nothing found yet: nothing to settle)
+    (0.0, [0.0], False, True, 2),  # (in the finish a socket filled for nothing stays filled)
+    (0.4, [-0.3], True, False, 1),  # (a trial cut in the middle)
+    (0.4, [-0.3], False, False, 2),
+    (0.4, [-0.01, 0.2], True, True, 2),  # (a little below, and up again)
+    (0.4, [0.3], True, True, 2)])
+def test_after_a_cut_nothing_is_settled_that_wont_be_kept(monkeypatch, found, settled, turn, kept, settlings):
+    """145 of 652 s of turns went by after the cuts, a third of them for a build that stood where its step had begun."""
+    from builder.search import gear
+    from builder.search.state import OutOfTime
+
+    monkeypatch.setattr(gear, "shortfall_of", lambda build: 0.0)
+    monkeypatch.delenv(fine_turns.SWITCH, raising=False)
+    monkeypatch.delenv(quick_turn.SWITCH, raising=False)
+    calls: list = []
+    build = types.SimpleNamespace(score=1.0, state="start", stats={}, stop_at=None, stopped=False)
+    build.objective = types.SimpleNamespace(score=lambda stats: build.score)
+    build.snapshot = lambda: (build.score, build.state)
+    build.restore = lambda snap: (setattr(build, "score", snap[0]), setattr(build, "state", snap[1]))
+
+    def settle() -> bool:
+        build.score = 1.0 + settled[min(len(calls), len(settled) - 1)]
+        calls.append(1)
+        return True
+
+    def trials(until: float) -> None:
+        build.score, build.state = 1.0 + found, "reached"
+        raise OutOfTime
+
+    search = types.SimpleNamespace(build=build, settle=settle, step=lambda phase, fn, *args: fn(*args), kicked=set())
+    if turn:
+        assert fine_turns.turn(search, "gear", [("gear", trials, (9.0,))], fine_turns.clock.now() + 5.0, True)[1] is True
+        assert search.in_turn is False
+    else:
+        assert inner.kept_stop(search, 50.0, "gear", trials, 9.0) == (None, True)
+    assert (build.state == "reached") is kept and len(calls) == settlings

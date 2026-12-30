@@ -45,6 +45,7 @@ MOVED = math.log1p(0.05)  # how far the score has moved when a resting part's tr
 FULL_EVERY = 3  # a part's turns between two whole sweeps of it (as inner.SWEEP_EVERY passes)
 REGROW_LEAST = 24.0  # seconds a tree's turn must have to grow the tree anew (inner's TREE_REBUILD_MIN * TREE_REBUILD_SHARE)
 MORE = 1.25  # a part that can't go on where it was stopped goes again only with this much more time
+FALLS = 0.05  # (ln, ~5%; LOW) how far below its start a cut step's state reads after one settling before the second is spared
 
 PARTS: dict[str, tuple[str, ...]] = {
     "gear": ("mana first", "gear"),
@@ -143,6 +144,21 @@ def _call(search: Any, phase: str, fn: Any, args: tuple, until: float, full: boo
     return fn, args
 
 
+def nothing_yet(search: Any, before: float) -> bool:
+    """A turn's step was cut and stands where it began: its start comes back at once, with nothing to settle. A cut step's state was
+    settled twice whatever it had found: 145 of 652 s of turns went by after the cuts (six searches, 30 Dec 2026)."""
+    from builder.search import inner
+
+    return bool(getattr(search, "in_turn", False)) and search.build.score <= before + inner.EPSILON
+
+
+def falls_back(search: Any, before: float) -> bool:
+    """The state a turn's cut step reached reads below its start by more than FALLS, settled once: a trial cut in the middle, and a
+    second settling won't bring it back."""
+    build = search.build
+    return bool(getattr(search, "in_turn", False)) and build.objective.score(build.stats) < before - FALLS
+
+
 def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> tuple[bool, bool]:
     """One part's steps under the hard stop at `end`: (the build got better, something was left undone)."""
     from builder.search import inner
@@ -159,8 +175,11 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
             entry["next"], cut = phase, True
             break
         fn, args = _call(search, phase, fn, args, until, full)
-        before, began = build.score, clock.now()
-        _, stopped = inner.kept_stop(search, end, phase, fn, *args)
+        before, began, search.in_turn = build.score, clock.now(), True
+        try:
+            _, stopped = inner.kept_stop(search, end, phase, fn, *args)
+        finally:
+            search.in_turn = False
         if phase not in had and (not stopped or clock.now() - began >= LEAST):
             had.append(phase)
         if stopped:
