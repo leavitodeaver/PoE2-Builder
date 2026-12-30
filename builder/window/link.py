@@ -48,13 +48,16 @@ def command() -> list[str]:
 class Window:
     """One window: started once, spoken to from any thread."""
 
-    def __init__(self, start: list[str] | None = None, on_closed: Callable[[], None] | None = None) -> None:
+    def __init__(self, start: list[str] | None = None, on_closed: Callable[[], None] | None = None,
+                 busy: Callable[[], bool] | None = None) -> None:
         self.start_with, self.on_closed = start, on_closed
+        self.busy = busy  # whether something would be lost if the window closed now
         self.process: subprocess.Popen | None = None
         self.shown = threading.Event()
         self.over = threading.Event()
         self.why: str | None = None  # why it failed
         self.trade: dict = {"state": "closed", "status": None}  # what the trade site's view shows
+        self.moved = threading.Event()  # the view has shown another page since this was cleared
         self._write = threading.Lock()
         self._ids = itertools.count(1)
         self._waiting: dict[int, tuple[threading.Event, dict]] = {}
@@ -136,6 +139,9 @@ class Window:
                 self.shown.set()
             elif what == "trade":
                 self.trade = said
+                self.moved.set()
+            elif what == "closing":
+                self.tell(do="question" if self.busy and self.busy() else "close")
             elif what == "answer" and (waiting := self._waiting.get(said.pop("id", None))):
                 waiting[1].update(said)
                 waiting[0].set()

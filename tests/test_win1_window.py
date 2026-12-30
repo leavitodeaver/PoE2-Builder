@@ -11,7 +11,7 @@ import pytest
 
 from builder import window
 from builder.web import __main__ as launcher
-from builder.window import windows
+from builder.window import lookup
 from builder.window.link import NoWindow, Window
 
 # A window that does as it is told: {"do": "ask"} is answered from the path, "/slow" never
@@ -95,6 +95,6 @@ def test_without_a_window_the_browser_opens(monkeypatch, tmp_path, capsys):
 
 
 def test_only_the_pace_and_the_refusals_are_read_of_an_answer():
-    names = {name.lower() for name in windows.ANSWER_HEADERS}
+    names = {name.lower() for name in lookup.ANSWER_HEADERS}
     assert {"retry-after", "cf-mitigated", "x-rate-limit-ip-state"} <= names
     assert all(name.startswith("x-rate-limit-") or name in ("retry-after", "cf-mitigated") for name in names)

@@ -14,6 +14,7 @@ import argparse
 import http.client
 import json
 import socket
+import sys
 import threading
 import time
 import urllib.request
@@ -68,8 +69,19 @@ def choose_port(first: int = FIRST_PORT, count: int = 20) -> tuple[int | None, b
     return free, False, others
 
 
+def search_runs() -> bool:
+    """Whether a search is under way in this server; False while the page's code still loads."""
+    page = sys.modules.get("builder.web.app")
+    run = page.runs.current() if page is not None and hasattr(page, "runs") else None
+    return run is not None and run.status == "running"
+
+
 def to_front(port: int) -> bool:
     """Ask a PoE2 Builder already running to bring its own window up; False when it has none."""
+    if sys.platform == "win32":  # (Windows lets the program the user just started hand on the right to come to the front)
+        import ctypes
+
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)
     try:
         request = urllib.request.Request(f"http://127.0.0.1:{port}/api/window/front", method="POST")
         with urllib.request.urlopen(request, timeout=5) as response:
@@ -83,7 +95,7 @@ def show_page(url: str, port: int, shell: Window, wait: float = 120.0) -> None:
     try:
         shell.open()
     except NoWindow as error:
-        window.current = None
+        window.current, window.why_not = None, str(error)
         print(f"No window of its own ({error}); opening the page in your browser instead.")
         webbrowser.open(url)
         return
@@ -120,7 +132,7 @@ def main() -> None:
     if args.browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     elif not args.no_browser:
-        window.current = Window(on_closed=lambda: setattr(server, "should_exit", True))
+        window.current = Window(on_closed=lambda: setattr(server, "should_exit", True), busy=search_runs)
         threading.Thread(target=show_page, args=(url, port, window.current), daemon=True).start()
     # (UI1) the game's own art and font, extracted once from the user's game install in the background
     from builder.web import gameart

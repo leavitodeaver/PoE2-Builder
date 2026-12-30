@@ -2,42 +2,28 @@
 
 Why the trade site doesn't get a pywebview window: pywebview reads every request's and answer's headers, cookies among them, and
 puts a script of its own into every page (6.2.1, platforms/edgechromium.py: on_web_resource_request, on_web_resource_response,
-inject_pywebview). The trade site's view is a plain WebView2 control from the same Microsoft files: no script of ours when a
-page loads, no way for the page to reach this program, and of an answer only the headers named in ANSWER_HEADERS are read.
+inject_pywebview). The trade site's view (trade_view.py) is a plain WebView2 control from the same Microsoft files.
 """
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
+import shutil
 import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
 
-# What the tool reads of an answer besides its text: the site's pace and its refusals
-ANSWER_HEADERS = ("Retry-After", "Cf-Mitigated", "X-Rate-Limit-Policy", "X-Rate-Limit-Rules",
-                  *(f"X-Rate-Limit-{rule}{end}" for rule in ("Ip", "Account", "Client") for end in ("", "-State")))
-TRADE = os.environ.get("POE2_TRADE_SITE", "https://www.pathofexile.com")  # (a stand-in's address in tests)
-ONLY_LOCAL = os.environ.get("POE2_WINDOW_ONLY_LOCAL") == "1"  # tests: the trade site's view reaches 127.0.0.1 and nothing else
-LOCAL_RULE = '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"'
+from builder.window import place
+from builder.window.lookup import ANSWER_HEADERS, ASK, LOOK, TRADE
+
+ICON = Path(__file__).resolve().parents[1] / "web" / "static" / "icon.ico"
+UNANSWERED = 3.0  # seconds the server has to say whether a search runs before the window closes anyway
 GROUND = "#0e0c0a"
 STARTING = f"""<!doctype html><meta charset="utf-8"><body style="margin:0;background:{GROUND};color:#c8b48a;
 font:18px Georgia,serif;display:grid;place-items:center;height:100vh"><div>PoE2 Builder is starting…</div>"""
-
-ASK = """(() => {
-  if (location.origin !== %(origin)s) return "elsewhere";
-  const box = (window.__poe2builder ||= {});
-  fetch(%(path)s, %(how)s).then(async (r) => {
-    const headers = {};
-    for (const name of %(names)s) { const v = r.headers.get(name); if (v !== null) headers[name] = v; }
-    box[%(id)d] = { status: r.status, headers, body: await r.text() };
-  }).catch((e) => { box[%(id)d] = { error: "the trade site couldn't be reached (" + e.message + ")" }; });
-  return "asked";
-})()"""
-LOOK = """(() => { const box = window.__poe2builder; if (!box || !box[%(id)d]) return null;
-  const found = box[%(id)d]; delete box[%(id)d]; return found; })()"""
 
 _out = sys.stdout
 _out_lock = threading.Lock()
@@ -53,107 +39,40 @@ def say(what: str, **more) -> None:
             pass
 
 
-class TradeView:
-    """The trade site inside the window: a bar with one sentence and the way back, and the site below it."""
+def keep_running(form) -> bool:
+    """The question before a search is lost; "Keep it running" is what Enter, Escape and the X choose."""
+    import System.Windows.Forms as WinForms
+    from System.Drawing import ColorTranslator, Font, Point, Size
 
-    def __init__(self, form, home: Path) -> None:
-        import System.Windows.Forms as WinForms
-        from Microsoft.Web.WebView2.WinForms import CoreWebView2CreationProperties, WebView2
-        from System.Drawing import ColorTranslator, Font, Point
-        from System.Threading.Tasks import TaskScheduler
-
-        self.ready, self.waiting = False, None
-        self.scheduler = TaskScheduler.FromCurrentSynchronizationContext()
-        scale = form._scale
-        self.panel = WinForms.Panel()
-        self.panel.Dock = WinForms.DockStyle.Fill
-        self.panel.Visible = False
-        bar = WinForms.Panel()
-        bar.Dock, bar.Height = WinForms.DockStyle.Top, int(46 * scale)
-        bar.BackColor, bar.ForeColor = ColorTranslator.FromHtml("#1c1712"), ColorTranslator.FromHtml("#e6d3a3")
-        back = WinForms.Button()
-        back.Text, back.AutoSize, back.FlatStyle = "Back to PoE2 Builder", True, WinForms.FlatStyle.Flat
-        back.Location = Point(int(10 * scale), int(8 * scale))
-        back.Click += lambda *_: self.hide()
-        self.words = WinForms.Label()
-        self.words.AutoSize, self.words.Location = True, Point(int(190 * scale), int(14 * scale))
-        self.words.Font = Font("Segoe UI", 10.0)
-        bar.Controls.Add(back)
-        bar.Controls.Add(self.words)
-        self.view = WebView2()
-        props = CoreWebView2CreationProperties()
-        props.UserDataFolder = str(home / "trade-site")  # (its own: apart from our page's)
-        if ONLY_LOCAL:
-            props.AdditionalBrowserArguments = LOCAL_RULE
-        self.view.CreationProperties = props
-        self.view.Dock = WinForms.DockStyle.Fill
-        self.panel.Controls.Add(self.view)
-        self.panel.Controls.Add(bar)
-        form.Controls.Add(self.panel)
-        self.view.CoreWebView2InitializationCompleted += self._begun
-        self.view.NavigationCompleted += self._arrived
-        self.view.EnsureCoreWebView2Async(None)
-
-    def _begun(self, _, args) -> None:
-        if not args.IsSuccess:
-            say("trade", state="failed", status=None)
-            return
-        settings = self.view.CoreWebView2.Settings  # (the browser's own name is left as it is)
-        settings.IsWebMessageEnabled = False
-        settings.AreHostObjectsAllowed = False
-        settings.AreDevToolsEnabled = False
-        self.ready = True
-        if self.waiting:
-            self.view.CoreWebView2.Navigate(self.waiting)
-            self.waiting = None
-
-    def _arrived(self, _, args) -> None:
-        """A page of the view has loaded: the site itself, its check (403), or another page (a sign-in)."""
-        where = urlsplit(str(self.view.Source))
-        own = f"{where.scheme}://{where.netloc}" == TRADE
-        status = int(args.HttpStatusCode)
-        state = ("open" if own and args.IsSuccess and status == 200 else "check" if own and status == 403
-                 else "elsewhere" if args.IsSuccess else "unreachable")
-        say("trade", state=state, status=status)
-
-    def show(self, words: str, path: str | None) -> None:
-        self.words.Text = words
-        self.panel.Visible = True
-        self.panel.BringToFront()
-        if path:
-            self.go(TRADE + path)
-
-    def go(self, address: str) -> None:
-        if self.ready:
-            self.view.CoreWebView2.Navigate(address)
-        else:
-            self.waiting = address
-
-    def hide(self) -> None:
-        self.panel.Visible = False
-        self.panel.SendToBack()
-
-    def run(self, script: str, then) -> None:
-        """Run a script in the page shown; `then` gets its result, None when it failed."""
-        from System import Action, String
-        from System.Threading.Tasks import Task
-
-        def done(task) -> None:
-            try:
-                found = json.loads(task.Result)
-            except Exception:
-                found = None
-            then(found)
-
-        self.view.ExecuteScriptAsync(script).ContinueWith(Action[Task[String]](done), self.scheduler)
+    scale = form._scale
+    ask = WinForms.Form()
+    ask.Text, ask.ClientSize = "PoE2 Builder", Size(int(440 * scale), int(122 * scale))
+    ask.FormBorderStyle, ask.StartPosition = WinForms.FormBorderStyle.FixedDialog, WinForms.FormStartPosition.CenterParent
+    ask.MinimizeBox = ask.MaximizeBox = ask.ShowInTaskbar = False
+    ask.BackColor, ask.ForeColor = ColorTranslator.FromHtml("#1c1712"), ColorTranslator.FromHtml("#e4dccd")
+    ask.Font = Font("Segoe UI", 10.0)
+    words = WinForms.Label()
+    words.Text = "A search is still running. Closing PoE2 Builder now stops it, and its result is lost."
+    words.Location, words.Size = Point(int(18 * scale), int(16 * scale)), Size(int(404 * scale), int(48 * scale))
+    ask.Controls.Add(words)
+    for text, result, left in (("Keep it running", WinForms.DialogResult.Cancel, 172), ("Close anyway", WinForms.DialogResult.OK, 304)):
+        button = WinForms.Button()
+        button.Text, button.DialogResult, button.FlatStyle = text, result, WinForms.FlatStyle.Flat
+        button.Location, button.Size = Point(int(left * scale), int(76 * scale)), Size(int(120 * scale), int(32 * scale))
+        ask.Controls.Add(button)
+        if result == WinForms.DialogResult.Cancel:
+            ask.AcceptButton = ask.CancelButton = ask.ActiveControl = button
+    return ask.ShowDialog(form) != WinForms.DialogResult.OK
 
 
 class Shell:
     """What the server may ask of the window: the do_... methods."""
 
     def __init__(self, window, home: Path) -> None:
-        self.window, self.home = window, home
-        self.trade: TradeView | None = None
+        self.window, self.home, self.place = window, home, home / "place.json"
+        self.trade = None  # the trade site's view, made when it is first wanted
+        self.leaving = False  # the window may close
+        self.unanswered: threading.Timer | None = None
 
     def on_ui(self, work) -> None:
         """Run on the window's own thread."""
@@ -163,6 +82,8 @@ class Shell:
 
     def listen(self) -> None:
         """What the server says, line by line; when it ends, so does the window."""
+        self.window.events.shown.wait()  # (made, not seen yet: create_window(hidden=True))
+        self.on_ui(self.appear)
         self.window.events.loaded.wait()  # (our starting page: the browser part works)
         self.on_ui(self.menus)
         say("shown")
@@ -179,31 +100,86 @@ class Shell:
                     print(f"{handle.__name__}: {error}", file=sys.stderr)
                     if "id" in said:
                         say("answer", id=said["id"], error=f"the window couldn't do that ({error})")
-        self.window.destroy()
+        self.do_close()
+
+    # The window itself -----------------------------------------------------------------------------------------------
+
+    def appear(self) -> None:
+        form = self.window.native
+        place.put(form.Handle.ToInt64(), place.read(self.place), form._scale)
+        form.Show()
+        form.Activate()
+        form.FormClosing += self.closing
 
     def menus(self) -> None:
         """Right-click copy and paste on our page (pywebview gives them in its debug mode only)."""
         self.window.native.webview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
 
+    def closing(self, _, args) -> None:
+        """The X and every other way to close: the server says first whether a search runs. A PC that shuts down isn't held up."""
+        import System.Windows.Forms as WinForms
+
+        if self.leaving or args.CloseReason == WinForms.CloseReason.WindowsShutDown:
+            place.keep(self.window.native.Handle.ToInt64(), self.place)
+            return
+        args.Cancel = True
+        if self.unanswered is None:
+            self.unanswered = threading.Timer(UNANSWERED, self.do_close)
+            self.unanswered.start()
+            say("closing")
+
+    def answered(self) -> None:
+        if self.unanswered is not None:
+            self.unanswered.cancel()
+            self.unanswered = None
+
+    def do_question(self) -> None:
+        """A search runs: ask, and close only when the user says so."""
+        self.answered()
+
+        def work() -> None:
+            if not keep_running(self.window.native):
+                self.do_close()
+        self.on_ui(work)
+
+    def do_close(self) -> None:
+        self.answered()
+        self.leaving = True
+        self.on_ui(lambda: self.window.native.Close())
+
     def do_page(self, url: str) -> None:
         self.window.load_url(url)
 
     def do_front(self) -> None:
-        self.window.restore()
-        self.window.show()
+        self.on_ui(lambda: place.front(self.window.native.Handle.ToInt64()))
 
-    def do_close(self) -> None:
-        self.window.destroy()
+    # The trade site's view -------------------------------------------------------------------------------------------
 
-    def do_trade(self, words: str = "", path: str | None = None) -> None:
+    def do_trade(self, words: str = "", path: str | None = None, show: bool = True) -> None:
+        """Open a page of the trade site; `show` False: behind our page, to see whether the site lets us in."""
         def work() -> None:
+            from builder.window.trade_view import TradeView
+
             if self.trade is None:
-                self.trade = TradeView(self.window.native, self.home)
-            self.trade.show(words, path)
+                self.trade = TradeView(self.window.native, self.home, say)
+            if show:
+                self.trade.show(words)
+            if path:
+                self.trade.go(TRADE + path)
         self.on_ui(work)
 
     def do_home(self) -> None:
         self.on_ui(lambda: self.trade and self.trade.hide())
+
+    def do_forget(self) -> None:
+        """Delete what the site left in its view, a sign-in included."""
+        def work() -> None:
+            if self.trade is not None:
+                self.trade.forget()
+            else:
+                shutil.rmtree(self.home / "trade-site", ignore_errors=True)
+            say("trade", state="closed", status=None)
+        self.on_ui(work)
 
     def do_ask(self, id: int, method: str, path: str, body: dict | None = None) -> None:
         """One lookup, sent by the page the view shows; asks nothing when that isn't the trade site."""
@@ -247,14 +223,16 @@ def main() -> None:
 
         if webview.initialize("edgechromium").renderer != "edgechromium":  # (it would take Internet Explorer's old engine)
             raise RuntimeError("Windows' own browser part, Microsoft Edge WebView2, isn't installed")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PoE2Builder.Window")  # (its own place in the task bar)
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-        window = webview.create_window("PoE2 Builder", html=STARTING, width=1480, height=940, min_size=(900, 600),
-                                       background_color=GROUND, text_select=True)
-        webview.start(Shell(window, home).listen, private_mode=False, storage_path=str(home / "page"))
+        window = webview.create_window("PoE2 Builder", html=STARTING, width=place.WIDE, height=place.HIGH, min_size=(900, 600),
+                                       hidden=True, background_color=GROUND, text_select=True)
+        webview.start(Shell(window, home).listen, private_mode=False, storage_path=str(home / "page"), icon=str(ICON))
     except Exception as error:
         say("failed", why=f"the window didn't start ({error})")
         raise
     say("closed")
+    sys.stderr.flush()
     os._exit(0)  # (the listening thread still waits for the server's next line and would keep this program alive)
 
 
