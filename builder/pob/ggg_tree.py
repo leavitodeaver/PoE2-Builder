@@ -27,6 +27,7 @@ import json
 import math
 import os
 import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -125,6 +126,19 @@ def oracle_overlay(kind: str, names: set[str]) -> dict:
     if overlay["alloc"] not in names:
         raise KeyError("no overlay art " + overlay["alloc"])
     return overlay
+
+
+def orbit_radii(g10: dict, held: list) -> list:
+    """(SEEDS1, U314) How far from its group's centre each orbit lies, read off the export: every node of the orbit says it
+    by its own x / y. PoB places a node from these, and the 0_5 template's were 0.5's (82 162 335 493 662 846 251 1080 1322):
+    on the 1.0 tree (82 164 334 488 657 839 250 1076 1320) they put passives up to 7 units off, and some on the wrong side
+    of a jewel's circle. An orbit no node of the export lies on keeps the template's."""
+    seen: dict[int, list[float]] = {}
+    for n in g10["nodes"].values():
+        g = g10["groups"].get(str(n.get("group")))
+        if g and "x" in n and n.get("orbit"):
+            seen.setdefault(n["orbit"], []).append(math.hypot(n["x"] - g["x"], n["y"] - g["y"]))
+    return [round(statistics.median(seen[i])) if i in seen else r for i, r in enumerate(held)]
 
 
 def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
@@ -382,8 +396,9 @@ def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
     tree = {"tree": g10["tree"], "classes": classes, "groups": groups, "nodes": nodes,
             "jewelSlots": [s for s in g10["jewelSlots"] if s in nodes],
             "min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y}
-    for key in ("assets", "ddsCoords", "constants", "nodeOverlay", "connectionArt"):
+    for key in ("assets", "ddsCoords", "nodeOverlay", "connectionArt"):
         tree[key] = tmpl[key]
+    tree["constants"] = dict(tmpl["constants"], orbitRadii=orbit_radii(g10, tmpl["constants"]["orbitRadii"]))
     # An ascendancy that replaces another (Abyssal Lich: "replace" = "Lich") has no start node of its own: PoB's 0_5 tree
     # makes the replaced one's start switchable, with an option per replacer (PassiveTree.lua 239-243 gives the option
     # its startNodeId). GGG's export doesn't say so: the template's switch is kept where both start nodes match.

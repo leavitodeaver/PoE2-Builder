@@ -173,7 +173,9 @@ def test_real_export_converts():
     checks = ggg_tree.check_positions(tree, g10)
     worst = float(checks[0].rsplit("=", 1)[1])
     clear = float(checks[1].rsplit(":", 1)[1])
-    assert worst < 10  # PoB's orbit constants place every main-tree node within 10 units of GGG's own x / y
+    assert worst < 0.2  # (SEEDS1, U314) every main-tree node at GGG's own x / y (six digits: a tenth beyond 10,000); it was 7
+    assert tree["constants"]["orbitRadii"] == [0, 82, 164, 334, 488, 657, 839, 250, 1076, 1320]
+    assert json.loads(TEMPLATE.read_text(encoding="utf-8"))["constants"]["orbitAnglesByOrbit"] == tree["constants"]["orbitAnglesByOrbit"]
     assert clear > 2000  # every ascendancy group stays outside any main-tree jewel socket's largest radius
 
 
