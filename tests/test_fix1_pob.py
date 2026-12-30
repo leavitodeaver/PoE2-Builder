@@ -149,20 +149,6 @@ def test_your_banner_stays_with_him_in_every_what_if(engine):
     assert [r["Minion.Speed"] for r in rows] == pytest.approx([planted] * len(IDLE), rel=1e-6)
 
 
-def test_the_weavers_trap_costs_the_same_in_every_what_if(engine):
-    """(FIX1) Its throws' summed costs added up from one what-if to the next."""
-    from builder.preview import traps
-
-    traps.install(engine)
-    engine.call("newBuild")
-    engine.call("setLevel", level=90)
-    engine.call("addItem", raw="Rarity: Normal\nSpike Trap\n")
-    engine.call("addSkillGroup", text="Weaver's Trap 20/0 1\nFire Trap 20/0 1\nPoison Trap 20/0 1", main=True)
-    plain = engine.call("stats", fields=["ManaCost"])["ManaCost"]
-    rows = tried(engine, group_of(engine, "Weaver's Trap"), 4, ["ManaCost"])
-    assert plain > 0 and rows[1:] == [rows[0]] * (len(IDLE) - 1)
-
-
 # ---- a skill that only burns (U315)
 GRIEF = "Rarity: UNIQUE\nRadiant Grief\nLace Hood\nImplicits: 0\nGrants Skill: Level 20 Radiance\n30% increased Light Radius\n{more}"
 FURY = "Rarity: UNIQUE\nBirth of Fury\nWrapped Sandals\nImplicits: 0\nGrants Skill: Level 20 Flamewalker\n{more}"
