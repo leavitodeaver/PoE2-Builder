@@ -23,6 +23,8 @@ import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
+from builder.data.prices import named
+
 BASE_VARIANT = re.compile(r"^Base Variant: (.+)$", re.M)
 SELECTED = re.compile(r"^Selected Base Variant: \d+$", re.M)
 TAGGED = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
@@ -340,7 +342,7 @@ def _recipes(names_10: bool) -> tuple[dict, dict]:
 
 def market_price(table, unique: str, base: str):
     """poe.ninja's most-listed uncorrupted line for this unique on this exact base, or None."""
-    lines = [p for p in (table.uniques.get(unique) or []) if p.base == base and not p.corrupted]
+    lines = [p for p in (named(table.uniques, unique) or []) if p.base == base and not p.corrupted]  # (Mjölner's too: U331)
     return max(lines, key=lambda p: p.listings or 0, default=None)
 
 

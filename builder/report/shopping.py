@@ -25,8 +25,8 @@ from collections import Counter
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from builder.data import GameData, rare_prices, unique_versions
-from builder.data.trade import TradeClient
+from builder.data import GameData, liveness, rare_prices, unique_versions
+from builder.data.trade import TradeClient, TradeStopped, ready_url
 from builder.search.radius import TAG, variants_of
 from builder.search import anoints, granted_rolls, models, rares
 from builder.report import bonded
@@ -498,6 +498,8 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             if gem.get("support") and price is not None and all(g["name"] != gem["name"] for g in gems):
                 entry = {"slot": "Gem", "kind": "gem", "name": gem["name"], "price": price,
                          "confidence": quiet.get(gem["name"], exchanged), "runes": [], "affixes": []}
+                if (site := next((n for n in prices["gems"] if not n.isascii() and liveness.plain(n) == gem["name"]), None)):
+                    entry["listed_as"] = site  # (FIX1, U331: the game writes "Mórrigan's Insight", Path of Building doesn't)
                 have = owned_gems[gem["name"]]
                 if have:  # (UI5) one copy free per owned entry; the copies beyond them at the market price each
                     beyond = max(copies[gem["name"]] - have, 0)
@@ -624,7 +626,7 @@ def ladder(entry: dict, part: str = "item", status: str = LINK_STATUS) -> list[t
     if kind == "normal":
         return [("this base", _query(status=status, type=entry["base"], filters=_type_filters(None, "normal")))]
     if kind == "gem":
-        return [("this gem", _query(status=status, type=entry["name"]))]
+        return [("this gem", _query(status=status, type=entry.get("listed_as") or entry["name"]))]
     affixes = [a for a in entry.get("affixes") or [] if a.get("searchable")]
     keep_base = entry.get("model_category") in KEEP_BASE or category == "jewel" or kind == "magic"
     loose = {"type": entry["base"]} if keep_base else {}

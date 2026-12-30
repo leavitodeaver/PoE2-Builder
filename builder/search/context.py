@@ -1484,8 +1484,10 @@ def market_prices(prices=None) -> dict:
         for name, price in prices.exchange.items():
             if price.category == "LineageSupportGems":
                 gem_prices[name] = price.divine
+                gem_prices.setdefault(liveness.plain(name), price.divine)  # (FIX1, U331: PoB's "Morrigan's Insight", "Oisin's Oath")
             elif price.category in ("Runes", "SoulCores", "Idols"):
                 augment_prices[name] = price.divine
+                augment_prices.setdefault(liveness.plain(name), price.divine)
     return {"unique_prices": unique_prices, "gem_prices": gem_prices, "augment_prices": augment_prices,
             "unique_versions": version_prices(getattr(prices, "league", None),
                                               (getattr(prices, "beside", None) or {}).get("unique_versions"))}
