@@ -44,6 +44,8 @@ from collections.abc import Callable
 from builder import clock, rules10
 from builder.data import rare_prices, unique_versions
 from builder.search import affinity  # (ITEMS30: Pale Sovereign's Demand)
+from builder.search import jewel_turns  # (U330 D: the round's parts take turns; OFF)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import anoints, desecrated, pool_uniques  # (ITEMS20: pool_uniques.SIDED_10)
 from builder.search.context import ItemOption
 from builder.search.radius import Variants, compact, miscalculated, tree_changing, unlocks, variants_of, with_variants
@@ -550,6 +552,11 @@ def shape_full(chosen: list, limits: dict[str, int]) -> bool:
     return all(sum(1 for a in chosen if a.type == kind and not a.crafted) == count for kind, count in limits.items())
 
 
+def socket_trial_key(parent: str, option: ItemOption) -> str:
+    """(jewel_turns) One trial of item_socket_trial: which item in which slot."""
+    return f"trial: {parent}, {option.name}, {option.base}"
+
+
 def granted_sockets(raw: str) -> int:
     """(JEWEL1) Sinister Jewel Sockets the item's active lines allocate (PoB's variant rule: rares.active_lines)."""
     return max((int(m.group(1)) for line in active_lines(raw) if (m := GRANTS_SOCKETS.match(line))), default=0)
@@ -570,6 +577,8 @@ class Jewels:
         # best variants then): rescored once per full round
         self.versions: dict[tuple[str, str | None], tuple[int, ItemOption]] = {}
         self.full_rounds = 0
+        self.turns: dict[str, int] = {}  # (jewel_turns: the round each part last had its turn in, and how often each trial
+        # of item_socket_trial began; goes on with the line)
         self.unfinished: dict[str, dict] = {}  # (JEWEL3) jewel text -> what its slots lack and why (unfinished_notes)
         self.cadigan_kept: dict | None = None  # (JEWEL3) cadigan_record of the last Cadigan's Epiphany kept, for the note
         self.exposure_kept: dict | None = None  # (JEWEL3) what exposure_trial last kept, for the note
@@ -686,7 +695,8 @@ class Jewels:
             # one-type socket; the parent's "increased effect of Socketed Jewels" not counted in the ranking, only in the trial)
             worth = self.socket_value()
             values = [v + item_jewel_sockets(option.raw)[0] * worth for v, (_, option) in zip(values, trials)]
-        ranked = sorted(zip(values, range(len(trials))), key=lambda x: -x[0])[:ITEM_SOCKET_TRIALS]
+        ranked = jewel_turns.next_trials(self, sorted(zip(values, range(len(trials))), key=lambda x: -x[0]),
+                                         lambda entry: socket_trial_key(*trials[entry[1]]), ITEM_SOCKET_TRIALS)
         trace = getattr(self, "socket_trace", None)  # (JEWEL13: a probe's list; no decision reads it)
         improved = False
         if SOCKET_UNIQUES:
@@ -700,6 +710,7 @@ class Jewels:
             if clock.now() > deadline:
                 break
             parent, option = trials[i]
+            jewel_turns.began(self, socket_trial_key(parent, option))
             snap, before = build.snapshot(), build.score - gear.lam * build.spent()
             build.equip(parent, option)
             gear.settle()
@@ -1603,13 +1614,17 @@ class Jewels:
     def _part(self, name: str, fn, *args) -> bool:
         """(JEWEL10, ROUND_LOG) One part of a jewel round, timed: [seconds, evaluations, score gain, calls, calls kept]."""
         parts = getattr(self, "_round_parts", None)
-        if parts is None:
+        if parts is None and not stage_log.on():
             return fn(*args)
+        if parts is None:
+            with stage_log.stage(self.build, name):  # (U330)
+                return fn(*args)
         build = self.build
         started, evals, before = clock.now(), build.evals, build.score
         kept = False
         try:
-            kept = bool(fn(*args))
+            with stage_log.stage(build, name):
+                kept = bool(fn(*args))
             return kept
         finally:
             entry = parts.setdefault(name, [0.0, 0, 0.0, 0, 0])
@@ -1620,6 +1635,8 @@ class Jewels:
             entry[4] += int(kept)
 
     def _jewel_round(self, deadline: float, full: bool = True) -> bool:
+        if jewel_turns.on():
+            return jewel_turns.jewel_round(self, deadline, full)
         improved = False
         self.full_rounds += 1 if full else 0
         sockets, whole, share = self.sync(), deadline, None
@@ -2462,7 +2479,7 @@ class Jewels:
             return False
         build.allocate(add=[target["id"]], attribute=tree.attribute)
         tree.round += 1
-        self.fill(target["id"], deadline, rebuild=True)
+        self.fill(target["id"], jewel_turns.part_of(deadline, jewel_turns.FILL), rebuild=True)
         tree.grow(deadline)
         if build.score > before + EPSILON:
             return True

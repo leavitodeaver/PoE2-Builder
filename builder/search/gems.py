@@ -22,6 +22,7 @@ from typing import Callable
 from builder import clock, preview, rules10
 from builder.pob.engine import PobError
 from builder.search import minion_counts, state  # (SEARCHB46 row 4)
+from builder.search import fine_turns  # (U330 C)
 from builder.search import support_lead  # (SEARCHB51: whose supports the main support steps choose)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, UNLISTED_10, gem_group_limit, gem_of, unlisted
@@ -2054,9 +2055,13 @@ class Gems:
         improved = Gems.cost_swap(self, deadline) or improved
         granted = [g["index"] for g in self.filled_granted_groups()]
         side = self.side_fill_groups() if SIDE_SUPPORTS else self.free_groups()
-        for meta, index in [(False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]:
+        for meta, index in fine_turns.waiting_first(self, [  # (U330 C; off: in this order)
+                (False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]):
             if support_deadline_on() and clock.now() > deadline:
                 break  # (ROLES15: the next group's settle and snapshot don't start past the deadline)
+            fine_turns.visited(self, meta, index)
+            if not meta and index is None and fine_turns.main_rests(self):
+                continue
             is_side = index is not None and index not in granted
             if is_side:
                 group = next(g for g in side if g["index"] == index)
@@ -2079,6 +2084,8 @@ class Gems:
                 if not self.supports_round(full_sweep=sweep, meta=meta, granted=index):
                     if sweep and is_side:
                         self.side_idle[index] = (key, self.build.score)
+                    if sweep and not meta and index is None:
+                        fine_turns.main_idle(self, self.build.score)
                     if sweep or not allow_sweep:
                         break
                     sweep = True
@@ -2299,9 +2306,15 @@ class Gems:
     def fill_open(self, deadline: float, kinds: tuple[str, ...] | None = None, unseen: bool = False) -> bool:
         """(SEARCH34) Real trials for every open socket of the groups of `kinds` (FILL_KINDS; comment at FILL_TRIALS).
         Records, per group, what was tried and why a socket stays empty (self.fill_log, read by open_sockets).
-        (SEARCH70) `unseen`: only the groups whose gems as they stand the fill hasn't seen (a later step changed them)."""
+        (SEARCH70) `unseen`: only the groups whose gems as they stand the fill hasn't seen (a later step changed them).
+        (U330 B) With the quick turn on, the finish (no `kinds` named) looks at the groups with a socket open alone, and fills it:
+        it went through every skill from the main one down, 21 to 29 s in most finishes, and ran out of time before it came to
+        the skill with five open sockets (Comet, POE2T39939)."""
+        from builder.search import quick_turn
+
         build = self.build
         improved = False
+        open_only = kinds is None and quick_turn.on()
         kinds = fill_kinds() if kinds is None else kinds
         for meta, index, kind in self.fill_targets(side=True if "side" in kinds else None):  # (SEARCH40: side fill)
             if kind not in kinds and not (kind == "free" and kinds):  # (a free group whenever the fill is on)
@@ -2310,6 +2323,8 @@ class Gems:
             if group is None or not group["enabled"]:
                 continue
             index = group["index"]
+            if open_only and self.socket_use(group, meta)[2] <= 0:
+                continue
             seen = self.fill_log.get((index, tuple(g["name"] for g in group["gems"])))
             if unseen and seen is not None and not Gems.fill_stale(self, seen):  # (FINALIZE1: a stale verdict is retried)
                 continue
@@ -2320,12 +2335,16 @@ class Gems:
             # group's fill only: the build goes back to how it stood before the group, the entry says why
             snap = build.snapshot()
             try:
-                held = (index, tuple(g["name"] for g in group["gems"]), round(build.score, 6))
-                gained = (getattr(self, "dead_checked", None) != held  # (SEARCHB50, last_look: just checked on this very build)
-                          and self._fill_dead(index, meta, kind, entry, deadline))  # (SEARCH70: dead supports out first)
-                gained |= self._fill_without_each(index, meta, entry, deadline)
-                gained |= self._fill_sockets(index, meta, kind, entry, deadline)
-                improved |= gained
+                if open_only:  # (an exact count, as Uhtred's Augury asks for one, is why a socket stays open: tried without it first)
+                    gained = any(self.count_rule(g["name"]) for g in group["gems"]) and self._fill_without_each(index, meta, entry, deadline)
+                    improved |= self._fill_sockets(index, meta, kind, entry, deadline) or gained
+                else:
+                    held = (index, tuple(g["name"] for g in group["gems"]), round(build.score, 6))
+                    gained = (getattr(self, "dead_checked", None) != held  # (SEARCHB50, last_look: just checked on this very build)
+                              and self._fill_dead(index, meta, kind, entry, deadline))  # (SEARCH70: dead supports out first)
+                    gained |= self._fill_without_each(index, meta, entry, deadline)
+                    gained |= self._fill_sockets(index, meta, kind, entry, deadline)
+                    improved |= gained
             except PobError as error:
                 build.restore(snap)
                 entry["error"] = pob_error_line(error)
@@ -3838,7 +3857,7 @@ class Gems:
         if not SPIRIT_FILL or until is None:
             return False
         room = state.trials_that_fit(build, until - clock.now(), gems=True)
-        if room is None or room >= SPIRIT_FILL_SETTLES:
+        if (room is None or room >= SPIRIT_FILL_SETTLES) and not getattr(self, "quick_round", False):  # (U330 B: always in its turn)
             return False
         before, snap = build.score, takeback_snapshot(build)
         if snap is None:
@@ -3983,6 +4002,36 @@ class Gems:
                 left -= self.gem_cost(name)
         return seeds, together
 
+    def seed_sets(self, seeds: list[str], beside: float = 0.0) -> list[list[str]]:
+        """(U330 B) The sets of seeds the curse step tries together. As it was: one, all that fit the budget (priced_seeds). With
+        the quick turn on, never two of one family, which the game doesn't let into one skill: Doedre's Undoing stood beside
+        Hayoxi's Fulmination and Imminent Doom beside Impending Doom until the finish took two of them out and delivered their
+        sockets open (Comet, 30 Dec 2026). The first of each family, then one more set for each seed left out, in its rival's
+        place."""
+        from builder.search import quick_turn
+
+        if not quick_turn.on():
+            return [self.priced_seeds(seeds, beside)[1]]
+
+        def pack(order: list[str]) -> list[str]:
+            out: list[str] = []
+            taken: set[str] = set()
+            left = self.budget_left() - beside
+            for name in order:
+                if len(out) < SUPPORT_SLOTS and not self.families(name) & taken and (
+                        not CURSE_SEEDS_PRICED or self.affordable(name, 0.0, left)):
+                    out.append(name)
+                    taken |= self.families(name)
+                    left -= self.gem_cost(name)
+            return out
+
+        sets = [first := pack(seeds)]
+        held = set().union(*(self.families(n) for n in first)) if first else set()
+        for name in seeds:
+            if name not in first and self.families(name) & held and (other := pack([name, *first])) not in sets:
+                sets.append(other)
+        return sets
+
     def curse_round(self, deadline: float) -> bool:
         """(SEARCH29) A hand-cast curse seeded with its curse-damage supports (CURSE_SEEDS' note), kept only if higher."""
         build = self.build
@@ -4048,30 +4097,42 @@ class Gems:
 
         cut = False
         screened = []
+        read = fine_turns.trials_read(self, "curse", before)  # (U330 C: what earlier turns read on this build)
         for curse in self.curse_candidates(present - set(held), self.budget_left()):
-            if clock.now() > stop:
+            if clock.now() > stop and curse not in read:
                 cut = True
                 break
             head = {"name": curse, "level": self.usable_level(curse) or GEM_LEVEL, "quality": GEM_QUALITY}
             if CURSE_REACH and curse not in held and not self.curse_reaches(curse, [head]):
                 continue  # (SEARCH62: its usable level can't curse the boss; a trial would land nothing)
-            together = self.priced_seeds(seeds, self.gem_cost(curse))[1]
+            together = self.seed_sets(seeds, self.gem_cost(curse))[0]
             if not together:
                 continue
-            score, _ = trial([head] + [{"name": n} for n in together], False)
-            if score is not None:
-                screened.append((score, curse, head))
+            if curse not in read:
+                score, _ = trial([head] + [{"name": n} for n in together], False)
+                read[curse] = None if score is None else score - before
+            if read[curse] is not None:
+                screened.append((before + read[curse], curse, head))
         best: tuple[float, list[dict]] | None = None
         for _, curse, head in sorted(screened, key=lambda x: -x[0])[:CURSE_SCREEN_KEEP]:
-            single, together = self.priced_seeds(seeds, self.gem_cost(curse))
-            variants = [together] + ([[n] for n in single] if len(single) > 1 else [])
+            single = self.priced_seeds(seeds, self.gem_cost(curse))[0]
+            variants = self.seed_sets(seeds, self.gem_cost(curse)) + ([[n] for n in single] if len(single) > 1 else [])
             for variant in variants:
-                if clock.now() > stop:
+                key = " + ".join([curse, *variant, "filled"])
+                if key in read:
+                    gain, gems = read[key]
+                elif clock.now() > stop:
                     cut = True
                     break
-                score, gems = trial([head] + [{"name": n} for n in variant], True)
-                if score is not None and score > before + EPSILON and (best is None or score > best[0]):
-                    best = (score, gems)
+                else:
+                    score, gems = trial([head] + [{"name": n} for n in variant], True)
+                    gain = None if score is None else score - before
+                    if clock.now() <= stop or len(gems) > SUPPORT_SLOTS:  # (else the clock stopped its fill: read again)
+                        read[key] = gain, gems
+                    elif fine_turns.on():
+                        cut = True
+                if gain is not None and gain > EPSILON and (best is None or before + gain > best[0]):
+                    best = (before + gain, gems)
         self.curses_tried = not cut  # (a trial the time box cut runs again on the line's next task)
         if best is None:
             return False
@@ -4917,7 +4978,31 @@ class Gems:
         spells = self.meta_spells(present, left, usage)
         before = build.score
         best: tuple[float, list[dict]] | None = None
+        read = fine_turns.trials_read(self, "meta", before)  # (U330 C: what earlier turns read on this build)
+
+        def trials(meta: str, ranked: list) -> None:
+            nonlocal best
+            for _, spell in ranked[:META_TRIALS]:
+                key = f"{meta} + {spell}"
+                if key in read:
+                    gain, gems = read[key] if spell not in present else (None, [])
+                elif clock.now() > deadline:
+                    break
+                else:
+                    levels = [self.usable_level(n) for n in (meta, spell)]
+                    if None in levels:
+                        continue
+                    gems = [{"name": n, "level": level, "quality": GEM_QUALITY} for n, level in zip((meta, spell), levels)]
+                    score = self.trial_meta(gems)
+                    gain = None if score is None else score - before
+                    read[key] = gain, gems
+                if gain is not None and gain > EPSILON and (best is None or before + gain > best[0]):
+                    best = (before + gain, gems)
+
         for meta in metas:
+            if meta in read:
+                trials(meta, read[meta])
+                continue
             if clock.now() > deadline:
                 break
             levels = entry_levels(build, [meta, *spells])
@@ -4941,18 +5026,11 @@ class Gems:
                         continue
                     kept.append((value, spell))
                 ranked = kept
-            for _, spell in ranked[:META_TRIALS]:
-                if clock.now() > deadline:
-                    break
-                levels = [self.usable_level(n) for n in (meta, spell)]
-                if None in levels:
-                    continue
-                gems = [{"name": n, "level": level, "quality": GEM_QUALITY} for n, level in zip((meta, spell), levels)]
-                score = self.trial_meta(gems)
-                if score is not None and score > before + EPSILON and (best is None or score > best[0]):
-                    best = (score, gems)
+            read[meta] = ranked[:META_TRIALS]
+            trials(meta, ranked)
         if best is None:
             return False
+        read[" + ".join(g["name"] for g in best[1])] = None, best[1]  # (put in now: where it doesn't hold, not again)
         snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
         added = None
         if not self._put_held(_held_key(best[1], META_LABEL)):

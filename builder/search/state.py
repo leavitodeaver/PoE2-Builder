@@ -17,6 +17,7 @@ from builder import clock
 from builder.pob.engine import PobError
 from builder.search import lived_hits  # (MISSING13, U272: the boss's attacks a build can stand in)
 from builder.search import squire  # (SQUIRE2: his items as PoB should read them)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import traced  # (MISSING11, U182: a skill's readings that remember whose they are)
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
@@ -932,6 +933,8 @@ class Build:
             from builder.search import advice
 
             advice.on_commit(self)
+        if stage_log.open_stages:  # (U330: OFF, always empty)
+            stage_log.committed(self)
         self.tick()
         return self.score
 

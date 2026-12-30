@@ -278,6 +278,28 @@ def test_one_culprit_in_the_main_set_is_left_out_and_the_rest_kept(search):
     assert len(search.build.gems[2]) == 4  # (the side group's whole set fits: kept in one go)
 
 
+def test_a_freed_socket_takes_no_support_that_another_skill_was_given(search):
+    """Ice Shot, 30 Dec 2026: a Lineage support, allowed once, was one skill's pick and then took another's freed socket."""
+    def on_commit(index, names):
+        if index == 1:
+            search.build.limit = 5.0 if "Crit" in names else 0.0
+    search.on_commit = on_commit
+    search.build.equipped["Helmet"] = types.SimpleNamespace(name="Kept H", raw="kh", price=0.0)
+
+    def used(groups, index):  # ("Curse" and "Twin": one copy each)
+        held = {g["name"] for group in groups if group["index"] != index for g in group["gems"] if g["support"]}
+        return held & {"Curse", "Twin"}
+
+    search.gems.used_supports = used
+    plain = search.gems._fill_options
+    search.gems._fill_options = lambda index, names, first, groups: [
+        c for c in plain(index, names, first, groups) if c not in used(groups, index) and (index == 1 or c in ("Curse", "Plain"))]
+    row = coarse_fill.coarse_pass(search, coarse_fill.clock.now() + 60)
+    assert "Curse" in row["filled"]["supports"]["2"] and "Curse" not in search.build.gems[1]
+    assert not any("Curse took the freed socket" in r[0] for r in row["rows"])
+    # (with nobody else holding it, it does: test_one_culprit_in_the_main_set_is_left_out_and_the_rest_kept)
+
+
 def test_a_floor_the_settle_itself_moves_refuses_no_fill(search):
     """POE2T35043 on THE USER's build: every fill was left out for "Survives the boss's Fire hit", which the settle
     itself had moved (the start was read unsettled). The add-back's baseline is the settled build with every fill off."""

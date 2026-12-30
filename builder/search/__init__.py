@@ -8,3 +8,6 @@
 - `inner`: the inner loop, run inside a worker process
 - `run`: the outer loop across the worker pool, and the final result
 """
+from builder import fast_parse
+
+fast_parse.install()  # (before any other module of this package is loaded)

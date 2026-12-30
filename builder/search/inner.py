@@ -39,6 +39,7 @@ from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive,
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, granted_sources, import10, lived_hits, minion_counts
 from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
+from builder.search import turn_plan  # (U330 A: the time asked, shared out before the search)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
@@ -97,6 +98,12 @@ from builder.search.usage import ANCESTRAL_BOND, Usage
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
+from builder.search import share_finds  # (U330 G: the engines of one setup share what they find; OFF)
+from builder.search import fine_turns  # (U330 C: the improving rounds' steps take turns; OFF)
+from builder.search import quick_turn  # (U330 B: every part of a build filled once, quickly; OFF)
+from builder.search import turn_notes  # (U330 F: the result names what got only the quick turn; OFF)
+from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -1667,6 +1674,10 @@ def main_group_of(groups: list[dict], skill: str) -> tuple[int, int] | None:
 ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach its own fixed point; choose_roll_pace)
 
 
+PLAY_CHOICES = ("choose_distance", "choose_stationary", "choose_moving", "choose_curse_lapse", "choose_remnant_walk",
+                "choose_remnant_press", "choose_communion_feed", "choose_roll_pace")  # (Search.choose_play, in this order)
+
+
 class Search:
     def __init__(self, engine: Any, report: Any, payload: dict, skeleton: dict, seed: int, full: bool = False,
                  goal: str | None = None) -> None:
@@ -1808,6 +1819,7 @@ class Search:
 
     # Setup and state ---------------------------------------------------------------------------
 
+    @stage_log.timed("setup")
     def setup(self, quests: bool = True) -> None:
         build, sk = self.build, self.skeleton
         build.phase = "setup"
@@ -1858,9 +1870,10 @@ class Search:
         self.problems += pins.required_support_problems(self.ctx, sk.main_skill, missing)  # (MAINRULE5: a ban says so)
 
         self.problems += pins.place(self.gems)
-        self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
-                                         + ([sk.requires_unique] if sk.requires_unique else []),
-                                         *([self.item_grants()] if self.item_grants() else []))
+        with stage_log.stage(build, "starting items"):  # (U330; OFF)
+            self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
+                                             + ([sk.requires_unique] if sk.requires_unique else []),
+                                             *([self.item_grants()] if self.item_grants() else []))
         self.problems += self.gear.put_suffixes()  # (U270: a required skill that a rare's suffix gives)
         self.require_ring_passive()
         self.ensure_required_items()  # (SEARCHD3: a required Jewel into a socket; Gear.setup has no jewel slots)
@@ -1870,7 +1883,8 @@ class Search:
             self.adopt_granted_skill(source)
         self.tree.allocate_required_ascendancy()  # (MISSING11, U193: from the start, not when the ascendancy round is reached)
         self.start_presses()
-        self.resolve()
+        with stage_log.stage(build, "first settling"):
+            self.resolve()
         self.gems.choose_active_skill()
         if quests:
             self.conditions.choose_quests()
@@ -2194,6 +2208,7 @@ class Search:
                 raws[there], raws[here] = raws[here], None
                 break
 
+    @stage_log.timed("setup from the code")
     def setup_seed(self, quests: bool = True) -> None:
         """Start from the request's PoB code (PLAN.md §5.1, gate 4) and take out what the request
         doesn't allow: banned gems, uniques, item classes and passives; skill groups over the button
@@ -2861,6 +2876,9 @@ class Search:
             # (JEWEL4, SEARCHD1's gap) the jewels left short of their slots, still equipped: a later step or finalize
             # (a fresh Search) keeps their "Not finished" notes (Jewels.unfinished_notes -> finalize's assumptions, which
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
+            "jewel_turns": dict(self.jewels.turns),  # (U330 D: jewel_turns, empty while it is off)
+            "fine_turns": fine_turns.saved(self),  # (U330 C: empty while it is off)
+            "part_turns": turn_notes.saved(self),  # (U330 F: empty while it is off)
             "jewels_unfinished": {raw: dict(info) for raw, info in self.jewels.unfinished.items()
                                   if any(o is not None and o.raw == raw for o in self.build.equipped.values())},
             "press_choices": press_choices(self.build), "press_rows": copy.deepcopy(self.press_rows),
@@ -2977,6 +2995,11 @@ class Search:
                 else:
                     held[k] = _carry_copy(v)
 
+    def _build_fields(self) -> tuple[str, ...]:
+        """BUILD_FIELDS, and with the quick turn on (U330 B) the share of its uses the main skill pays for: the what-ifs read each
+        case at the pace it would pay by it (state.cap_factor), and after a rejected trial they went on with the trial's."""
+        return (*self.BUILD_FIELDS, *(("mana_cap_scale", "mana_cap_pace") if quick_turn.on() else ()))
+
     def _scoring_state(self) -> dict:
         """What the score rests on outside PoB's XML, for Build.snapshot (Build.snapshot_state)."""
         objective, assumptions, conditions = self.build.objective, self.assumptions, self.conditions
@@ -2999,7 +3022,7 @@ class Search:
             # (ROLES10, FIX186D POE2T34221: the unfed granted metas gems.seed_unfed_spell noted; a restore used to keep the
             # last trial's, so the note named a meta the kept item doesn't hold)
             "unfed_metas": getattr(getattr(self, "gems", None), "unfed_metas", None),
-            "build": {k: getattr(self.build, k) for k in self.BUILD_FIELDS if hasattr(self.build, k)}})}
+            "build": {k: getattr(self.build, k) for k in Search._build_fields(self) if hasattr(self.build, k)}})}
 
     def _put_scoring_state(self, saved: dict) -> None:
         if saved.get("rest") is not None:
@@ -3031,7 +3054,7 @@ class Search:
         if saved.get("unfed_metas") is not None and getattr(self, "gems", None) is not None:  # (ROLES10)
             self.gems.unfed_metas = saved["unfed_metas"]
         kept = saved.get("build") or {}
-        for k in self.BUILD_FIELDS:  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
+        for k in Search._build_fields(self):  # (SEARCH55, A52-3 / A52-7: a field the state never had is dropped, not carried)
             if k in kept:
                 setattr(self.build, k, kept[k])
             else:
@@ -3094,6 +3117,9 @@ class Search:
         self.gear.visit_seconds = dict(state.get("gear_visit_seconds") or {})  # (SEARCHB28, EMPTY_GEAR_SIZED)
         self.problems = list(state["problems"])
         self.jewels.unfinished.update({raw: dict(info) for raw, info in (state.get("jewels_unfinished") or {}).items()})  # (JEWEL4)
+        self.jewels.turns = dict(state.get("jewel_turns") or {})  # (U330 D)
+        fine_turns.loaded(self, state.get("fine_turns"))  # (U330 C)
+        turn_notes.loaded(self, state.get("part_turns"))  # (U330 F)
         setattr(self.build.objective, PRESS_CHOICES, dict(state.get("press_choices") or {}))
         self.press_rows = copy.deepcopy(state.get("press_rows") or {})
         self.totem_main_name, self.totem_main_rows = copy.deepcopy(state.get("totem_main") or (None, {}))  # (MECHR45)
@@ -6166,7 +6192,14 @@ class Search:
         # put back here for scoring under the unsettled 9.781, so 0 of 8 points were delivered
         self.resolve()
         before, snap = build.score, build.snapshot()
-        self.step("ascendancy points", self.tree.ascendancy_round)
+        if quick_turn.on():  # (U330 B: by the clock, the what-ifs' best allocation: tree.ASCENDANCY_CASES' note)
+            self.tree.quick_round = True
+            try:
+                kept_stop(self, clock.now() + quick_turn.LAST_POINTS, "ascendancy points", self.tree.ascendancy_round)
+            finally:
+                self.tree.quick_round = False
+        else:
+            self.step("ascendancy points", self.tree.ascendancy_round)
         if build.score < before - EPSILON:
             build.restore(snap)
             return False
@@ -6896,6 +6929,7 @@ class Search:
         """The effects on for only part of the fight: var -> (share, info) (_part_time)."""
         return _part_time(self)
 
+    @stage_log.timed("weighing")
     def weigh_uptimes(self) -> None:
         """One weighing (_weigh_uptimes); (PERF192 row 4) the readings finalize's idle engines made for it, side_ahead,
         belong to the state it weighs and go with it however it ends."""
@@ -7107,17 +7141,17 @@ class Search:
         held = play_choices(self) if play_once_on() else None  # (PERF192 row 3: play_settled)
         self.play_made = None
         moving = getattr(self.conditions, "moving", False)  # (choose_stationary's trial sets it off; choose_moving chooses)
-        changed = self.choose_distance()
-        changed = self.choose_stationary() or changed
-        changed = self.choose_moving() or changed or self.conditions.moving != moving
-        changed = self.choose_curse_lapse() or changed
-        changed = self.choose_remnant_walk() or changed
-        changed = self.choose_remnant_press() or changed
-        changed = self.choose_communion_feed() or changed
-        changed = self.choose_roll_pace() or changed
+        changed = skipped = False
+        for name in PLAY_CHOICES:
+            if fine_turns.play_made(self, name):  # (U330 C; OFF: none)
+                skipped = True
+                continue
+            made = getattr(self, name)() or (name == "choose_moving" and self.conditions.moving != moving)
+            changed = made or changed
+            fine_turns.play_making(self, name, made)
         self.weigh_life()
         self.note_curse_reach()
-        if held is not None and play_choices(self) == held:
+        if held is not None and not skipped and play_choices(self) == held:
             self.play_made = (held, self.build.objective.dps(self.build.stats))
         return changed
 
@@ -7404,6 +7438,7 @@ class Search:
         """A conditions round (_conditions_round), then the partial uptimes weighed (weigh_uptimes)."""
         self._conditions_round()
         self.weigh_uptimes()
+        fine_turns.play_through(self)
 
     def _conditions_round(self) -> None:
         """Resolve, and choose the calculated skill and stat set again: which one scores best
@@ -7438,12 +7473,14 @@ class Search:
         if halves is not None:  # (MISSING6, U104)
             halves.before_step(phase)
         self.build.phase = phase
+        turn_notes.had(self, phase)  # (U330 F; OFF)
         before, evals, started = self.build.score, self.build.evals, clock.now()
         stopped = False
         held = getattr(self, "held_limits", None)
         guard = (self.build.snapshot(), self.held_short()) if held else None  # (HELD_LIMITS: finalize only)
         try:
-            fn(*args)
+            with stage_log.stage(self.build, phase, self.deadline):  # (U330: a line for each stage; OFF)
+                fn(*args)
             if guard is not None and (broken := self.held_short() - guard[1]):
                 # (SEARCHB41 row 1, HELD_LIMITS) the step left the build short of a game limit finalize was handed
                 # meeting: undone, whatever it gained (POE2T35494: finalize's gear step swapped the Body Armour's
@@ -7494,8 +7531,13 @@ class Search:
         """A step's commit that leaves the build whole (the tree's kept passive): the hard stop goes back here, not to
         the step's start. A probe's tree step cut by the stop lost all it had allocated (POE2T225: 23 s, 1,740
         evaluations, gain 0; the five lines started round 1 at 7.8K and ended x0.46)."""
+        keeping = getattr(self, "keeping", None)  # (U330: kept_stop's step; None with its switches off)
         if self.deadline is not None and self.build.stop_at is not None:
             self.boundary = self.build.snapshot()
+            if keeping is not None:
+                keeping[:] = [self.boundary]
+        elif keeping is not None:
+            keeping[:] = [self.build.snapshot()]
 
     def blocks(self, deadline: float) -> bool:
         """One pass over every block. Full sweeps (every support in every slot, every item, every
@@ -7550,6 +7592,9 @@ class Search:
             # (SYNERGY8: before the supports step, only for a named main that consumes a resource; else as before)
             at = next(i for i, step in enumerate(steps) if step[0] == "supports")
             steps.insert(at, ("starved makers", functools.partial(Search.starved_round, self), (deadline,)))
+        if quick_turn.on() and quick_turn.unpaid(self) is not None:  # (U330 B: before both, one batch and a settling or two)
+            at = next(i for i, step in enumerate(steps) if step[0] in ("starved makers", "supports"))
+            steps.insert(at, ("paid supports", lambda until: bool(quick_turn.paid_supports(self, until, [])), (deadline,)))
         if FILL_IN_SEARCH:  # (SEARCH35: after the supports step; off, the steps are as before)
             steps.insert(3, ("socket fill", self.socket_fill_round, (deadline,)))
         if gems_module.META_MAIN:  # (SEARCH38: after the meta spells; off, the steps are as before)
@@ -7573,6 +7618,8 @@ class Search:
         extra_gear_pass = getattr(gear_module, "with_extra_gear_pass", None)
         if extra_gear_pass is not None:
             steps = extra_gear_pass(steps, self.gear, deadline, sweep or "gear" in self.kicked)
+        if fine_turns.on():  # (U330 C: the steps take turns, by what they gain a second)
+            return fine_turns.lap(self, steps, deadline)
         improved = False
         finished = True
         limit = deadline  # (the steps' own stop; GEAR_FIRST_LAST moves it earlier)
@@ -7862,6 +7909,7 @@ class Search:
         return {"empty": empty, "resume": self.gear.resume, "spent": round(self.build.spent(), 1),
                 "lam": self.gear.lam}
 
+    @stage_log.timed("kick")
     def kick(self) -> None:
         self.kicks += 1
         self.build.phase = "kick"
@@ -7951,7 +7999,7 @@ class Search:
             self.deadline, self.boundary = None, None
         if halves is not None:  # (MISSING6, U104: a stop can fall in a map pass: home on the boss side, both sides read)
             halves.home()
-        if weigh_floor:
+        if weigh_floor or (not feasible_first and fine_turns.shares_old(self)):  # (U330 C: every line chosen by the same reading)
             # (PARSE19: optimize_task's SEED_WEIGHED) the found build at its own part-time weighing before it is held to
             # the floor (the seed, weighed before its snapshot): its score carried the last conditions round's factor,
             # and PARSE4's split boxes make the factor depend on the build. A restore brings back the floor's weighing
@@ -7960,7 +8008,10 @@ class Search:
         if kept:
             top = max(kept, key=lambda snap: snap["score"])
             if top["score"] > self.build.score + EPSILON:
-                self.build.restore(top)
+                if feasible_first:
+                    self.build.restore(top)
+                else:
+                    fine_turns.better_weighed(self, top)  # (OFF: restored, as before)
         if feasible_first and kept:
             short = self.shortfall(self.build.stats)
             closest = min(kept, key=lambda snap: (round(self.shortfall(snap["stats"]), 6), -snap["score"]))
@@ -8018,7 +8069,7 @@ class Search:
             # (a pass that finishes at the deadline is still compared: else a line whose pass takes about a task never
             # raises a weight; the raise costs one recalculation. Past the deadline nothing else runs: no tree reset
             # (M2's tree rebuild regrows the tree once per line), no kick)
-            late = clock.now() >= deadline
+            late = clock.now() >= deadline or fine_turns.over(deadline)  # (U330 C: no turn fits any more)
             if escalate and short > 0 and short >= last_short - 1e-4 and objective.escalate(self.build.stats):
                 self.escalations += 1
                 start = None  # the search now trades score for requirements on purpose
@@ -8296,7 +8347,7 @@ def _models_at_rest(search: Any) -> float:
     reads 1.0036; 7609003c5b 0.150 where it reads 0.810: UNDERCOUNTS until the next weighing at rest)."""
     objective = search.build.objective
     last = objective.dps(search.build.stats)
-    if last < UPTIME_MIN_DPS or getattr(search, "assumptions", None) is None:
+    if last < UPTIME_MIN_DPS or getattr(search, "assumptions", None) is None or getattr(search, "weigh_plain", False):
         return last  # (not weighed: the callers' own check; or a stand-in with no models)
     _rest_passes(search, last, UPKEEP_REST_PASSES)
     return objective.dps(search.build.stats)
@@ -8310,6 +8361,8 @@ def _apply_to_rest(search: Any) -> None:
     objective = search.build.objective
     from builder.search import rest_skip  # (PERF186 row 2: a quiet apply certifies the next one as a repeat)
 
+    if getattr(search, "weigh_plain", False):  # (U330, quick_turn.PLAIN's note)
+        return
     rest_skip.apply(search.assumptions)
     if not WITHOUT_REST:
         return
@@ -8816,6 +8869,9 @@ def _off_stats(search: Any, infos: dict[str, dict]) -> dict:
     if made is not None:  # (PERF192 row 4)
         return dict(made)
     settle = _apply_to_rest if OFF_REST else (lambda s: s.assumptions.apply())
+    if plain := getattr(search, "weigh_plain", False):  # (U330: once, where an effect counts through the models alone)
+        through = plain == "floors" and any(var.startswith(LEDGER_VAR) for var in infos)
+        settle = (lambda s: s.assumptions.apply()) if through else (lambda s: None)
     _switch(search, {var: info.get("off", False) for var, info in infos.items()})
     settle(search)
     off_stats = dict(search.build.stats)
@@ -8948,19 +9004,24 @@ def seed_numbers(objective: Any, stats: dict) -> dict:
 def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds: float, seed: int = 0,
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
-                  coarse_only: bool = False, half: str | None = None) -> dict:
+                  coarse_only: bool = False, half: str | None = None, quick: bool = False, drop: bool = False,
+                  apart: list | None = None, offers: list | None = None, exchange: bool = False) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage). `half` (MISSING6,
     U104, POE2_BALANCED_MAP): the side, "boss" or "map", a balanced line's first pass works on; None: the map side is
-    only read, once, at the task's end."""
+    only read, once, at the task's end. `quick` (U330 B): the task is the setup's quick turn (quick_turn), no fine step.
+    `drop` (U330 E): a new setup that isn't ready when half of the task is over ends there ("not_ready", probe_drop).
+    `apart`, `offers`, `exchange` (U330 G, share_finds): which of its setup's engines this is, of how many; what the others
+    found, tried first; and whether the task is only that."""
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
     search = Search(engine, report, payload, skeleton, seed, goal=goal, full=full)
+    search.weigh_plain = "floors" if quick_turn.plain_on() else False
     halves = both_halves.begin(search, half)
     start = floor = seed_start = None
-    coarse_row = None
+    coarse_row, not_ready = None, False
     only = coarse_only and state is not None and coarse_fill.on()  # (SEARCHB38: run.py's coarse round)
     if state is not None:
         search.load(state)
@@ -8968,6 +9029,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
             halves.resume(state.get("halves"))
         if full:
             search.include_in_full_dps()
+        if apart:
+            share_finds.begin(search, apart)
         if only:
             # (SEARCHB38, THE USER 18 Dec: "a coarse pass that goes thru each part of the build and fills in everything
             # ... after that's done, then the fine pass starts") run.py's coarse round: this task runs ONLY the coarse
@@ -9019,13 +9082,32 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         getattr(search, "press_unpressed", list)()  # (AUDIT111 A67-576: `start` above is the build as delivered, and the floor of what follows)
     else:
         search.setup()
+        if drop and probe_drop.late(deadline - seconds, seconds):  # (U330 E)
+            only = not_ready = True
     if clock.now() > deadline:  # setup doesn't stop for the deadline: say so if it took the task's time
         search.overrun["setup"] = round(clock.now() - deadline, 2)
     from builder.pob.pool import Cancelled
 
+    if quick:
+        only = True
+        try:
+            coarse_row = quick_turn.run(search, deadline)
+        except Cancelled:
+            search.build.report = None  # (as below: its state is what the run gets)
+        if start is not None and start["score"] > search.build.score:  # (never below the PoB code it started from)
+            search.build.restore(start)
+    if offers:  # (U330 G)
+        try:
+            share_finds.take(search, offers, deadline if exchange else min(deadline, clock.now() + share_finds.window(seconds)))
+        except Cancelled:
+            search.build.report = None  # (as above)
+            only = True
+    only = only or exchange
     if not only:  # (SEARCHB38: a coarse-round task runs no fine step)
         try:
-            if curses:  # (SEARCH29, the manager 19 Nov 06:50: the seeded curse trial once per RUN: run.py flags one task)
+            if fine_turns.on():  # (U330 C: a step of the other skills' turns, for each line)
+                search.gems.curse_task = True
+            elif curses:  # (SEARCH29, the manager 19 Nov 06:50: the seeded curse trial once per RUN: run.py flags one task)
                 search.gems.curse_task = True
                 search.step("curses", search.gems.curse_round, deadline)
             regrow = LINE_REGROW and last  # (SEARCH35: the line's last focus task; run.py's `last`)
@@ -9059,6 +9141,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     summary = search.summary()
     if coarse_row is not None:
         summary["coarse"] = coarse_row
+    if not_ready:
+        summary["not_ready"] = True
     if getattr(search, "line_regrow_rows", None) is not None:
         summary["line_regrow"] = search.line_regrow_rows
     # The task's wall time and what its clock left out as suspended (the queue's holds), to check the budget held
@@ -9073,6 +9157,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         summary["seed_start"] = {**seed_start, "notes": search.seed_notes}
     summary["alt_advice"] = advice.task_field(search.build.objective)  # (ADVICE1: the best named-main rule-breaker)
     handed = search.state()
+    if apart:
+        handed["finds"] = share_finds.finds(search)
     if halves is not None:
         handed["halves"] = halves.carried()
         halves.close()
@@ -9418,6 +9504,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             # failed on a fresh engine, and passes on its own Quarterstaff, whose Strike builds it)
             search.setup(quests=False)
             ready = True
+            setup_took = {"setup": round(clock.now() - started, 2)} if probe_drop.on() else {}  # (U330 E)
             # (SEARCHB47 row 3; POE2T37276) on the real clock the screen's one gear step reads its what-ifs only: the real
             # trials of the best few took 13 of a setup's ~50 s, whatever `seconds_each` said, and moved no reading
             # (four of four skills). The search's own gear rounds make them
@@ -9425,7 +9512,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             if light:
                 search.build.reassume = None
             try:
-                search.gear.gear_round(clock.now() + seconds_each)
+                with stage_log.stage(search.build, "screen: gear"):  # (U330; OFF)
+                    search.gear.gear_round(clock.now() + seconds_each)
             finally:
                 if light:
                     search.build.reassume = reassume
@@ -9437,7 +9525,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                 # (GEMR24, FREE_MAIN_FEEDERS: POE2T31361, Eviscerate stopped here, "1 frenzy charges per use", before
                 # any feeder was tried) a main barred only for want of a charge it consumes tries its best feeder
                 # first, then the check runs again on the fed build
-                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                with stage_log.stage(search.build, "screen: supports"):
+                    search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
                 supported = True
                 fed = screen_feeder(search)
                 if fed:
@@ -9450,7 +9539,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                                 **fed})
                 continue
             if not supported:
-                search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
+                with stage_log.stage(search.build, "screen: supports"):
+                    search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
                 fed = screen_feeder(search)
             minion_counts.screened(search, main)  # (SEARCHB50 row 14: a minion skill at the number its Spirit holds)
             build = search.build
@@ -9462,7 +9552,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
                             "rank": screen_rank.rank_value(build.objective, build.stats,
                                                            getattr(search.assumptions, "mods", None)),
-                            "score": build.score, "work": clock.now() - started, **fed,
+                            "score": build.score, "work": clock.now() - started, **fed, **setup_took,
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
             if keep_build:
@@ -10403,9 +10493,14 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
     found) search.step(phase, fn, *args) under the build's hard stop at `end`. On the stop (OutOfTime: raised at an
     evaluation, after its score is set) the state it reached is KEPT when it scores no worse and moves no floor
     (gear.shortfall_of) than where the step began, else the step's start comes back (a trial cut half-way may read
-    lower). The finish passes after it settle whatever it left. Returns (the step's gain or None when cut, cut)."""
+    lower). The finish passes after it settle whatever it left. Returns (the step's gain or None when cut, cut).
+    (U330 B / C) With the quick or the fine turns on it goes back to the last thing the step kept (Search.checkpoint: an item, a
+    support, a passive), not to its start: one find and then a trial cut in the middle lost the find too. Up to 45
+    cut steps in the logged searches of 30 Dec 2026, 219 s of turns, ended so with nothing."""
     from builder.search.gear import shortfall_of
 
+    if fine_turns.on() or quick_turn.on():
+        return _marked_stop(search, end, phase, fn, *args)
     build = search.build
     start = build.snapshot()
     base = (build.score, shortfall_of(build))
@@ -10414,12 +10509,54 @@ def kept_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool
     try:
         return search.step(phase, fn, *args), False
     except OutOfTime:
-        if build.score < base[0] - EPSILON or shortfall_of(build) > base[1] + 1e-9:
+        if build.score < base[0] - EPSILON or shortfall_of(build) > base[1] + 1e-9 or fine_turns.nothing_yet(search, base[0]):
             build.restore(start)
         elif KEPT_SETTLE and not kept_settles_back(search, base, armed, stopped):
             build.restore(start)  # (FINALIZE8: the kept state, settled, reads below where the step began)
         return None, True
     finally:
+        build.stop_at, build.stopped = armed, stopped
+
+
+def _marked_stop(search: "Search", end: float, phase: str, fn, *args) -> tuple[bool | None, bool]:
+    """kept_stop with the marks its step makes as it goes: the state a stop reached stays only where it is better than the last of
+    them (or the start), settled too."""
+    from builder.search.gear import shortfall_of
+
+    build = search.build
+    start, base = build.snapshot(), (build.score, shortfall_of(build))
+    armed, stopped = getattr(build, "stop_at", None), getattr(build, "stopped", False)
+    outer, marks = getattr(search, "keeping", None), []
+    build.stop_at = end if armed is None else min(armed, end)
+    search.keeping = marks
+
+    def back() -> None:
+        if marks and marks[0].get("score", -math.inf) >= base[0] - EPSILON:
+            build.restore(marks[0])
+            if build.score >= base[0] - EPSILON and shortfall_of(build) <= base[1] + 1e-9:
+                return
+        build.restore(start)
+        if marks:  # (all of it undone: nothing for the step around it, and no play choice counts as made)
+            marks.clear()
+            fine_turns.play_through(search)
+
+    try:
+        gain = search.step(phase, fn, *args)
+        if marks and outer is not None:  # (a step inside a step)
+            outer[:] = marks
+        return gain, False
+    except OutOfTime:
+        reached = build.score, shortfall_of(build)
+        floor = max(base[0], marks[0].get("score", base[0])) if marks else base[0]
+        if reached[0] < floor - EPSILON or reached[1] > base[1] + 1e-9 or fine_turns.nothing_yet(search, floor):
+            back()
+        elif KEPT_SETTLE and not kept_settles_back(search, (floor, base[1]), armed, stopped):
+            back()
+        if marks and outer is not None:
+            outer[:] = marks
+        return None, True
+    finally:
+        search.keeping = outer
         build.stop_at, build.stopped = armed, stopped
 
 
@@ -10441,9 +10578,15 @@ def kept_settles_back(search: "Search", base: tuple[float, float], armed: Any, s
     build = search.build
     build.stop_at, build.stopped = armed, stopped
     try:
+        if (fine_turns.on() or quick_turn.on()) and callable(getattr(getattr(search, "conditions", None), "sync", None)):
+            # (U330, an OVERCOUNT) a stop inside a what-if that supposes a condition (Sources.worth) leaves it on in the Configuration
+            # and in no record, so no settle takes it off: POE2T39933's Comet carried x1.2 from "condition sources" into its finish
+            search.conditions.sync()
         for _ in range(KEPT_SETTLES):
             if not search.settle():
                 break
+            if fine_turns.falls_back(search, base[0]):  # (U330 C)
+                return False
         score = build.objective.score(build.stats)
     except OutOfTime:
         return False
@@ -10757,6 +10900,8 @@ class TimedTrace(list):
     def append(self, entry: list) -> None:
         super().append([*entry, round(clock.now() - self.started, 1), round(time.perf_counter() - self.wall, 1),
                         getattr(self.build, "evals", 0) - self.evals])
+        stage_log.event("finish step", step=str(entry[0]), score=entry[1] if len(entry) > 1 else None,  # (U330; OFF)
+                        line=getattr(self.build, "label", None), moved=stage_log.moved(self.build))
 
 
 # (SEARCHT1; the manager's grant 9 Dec 17:59) finalize's tree pass: Tree.grow on the finished build, up to
@@ -11425,15 +11570,21 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
     build, started = search.build, clock.now()
     most = last_look.SUPPORT_SECONDS if half == "supports" else last_look.TREE_SECONDS
     least = last_look.LEAST if half == "supports" else last_look.TREE_LEAST
+    if turn_plan.on():  # (U330 A: none of its own past the hard end; the steps for what is empty run below)
+        least = turn_plan.late_window(least, False)
     end = started + max(least, min(most, hard.before(owe) - started))
     snap, cut = build.snapshot(), False
     try:
         if half == "supports":
             bare_supports_round(search, trace, last=True)  # (SEARCHB51, A67-586: a skill still without one)
+            if end <= started:  # (U330 A)
+                return
             _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, search, end)
             text = last_look.told_supports(getattr(search, "last_look_supports", None))
         else:
-            gained: Any = True
+            gained: Any = end > started  # (U330 A: else only what is still open)
+            if not gained and search.tree.points_left() <= 0:
+                return
             while gained and not cut:
                 gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, search, end)
             text = last_look.told(getattr(search, "last_look_rows", None) or [], cut)
@@ -11633,6 +11784,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.weigh_reuse_on = True  # (PERF190 round 2 row 2: WEIGH_REUSE, finalize's repeated weighings of one state)
     search.choose_once_on = True  # (PERF190 round 3 row 1: CONDITIONS_CHOOSE_ONCE)
+    search.weigh_plain = "floors" if quick_turn.plain_on() else False  # (U330: up to its "uptimes" step, which reads all anew)
     search.load(state)
     if halves is not None:
         halves.resume(state.get("halves"))
@@ -11662,6 +11814,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     with contextlib.suppress(AttributeError):  # (a stand-in's report)
         report.hurry = hurry
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
+    turn_notes.close(search)  # (U330 F: the finish's own steps are no improving turns)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)
     build = search.build
     held = held_parts(search)  # (UI10: a one-part run's other parts; None: a whole build)
@@ -11674,6 +11827,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # number (Full DPS, exact uptimes)
     trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
     trace.append(["loaded", round(build.score, 4)])
+    loaded_short = search.gems._shorts() if quick_turn.on() else {}  # (U330 B: misfits, below)
     search.include_in_full_dps()
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
@@ -11707,6 +11861,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if whole:
+        quick_turn.misfits(search, trace, loaded_short)  # (U330 B; OFF)
     if halves is not None:
         halves.start()
         trace.append(["both halves read", round(build.score, 4)])
@@ -11875,6 +12031,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         finish_relevel(search, hard, trace, owed(light, "gem levels"))
     if whole and not score_only:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
         last_look_step(search, "supports", hard, owed(light, "gem levels"), trace)
+    if whole:
+        quick_turn.last_paid(search, trace)  # (U330 B: a main skill that can't pay for its uses)
+        quick_turn.last_sockets(search, trace, quick_turn.FIRST_SOCKETS)  # (U330 B: what is open first)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group
     # without it filled; empty stays only when it scores higher (Gems.fill_open). Its own FILL_SECONDS past whatever is
@@ -11885,7 +12044,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if not whole:
             pass
         elif LIGHT_FORMS:  # (FINALIZE5: the light window at least, a hard stop that keeps what it found)
-            end = light_end(hard, clock.now() + fill_seconds, light.get("open sockets", 0.0),
+            end = light_end(hard, clock.now() + fill_seconds, turn_plan.late_window(  # (U330 A)
+                light.get("open sockets", 0.0), not turn_plan.on() or bool(coarse_fill.open_sockets(search))),
                             owed(light, "open sockets"))  # (FINALIZE6: the rest's light forms kept)
             gained, cut = kept_stop(search, end + LIGHT_GRACE, "open sockets", search.gems.fill_open, end)
             trace.append(["open sockets" + (" (cut at its window: what it found kept)" if cut else ""),
@@ -11897,6 +12057,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if whole:
         light_supports(search, trace, hard=hard,  # (FINALIZE12: every socket the full fill's time didn't reach gets the light fill)
                        owe=owed(light, "light supports"))  # (PERF186 row 3: the required steps after it kept)
+        quick_turn.last_sockets(search, trace)  # (U330 B)
         charm_feed_step(search, hard, trace)  # (ROLES3: charms that fire, for Cast on Charm Use's spell)
         charm_advice_step(search, hard, trace,  # (ROLES5: a better charm for a slot holding your own, as advice)
                           owe=owed(light, "light supports"))  # (PERF189: the steps after it, play onwards, kept)
@@ -11992,7 +12153,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if promise.go("granted presses"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("granted presses"):
             if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
-                end = light_end(scoring, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
+                end = light_end(scoring, float("inf"), turn_plan.late_window(light.get("granted presses", 0.0), False),  # (U330 A)
+                                owed(light, "granted presses"))
                 gained, cut = own_clock(seen, "granted presses",
                                         lambda: kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted))
                 if gained or cut:
@@ -12006,6 +12168,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         with promise.stop("flask charges"):
             if charge_rounds := final_charges(search):  # (FINALIZE11: the finished build's flask / charm charges read again)
                 trace.append([f"flask charges re-read ({charge_rounds} round(s) moved an uptime)", round(build.score, 4)])
+    quick_turn.weigh_exactly(search)
     if promise.go("uptimes"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("uptimes"):
             own_clock(seen, "uptimes", search.weigh_life)  # (SEARCH41: the Low Life factor on the pressed build, LIFE_AFTER_PRESS)
@@ -12099,6 +12262,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                     pass
                 light_supports(search, trace, late=True, hard=hard,  # (FINALIZE12: and the groups the late fill's time didn't reach)
                                owe=owed(light, "fillers"))  # (PERF186 row 3: the finish pass, export and re-settle kept)
+                quick_turn.last_sockets(search, trace)  # (U330 B)
 
     # (FINALIZE10; the manager 13 Dec 08:13, "a clock in the finish pass": first WHERE a pass's time goes. One pass took
     # 95-315 s on bt14 / bt11 against its 34-58 s readings; each sub-step's wall seconds, summed over the passes run here,
@@ -12108,7 +12272,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     def timed(name: str, call):
         mark = clock.now()
         try:
-            return call()
+            with stage_log.stage(build, "finish pass: " + name):  # (U330; OFF)
+                return call()
         finally:
             parts[name] = parts.get(name, 0.0) + clock.now() - mark
 
@@ -12371,8 +12536,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
                 coarse_fill.shed_side(search, min(deadline, clock.now() + coarse_fill.MIN_SHARE * polish_seconds))
             except Cancelled:  # (the shed restores a group whose trial PoB refused; a cancel keeps what came off)
                 pass
-        coarse_fill.unreached_notes(search)
+        if not turn_notes.on():  # (U330 F: one row a part, below, instead of one a pick)
+            coarse_fill.unreached_notes(search)
         coarse_lines = coarse_fill.safety_net_notes(search, coarse_fill.open_sockets(search))
+    if whole and turn_notes.on():
+        turn_notes.notes(search)
     spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
     spent_jewels_row(search)  # (FINALIZE1: "N allocated jewel sockets empty", the same)
     added = build.objective.added_report()
