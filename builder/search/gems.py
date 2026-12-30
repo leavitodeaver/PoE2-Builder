@@ -2306,9 +2306,15 @@ class Gems:
     def fill_open(self, deadline: float, kinds: tuple[str, ...] | None = None, unseen: bool = False) -> bool:
         """(SEARCH34) Real trials for every open socket of the groups of `kinds` (FILL_KINDS; comment at FILL_TRIALS).
         Records, per group, what was tried and why a socket stays empty (self.fill_log, read by open_sockets).
-        (SEARCH70) `unseen`: only the groups whose gems as they stand the fill hasn't seen (a later step changed them)."""
+        (SEARCH70) `unseen`: only the groups whose gems as they stand the fill hasn't seen (a later step changed them).
+        (U330 B) With the quick turn on, the finish (no `kinds` named) looks at the groups with a socket open alone, and fills it:
+        it went through every skill from the main one down, 21 to 29 s in most finishes, and ran out of time before it came to
+        the skill with five open sockets (Comet, POE2T39939)."""
+        from builder.search import quick_turn
+
         build = self.build
         improved = False
+        open_only = kinds is None and quick_turn.on()
         kinds = fill_kinds() if kinds is None else kinds
         for meta, index, kind in self.fill_targets(side=True if "side" in kinds else None):  # (SEARCH40: side fill)
             if kind not in kinds and not (kind == "free" and kinds):  # (a free group whenever the fill is on)
@@ -2317,6 +2323,8 @@ class Gems:
             if group is None or not group["enabled"]:
                 continue
             index = group["index"]
+            if open_only and self.socket_use(group, meta)[2] <= 0:
+                continue
             seen = self.fill_log.get((index, tuple(g["name"] for g in group["gems"])))
             if unseen and seen is not None and not Gems.fill_stale(self, seen):  # (FINALIZE1: a stale verdict is retried)
                 continue
@@ -2327,12 +2335,16 @@ class Gems:
             # group's fill only: the build goes back to how it stood before the group, the entry says why
             snap = build.snapshot()
             try:
-                held = (index, tuple(g["name"] for g in group["gems"]), round(build.score, 6))
-                gained = (getattr(self, "dead_checked", None) != held  # (SEARCHB50, last_look: just checked on this very build)
-                          and self._fill_dead(index, meta, kind, entry, deadline))  # (SEARCH70: dead supports out first)
-                gained |= self._fill_without_each(index, meta, entry, deadline)
-                gained |= self._fill_sockets(index, meta, kind, entry, deadline)
-                improved |= gained
+                if open_only:  # (an exact count, as Uhtred's Augury asks for one, is why a socket stays open: tried without it first)
+                    gained = any(self.count_rule(g["name"]) for g in group["gems"]) and self._fill_without_each(index, meta, entry, deadline)
+                    improved |= self._fill_sockets(index, meta, kind, entry, deadline) or gained
+                else:
+                    held = (index, tuple(g["name"] for g in group["gems"]), round(build.score, 6))
+                    gained = (getattr(self, "dead_checked", None) != held  # (SEARCHB50, last_look: just checked on this very build)
+                              and self._fill_dead(index, meta, kind, entry, deadline))  # (SEARCH70: dead supports out first)
+                    gained |= self._fill_without_each(index, meta, entry, deadline)
+                    gained |= self._fill_sockets(index, meta, kind, entry, deadline)
+                    improved |= gained
             except PobError as error:
                 build.restore(snap)
                 entry["error"] = pob_error_line(error)

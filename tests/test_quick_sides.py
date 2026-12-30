@@ -553,3 +553,44 @@ def test_without_the_switch_the_curse_step_tries_what_it_tried(seeds, monkeypatc
     monkeypatch.delenv(quick_turn.SWITCH)
     assert seeds.seed_sets(list(Seeds.COST)) == [seeds.priced_seeds(list(Seeds.COST))[1]]
     assert seeds.seed_sets(list(Seeds.COST))[0] == ["Hex", "Undoing", "Fulmination", "Imminent", "Impending"]
+
+
+@pytest.fixture
+def filler(monkeypatch):
+    """Four skills of three sockets: the main one and "Counted" full or open by a support's rule, "Agony" bare."""
+    from builder.search.gems import Gems
+
+    held = {1: ["Comet", "a", "b", "c"], 2: ["Counted", "Augury", "d"], 3: ["Agony"], 4: ["Despair", "e", "f", "g"]}
+    g = Gems.__new__(Gems)
+    g.asked = []
+    g.build = types.SimpleNamespace(score=1.0, snapshot=dict, restore=lambda snap: None, equipped={}, groups=lambda: [
+        {"index": n, "enabled": True, "main": n == 1, "gems": [{"name": x, "support": k > 0} for k, x in enumerate(names)]}
+        for n, names in held.items()])
+    g.fill_log = {}
+    g.fill_targets = lambda side=None: [(False, 1, "main"), (False, 2, "side"), (False, 3, "side"), (False, 4, "side")]
+    g.supports_group = lambda groups, meta, index: next(x for x in groups if x["index"] == index)
+    g.socket_use = lambda group, meta: (held[group["index"]], 1, 4 - len(held[group["index"]]))
+    g.count_rule = lambda name: "exactly one other" if name == "Augury" else None
+    for name in ("_fill_dead", "_fill_without_each", "_fill_sockets"):
+        setattr(g, name, lambda index, *a, _name=name: bool(g.asked.append((_name[6:], held[index][0]))))
+    monkeypatch.setattr("builder.search.gems.fill_kinds", lambda: ("main", "side"))
+    return g
+
+
+def test_the_finish_fills_the_open_sockets_and_looks_at_no_full_skill(filler, monkeypatch):
+    """22 to 29 s in most finishes went into the skills that had nothing open, and the skill with five open sockets was
+    never reached (Comet, 30 Dec 2026)."""
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    filler.fill_open(1e18)
+    assert filler.asked == [("without_each", "Counted"), ("sockets", "Counted"), ("sockets", "Agony")]
+    assert {names[0] for _, names in filler.fill_log} == {"Counted", "Agony"}
+
+
+def test_without_the_switch_and_in_the_search_every_skill_is_looked_at(filler, monkeypatch):
+    monkeypatch.delenv(quick_turn.SWITCH, raising=False)
+    filler.fill_open(1e18)
+    assert len(filler.asked) == 12 and filler.asked[:3] == [("dead", "Comet"), ("without_each", "Comet"), ("sockets", "Comet")]
+    filler.asked.clear()
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    filler.fill_open(1e18, kinds=("main",))  # (the search's own check of the main skill's supports)
+    assert filler.asked == [("dead", "Comet"), ("without_each", "Comet"), ("sockets", "Comet")]
