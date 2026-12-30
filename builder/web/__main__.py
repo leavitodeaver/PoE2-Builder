@@ -1,7 +1,11 @@
-"""Usage: uv run python -m builder.web [--port 8765] [--no-browser]
+"""Usage: uv run python -m builder.web [--port 8765] [--browser | --no-browser]
+
+The page opens in a window of its own (builder/window); --browser opens it in your browser instead, as it does by itself
+where the window can't start; --no-browser opens nothing.
 
 Without --port, the first free port from 8765 is used; if this very page (same folder, passive tree and
-rules) is already running, the browser just opens it (so double-clicking the launcher twice is harmless).
+rules) is already running, its window comes to the front, or the browser opens it (so double-clicking the launcher twice
+is harmless).
 """
 
 from __future__ import annotations
@@ -11,12 +15,15 @@ import http.client
 import json
 import socket
 import threading
+import time
 import urllib.request
 import webbrowser
 
 import uvicorn
 
+from builder import window
 from builder.web.identity import described, identity
+from builder.window.link import NoWindow, Window
 
 FIRST_PORT = 8765
 
@@ -61,10 +68,36 @@ def choose_port(first: int = FIRST_PORT, count: int = 20) -> tuple[int | None, b
     return free, False, others
 
 
+def to_front(port: int) -> bool:
+    """Ask a PoE2 Builder already running to bring its own window up; False when it has none."""
+    try:
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/api/window/front", method="POST")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return bool(json.load(response).get("shown"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def show_page(url: str, port: int, shell: Window, wait: float = 120.0) -> None:
+    """Open the window at once, and our page in it as soon as the server answers; the browser where there is no window."""
+    try:
+        shell.open()
+    except NoWindow as error:
+        window.current = None
+        print(f"No window of its own ({error}); opening the page in your browser instead.")
+        webbrowser.open(url)
+        return
+    until = time.monotonic() + wait
+    while time.monotonic() < until and shell.alive and running_page(port) is None:
+        time.sleep(0.2)
+    shell.tell(do="page", url=url)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the PoE2 Builder web page locally.")
     parser.add_argument("--port", type=int, help=f"default: the first free port from {FIRST_PORT}")
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--browser", action="store_true", help="open the page in your browser, not in its own window")
+    parser.add_argument("--no-browser", action="store_true", help="open nothing")
     args = parser.parse_args()
 
     port = args.port
@@ -75,22 +108,32 @@ def main() -> None:
         if ours:
             url = f"http://127.0.0.1:{port}/"
             print(f"PoE2 Builder is already running at {url}; opening it.")
-            if not args.no_browser:
+            if not args.no_browser and (args.browser or not to_front(port)):
                 webbrowser.open(url)
             return
         if port is None:
             raise SystemExit(f"No free port between {FIRST_PORT} and {FIRST_PORT + 19}.")
 
     url = f"http://127.0.0.1:{port}/"
-    if not args.no_browser:
+    server = uvicorn.Server(uvicorn.Config("builder.web.app:app", host="127.0.0.1", port=port, log_level="warning",
+                                           timeout_graceful_shutdown=3))
+    if args.browser:
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+    elif not args.no_browser:
+        window.current = Window(on_closed=lambda: setattr(server, "should_exit", True))
+        threading.Thread(target=show_page, args=(url, port, window.current), daemon=True).start()
     # (UI1) the game's own art and font, extracted once from the user's game install in the background
     from builder.web import gameart
 
     gameart.ensure_background()
     print(f"PoE2 Builder is running at {url} ({described(identity())})")
-    print("Keep this window open while you use it. Close it to stop.")
-    uvicorn.run("builder.web.app:app", host="127.0.0.1", port=port, log_level="warning")
+    print("Closing the PoE2 Builder window stops it." if window.current else
+          "Keep this window open while you use it. Close it to stop.")
+    try:
+        server.run()
+    finally:
+        if window.current:
+            window.current.close()
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from builder import settings
+from builder import settings, window
 from builder.data import GameData, search_tree_refusal, skill_parts, tree_file_override, unique_versions
 from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
@@ -1229,6 +1229,22 @@ def version_pricing_status(league: str | None = None) -> dict:
     league = league or version_pricing.status.get("league") or prices.default_league()
     return {"job": version_pricing.status, "league": league, "planned": version_pricing.planned(),
             "priced": unique_versions.summary(unique_versions.load(league))}
+
+
+# The window of its own (builder/window) -----------------------------------------------------------
+
+@app.get("/api/window")
+def window_state() -> dict:
+    """Whether the page is shown in the tool's own window, and what the trade site's view in it shows."""
+    shell = window.current
+    return {"own": bool(shell and shell.alive), "trade": shell.trade if shell and shell.alive else None}
+
+
+@app.post("/api/window/front")
+def window_front() -> dict:
+    """A second double-click on the launcher: the window comes to the front."""
+    shell = window.current
+    return {"shown": bool(shell and shell.alive and shell.tell(do="front"))}
 
 
 # Trade links (one search per click, a few at most; never automatic) ----------------------------
