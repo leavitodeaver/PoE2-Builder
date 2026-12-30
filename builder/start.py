@@ -1,7 +1,7 @@
-"""What the double-click runs on Windows ("PoE2 Builder.bat", by pythonw: no console of its own): the server with a hidden console,
-everything it prints in a log file, and a message when it stops with an error (WIN1; the manager, 30 Dec 2026).
+"""What the double-click runs ("PoE2 Builder.bat" by pythonw, with no console of its own; the applications menu's entry on Linux):
+the server, everything it prints in a log file, and a message when it stops with an error (WIN1; the manager, 30 Dec 2026).
 
-The hidden console matters: without any, each helper program the server starts (node, git) would open a visible one. This
+On Windows it gets a hidden console: without any, each helper program it starts (node, git) would open a visible one. This
 small program stays until the server ends, so that an error is seen even when the window is gone.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,9 @@ def last_lines(path: Path, count: int = 12) -> str:
 def tell(words: str) -> None:
     if os.name == "nt":
         ctypes.windll.user32.MessageBoxW(None, words, "PoE2 Builder", 0x10 | 0x10000)  # an error sign, in front
+    elif shutil.which("notify-send"):
+        subprocess.run(["notify-send", "PoE2 Builder", words])
+    print(words, file=sys.stderr) if sys.stderr else None
 
 
 def as_before(arguments: list[str]) -> bool:

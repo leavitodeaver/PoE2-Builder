@@ -17,7 +17,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from builder.window.link import ROOT, SYSTEM_PYTHON
+from builder.window.link import ROOT, SYSTEM_PYTHON, linux_ready
 
 WANTED = "pywebview"
 SIZE = "about 1 MB"  # the download: seven small files (uv.lock)
@@ -38,9 +38,9 @@ def own_environment() -> bool:
 def way() -> dict:
     """{"why", "how", "click"}: why there is no window, how to get it, and whether one click does it."""
     if sys.platform != "win32":
-        if importlib.util.find_spec("gi") is None and not Path(SYSTEM_PYTHON).exists():
-            return {"why": "the system's own Python is missing", "how": "Run ./setup-linux.sh once more.", "click": False}
-        return {"why": "the system's web view is missing", "how": "Run ./setup-linux.sh once more, then ./start.sh.", "click": False}
+        missing = not Path(SYSTEM_PYTHON).exists() or not linux_ready()
+        return {"why": "the system's web view (WebKitGTK) is missing" if missing else "the system's web view (WebKitGTK) didn't start",
+                "how": "Run ./setup-linux.sh once more, then ./start.sh." if missing else "Settings shows the log, with the reason.", "click": False}
     if importlib.util.find_spec("webview") is not None:
         return {"why": "Windows' own browser part (Microsoft Edge WebView2) didn't start",
                 "how": f"Install WebView2 from {WEBVIEW2}, then start PoE2 Builder again.", "click": False}

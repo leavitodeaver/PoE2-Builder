@@ -2,8 +2,9 @@
 # One-time setup of PoE2 Builder on Linux (Ubuntu 22.04 / 24.04, Debian and other apt-based systems; on others, install
 # the packages named below yourself and run this again). Then start it with ./start.sh.
 #
-# What it does, all inside this folder (plus the system packages and uv in ~/.local/bin):
-#   1. installs the build tools, git, curl and zlib (apt, with sudo) when one is missing;
+# What it does, all inside this folder (plus the system packages, uv in ~/.local/bin and the menu entry):
+#   1. installs the build tools, git, curl and zlib (apt, with sudo) when one is missing, and on a PC with a screen what
+#      PoE2 Builder's own window needs (the system's web view WebKitGTK and its Python part);
 #   2. installs uv (https://docs.astral.sh/uv/), which fetches Python 3.14 and the Python packages (uv sync);
 #   3. checks out the pinned Path of Building into vendor/ (scripts/fetch_pob.py, as on Windows);
 #   4. builds Path of Building's own LuaJIT for Linux into vendor/luajit-linux/: upstream LuaJIT at the commit PoB's
@@ -11,6 +12,7 @@
 #      Dockerfile pins), and lua-utf8 (starwing/luautf8 at SimpleGraphic's submodule commit), PoB's one native module
 #      the engine needs. The Windows build adds build-flag and Windows file-name patches only, so the Lua it runs is the
 #      same.
+#   5. checks the game data, and puts PoE2 Builder into your applications menu.
 # Running it again is harmless: finished steps are skipped (delete vendor/luajit-linux/ to rebuild).
 set -euo pipefail
 
@@ -44,6 +46,25 @@ if [ ${#need[@]} -gt 0 ]; then
     fi
 else
     echo "all present"
+fi
+
+window_ready() {
+    /usr/bin/python3 -c "import gi; gi.require_version('Gtk', '3.0'); assert gi.Repository.get_default().enumerate_versions('WebKit2')" 2>/dev/null
+}
+if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! window_ready; then
+    # (without these PoE2 Builder works too, in your browser)
+    if command -v apt-get >/dev/null 2>&1; then
+        sudo_cmd=""
+        [ "$(id -u)" -eq 0 ] || sudo_cmd="sudo"
+        [ ${#need[@]} -gt 0 ] || $sudo_cmd apt-get update -q
+        webkit=gir1.2-webkit2-4.1
+        apt-cache show "$webkit" >/dev/null 2>&1 || webkit=gir1.2-webkit2-4.0
+        DEBIAN_FRONTEND=noninteractive $sudo_cmd apt-get install -y -q --no-install-recommends python3-gi "$webkit" ||
+            echo "That did not work; PoE2 Builder will open in your browser instead of its own window."
+    else
+        echo "For PoE2 Builder's own window also install PyGObject and WebKitGTK (webkit2gtk 4.1) for the system's Python."
+        echo "Without them it opens in your browser."
+    fi
 fi
 
 say "2/5 uv and Python"
@@ -100,6 +121,24 @@ if ls -d data/game-[0-9]* >/dev/null 2>&1; then
 else
     echo "No game data yet (data/game-<build>/). Copy the data/ folder from a Windows install of PoE2 Builder into"
     echo "this folder (see README, 'Run it on Linux'), then run ./setup-linux.sh again."
+fi
+
+# The applications menu's entry (it holds this folder's place: after moving the folder, run this script again)
+if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    menu="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$menu"
+    cat >"$menu/poe2-builder.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=PoE2 Builder
+Comment=Path of Exile 2 build optimizer
+Exec="$ROOT/start.sh"
+Icon=$ROOT/builder/web/static/icon.png
+Terminal=false
+StartupWMClass=poe2-builder
+Categories=Game;
+ENTRY
+    echo "PoE2 Builder is in your applications menu."
 fi
 
 say "Done. Start it with ./start.sh"

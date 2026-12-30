@@ -137,3 +137,19 @@ def test_a_click_that_cannot_wait_is_told_how_long(tmp_path):
     with pytest.raises(RateLimited) as waits:
         c.search("L", {"query": {"type": "more"}}, max_wait=1)
     assert waits.value.wait <= 11
+
+
+@pytest.mark.parametrize("order", ["cj", "ccj", "cccjj", "jjc", "jcccccc"])
+def test_clicks_and_jobs_together_never_pass_the_pace(tmp_path, order):
+    """(The manager, 30 Dec) each has a limit of its own, and both count into one total."""
+    clock = Clock()
+    limiter = RateLimiter(tmp_path / "limits.json", clock=clock)
+    limiter.rules[SEARCH] = [(5, 10, 60), (15, 60, 300), (30, 300, 1800)]
+    limiter.rules[FETCH] = [(12, 4, 10), (16, 12, 300), (50, 300, 300)]
+    times = []
+    for n in range(90):
+        policy = FETCH if n % 3 else SEARCH
+        clock.now += limiter.click_delay(policy) if order[n % len(order)] == "c" else limiter.delay(policy)
+        limiter.record(policy)
+        times.append(clock.now)
+    assert [m <= most for m, most in zip([most_in(times, s) for s in (10, 60, 300)], (3, 9, 15), strict=True)] == [True] * 3, order

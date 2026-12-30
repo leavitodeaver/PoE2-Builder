@@ -42,7 +42,15 @@ def command() -> list[str]:
         raise NoWindow("there is no screen to open a window on")
     if not shutil.which(SYSTEM_PYTHON):
         raise NoWindow(f"the window needs the system's own Python ({SYSTEM_PYTHON})")
-    return [SYSTEM_PYTHON, "-X", "utf8", str(Path(__file__).with_name("linux.py"))]
+    if not linux_ready():
+        raise NoWindow("the system's web view (WebKitGTK) is missing")
+    return [SYSTEM_PYTHON, "-X", "utf8", "-m", "builder.window.linux"]
+
+
+def linux_ready() -> bool:
+    """Whether the system's own Python finds GTK and WebKitGTK."""
+    look = "import gi; gi.require_version('Gtk', '3.0'); assert gi.Repository.get_default().enumerate_versions('WebKit2')"
+    return subprocess.run([SYSTEM_PYTHON, "-c", look], capture_output=True).returncode == 0
 
 
 class Window:

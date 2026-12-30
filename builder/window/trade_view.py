@@ -16,10 +16,9 @@ from System import Action, String
 from System.Drawing import ColorTranslator, ContentAlignment, Font
 from System.Threading.Tasks import Task, TaskScheduler
 
-from builder.window.lookup import ONLY_LOCAL, state_of
+from builder.window.lookup import ONLY_LOCAL, PASSED, state_of
 
 LOCAL_RULE = '--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"'
-PASSED = "The trade site is open. Go back and click the price again."
 
 
 class TradeView:

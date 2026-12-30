@@ -17,13 +17,9 @@ import time
 from pathlib import Path
 
 from builder.window import place
-from builder.window.lookup import ANSWER_HEADERS, ASK, LOOK, TRADE
+from builder.window.lookup import ANSWER_HEADERS, ASK, CLOSE_WORDS, GROUND, LOOK, STARTING, TRADE, UNANSWERED
 
 ICON = Path(__file__).resolve().parents[1] / "web" / "static" / "icon.ico"
-UNANSWERED = 3.0  # seconds the server has to say whether a search runs before the window closes anyway
-GROUND = "#0e0c0a"
-STARTING = f"""<!doctype html><meta charset="utf-8"><body style="margin:0;background:{GROUND};color:#c8b48a;
-font:18px Georgia,serif;display:grid;place-items:center;height:100vh"><div>PoE2 Builder is starting…</div>"""
 
 _out = sys.stdout
 _out_lock = threading.Lock()
@@ -52,7 +48,7 @@ def keep_running(form) -> bool:
     ask.BackColor, ask.ForeColor = ColorTranslator.FromHtml("#1c1712"), ColorTranslator.FromHtml("#e4dccd")
     ask.Font = Font("Segoe UI", 10.0)
     words = WinForms.Label()
-    words.Text = "A search is still running. Closing PoE2 Builder now stops it, and its result is lost."
+    words.Text = CLOSE_WORDS
     words.Location, words.Size = Point(int(18 * scale), int(16 * scale)), Size(int(404 * scale), int(48 * scale))
     ask.Controls.Add(words)
     for text, result, left in (("Keep it running", WinForms.DialogResult.Cancel, 172), ("Close anyway", WinForms.DialogResult.OK, 304)):

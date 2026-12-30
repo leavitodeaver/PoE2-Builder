@@ -1,4 +1,5 @@
-"""The window's icon: the page's gold diamond. Writes builder/web/static/icon.ico (run once; the file is committed)."""
+"""The window's icon: the page's gold diamond. Writes icon.ico (Windows, the page) and icon.png (Linux) into builder/web/static
+(run once; the files are committed)."""
 
 from pathlib import Path
 
@@ -20,6 +21,8 @@ def diamond() -> Image.Image:
 
 
 if __name__ == "__main__":
-    path = Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "icon.ico"
-    diamond().save(path, sizes=[(n, n) for n in SIZES])
-    print(path, path.stat().st_size, "bytes")
+    static = Path(__file__).resolve().parents[1] / "builder" / "web" / "static"
+    diamond().save(static / "icon.ico", sizes=[(n, n) for n in SIZES])
+    diamond().resize((256, 256), Image.Resampling.LANCZOS).save(static / "icon.png", optimize=True)
+    for path in (static / "icon.ico", static / "icon.png"):
+        print(path, path.stat().st_size, "bytes")
