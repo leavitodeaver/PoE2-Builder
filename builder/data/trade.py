@@ -20,6 +20,11 @@ down; try again later"); a block GGG imposed is never waited out. Since 30 Dec 2
 browser before it answers a plain program (a 403 with "Cf-Mitigated: challenge", on a day's very first request): no pace
 helps against that, so once met it is never asked again (CHECK_MESSAGE, RateLimiter.check) and a Trade click gives the
 search ready to open in the user's own browser (ready_url). The User-Agent names the tool; set POE2_BUILDER_CONTACT to add a contact.
+
+(WIN1, 30 Dec 2026) TWO WAYS, TWO PACES. In the tool's own window the lookups are sent by the trade site's own page
+(TradeClient.door, builder/window/door.py), where the user has passed the site's check; the plain way above stays closed. And
+what the user asks for by a click (neither `even` nor a `share`) goes at PACE, up to SEARCHES_HOUR searches an hour; the
+background jobs keep the limits above. All of it is one count: a click waits for what the jobs sent, the jobs for the clicks.
 """
 
 from __future__ import annotations
@@ -82,6 +87,16 @@ HOUR_MAX = 25
 # items of a build search (builder/market) may bring the hour's count to; the rest is left for the page's buttons. A word
 # from THE USER changes these two numbers here
 SEARCH_MAX = 20
+# (WIN1; the manager, 30 Dec 2026) what a click may bring the count of ALL lookups, searches and reads together, to: (at most,
+# in so many seconds). The last one is ours: every bulk job of 28 Nov was refused at its 31st to 34th lookup within about
+# eleven minutes, though it kept to 15 in five minutes, so a long row of clicks stays below that
+PACE = ((3, 10), (9, 60), (15, 300), (28, 900))
+SEARCHES_HOUR = 60  # searches in a rolling hour, the jobs' too
+# with what the site counts of others on this connection (the user's own look at the trade site): 0.8 of its search rule, over
+# both kinds of lookup, since the refusals of 28 Nov came at 31 to 33 of both in five minutes
+TOGETHER = ((4, 10), (12, 60), (24, 300))
+CLICK_SHARE = 0.6  # and of each single rule the site announces
+STOP_LEAST = 600.0  # after a 429 or 403 nothing is sent for ten minutes at least, whatever shorter time the answer names
 STOP_MESSAGE = "prices stopped: GGG slowed us down; try again later"
 # (FIX1, U323) the refusal that no waiting ends: kept in limits.json ("check": when it was met) for every process. The job
 # that moves the lookups into a browser window lifts it.
@@ -292,6 +307,46 @@ class RateLimiter:
                     wait = max(wait, reported[len(reported) - allowed] + window - now)
         return wait
 
+    def click_delay(self, policy: str, more: int = 0) -> float:
+        """(WIN1) Seconds until a lookup asked for by a click fits PACE, TOGETHER and CLICK_SHARE of the site's own rules, with
+        `more` lookups right after it (a price check's reads: a search whose answer can't be read soon is no use)."""
+        now = self.clock()
+        wait = max(0.0, max(self.blocked_until.get(policy, 0.0), self.blocked_until.get(IP, 0.0)) - now)
+        hits = self._recent(policy, now)
+        if hits:
+            wait = max(wait, MIN_SPACING - (now - hits[-1]))
+        rules = [(max(1, min(int(count * CLICK_SHARE), count - MARGIN)), period) for count, period, _ in
+                 self.rules.get(policy, DEFAULT_RULES[DATA])]
+        for count, period in rules:
+            wait = max(wait, _room_in(hits, count, period, now), _room_in(self.reported_hits(policy, period, now), count, period, now))
+        if policy not in COUPLED:
+            return wait
+        both = self._coupled(now)
+        for count, period in PACE:
+            wait = max(wait, _room_in(both, count, period, now, 1 + more))
+        for count, period in TOGETHER:
+            wait = max(wait, _room_in(sorted(both + self.others(period, now)), count, period, now, 1 + more))
+        return wait
+
+    def others(self, period: int, now: float) -> list[float]:
+        """(WIN1) Lookups of others on this connection within `period` seconds, as the site last counted them: its count less
+        ours, stamped at its answer. Of a kind of lookup without a window of just this length, the next shorter one's."""
+        found = []
+        for policy in COUPLED:
+            known = [p for p in (int(p) for p in self.reported.get(policy, {})) if p <= period]
+            if not known:
+                continue
+            at, hits = self.reported[policy][str(max(known))]
+            if now - at < period + age_out_pad(period):
+                since = at - max(known) - age_out_pad(max(known))  # (at its window's edge a hit of ours is no stranger's)
+                ours = sum(1 for t in self.history.get(policy, []) if since < t <= at)
+                found += [at] * max(0, int(hits) - ours)
+        return found
+
+    def searches_free_at(self, now: float) -> float:
+        """(WIN1) When a click may search again under SEARCHES_HOUR: now, or when the oldest search in the way is an hour old."""
+        return now + _room_in(self._recent(SEARCH, now), SEARCHES_HOUR, BATCH_EVERY, now, pad=0.0)
+
     def reported_hits(self, policy: str, period: int, now: float) -> list[float]:
         """(R10 REL6) GGG's last count for this window as hits stamped at its report (the latest they can have come),
         plus our hits sent since (at its instant too: the stricter), sorted; [] once the report can have aged out
@@ -370,6 +425,7 @@ class RateLimiter:
         self.last_headers[policy] = {"at": now, **{k: v for k, v in headers.items()
                                                    if k.lower().startswith("x-rate-limit") or k.lower() == "retry-after"}}
         rules: list[tuple[int, int, int]] = []
+        counted: dict[str, int] = {}  # (WIN1: signed in, the site counts for the account too: the higher one)
         for name in names:
             limits = parse_buckets(headers.get(f"X-Rate-Limit-{name}"))
             rules += limits
@@ -381,7 +437,8 @@ class RateLimiter:
                 # (R10 REL6) GGG's count is kept AS ITS OWN for the window (reported_hits), never added to our history:
                 # stamped `now` as extra hits, a 6-hour count above ours (16 Dec: 22 vs 13 searches) put a phantom hit
                 # into every window and THE USER's hourly cap on each answer, counting each request about twice
-                self.reported.setdefault(policy, {})[str(period)] = [now, hits]
+                counted[str(period)] = max(counted.get(str(period), 0), hits)
+        self.reported.setdefault(policy, {}).update({period: [now, hits] for period, hits in counted.items()})
         if rules:
             self.rules[policy] = rules
             self.rules_at = now
@@ -394,6 +451,14 @@ class RateLimiter:
         self.blocked_until[policy] = max(self.blocked_until.get(policy, 0.0), until)
         self.blocked_until[IP] = max(self.blocked_until.get(IP, 0.0), until)
         self._save()
+
+
+def _room_in(hits: list[float], count: int, period: float, now: float, sends: int = 1, pad: float | None = None) -> float:
+    """Seconds until `sends` more fit beside the hits (sorted) of a window that takes `count`."""
+    window = period + (age_out_pad(period) if pad is None else pad)
+    recent = [t for t in hits if now - t < window]
+    over = len(recent) + min(sends, count) - count
+    return max(recent[over - 1] + window - now, 0.01) if over > 0 else 0.0  # (never a rounding error of a wait: it would repeat)
 
 
 def allowed_hits(count: int) -> int:
@@ -435,12 +500,19 @@ class TradeClient:
         self.requests_made = 0
         self.stopped: str | None = None  # (SEARCHC9) set by a 429 / 403: this session sends nothing more
         self.batch_used: int | None = None  # (SEARCHC9) requests of this client's batch, None before its first
+        self.door = None  # (WIN1) the way through the window (window/door.py); None or not `there`: a plain program's request
 
     def _request(self, policy: str, url: str, body: dict | None = None, max_wait: float | None = None,
                  on_wait: Callable[[float], None] | None = None, cancel: Callable[[], bool] | None = None,
-                 even: bool = False, share: int = HOUR_MAX) -> dict:
+                 even: bool = False, share: int | None = None, more: int = 0, league: str = "") -> dict:
         """`even`: a background job's request, spread evenly (RateLimiter.even_delay). `share` (PRICE1): what the hour's
-        count may reach with it (SEARCH_MAX for a build search's own requests, HOUR_MAX for a click)."""
+        count may reach with it (SEARCH_MAX for a build search's own requests). Neither: a click, at PACE, with `more`
+        lookups to come right after it (WIN1)."""
+        click = not even and share is None
+        door = self.door if self.door is not None and self.door.there else None
+        if door and policy in COUPLED:
+            self._may(policy, even, share, door)  # (not even the page is opened while nothing may be sent)
+            door.enter(league, show=click)
         # Wait without holding the lock, so a Trade click during a long calibration pause is told
         # how long to wait instead of hanging behind it
         while True:
@@ -448,8 +520,8 @@ class TradeClient:
             self.limiter.lock()
             try:
                 self.limiter.sync()  # (SEARCHC9) other processes' hits and blocks
-                self._allowed(policy, even, share)  # (SEARCHC9) THE USER's caps; raises TradeStopped, never waits
-                delay = self.limiter.delay(policy)
+                self._allowed(policy, even, share, door)  # (SEARCHC9) THE USER's caps; raises TradeStopped, never waits
+                delay = self.limiter.click_delay(policy, more) if click else self.limiter.delay(policy)
                 if even:
                     delay = max(delay, self.limiter.even_delay(policy))
                 if delay <= 0:
@@ -473,19 +545,30 @@ class TradeClient:
             self.sleep(min(delay, 1.0))
         try:
             self.requests_made += 1
-            return self._send(policy, url, body)
+            return self._send(policy, url, body, door, click)
         finally:
             self.lock.release()
 
-    def _allowed(self, policy: str, even: bool, share: int = HOUR_MAX) -> None:
+    def _may(self, *asked) -> None:
+        """_allowed, by the shared file as it is now."""
+        self.limiter.lock()
+        try:
+            self.limiter.sync()
+            self._allowed(*asked)
+        finally:
+            self.limiter.unlock()
+
+    def _allowed(self, policy: str, even: bool, share: int | None = None, door=None) -> None:
         """(SEARCHC9; THE USER 28 Nov) Raise TradeStopped unless this request may go: no stop this session, no block GGG
         imposed still running (never waited out), the hour's HOUR_MAX searches + fetches not used, and for a batch
-        request (even=True) its batch under BATCH_MAX, the batch itself the only one started in BATCH_EVERY."""
+        request (even=True) its batch under BATCH_MAX, the batch itself the only one started in BATCH_EVERY. (WIN1) A click may
+        go again once the block has run out, and has SEARCHES_HOUR instead of HOUR_MAX."""
         now = self.limiter.clock()
         left = self.limiter.penalty(policy, now)
-        if self.limiter.check:
+        click = not even and share is None
+        if self.limiter.check and door is None:
             raise TradeStopped(CHECK_MESSAGE, kind="check")
-        if self.stopped:
+        if self.stopped and not (click and left <= 0):
             raise TradeStopped(self.stopped, left)
         if left > 0:
             raise TradeStopped(f"{STOP_MESSAGE} (GGG's block has {left:.0f} s to run)", left)
@@ -494,7 +577,11 @@ class TradeClient:
         if even and self.batch_used is not None and self.batch_used >= BATCH_MAX:
             raise TradeStopped(f"trade price batch full: {BATCH_MAX} requests (THE USER's small-batch rule); the rest "
                                f"waits for the next batch, an hour after this one started", kind="batch_full")
-        share = min(share, HOUR_MAX)
+        if click:
+            if policy == SEARCH and (wait := self.limiter.searches_free_at(now) - now) > 0:
+                raise TradeStopped(f"this hour's {SEARCHES_HOUR} searches are used; try again in {wait / 60:.0f} min", wait, kind="hour")
+            return
+        share = min(share or HOUR_MAX, HOUR_MAX)
         if self.limiter.hour_used(now) >= share:
             wait = self.limiter.hour_free_at(now, share) - now
             raise TradeStopped(f"trade lookups paused: this hour's {share} requests"
@@ -541,7 +628,20 @@ class TradeClient:
         """(SEARCHC10) This client's next background request starts a new batch (it is refused until next_batch_at)."""
         self.batch_used = None
 
-    def _send(self, policy: str, url: str, body: dict | None) -> dict:
+    def _send(self, policy: str, url: str, body: dict | None, door=None, click: bool = True) -> dict:
+        if door:
+            status, answered, text = door.ask("GET" if body is None else "POST", url.removeprefix(HOST), body)
+            if str(answered.get("Cf-Mitigated") or "").strip().lower() == "challenge":
+                self.limiter.note(policy, status, answered, 0.0)
+                self.limiter._save()
+                door.check(show=click)  # (raises: the page's check, for the user to pass; nothing is asked again by itself)
+            if status != 200:
+                return self._refused(policy, status, answered, text, "")
+            self.limiter.update(policy, answered)
+            try:
+                return json.loads(text)
+            except ValueError:
+                raise TradeError("the trade site's answer can't be read") from None
         headers = {"User-Agent": user_agent(), "Accept": "application/json"}
         data = None
         if body is not None:
@@ -553,28 +653,44 @@ class TradeClient:
                 self.limiter.update(policy, response.headers)
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            self.limiter.update(policy, error.headers)
             if str((error.headers or {}).get("Cf-Mitigated") or "").strip().lower() == "challenge":  # (FIX1, U323)
                 self.limiter.note(policy, error.code, error.headers, 0.0)
                 self.limiter.check = self.limiter.clock()
                 self.limiter._save()
                 raise TradeStopped(CHECK_MESSAGE, kind="check") from None
-            if error.code in (429, 403):  # (SEARCHC9) a 403 stops every caller too (the manager 28 Nov)
-                retry = float((error.headers or {}).get("Retry-After") or (60 if error.code == 429 else BLOCK_403))
-                self.limiter.note(policy, error.code, error.headers, retry)
-                self.limiter.penalize(policy, retry)
-                # (SEARCHC9) a full stop: nothing more this session, and no batch anywhere for BATCH_EVERY
-                self.stopped = STOP_MESSAGE
-                self.limiter.batches.append(self.limiter.clock())
-                self.limiter._save()
-                raise TradeStopped(f"{STOP_MESSAGE} (GGG answered {error.code}, Retry-After {retry:.0f} s)", retry) from None
-            try:
-                message = json.loads(error.read().decode("utf-8")).get("error", {}).get("message")
-            except (ValueError, AttributeError):
-                message = None
-            raise TradeError(f"trade site answered {error.code}: {message or error.reason}") from None
+            return self._refused(policy, error.code, error.headers, lambda: error.read().decode("utf-8"), error.reason)
         except (urllib.error.URLError, TimeoutError) as error:
             raise TradeError(f"couldn't reach the trade site ({error})") from None
+
+    def _refused(self, policy: str, code: int, headers, text, reason: str) -> dict:
+        """Raise what an answer other than 200 means. `text`: its body, or what reads it."""
+        self.limiter.update(policy, headers)
+        if code in (429, 403):  # (SEARCHC9) a 403 stops every caller too (the manager 28 Nov)
+            retry = float((headers or {}).get("Retry-After") or (60 if code == 429 else BLOCK_403))
+            self.limiter.note(policy, code, headers, retry)
+            self.limiter.penalize(policy, max(retry, STOP_LEAST))
+            # (SEARCHC9) a full stop: the jobs send nothing more this session, no batch starts anywhere for BATCH_EVERY,
+            # and a click only goes again once the block has run out (WIN1)
+            self.stopped = STOP_MESSAGE
+            self.limiter.batches.append(self.limiter.clock())
+            self.limiter._save()
+            raise TradeStopped(f"{STOP_MESSAGE} (GGG answered {code}, Retry-After {retry:.0f} s)", max(retry, STOP_LEAST)) from None
+        try:
+            message = json.loads(text() if callable(text) else text).get("error", {}).get("message")
+        except (ValueError, AttributeError):
+            message = None
+        raise TradeError(f"trade site answered {code}: {message or reason or 'no reason given'}") from None
+
+    def ready(self, more: int = 1) -> float:
+        """(WIN1) Seconds until a click's search with `more` reads may start by the pace; asks nobody. TradeStopped when it may
+        not for another reason (a refusal, the hour, the plain way's check)."""
+        self._may(SEARCH, False, None, self.door if self.door is not None and self.door.there else None)
+        return self.limiter.click_delay(SEARCH, more)
+
+    def page_opened(self) -> None:
+        """(WIN1) A search was opened in the window's trade view: the site's own page asks for it and reads its first items."""
+        self.limiter.record(SEARCH)
+        self.limiter.record(FETCH)
 
     # Cache ----------------------------------------------------------------------------------
 
@@ -600,7 +716,7 @@ class TradeClient:
         cached = self._cached("searches", key, max_age)
         if cached:
             return {**cached, "cached": True}
-        answer = self._request(SEARCH, f"{API}/search/poe2/{urllib.parse.quote(league)}", body=query, **wait)
+        answer = self._request(SEARCH, f"{API}/search/poe2/{urllib.parse.quote(league)}", body=query, league=league, **wait)
         if "id" not in answer:
             raise TradeError(f"unexpected search answer: {str(answer)[:200]}")
         stored = self._store("searches", key, {"league": league, "query": query, "id": answer["id"],

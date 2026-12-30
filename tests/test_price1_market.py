@@ -319,8 +319,9 @@ def test_where_nothing_new_comes_up_the_next_question_is_looser(tmp_path):
     assert [len(part) for part in site.reads] == [5, 5]  # and no read is spent on what is known
 
 
-def test_a_search_takes_20_requests_an_hour_and_leaves_five_for_clicks(tmp_path):
-    """THE USER, 27 Dec 04:40: the limit stays at 25 an hour, a search takes 20, five stay for clicks."""
+def test_a_search_takes_20_requests_an_hour_and_clicks_still_go(tmp_path):
+    """THE USER, 27 Dec 04:40: the limit stays at 25 an hour, a search takes 20. (WIN1; the manager, 30 Dec 2026: clicks have a
+    pace of their own, all in one count.)"""
     assert (HOUR_MAX, SEARCH_MAX) == (25, 20)
     count = iter(range(10_000))
     site = Site(lambda asked: some(20, f"n{next(count)}"))
@@ -337,11 +338,11 @@ def test_a_search_takes_20_requests_an_hour_and_leaves_five_for_clicks(tmp_path)
     assert second.left == desk.left and second.round(wants) == [] and site.requests == before
     click = second.client
     assert click.room() == HOUR_MAX - before
-    for n in range(click.room()):
+    for n in range(click.room() + 5):
         click.search(LEAGUE, ask.question(RING, ask.steps(RING.lines), n % 12 + 1, {"exalted": 1 / (300 + n)}))
+    assert site.requests == 30 and second.left == 0
     with pytest.raises(TradeStopped):
-        click.search(LEAGUE, {"query": {"one": "more"}})
-    assert site.requests == 25
+        click.search(LEAGUE, {"query": {"one": "more"}}, share=HOUR_MAX)
 
 
 def test_a_refusal_for_speed_stops_the_desk_and_nothing_more_is_sent(tmp_path):
