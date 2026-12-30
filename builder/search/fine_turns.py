@@ -196,7 +196,8 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
 def with_curse(search: Any, steps: list[tuple], deadline: float) -> list[tuple]:
     """The seeded curse trial (Gems.curse_round) after the persistent skills, until the line has made it whole. It used to come
     before everything: 62 of the first round's 69 s in POE2T39916, then a quarter of that round, 11 s in each of POE2T39924
-    to 39926, for nothing. Stopped, it begins again from nothing: only with MORE time than it had."""
+    to 39926, for nothing. Stopped, it goes on where it was (curse_read); a turn too short for one of its trials comes again
+    only with MORE time."""
     gems = search.gems
     if not getattr(gems, "curse_task", False) or getattr(gems, "curses_tried", False):
         return steps
@@ -205,8 +206,11 @@ def with_curse(search: Any, steps: list[tuple], deadline: float) -> list[tuple]:
         kept, given = memory(search), until - clock.now()
         if given < MORE * kept.get("curse", 0.0):
             return False
-        kept["curse"] = given
-        return gems.curse_round(until)
+        had = len(curse_read(gems, search.build.score))
+        try:
+            return gems.curse_round(until)
+        finally:
+            kept["curse"] = given if len(curse_read(gems, search.build.score)) <= had else 0.0
 
     at = next((i for i, step in enumerate(steps) if step[0] == "persistent"), len(steps) - 1) + 1
     return [*steps[:at], ("curses", trial, (deadline,)), *steps[at:]]
@@ -329,6 +333,18 @@ def visited(gems: Any, meta: bool, index: int | None) -> None:
     if on():
         visits = _tried(gems)
         visits[f"{meta}:{index}"] = visits["n"] = visits.get("n", 0) + 1
+
+
+def curse_read(gems: Any, score: float) -> dict:
+    """What the seeded curse trial (Gems.curse_round) has read on this build so far: {trial: its score over the build's, and the
+    gems}; anew once the build has moved. It began from nothing in every turn: six turns of 0.4 to 7.6 s in POE2T39931, 39936 and
+    39939, all cut, and the whole takes about 11 (39920 to 39926). Off: an empty one each time, so nothing is kept."""
+    if not on():
+        return {}
+    kept = _tried(gems).get("curse")
+    if kept is None or abs(score - kept[0]) > MOVED:
+        kept = _tried(gems)["curse"] = (score, {})
+    return kept[1]
 
 
 def main_rests(gems: Any) -> bool:

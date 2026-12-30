@@ -4097,8 +4097,9 @@ class Gems:
 
         cut = False
         screened = []
+        read = fine_turns.curse_read(self, before)  # (U330 C: what earlier turns read on this build)
         for curse in self.curse_candidates(present - set(held), self.budget_left()):
-            if clock.now() > stop:
+            if clock.now() > stop and curse not in read:
                 cut = True
                 break
             head = {"name": curse, "level": self.usable_level(curse) or GEM_LEVEL, "quality": GEM_QUALITY}
@@ -4107,20 +4108,31 @@ class Gems:
             together = self.seed_sets(seeds, self.gem_cost(curse))[0]
             if not together:
                 continue
-            score, _ = trial([head] + [{"name": n} for n in together], False)
-            if score is not None:
-                screened.append((score, curse, head))
+            if curse not in read:
+                score, _ = trial([head] + [{"name": n} for n in together], False)
+                read[curse] = None if score is None else score - before
+            if read[curse] is not None:
+                screened.append((before + read[curse], curse, head))
         best: tuple[float, list[dict]] | None = None
         for _, curse, head in sorted(screened, key=lambda x: -x[0])[:CURSE_SCREEN_KEEP]:
             single = self.priced_seeds(seeds, self.gem_cost(curse))[0]
             variants = self.seed_sets(seeds, self.gem_cost(curse)) + ([[n] for n in single] if len(single) > 1 else [])
             for variant in variants:
-                if clock.now() > stop:
+                key = " + ".join([curse, *variant, "filled"])
+                if key in read:
+                    gain, gems = read[key]
+                elif clock.now() > stop:
                     cut = True
                     break
-                score, gems = trial([head] + [{"name": n} for n in variant], True)
-                if score is not None and score > before + EPSILON and (best is None or score > best[0]):
-                    best = (score, gems)
+                else:
+                    score, gems = trial([head] + [{"name": n} for n in variant], True)
+                    gain = None if score is None else score - before
+                    if clock.now() <= stop or len(gems) > SUPPORT_SLOTS:  # (else the clock stopped its fill: read again)
+                        read[key] = gain, gems
+                    elif fine_turns.on():
+                        cut = True
+                if gain is not None and gain > EPSILON and (best is None or before + gain > best[0]):
+                    best = (before + gain, gems)
         self.curses_tried = not cut  # (a trial the time box cut runs again on the line's next task)
         if best is None:
             return False
