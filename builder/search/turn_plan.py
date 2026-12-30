@@ -135,6 +135,18 @@ def late_window(seconds: float, empty: bool) -> float:
     return seconds if empty or not on() else 0.0
 
 
+def last_choice(search: Any, clock: Any, owe: float) -> tuple[Any, float]:
+    """(The finish's last choice of the main skill's stat set and the distance, the seconds that must be left for the steps after
+    it.) As it was, it began wherever the hard end wasn't past, and had no end: 52 s of a finish that was over (POE2T39962, 771 s
+    taken for 600). Now it begins only if what follows still fits, and is stopped where that would no longer. `clock`: the
+    finish's (inner.FinalizeClock); one without an end leaves it whole."""
+    if not on() or getattr(clock, "end", None) is None:
+        return search.final_choices, 0.0
+    from builder.search import inner
+
+    return lambda: bool(inner.kept_stop(search, clock.before(owe), "final choices", search.final_choices)[0]), owe
+
+
 def part_wrap(run: Any, wrap: float) -> float:
     """The seconds a one-part run (Run.execute_focus) keeps back for its finish: `wrap`, or what reading the finished build
     takes. As it was, the finish had 36 of 360 s and no end: 759 s taken on a loaded PC (POE2T39914)."""

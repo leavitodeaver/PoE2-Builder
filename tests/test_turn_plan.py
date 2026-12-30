@@ -176,6 +176,27 @@ def test_a_step_of_the_finish_has_no_window_of_its_own_past_the_end_unless_somet
     assert turn_plan.late_window(30.0, empty=False) == 30.0
 
 
+def test_the_last_choice_begins_only_if_the_rest_fits_and_has_an_end(monkeypatch):
+    """POE2T39962: it began a moment before the end and took 52 s."""
+    import types
+
+    from builder.search import inner
+
+    now, asked = [100.0], []
+    monkeypatch.setattr(inner.clock, "now", lambda: now[0])
+    monkeypatch.setattr(inner, "kept_stop", lambda search, end, phase, fn, *args: asked.append((end, phase)) or (fn(*args), False))
+    search = types.SimpleNamespace(final_choices=lambda: True)
+    hard = inner.FinalizeClock(60.0)
+    monkeypatch.setenv(turn_plan.SWITCH, "1")
+    step, owe = turn_plan.last_choice(search, hard, 40.0)
+    assert owe == 40.0 and not hard.past(owe) and step() is True and asked == [(120.0, "final choices")]
+    now[0] = 121.0
+    assert hard.past(owe) and not hard.past()
+    assert turn_plan.last_choice(search, inner.FinalizeClock(None), 40.0) == (search.final_choices, 0.0)  # (a build only scored)
+    monkeypatch.delenv(turn_plan.SWITCH)
+    assert turn_plan.last_choice(search, hard, 40.0) == (search.final_choices, 0.0)
+
+
 @pytest.mark.parametrize("on, left, looks", [(True, 0, []), (True, 5, ["points"]), (False, 0, ["look"])])
 def test_the_last_look_past_the_end_only_places_what_is_left(monkeypatch, on, left, looks):
     import types

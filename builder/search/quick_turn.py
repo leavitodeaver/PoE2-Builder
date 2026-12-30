@@ -1105,21 +1105,16 @@ def seconds(run: Any, finalize: float, waves: int, fresh: bool = False) -> float
     return whole / max(1, waves)
 
 
-def turn(run: Any, pool: Any, setups: list, states: dict, by_line: dict, finalize: float) -> list | None:
-    """Run.execute's quick turn: one task for each of `setups` (the probes' order, best first), from its best probe where
-    it had one (`states`). Every line of a setup goes on from its result. The setups in the order of their whole builds;
-    None: none came back, all is as before."""
+def batch(run: Any, pool: Any, setups: list, states: dict, by_line: dict, each: float, salt: int = 0, said: str = "") -> list[dict]:
+    """A quick turn of `each` seconds for every one of `setups`, from its best probe where it had one (`states`); the results, best
+    first. Every line of a setup goes on from its result."""
     from builder.search import trial_pick
     from builder.search.run import FOCUS_FULL_DPS, replica_goals
-    from builder.search.skeletons import Skeleton
 
-    if not setups or run.should_cancel():
-        return None
-    each = seconds(run, finalize, math.ceil(len(setups) / max(1, run.workers)), fresh=not states)
     goal = replica_goals(run.request.objective, 1)[0]
-    run.emit("status", message=f"A quick turn for every part of {len(setups)} setup(s), {each:.0f} s each")
+    run.emit("status", message=f"A quick turn for every part of {len(setups)} setup(s){said}, {each:.0f} s each")
     tasks = [("builder.search.inner:optimize_task", {
-        "payload": run.payload, "skeleton": s.as_dict(), "seconds": each, "seed": run.task_seed(7907 + i),
+        "payload": run.payload, "skeleton": s.as_dict(), "seconds": each, "seed": run.task_seed(7907 + salt + i),
         "state": run.line_state(by_line, states, s.label, 0, goal), "goal": goal, "full": FOCUS_FULL_DPS, "quick": True})
         for i, s in enumerate(setups)]
     close = getattr(run, "task_close", None)
@@ -1137,6 +1132,18 @@ def turn(run: Any, pool: Any, setups: list, states: dict, by_line: dict, finaliz
     for r in ranked:
         run.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"), score=r["score"],
                  deficits=[d["label"] for d in r["deficits"]])
+    return ranked
+
+
+def turn(run: Any, pool: Any, setups: list, states: dict, by_line: dict, finalize: float) -> list | None:
+    """Run.execute's quick turn: one task for each of `setups` (the probes' order, best first). The setups in the order of their
+    whole builds; None: none came back, all is as before."""
+    from builder.search.skeletons import Skeleton
+
+    if not setups or run.should_cancel():
+        return None
+    each = seconds(run, finalize, math.ceil(len(setups) / max(1, run.workers)), fresh=not states)
+    ranked = batch(run, pool, setups, states, by_line, each)
     if not ranked:
         return None
     kept = run.with_required(ranked[:max(1, run.workers // 3)], ranked)

@@ -37,10 +37,13 @@ def test_the_share_reads_back_from_either_form():
 
 def test_the_switch_puts_the_old_line_back(monkeypatch):
     monkeypatch.setenv("POE2_MINION_ALIVE_DPS", "0")
+    kept = dict(vars(models))
     try:
         importlib.reload(models)
         mods, _ = _alive()
         assert mods[0]["line"] == "Minions deal 1% more Damage" and mods[0]["scale"] < 0
     finally:
-        monkeypatch.delenv("POE2_MINION_ALIVE_DPS")
-        importlib.reload(models)
+        # (the module's own functions again, not new ones by a second reload: other modules hold the first ones, and a later test
+        # in the same process compares them)
+        vars(models).update(kept)
+    assert models.MINION_ALIVE_DPS is True

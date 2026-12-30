@@ -94,9 +94,9 @@ def memory(search: Any) -> dict:
 
 
 def quick_steps(search: Any, steps: dict) -> None:
-    """(quick_turn) What the quick turn filled, for the first fine turns."""
+    """(quick_turn) What the quick turn filled, for the first fine turns; one that only fills the rest of a short one adds to it."""
     if on():
-        memory(search)["quick"] = dict(steps)
+        memory(search)["quick"] = {**(memory(search).get("quick") or {}), **steps}
 
 
 def undone(search: Any, part: str) -> list[str]:
