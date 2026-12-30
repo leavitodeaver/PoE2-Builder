@@ -153,7 +153,7 @@ def test_a_socket_not_compared_is_said():
     jewels.ctx.request.timeless_seeds = asked
     jewels.seed_socket_open("Heroic Tragedy")
     (row,) = unfinished.rows(jewels.build)
-    text, page = unfinished.describe(row), Path("builder/web/static/app.js").read_text(encoding="utf-8")
+    text, page = unfinished.describe(row), (Path(__file__).resolve().parents[1] / "builder/web/static/app.js").read_text("utf-8")
     assert "Your Heroic Tragedy stands in the first socket" in text
     for words in ("Keep working on this build", "One more jewel round", "Optimize this part only"):  # (the page's own words)
         assert words in text and words in page
