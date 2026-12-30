@@ -131,6 +131,19 @@ def test_the_finishs_rows_are_logged_as_they_come(log):
     assert len(trace[0]) == 5  # (the trace itself as before)
 
 
+def test_a_finish_row_says_which_settings_moved(log):
+    build = StandIn()
+    config = {"conditionLowMana": True, "customMods": "10% more Damage\n5% increased Cast Speed"}
+    build.call = lambda name, **_: {"input": dict(config)}
+    trace = inner.TimedTrace(build, inner.clock.now(), inner.time.perf_counter())
+    trace.append(["weighed", 2.0])
+    config.update(conditionLowMana=False, customMods="10% more Damage\n4% increased Cast Speed")
+    trace.append(["polish", 1.8])
+    trace.append(["open sockets", 1.8])
+    moved = [r["moved"] for r in stage_log.read(log) if r.get("event") == "finish step"]
+    assert moved == [None, "conditionLowMana True -> False; -5% increased Cast Speed; +4% increased Cast Speed", ""]
+
+
 def test_the_runs_messages_are_logged_but_not_its_progress(log):
     from builder.search.run import Run
 

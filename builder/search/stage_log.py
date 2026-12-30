@@ -61,6 +61,9 @@ def on() -> bool:
     return bool(folder())
 
 
+LONGEST = 600  # characters of one text in the log
+
+
 def _write(row: dict) -> None:
     where = folder()
     if not where:
@@ -158,12 +161,37 @@ def committed(build: Any) -> None:
             entry["kept"] += 1
 
 
+def moved(build: Any) -> str | None:
+    """The build's settings (PoB's Configuration: conditions, enemy states, the models' own lines) that differ from the last call's:
+    a finish step whose score falls with nothing taken out has moved one of them (POE2T39933's polish: 12.34 to 12.16)."""
+    if not on():
+        return None
+    try:
+        now = dict(build.call("getConfig")["input"])
+    except Exception:  # (a diagnostic never stops a search)
+        return None
+    was, build.logged_settings = getattr(build, "logged_settings", None), now
+    if was is None:
+        return None
+    parts = []
+    for key in sorted(set(was) | set(now)):
+        a, b = was.get(key), now.get(key)
+        if a == b:
+            continue
+        if isinstance(a, str) and isinstance(b, str) and "\n" in a + b:  # (the models' lines, one text)
+            old, new = a.splitlines(), b.splitlines()
+            parts += [f"-{x[:70]}" for x in old if x not in new] + [f"+{x[:70]}" for x in new if x not in old]
+        else:
+            parts.append(f"{key} {str(a)[:30]} -> {str(b)[:30]}")
+    return "; ".join(parts)
+
+
 def event(kind: str, **data: Any) -> None:
     """A message of the run, or a step row of the finish; its plain values only."""
     if on():
         _write({"event": kind, "at": round(time.time(), 3), "pid": os.getpid(), "run": os.getppid(),
                 "inside": [entry["stage"] for entry in open_stages],
-                **{k: v[:200] if isinstance(v, str) else v for k, v in data.items()
+                **{k: v[:LONGEST] if isinstance(v, str) else v for k, v in data.items()
                    if v is None or isinstance(v, (str, int, float, bool))}})
 
 

@@ -10809,7 +10809,7 @@ class TimedTrace(list):
         super().append([*entry, round(clock.now() - self.started, 1), round(time.perf_counter() - self.wall, 1),
                         getattr(self.build, "evals", 0) - self.evals])
         stage_log.event("finish step", step=str(entry[0]), score=entry[1] if len(entry) > 1 else None,  # (U330; OFF)
-                        line=getattr(self.build, "label", None))
+                        line=getattr(self.build, "label", None), moved=stage_log.moved(self.build))
 
 
 # (SEARCHT1; the manager's grant 9 Dec 17:59) finalize's tree pass: Tree.grow on the finished build, up to
