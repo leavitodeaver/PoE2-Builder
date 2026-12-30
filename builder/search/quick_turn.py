@@ -42,6 +42,11 @@ PLAIN = "POE2_SEARCH_PLAIN_WEIGHING"
 # "feed": a main that lives on something the build doesn't make (Raise Zombie: corpses) deals nothing, and every step then chooses
 # blind: gear, 114 points and its supports were in before the Spirit step happened to bring a skill that hits (30 Dec 2026). Its
 # weight: three trials took 6.3 s until Sacrifice and a Skeletal Sniper fed it, two were too few; what it leaves goes on
+HUNGRY = 10.0  # damage a second: under it a bare build's main lives on what it lacks (LOW: bare, at level 90, Raise Zombie and Summon
+# Squire read 0, Comet 63, Essence Drain 341). Over it there is no feeding: Comet's Infused cast is an extra, and looking for its
+# Infusions took 17 of 55 s; the finish asks for them on the whole build (Search.starved_finish)
+FED = 2.0  # what a main with a little damage is fed with stays only where that at least doubles it (LOW). Siphon Elements, a hundredth
+# of a bare Comet's score, took five supports' attributes and 30 Spirit through a whole search (POE2T39933)
 STEPS = ("feed", "passives", "gear", "supports", "spirit", "ascendancy", "jewels", "flasks", "gem levels")
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
 # groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
@@ -90,7 +95,10 @@ def _open(search: Any, name: str) -> bool:
 
     build = search.build
     if name == "feed":
-        return bool(_unskilled(search)) or callable(getattr(search, "starved_reads", None)) and bool(search.starved_reads())
+        if _unskilled(search):
+            return True
+        reads = getattr(search, "starved_reads", None)
+        return callable(reads) and bool(reads()) and build.objective.dps(build.stats) < HUNGRY
     if name == "passives":
         return search.tree.points_left() > 0
     if name == "gear":
@@ -189,9 +197,15 @@ def _feed(search: Any, until: float, rows: list) -> Any:
         skills = [x["name"] for g in search.build.groups() if g["index"] in alone for x in g["gems"][1:] if not x["support"]]
         rows.append([f"quick feed (skills for your companion): {', '.join(skills) or 'none kept'}", round(search.build.score, 4)])
         return fed
+    build = search.build
+    had, snap = build.objective.dps(build.stats), build.snapshot()
     fed = search.starved_finish(until)
     row = getattr(search, "starved_row", None) or {}
     made = row.get("persistent") or {}
+    if fed and had > 0 and build.objective.dps(build.stats) < FED * had:
+        build.restore(snap)
+        rows.append([f"quick feed ({', '.join(row.get('states') or ())}): not needed, the main skill deals damage without it", round(build.score, 4)])
+        return False
     rows.append([f"quick feed ({', '.join(row.get('states') or ())}): {made.get('kept') or ('a skill to press' if fed else 'none kept')}, "
                  f"{len(made.get('tried') or ()) + len(row.get('ranked') or ())} tried", round(search.build.score, 4)])
     return fed

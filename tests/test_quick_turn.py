@@ -523,10 +523,12 @@ def test_the_finish_spends_open_points_by_the_clock(monkeypatch):
 def test_a_main_that_deals_nothing_is_fed_before_anything_is_chosen_for_it(starved):
     """Raise Zombie on a lone boss: no corpse, no damage, and gear, passives and supports all chosen blind."""
     asked: list = []
-    search = types.SimpleNamespace(build=types.SimpleNamespace(score=-1e6), starved_reads=lambda: starved)
+    build = types.SimpleNamespace(score=-1e6, stats={"dps": 0.0}, objective=types.SimpleNamespace(dps=lambda s: s["dps"]), snapshot=lambda: None)
+    search = types.SimpleNamespace(build=build, starved_reads=lambda: starved)
 
     def feeds(until: float) -> bool:
         asked.append(until)
+        build.stats = {"dps": 483.0}
         search.build.score = -102.0
         search.starved_row = {"states": starved, "persistent": {"tried": {"Sacrifice": -1e6, "Sacrifice + Skeletal Sniper": -102.0},
                                                                 "kept": "Sacrifice + Skeletal Sniper"}, "ranked": []}
@@ -535,9 +537,31 @@ def test_a_main_that_deals_nothing_is_fed_before_anything_is_chosen_for_it(starv
     search.starved_finish = feeds
     assert quick_turn.STEPS[0] == "feed" and set(quick_turn.STEPS) == set(quick_turn.WEIGHTS) == set(quick_turn.FILL)
     assert quick_turn._open(search, "feed") == bool(starved)  # (a main that lives on nothing pays nothing)
+    build.stats = {"dps": 63.0}
+    assert not quick_turn._open(search, "feed")  # (a bare Comet: what it would do with an Infusion is an extra)
+    build.stats = {"dps": 0.0}
     rows: list = []
     assert quick_turn._feed(search, 7.0, rows) and asked == [7.0]
     assert rows == [[f"quick feed ({', '.join(starved)}): Sacrifice + Skeletal Sniper, 2 tried", -102.0]]
+
+
+@pytest.mark.parametrize("had, has, stays", [(341.0, 348.0, False), (1.27, 483.0, True), (0.0, 1.0, True)])
+def test_a_main_that_deals_without_it_isnt_fed(had, has, stays):
+    """Comet's Infused cast is an extra: Siphon Elements for 2% more on a bare build took five supports' attributes and 30 Spirit
+    through a whole search (POE2T39933). A Raise Zombie that reads 1.27 lives on its corpses all the same."""
+    build = types.SimpleNamespace(score=-98.5, stats={"dps": had}, objective=types.SimpleNamespace(dps=lambda s: s["dps"]))
+    build.snapshot = lambda: dict(build.stats)
+    build.restore = lambda snap: setattr(build, "stats", snap)
+
+    def feeds(until: float) -> bool:
+        build.stats = {"dps": has}
+        search.starved_row = {"states": {"Infusion": "its description"}, "persistent": {"tried": {"Siphon Elements": -98.4}, "kept": "Siphon Elements"}}
+        return True
+
+    search = types.SimpleNamespace(build=build, starved_reads=dict, starved_finish=feeds)
+    rows: list = []
+    assert quick_turn._feed(search, 7.0, rows) is stays and build.stats["dps"] == (has if stays else had)
+    assert rows[0][0] == ("quick feed (Infusion): " + ("Siphon Elements, 1 tried" if stays else "not needed, the main skill deals damage without it"))
 
 
 def test_a_companion_without_a_skill_gets_one_first(monkeypatch):
