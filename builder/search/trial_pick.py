@@ -173,21 +173,35 @@ def deficits(unused: dict[str, str]) -> list[dict]:
     return [{"label": f"{USED_LABEL}: {skill}", "amount": 1.0, "hard": False} for skill in unused]
 
 
-def finalists(seen: list[dict], best: dict, count: int, same: Any, key: Any = trial_key) -> list[dict]:
+NEAR = 0.5  # (LOW) of the best build's damage: another setup's build below that isn't finished in place of the best one's next. A
+# finish moved the damage by -29% and -14% in the first two searches read (POE2T39960, 39961); what it finished beside
+# them stood at 11% to 19%, and the winning setup's own second build, at 80% and 83%, wasn't finished
+
+
+def behind(result: dict, best: dict) -> bool:
+    """A build no closer to its requirements than the best one, with less than NEAR of its damage."""
+    gap, least = (shortfall(r.get("deficits") or []) for r in (result, best))
+    value, most = (number(r.get("value", r.get("dps"))) for r in (result, best))
+    return gap >= least - 1e-6 and value < NEAR * most
+
+
+def finalists(seen: list[dict], best: dict, count: int, same: Any, key: Any = trial_key, near: bool = False) -> list[dict]:
     """Up to `count` builds to finish side by side: the run's best, then the best of each OTHER setup by `key` (a second
     state of one setup mostly finishes alike, another setup needn't), then further states of setups already taken.
-    `same`: a state's text, so no state is finished twice."""
+    `same`: a state's text, so no state is finished twice. (U330 A) `near`: a setup far `behind` comes after them all."""
     def text(result: dict) -> Any:
         return same((result.get("state") or {}).get("xml"))
 
     ranked = sorted((r for r in seen if r.get("state") is not None), key=key)
     taken, texts, setups = [best], {text(best)}, {best.get("label")}
-    for other_setups in (True, False):
+    for other_setups, far in ((True, False), (False, False), (False, True)):
         for result in ranked:
             if len(taken) >= count:
                 return taken
             mark = text(result)
             if mark is None or mark in texts or (other_setups and result.get("label") in setups):
+                continue
+            if near and not far and result.get("label") not in setups and behind(result, best):
                 continue
             taken.append(result)
             texts.add(mark)

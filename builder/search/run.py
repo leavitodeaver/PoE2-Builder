@@ -693,7 +693,7 @@ def final_lines(cpu_clock: bool) -> int:
 def final_candidates(seen: list[dict], best: dict, count: int) -> list[dict]:
     """(SEARCH64, FINAL_LINES) The run's best result first, then the best of each other setup, then the next best whose
     states differ from every one taken (same_state_text), up to `count` in all (SEARCHB47: trial_pick.finalists)."""
-    return trial_pick.finalists(seen, best, count, same_state_text)
+    return trial_pick.finalists(seen, best, count, same_state_text, near=turn_plan.on())  # (U330 A)
 
 
 def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
