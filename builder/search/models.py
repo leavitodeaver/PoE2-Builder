@@ -30326,6 +30326,11 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # Each note's row: with PoB's table time, x1.
 # Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
 # whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
+# (U308, an OVERCOUNT) Five Spectres have no attack time in the game's table (0: PoB gave them 30.3 attacks a second). The
+# bridge gives them the length of their basic attack's animation (installAttackTimes), so their table_ms is that already: x1,
+# said in a note. One whose files gave no length would go by the middle attack time of the others (LOW, said). And the guard:
+# no attack of a monster's goes faster than its shortest attack animation (the file's "too_fast": attacks that couldn't be
+# timed themselves; LOW, x table / shortest). (U326) An .act list with weights ("attack_01:weight=30, ...") is the mean by them.
 # Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0, and
 # that 0 wins over their skills' own 1 (RESEARCH105 R105-15, MEDIUM-HIGH: GGG's comment shows it takes effect there;
 # R104-18); spectre_groups reads only Spectre / Tamed Companion gems. The monster chooser rates monsters without this (a
@@ -30361,12 +30366,33 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
         return [], []
     data = data if data is not None else anim_lengths()
     timed, missing = data.get("monsters") or {}, data.get("missing") or {}
+    own_times, too_fast = data.get("attack_times") or {}, data.get("too_fast") or {}  # (U308)
     mods, notes = [], []
     for index, gem, mid, sid, _ in spectre_groups(groups):
         row = (timed.get(mid) or {}).get(sid)
+        own = own_times.get(mid)
+        if own and (not row or row.get("table_ms") == row.get("ms")):
+            notes.append({"label": f"{gem}: {mid.split('/')[-1]}'s attack time*", "value": f"{float(own['ms']) / 1000:.3f} s",
+                          "confidence": "LOW" if own.get("stand_in") else anim_confidence(row or {**own, "basic": True}),
+                          "entry": ANIM_ENTRY,
+                          "basis": "the game's table gives this monster no attack time (0), and Path of Building divided by it "
+                                   "(30 attacks a second). " + (
+                                       "Its files give no animation length either: the middle attack time of all the other "
+                                       "monsters stands in (U308)" if own.get("stand_in") else
+                                       f"It attacks as fast as its animation {own.get('anim')} lasts (its rig.amd; Monster.ot; "
+                                       "R104-18; U308)")})
         if not row:
             why = (missing.get(mid) or {}).get(sid)
-            if why:
+            if slow := (too_fast.get(mid) or {}).get(sid):  # (the guard: no faster than its shortest animation)
+                ratio = float(slow["table_ms"]) / float(slow["ms"])
+                mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
+                notes.append({"label": f"{gem}: {sid}'s use time, held*", "value": f"x{ratio:.2f} uses", "confidence": "LOW",
+                              "entry": ANIM_ENTRY,
+                              "basis": f"{mid.split('/')[-1]}'s {sid}: not timed from its animation ({why}); no attack of a "
+                                       f"monster's goes faster than its shortest animation, {float(slow['ms']) / 1000:.3f} s "
+                                       f"(PoB's table: {float(slow['table_ms']) / 1000:.3f} s; U308)",
+                              "rows": ["with PoB's table time: x1"]})
+            elif why:
                 notes.append({"label": f"{gem}: {sid}'s use time*", "value": "PoB's table time (kept)",
                               "confidence": "LOW", "entry": ANIM_ENTRY,
                               "basis": f"{mid.split('/')[-1]}'s {sid}: not timed from its animation ({why}); PoB's time "

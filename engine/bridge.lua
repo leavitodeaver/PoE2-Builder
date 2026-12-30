@@ -4335,6 +4335,43 @@ function bridge.installWerewolfPack()  -- (not a local: the main chunk is at Lua
 	skill.minionList = { "WerewolfCompanion" }
 end
 
+-- (U308, an OVERCOUNT: up to 30 attacks a second) Monsters whose table row has no attack time (MonsterVarieties.AttackSpeed 0:
+-- PoB's attackTime 0) made PoB divide by 0, and the server's tick rate alone held them: 30.3 attacks a second, a false
+-- 387,070 DPS in a search of 30 Dec. Five Spectres: Blackbark Demolisher, Firebreather, Krell Throatgnasher, Riptide,
+-- Spearfisher. In the game a monster's attack lasts as long as its animation (Monster.ot's
+-- action_attack_or_cast_time_uses_animation_length 1; RESEARCH104 R104-18), so each gets the length of its basic attack's
+-- animation from the game's files: builder/data/attack_times.json (tools/build_anim_lengths.py, its note MONSTERS WITHOUT AN
+-- ATTACK TIME). A monster without one in that file gets the middle attack time of all the others (stand_in_ms, 1.5 s: LOW),
+-- never 0. The three Djinns are such: their one attack, Ruzhan's Flame Slice, is held by its 4 s cooldown either way.
+-- Damage: these monsters' baseDamageIgnoresAttackSpeed is on, so only the rate moves; one without it would have had 0 damage.
+-- Second source for the zeros: poe2db prints 0 for the five too (27 Dec 2026).
+function bridge.giveAttackTimes(minions, times)
+	local given = 0
+	for id, minion in pairs(minions) do
+		if (tonumber(minion.attackTime) or 0) <= 0 then
+			local own = times and times.ms and tonumber(times.ms[id])
+			minion.attackTime = (own or times and tonumber(times.stand_in_ms) or 1500) / 1000
+			minion.attackTimeFrom = own and "animation" or "stand-in"
+			given = given + 1
+		end
+	end
+	return given
+end
+
+function bridge.installAttackTimes()
+	if not (data and data.minions) then
+		return
+	end
+	local source = debug.getinfo(1, "S").source:gsub("^[@=]", "")
+	local root = source:match("^(.*)[/\\]engine[/\\][^/\\]+$")
+	local file = root and io.open(root .. "/builder/data/attack_times.json", "r")
+	local times = file and dkjson.decode(file:read("*a"))
+	if file then
+		file:close()
+	end
+	bridge.giveAttackTimes(data.minions, times)
+end
+
 -- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
 -- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
 -- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
@@ -9867,6 +9904,7 @@ local function installDerived()
 	installSkyfallMinion()
 	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
 	bridge.installSkitteringStone()  -- (MISSING2 U13)
+	bridge.installAttackTimes()  -- (U308: no monster without an attack time; after every monster of our own)
 	installCannotChill()
 	bridge.installCullName()  -- (TRAIN194, A67-627)
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
