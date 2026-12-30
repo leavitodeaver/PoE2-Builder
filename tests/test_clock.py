@@ -125,3 +125,24 @@ def test_a_suspended_search_keeps_its_hard_stop_on_running_time(monkeypatch):
         running.tick()
     with pytest.raises(OutOfTime):
         build.tick()
+
+
+def test_the_result_says_how_long_the_search_stood_still(monkeypatch):
+    """The queue pauses a run while another project measures: its own time doesn't go on, and the player is told."""
+    from types import SimpleNamespace
+
+    from builder.search import run as run_module
+
+    fake = Fake()
+    clock = RunningClock(read=fake, watch=False)
+    monkeypatch.setattr(run_module, "clock", clock)
+    fake.t += 30.0  # (before this search: the page's process slept)
+    clock.tick()
+    run = SimpleNamespace(paused_before=clock.paused())
+    started = clock.now()
+    assert run_module.Run.paused(run) == 0.0 and run_module.paused_note(0.0) is None
+    fake.t += 385.0
+    clock.tick()
+    assert run_module.Run.paused(run) == pytest.approx(385.0 - TICK) and clock.now() - started <= 2 * TICK
+    assert run_module.paused_note(run_module.Run.paused(run)) == (
+        "The search stood still for 385 s (it was paused, or the PC slept). That time isn't counted: it still had all the time you gave it.")

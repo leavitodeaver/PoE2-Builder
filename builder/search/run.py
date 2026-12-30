@@ -157,6 +157,16 @@ def busy_note(final: Any) -> str | None:
 
 
 BUSY_TOLD = 30.0  # (seconds; the finish's least grace, FINALIZE_GRACE_MIN)
+PAUSED_TOLD = 10.0  # (seconds)
+
+
+def paused_note(seconds: float) -> str | None:
+    """What the player reads when the search's processes stood still (builder.clock leaves that time out of every limit, so the search
+    got all of its own): by the wall clock it ended that much later."""
+    if seconds < PAUSED_TOLD:
+        return None
+    return (f"The search stood still for {seconds:.0f} s (it was paused, or the PC slept). That time isn't counted: it still had all the "
+            "time you gave it.")
 
 # (SEARCHB51; AUDIT112's A67-588, the manager 25 Dec 17:16) What the page says of a finish that ended LATE_TOLD seconds or more
 # after the time asked. The steps that fill what is empty may run past it, and they are named as the reason where they took at
@@ -811,7 +821,7 @@ class Run:
         self.seconds = seconds if seconds is not None else request.effort_minutes * 60.0
         self.on_event = on_event or (lambda event: None)
         self.should_cancel = should_cancel or (lambda: False)
-        self.started = clock.now()
+        self.started, self.paused_before = clock.now(), clock.paused()
         self.notes: list[str] = []
         self.not_central: dict[str, str] = {}  # (MAINRULE3: required skills the screen never tries as the central skill, why)
         self.notes += [issue.message for issue in part_notes]  # (MAINRULE3: a named skill part folded onto its gem, said)
@@ -874,6 +884,10 @@ class Run:
 
     def remaining(self) -> float:
         return self.seconds - self.elapsed()
+
+    def paused(self) -> float:
+        """Seconds since the search began that its clock left out, because this process stood still."""
+        return max(0.0, clock.paused() - getattr(self, "paused_before", 0.0))
 
     def _progress(self) -> Callable[[int, Any], None]:
         last = [0.0]
@@ -1937,6 +1951,8 @@ class Run:
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
             if (note := busy_note(final)):
                 self.notes.append(note)
+            if (note := paused_note(Run.paused(self))):
+                self.notes.append(note)
             if not self.cpu_clock and isinstance(final, dict):  # (FINALIZE5: this PC's required-tail costs, for the plan)
                 tail_costs.record(self.workers, final.get("tail_costs"), getattr(self, "warm_seconds", None))
             final = self.at_least_seed(final, seed_final)
@@ -2398,6 +2414,7 @@ class Run:
             "prices_from": dict(getattr(self.price_table, "origin", None) or {}),  # (PRICE1: each price's source and time)
             "seconds": round(elapsed, 1), "evaluations": self.evals_done,
             "wall_seconds": round(clock.now() - self.started, 1), "cpu_clock": getattr(self, "cpu_clock", False),
+            "paused_seconds": round(Run.paused(self), 1),  # (not in wall_seconds: builder.clock)
             "evals_per_second": round(self.evals_done / elapsed) if elapsed > 0 else 0,
             "workers": self.workers,
             "workers_asked": getattr(self, "workers_asked", self.workers),  # (SEARCHB26: below "workers" = a short pool)
