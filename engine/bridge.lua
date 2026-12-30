@@ -9521,6 +9521,64 @@ function bridge.repeatCost(activeSkill, out)
 	end
 end
 
+-- (FIX1, U333; an UNDERCOUNT) AN ATTACK'S ANCESTRAL BOOST. An Ancestrally Boosted Slam has 30% more damage (KeywordPopups
+-- AncestralBoost: "Other Ancestrally Boosted Skills have 30% more damage and 25% increased area of effect"); Fist of War I to III boost one Slam
+-- every 6, 4 or 10 s, III at double effect; Ancestral Empowerment every second one. PoB works the mean factor out (CalcOffence 3351
+-- calcAncestralBoost, 3386 the combined one), but those two functions stand outside its loop over the hands, so they write
+-- FistOfWarDamageEffect and its siblings into the SKILL's output, while a hit reads its HAND's (4250), where 3669 has just put 1. A
+-- skill without hands (a Spell) has one output for both, so there it counted. Here the hand's reads of those factors go to the
+-- skill's while calcs.offence runs, and the hand keeps them after. Checked: the uptimes, Area and Empowered share are read from the
+-- skill's output (3728 on), so nothing else moves; Ancestral Call isn't among them: it supports Strikes, a boosted Strike
+-- has two spirits and no 30% (PoB's AncestralBoostMoreDamage carries a Slam tag, CalcSetup 1021), and no skill of the player's is both
+-- (checked: every skillTypes line of game 27643583's act_*.lua and other.lua). Found on a sample build (Furious Slam, Fist of War III:
+-- 9.9% too low). models.ancestral_boost_model corrects the boosted share from there, as it always took for granted.
+bridge.BOOST_IN_HANDS = { FistOfWarDamageEffect = true, AncestralEmpowermentDamageEffect = true, AncestralEmpowermentCombinedDamageEffect = true }
+function bridge.installBoostInHands()
+	local calcs = require("Modules.CalcBase")
+	if bridge.boostInHandsInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.boostInHandsInstalled = true
+	local keys = bridge.BOOST_IN_HANDS
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local out, list = actor and actor.output, activeSkill and activeSkill.skillModList
+		if not (out and list and (activeSkill.skillTypes or { })[SkillType.Slam]) or getmetatable(out)
+				or (list:Sum("BASE", activeSkill.skillCfg, "FistOfWarCooldown") == 0 and not list:Flag(activeSkill.skillCfg, "AncestralEmpowerment")) then
+			return offence(env, actor, activeSkill, ...)
+		end
+		local hands = { }
+		local inHand = {
+			__index = function(_, key)
+				return keys[key] and (rawget(out, key) or 1) or nil
+			end,
+			__newindex = function(hand, key, value)
+				if not keys[key] then
+					rawset(hand, key, value)
+				end
+			end,
+		}
+		out.MainHand, out.OffHand = nil, nil  -- (PoB makes both anew, 2517)
+		setmetatable(out, { __newindex = function(output, key, value)
+			if (key == "MainHand" or key == "OffHand") and type(value) == "table" then
+				hands[#hands + 1] = setmetatable(value, inHand)
+			end
+			rawset(output, key, value)
+		end })
+		local function finish(...)
+			setmetatable(out, nil)
+			for _, hand in ipairs(hands) do
+				setmetatable(hand, nil)
+				for key in pairs(keys) do
+					hand[key] = rawget(out, key) or 1
+				end
+			end
+			return ...
+		end
+		return finish(offence(env, actor, activeSkill, ...))
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -9753,6 +9811,7 @@ local function installDerived()
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installBoostInHands()  -- (FIX1, U333: Fist of War's and Ancestral Empowerment's more damage on an Attack)
 	bridge.installFixedAttackTime()  -- (MECHR65, A67-553: Perfect Draw, Supercharged Slam: their own attack time)
 	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)
 	installSpiritVessel()

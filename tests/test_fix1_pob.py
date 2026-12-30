@@ -44,6 +44,32 @@ def used(engine, weapon, *gems, fields=()):
     return engine.call("stats", fields=["AverageDamage", "TotalDPS", "Speed", *fields])
 
 
+@pytest.mark.parametrize("support, times", [("Fist of War I", 1), ("Fist of War II", 1), ("Fist of War III", 2)])
+def test_an_attacks_boosted_slams_deal_their_extra_damage(engine, support, times):
+    """(U333) 30% more on the boosted share, double with III; before, PoB worked it out and each hand's hit read x1."""
+    plain = used(engine, MACE, "Rolling Slam 20/0 1")
+    got = used(engine, MACE, "Rolling Slam 20/0 1", f"{support} 1/0 1", fields=["FistOfWarUptimeRatio", "FistOfWarDamageMultiplier"])
+    share, more = got["FistOfWarUptimeRatio"] / 100, got["FistOfWarDamageMultiplier"]
+    assert more == pytest.approx(0.3 * times) and 0 < share <= 1
+    assert got["AverageDamage"] / plain["AverageDamage"] == pytest.approx(1 + more * share, rel=0.02)
+    # without the support nothing is left behind
+    assert used(engine, MACE, "Rolling Slam 20/0 1")["AverageDamage"] == pytest.approx(plain["AverageDamage"])
+
+
+def test_both_hands_of_a_dual_wielder_have_it(engine):
+    engine.call("newBuild")
+    plain = {}
+    for gems in (("Rolling Slam 20/0 1",), ("Rolling Slam 20/0 1", "Fist of War III 1/0 1")):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", raw=MACE)
+        engine.call("equip", slot="Weapon 2", raw=MACE)
+        engine.call("addSkillGroup", text="\n".join(gems), main=True)
+        plain[len(gems)] = engine.call("stats", fields=["AverageDamage", "FistOfWarUptimeRatio"])
+    share = plain[2]["FistOfWarUptimeRatio"] / 100
+    assert plain[2]["AverageDamage"] / plain[1]["AverageDamage"] == pytest.approx(1 + 0.6 * share, rel=0.02)
+
+
 # ---- what a quick what-if keeps (PoB reuses one environment for them all)
 SWORD = "Rarity: Rare\nProbe Sword\nShortsword\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
 IDLE = ["Admixture", "Ambrosia I", "Bounty", "Ambrosia II"]  # (supports that change nothing of his hit or speed)
