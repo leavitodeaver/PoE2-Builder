@@ -1,5 +1,5 @@
 """(U330 C) The seeded curse trial (Gems.curse_round) goes on where a turn stopped it, instead of beginning from nothing (fine_turns.
-curse_read; OFF by default). No engine: curses and supports that are worth what a table says, a trial that takes two seconds."""
+trials_read; OFF by default). No engine: curses and supports that are worth what a table says, a trial that takes two seconds."""
 
 from __future__ import annotations
 
@@ -112,9 +112,9 @@ def test_without_the_turns_it_begins_from_nothing_as_before(curses, monkeypatch)
 def test_what_was_read_on_another_build_is_read_anew(curses):
     found = curses()
     found.curse_round(found.time.at + 3.0)
-    had = dict(fine_turns.curse_read(found, 1.0))
-    assert had and fine_turns.curse_read(found, 1.0 + fine_turns.MOVED / 2) == had
-    assert fine_turns.curse_read(found, 1.0 + 2 * fine_turns.MOVED) == {}
+    had = dict(fine_turns.trials_read(found, "curse", 1.0))
+    assert had and fine_turns.trials_read(found, "curse", 1.0 + fine_turns.MOVED / 2) == had
+    assert fine_turns.trials_read(found, "curse", 1.0 + 2 * fine_turns.MOVED) == {}
 
 
 def test_a_turn_that_learned_nothing_waits_for_a_longer_one(curses):

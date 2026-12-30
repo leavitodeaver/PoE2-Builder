@@ -235,7 +235,7 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
 def with_curse(search: Any, steps: list[tuple], deadline: float) -> list[tuple]:
     """The seeded curse trial (Gems.curse_round) after the persistent skills, until the line has made it whole. It used to come
     before everything: 62 of the first round's 69 s in POE2T39916, then a quarter of that round, 11 s in each of POE2T39924
-    to 39926, for nothing. Stopped, it goes on where it was (curse_read); a turn too short for one of its trials comes again
+    to 39926, for nothing. Stopped, it goes on where it was (trials_read); a turn too short for one of its trials comes again
     only with MORE time."""
     gems = search.gems
     if not getattr(gems, "curse_task", False) or getattr(gems, "curses_tried", False):
@@ -245,11 +245,11 @@ def with_curse(search: Any, steps: list[tuple], deadline: float) -> list[tuple]:
         kept, given = memory(search), until - clock.now()
         if given < MORE * kept.get("curse", 0.0):
             return False
-        had = len(curse_read(gems, search.build.score))
+        had = len(trials_read(gems, "curse", search.build.score))
         try:
             return gems.curse_round(until)
         finally:
-            kept["curse"] = given if len(curse_read(gems, search.build.score)) <= had else 0.0
+            kept["curse"] = given if len(trials_read(gems, "curse", search.build.score)) <= had else 0.0
 
     at = next((i for i, step in enumerate(steps) if step[0] == "persistent"), len(steps) - 1) + 1
     return [*steps[:at], ("curses", trial, (deadline,)), *steps[at:]]
@@ -374,15 +374,17 @@ def visited(gems: Any, meta: bool, index: int | None) -> None:
         visits[f"{meta}:{index}"] = visits["n"] = visits.get("n", 0) + 1
 
 
-def curse_read(gems: Any, score: float) -> dict:
-    """What the seeded curse trial (Gems.curse_round) has read on this build so far: {trial: its score over the build's, and the
-    gems}; anew once the build has moved. It began from nothing in every turn: six turns of 0.4 to 7.6 s in POE2T39931, 39936 and
-    39939, all cut, and the whole takes about 11 (39920 to 39926). Off: an empty one each time, so nothing is kept."""
+def trials_read(gems: Any, what: str, score: float) -> dict:
+    """What a round of trials has read on this build so far: {trial: its score over the build's, and the gems}; anew once the build
+    has moved. The seeded curses (Gems.curse_round) began from nothing in every turn: six turns of 0.4 to 7.6 s in POE2T39931,
+    39936 and 39939, all cut, and the whole takes about 11 (39920 to 39926). So did the meta gems (Gems.meta_round): 14 to 15 s
+    whole on three engines of POE2T39960, nothing found, and 3 to 5 s again in each later turn. Off: an empty one each time, so
+    nothing is kept."""
     if not on():
         return {}
-    kept = _tried(gems).get("curse")
+    kept = _tried(gems).get(what)
     if kept is None or abs(score - kept[0]) > MOVED:
-        kept = _tried(gems)["curse"] = (score, {})
+        kept = _tried(gems)[what] = (score, {})
     return kept[1]
 
 

@@ -4097,7 +4097,7 @@ class Gems:
 
         cut = False
         screened = []
-        read = fine_turns.curse_read(self, before)  # (U330 C: what earlier turns read on this build)
+        read = fine_turns.trials_read(self, "curse", before)  # (U330 C: what earlier turns read on this build)
         for curse in self.curse_candidates(present - set(held), self.budget_left()):
             if clock.now() > stop and curse not in read:
                 cut = True
@@ -4978,7 +4978,31 @@ class Gems:
         spells = self.meta_spells(present, left, usage)
         before = build.score
         best: tuple[float, list[dict]] | None = None
+        read = fine_turns.trials_read(self, "meta", before)  # (U330 C: what earlier turns read on this build)
+
+        def trials(meta: str, ranked: list) -> None:
+            nonlocal best
+            for _, spell in ranked[:META_TRIALS]:
+                key = f"{meta} + {spell}"
+                if key in read:
+                    gain, gems = read[key] if spell not in present else (None, [])
+                elif clock.now() > deadline:
+                    break
+                else:
+                    levels = [self.usable_level(n) for n in (meta, spell)]
+                    if None in levels:
+                        continue
+                    gems = [{"name": n, "level": level, "quality": GEM_QUALITY} for n, level in zip((meta, spell), levels)]
+                    score = self.trial_meta(gems)
+                    gain = None if score is None else score - before
+                    read[key] = gain, gems
+                if gain is not None and gain > EPSILON and (best is None or before + gain > best[0]):
+                    best = (before + gain, gems)
+
         for meta in metas:
+            if meta in read:
+                trials(meta, read[meta])
+                continue
             if clock.now() > deadline:
                 break
             levels = entry_levels(build, [meta, *spells])
@@ -5002,18 +5026,11 @@ class Gems:
                         continue
                     kept.append((value, spell))
                 ranked = kept
-            for _, spell in ranked[:META_TRIALS]:
-                if clock.now() > deadline:
-                    break
-                levels = [self.usable_level(n) for n in (meta, spell)]
-                if None in levels:
-                    continue
-                gems = [{"name": n, "level": level, "quality": GEM_QUALITY} for n, level in zip((meta, spell), levels)]
-                score = self.trial_meta(gems)
-                if score is not None and score > before + EPSILON and (best is None or score > best[0]):
-                    best = (score, gems)
+            read[meta] = ranked[:META_TRIALS]
+            trials(meta, ranked)
         if best is None:
             return False
+        read[" + ".join(g["name"] for g in best[1])] = None, best[1]  # (put in now: where it doesn't hold, not again)
         snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
         added = None
         if not self._put_held(_held_key(best[1], META_LABEL)):
