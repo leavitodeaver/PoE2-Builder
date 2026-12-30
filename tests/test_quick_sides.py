@@ -313,6 +313,12 @@ def test_what_costs_only_once_all_is_read_again_comes_out_in_the_finish(sides, m
     assert trace[0] == lost and len(trace) == 2
 
 
+def test_an_empty_socket_takes_a_support_that_costs_next_to_nothing(sides, monkeypatch):
+    _, build, search = sides({"dear": {"worth": -0.003}, "cheap": {"worth": -0.0002}}, {"Aura": ["dear", "cheap"]}, sockets=2, seconds=0.0)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    assert quick_turn.last_sockets(search, []) == {1: ["cheap"]}
+
+
 def test_an_engine_error_leaves_the_finished_build_as_it_was(sides, monkeypatch):
     from builder.pob.engine import PobError
 
@@ -355,15 +361,20 @@ def test_a_support_held_more_often_than_the_game_allows_comes_out_where_it_costs
 
 
 def test_the_side_support_that_breaks_the_build_comes_out_before_the_finish_judges_by_it(sides, monkeypatch):
-    """Comet, 30 Dec 2026: 12.23 as loaded, -21.4 once the side skills' presses were read, for one support of one of them."""
-    _, build, search = sides({"dear": {}, "a": {}, "b": {}, "c": {}}, {"Aura": "ab", "Agony": ["c", "dear"]}, seconds=0.0)
+    """Comet, 30 Dec 2026: 12.23 as loaded, -21.4 once the side skills' presses were read, for one support of one of them. In a
+    trial on the real engine the first cure was another skill's support, which was worth something: the best one counts."""
+    _, build, search = sides({"dear": {}, "a": {"worth": 0.1}, "b": {}, "c": {}}, {"Aura": "ab", "Agony": ["c", "dear"]}, seconds=0.0)
     search.gems.fill_targets = lambda side=None: [(False, None, "main"), (True, 1, "side"), (True, 2, "side")]
-    search.gems._shorts = lambda: {"Skill costs": 1.0} if "dear" in build.held[2] else {}
+
+    def broken() -> bool:  # (the two together are too dear)
+        return "dear" in build.held[2] and "a" in build.held[1]
+
+    search.gems._shorts = lambda: {"Skill costs": 1.0} if broken() else {}
     settled = coarse_fill._settled
 
     def reads(search):
         settled(search)
-        build.score -= 33.0 * ("dear" in build.held[2])
+        build.score -= 33.0 * broken()
         return build.score
 
     monkeypatch.setattr(coarse_fill, "_settled", reads)
@@ -373,9 +384,9 @@ def test_the_side_support_that_breaks_the_build_comes_out_before_the_finish_judg
     assert quick_turn.misfits(search, trace, {}) == [] and trace == []  # (OFF)
     monkeypatch.setenv(quick_turn.SWITCH, "1")
     assert quick_turn.misfits(search, trace, {"Skill costs": 1.0}) == []  # (short as it was loaded: the polish's work)
-    assert quick_turn.misfits(search, trace, {}) == ["dear"] and build.score == 1.0
+    assert quick_turn.misfits(search, trace, {}) == ["dear"] and build.score == 1.1
     assert build.held == {1: ["Aura", "a", "b"], 2: ["Agony", "c"]} and search.coarse_barred == {2: {"dear"}}
-    assert trace == [["misfit: dear out of Agony (Skill costs)", 1.0]]
+    assert trace == [["misfit: dear out of Agony (Skill costs)", 1.1]]
     settles = build.settled
     assert quick_turn.misfits(search, trace, {}) == [] and build.settled == settles  # (nothing short: nothing asked)
 
