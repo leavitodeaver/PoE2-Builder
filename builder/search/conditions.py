@@ -13324,6 +13324,7 @@ def block_cull_saving(threshold: float, pool: float, dps: float, blocks: float) 
 # when that average reaches its threshold, though the real Cull comes at the end of a fight longer than it (an
 # undercount between the two, said in the basis).
 PRESENCE_SECONDS_VAR = "enemyMultiplierEnemyPresenceSeconds"
+SAME_DPS = 1e-9  # (FIX1, U312) two DPS readings closer than this part of themselves are one
 PRESENCE_SECONDS_LINE = re.compile(r"ever been in your presence", re.I)
 PRESENCE_SECONDS_GEMS = ("Attrition",)
 PRESENCE_SAMPLES = (0, 20, 40, 60, 90, 120, 180)
@@ -13331,7 +13332,11 @@ PRESENCE_SAMPLES = (0, 20, 40, 60, 90, 120, 180)
 
 def presence_fight(samples: list[tuple[float, float]], pool: float) -> tuple[float, float]:
     """(fight length T, the seconds whose DPS is the fight's average): samples, (seconds in Presence, DPS there) by
-    seconds, DPS linear between them and flat past the last; T solves the integral of DPS from 0 to T = pool."""
+    seconds, DPS linear between them and flat past the last; T solves the integral of DPS from 0 to T = pool.
+    The EARLIEST such second among equals, DPS within SAME_DPS of the average counting as equal (FIX1, U312): where the
+    seconds change nothing (a map build: Attrition's bonus is for Rares and Uniques, and the map's one Normal monster is
+    what is scored) every sample is the average, and its last digit chose between 0 and 180 s, so between two very
+    different credits for the map's Rares (packs.rare_credit reads its Rare with the seconds that stand in this box)."""
     if not samples or pool <= 0 or samples[0][1] <= 0:
         return 0.0, 0.0
     done, fight = 0.0, None
@@ -13345,7 +13350,9 @@ def presence_fight(samples: list[tuple[float, float]], pool: float) -> tuple[flo
         done += area
     if fight is None:
         fight = samples[-1][0] + (pool - done) / samples[-1][1]
-    average = pool / fight
+    average = pool / fight * (1.0 - SAME_DPS)
+    if samples[0][1] >= average:
+        return fight, samples[0][0]
     for (s0, d0), (s1, d1) in zip(samples, samples[1:]):
         if d1 >= average:
             return fight, s0 + ((average - d0) / (d1 - d0) * (s1 - s0) if d1 > d0 else 0.0)

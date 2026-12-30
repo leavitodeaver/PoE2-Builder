@@ -2804,6 +2804,10 @@ def test_seconds_in_presence_read_the_fight_average():
     # a flat DPS: the fight is pool / DPS, the average is the start's
     fight, at = c.presence_fight([(0.0, 100.0), (20.0, 100.0)], 5000.0)
     assert abs(fight - 50.0) < 1e-9 and at == 0.0
+    # (FIX1, U312) the same DPS but for its last digits, either way: still the start's, on a map 0 s and not 180
+    for wobble in ((0, 1, -1), (1, -1, 0), (-1, 0, 1), (0, -1, -1), (-1, -1, -1)):
+        flat = [(s, 123456.789 * (1 + w * 2.3e-16 * 4)) for s, w in zip((0.0, 20.0, 180.0), wobble)]
+        assert c.presence_fight(flat, 7.7e7)[1] == 0.0
     # 1000 DPS rising 1% per 2 s to 59% (Attrition at level 20, capped at 118 s): exact against the closed form
     ramp = [(float(s), 1000.0 * (1 + min(s / 2, 59) / 100)) for s in c.PRESENCE_SAMPLES]
     fight, at = c.presence_fight(ramp, 60000.0)
