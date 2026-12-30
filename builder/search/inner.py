@@ -1733,6 +1733,7 @@ class Search:
         self.gems.money_weight = lambda: self.gear.lam  # (MISSING13, U282: gems.SUPPORT_MONEY)
         self.gems.settle = self.settle
         self.gems.settle_still = self.settle_still  # (SEARCH68: gems.META_SUPPORT_SETTLE)
+        self.jewels.settle_still = self.settle_still  # (SEEDS1: timeless_seeds.SeedSearch.at_rest)
         self.gems.rest_score = lambda label: self._rest_rescore(label)[0]  # (gems.SUPPORT_REST, OFF by default)
         self.gems.assumptions = self.assumptions
         # (SEARCH47) every flask drunk for its damage is a button (MECHC71's list), not Melting Maelstrom alone
@@ -8850,7 +8851,7 @@ WORK_COST = {"setAssumptions": 0.0905, "setGroup": 0.089, "equip": 0.0672, "setC
              "usageRules": 0.0067, "radiusJewels": 0.00051, "radiusModel": 0.00077, "cullSplit": 3e-05,
              "jewelSockets": 0.00031, "questOptions": 0.00057, "characterRunes": 0.00047, "summary": 0.00067,
              "unsupportedInBuild": 0.0, "cursesInflicted": 0.0}
-WORK_COST_PER_CASE = {"itemDeltas": 0.0086, "nodeDeltas": 0.008, "gemDeltas": 0.0074}
+WORK_COST_PER_CASE = {"itemDeltas": 0.0086, "nodeDeltas": 0.008, "gemDeltas": 0.0074, "timelessDeltas": 0.008}
 WORK_COST_OTHER = 0.004751  # (any other method that reaches Lua: the median call)
 WORK_READ = 0.0001  # (each clock reading, so a loop that calls no engine still reaches its deadline)
 

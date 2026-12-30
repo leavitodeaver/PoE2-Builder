@@ -23,9 +23,9 @@ Jewels that change the tree (PLAN.md "Radius jewels") are classified by PoB's pa
   From Nothing's keystone) are tried for real in full rounds: each socket and variant is screened
   by what the newly takeable nodes would give, then the best are socketed, the weakest branches
   make room and the tree regrows; kept only if the build ends better.
-- Jewels PoB miscalculates are never proposed. Timeless jewels (PoB-PoE2 has no seed tables; the bridge scores their
-  conquered notables at the expected outcome, LOW) stay out of the what-if fill and, behind POE2_SEARCH_TIMELESS,
-  are tried really socketed (timeless_trial).
+- Jewels PoB miscalculates are never proposed. Timeless jewels stay out of the what-if fill (a socket what-if never redoes
+  PoB's conquest); behind POE2_SEARCH_TIMELESS a search of their own picks jewel, seed, conqueror and socket for the build
+  (timeless_trial: timeless_seeds.py).
 - A passive that enlarges Time-Lost radii (Baryanic Leylines, a custom model in the bridge) is
   worth nothing without a Time-Lost jewel, and a Time-Lost jewel is scored without it: full rounds
   try the pair (radius_trial).
@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import os
 import re
 import time
@@ -388,13 +389,19 @@ MAGIC_JEWEL = {"Prefix": 1, "Suffix": 1}
 # (AUDIT38's proposed limit, #219). Needs POE2_SEARCH_DESECRATED_JEWEL=1 too (the Cranium trial itself); OFF until gated
 CRANIUM_CRAFTED = os.environ.get("POE2_SEARCH_CRANIUM_CRAFTED", "0") == "1"
 
-# (TIMELESS1; the manager's 27 Nov 14:10 order, JEWEL idle) Timeless jewels: the bridge scores a conquered notable at its
-# EXPECTED outcome over the jewel's exact weighted notable list (LOW: which notable a seed gives a node is unproven for
-# PoE2, research timeless-jewels-t1.md), so a Heroic Tragedy / Undying Hate can be judged. A socket what-if (itemDeltas)
-# never redoes PoB's conquest (PassiveSpec:BuildAllDependsAndPaths runs on a real socketing), so they stay out of fill()
-# and are tried by timeless_trial, each really socketed. Behind POE2_SEARCH_TIMELESS, OFF until a 3-seed gate pair.
+# (TIMELESS1; the manager's 27 Nov 14:10 order, JEWEL idle) Timeless jewels: the bridge scores a conquered notable as the one
+# the jewel's seed makes of it in that socket (SEEDS1: builder/timeless_draw.py), so a Heroic Tragedy / Undying Hate can be
+# judged, and the search picks jewel, conqueror, seed and socket (builder/search/timeless_seeds.py). A socket what-if
+# (itemDeltas) doesn't redo PoB's conquest (PassiveSpec:BuildAllDependsAndPaths runs on a real socketing), so they stay out
+# of fill(): timeless_trial asks bridge.timelessDeltas and really sockets the best few. Behind POE2_SEARCH_TIMELESS, OFF
+# until a 3-seed gate pair.
 TIMELESS_JEWEL = os.environ.get("POE2_SEARCH_TIMELESS", "0") == "1"
 TIMELESS_NAMES = ("Heroic Tragedy", "Undying Hate")
+# (SEEDS1) The part of a full round's time kept for the seed search while it has something new to look at. Right after the
+# sockets are filled: at the round's end it didn't get its turn (60 s on a small build, five rounds: the trials before it
+# use up what they are given, and run over by a trial). A look the time cut short goes on at the next round's start, before
+# the sockets change the build it is for
+TIMELESS_SHARE = 0.3
 SEED_RANGE = re.compile(r"\((\d+)-(\d+)\)( songworthy deeds| souls)")
 CRANIUM_SIDE_MAX = 4
 # (R10 TREE1; AUDIT67 A67-10) anchored to the Magic-jewel line: 1.0 adds a Corrupted RARE jewel line (3-29%, 1.0.0 line
@@ -764,8 +771,7 @@ class Jewels:
         for option, traits in zip(options, self.traits(options)):
             if reason := miscalculated(traits):
                 if TIMELESS_JEWEL and option.name in TIMELESS_NAMES:
-                    reason = ("a socket what-if can't conquer: tried really socketed by the timeless trial (expected "
-                              "outcome, LOW)")
+                    reason = "a socket what-if can't conquer: tried by the search over its seeds (timeless_seeds.py)"
                 self.left_out[option.name] = reason
             else:
                 kept.append(option)
@@ -1610,7 +1616,14 @@ class Jewels:
     def _jewel_round(self, deadline: float, full: bool = True) -> bool:
         improved = False
         self.full_rounds += 1 if full else 0
-        sockets = self.sync()
+        sockets, whole, share = self.sync(), deadline, None
+        first = full and TIMELESS_JEWEL and self.seeds().goes_on()
+        if full and TIMELESS_JEWEL and math.isfinite(deadline):
+            share = TIMELESS_SHARE * max(deadline - clock.now(), 0.0)
+            if not first and self.seeds().due(deadline):
+                deadline -= share
+        if first:
+            improved = self._part("timeless_trial", self.timeless_trial, whole, share)
         for index, socket in enumerate(sockets):
             if clock.now() > deadline:
                 break
@@ -1625,6 +1638,9 @@ class Jewels:
                 improved = True
                 if (checkpoint := getattr(self, "checkpoint", None)) is not None:
                     checkpoint()  # (SEARCHD1 hook, F1: as above, an item's jewel socket)
+        deadline = whole
+        if full and clock.now() < deadline and TIMELESS_JEWEL and not first:
+            improved = self._part("timeless_trial", self.timeless_trial, deadline, share) or improved
         if full and clock.now() < deadline:
             improved = self._part("item_socket_trial", self.item_socket_trial, deadline) or improved
         if full and clock.now() < deadline:
@@ -1643,85 +1659,31 @@ class Jewels:
             improved = self._part("zarokh_trial", self.zarokh_trial, deadline) or improved
         if full and clock.now() < deadline:
             improved = self._part("granting_trial", self.granting_trial, deadline) or improved
-        if full and clock.now() < deadline and TIMELESS_JEWEL:
-            improved = self._part("timeless_trial", self.timeless_trial, deadline) or improved
         return improved
 
     # Timeless jewels (TIMELESS1) ---------------------------------------------------------------------------------
 
-    def timeless_version(self, option: ItemOption, choice: int) -> ItemOption | None:
-        """The jewel with one conqueror (its variant: the keystone it gives) and a concrete seed. The seed is the game's
-        lowest (timeless.json, from the Mods row): the expected outcome doesn't depend on it, so any seed is the same buy.
-        Priced per conqueror (rolled_price: this version's trade price, else the feed's any-version floor, marked)."""
-        from builder.search import timeless
+    def seeds(self):
+        """The search over the two jewels' seeds: one for the whole search, so that nothing is looked at twice."""
+        from builder.search.timeless_seeds import SeedSearch
 
-        variants = variants_of(option.raw)
-        if variants is None or choice not in variants.usable:
-            return None
-        version = 6 if option.name == "Heroic Tragedy" else 7
-        low = timeless.jewel(version)["seed"][0]
-        raw = SEED_RANGE.sub(lambda m: f"{low}{m.group(3)}", compact(option.raw, (choice,)))
-        chosen = dataclasses.replace(option, raw=raw, variants=variants.label((choice,)))
-        priced = self.rolled_price(chosen, variants)
-        note = (f"any seed: conquered notables are scored at their expected outcome (seed effects unproven, LOW); the "
-                f"conqueror ({variants.label((choice,))[0]}) sets the keystone")
-        return dataclasses.replace(priced, price_note="; ".join(n for n in (priced.price_note, note) if n))
+        if self.__dict__.get("seed_search") is None:
+            self.seed_search = SeedSearch(self)
+        return self.seed_search
 
-    def timeless_trial(self, deadline: float) -> bool:
-        """(TIMELESS1, POE2_SEARCH_TIMELESS=1; OFF until gated) Each timeless jewel really socketed in each allocated
-        jewel socket (both are "Limited to: 1 Historic": a build holding one tries only that socket), with its first
-        conqueror; the other conquerors only where the radius holds an allocated keystone (the conqueror changes nothing
-        else). Kept when the build ends better (build.worse after the gear settles), else put back as it was."""
-        build = self.build
-        options = [o for o in self.ctx.item_options.get("Jewel", []) if o.unique and o.name in TIMELESS_NAMES]
-        if not options:
-            return False
-        held = {s for s, o in build.equipped.items() if o is not None and o.name in TIMELESS_NAMES}
-        improved = False
-        for socket in self.sockets():
-            slot = self.slot(socket)
-            if held and slot not in held:
-                continue
-            for option in options:
-                variants = variants_of(option.raw)
-                if variants is None:
-                    continue
-                for index, choice in enumerate(variants.usable):
-                    if clock.now() > deadline:
-                        return improved
-                    candidate = self.timeless_version(option, choice)
-                    if candidate is None or (candidate.price or 0.0) > self.gear.left_for(slot) + 1e-9:
-                        continue
-                    current = build.equipped.get(slot)
-                    if current is not None and current.raw == candidate.raw:
-                        continue
-                    snap, before = build.snapshot(), build.score
-                    build.equip(slot, candidate)
-                    self.gear.settle()
-                    keystone = self.keystone_conquered(socket)
-                    if build.worse(before) or build.score <= before + EPSILON:
-                        build.restore(snap)
-                    else:
-                        improved = True
-                        held = {slot}
-                    if index == 0 and not keystone:
-                        break  # no allocated keystone in reach: the other conquerors score the same
-        return improved
-
-    def keystone_conquered(self, socket: int) -> bool:
-        """Whether the jewel in this socket conquers an allocated keystone (its conqueror then matters)."""
-        for jewel in self.build.call("radiusJewels")["jewels"]:
-            if jewel["socket"] == socket and jewel.get("conquers"):
-                return any((self.ctx.nodes.get(i) or {}).get("type") == "Keystone" for i in jewel.get("affected") or [])
-        return False
+    def timeless_trial(self, deadline: float, share: float | None = None) -> bool:
+        """(TIMELESS1; SEEDS1 part C, POE2_SEARCH_TIMELESS=1) Heroic Tragedy or Undying Hate with the seed, the conqueror and
+        the socket that suit this build: timeless_seeds.SeedSearch. `share`: the seconds of the round it may use."""
+        return self.seeds().run(deadline, share)
 
     def timeless_notes(self) -> list[dict]:
-        """(TIMELESS1) For a socketed timeless jewel whose conquered notables are scored at their expected outcome: the
-        LOW label, and the best / worst rows (bridge.timelessRange: each such notable tried as every possible one) on
-        the build's main damage field."""
+        """(TIMELESS1; SEEDS1) For a socketed timeless jewel: what its seed makes of each notable the build takes; where the
+        seed can't say, the LOW label and the best / worst rows (bridge.timelessRange: each such notable tried as every
+        possible one) on the build's main damage field."""
         notes = []
         for jewel in self.build.call("radiusJewels")["jewels"]:
             scored = jewel.get("timeless") or {}
+            notes += self.seed_notes(jewel, scored)
             expected = [n for n in scored.get("notables") or [] if n["mode"] == "expected"]
             if not expected:
                 continue
@@ -1740,6 +1702,36 @@ class Jewels:
                 "basis": (f"{scored.get('label')}. Rows: every such notable at its best {rows['allBest']:,.1f}, at its "
                           f"worst {rows['allWorst']:,.1f} (best / worst per notable: {each}). PoB-PoE2 has no seed "
                           "data and would keep the original notables' stats; the game always replaces them"),
+                "confidence": "LOW"})
+        return notes
+
+    def seed_notes(self, jewel: dict, scored: dict) -> list[dict]:
+        """(SEEDS1) A Timeless jewel whose seed says what it does: each notable the build takes and what it becomes, and, for
+        a "becomes X" line in a socket with notables this character can't see, the build under the other reading."""
+        known = [n for n in scored.get("notables") or [] if n["mode"] == "known"]
+        if not known:
+            return []
+        where = f"{jewel['name']} (Jewel {jewel['socket']}), seed {scored['seed']}"
+        notes = [{
+            "label": f"{where}: {len(known)} notable(s) of the build changed",
+            "value": "; ".join(f"{n.get('was')} becomes {n['name']}" for n in known),
+            "basis": "Worked out from the seed and the socket as the game draws it (checked against published in-game "
+                     "readings). The same seed does something else in another socket",
+            "confidence": "HIGH"}]
+        stats = self.build.call("stats", fields=["FullDPS", "CombinedDPS"])
+        field = "FullDPS" if (stats.get("FullDPS") or 0) > 0 else "CombinedDPS"
+        others = self.build.call("timelessRange", field=field).get("others") if scored.get("listed") else None
+        for other in others or []:
+            if other["socket"] != jewel["socket"]:
+                continue
+            here = "; ".join(f"{p['passive']} becomes {p['name']}" + (" (you can't see that one)" if p["unseen"] else "")
+                             for p in other["places"])
+            there = "; ".join(f"{p['passive']} becomes {p['name']}" for p in other["there"])
+            notes.append({
+                "label": f"{where}: if its listed notable can't land on a passive you can't see ({field})",
+                "value": other["value"],
+                "basis": f"Counted: {here}. The other reading: {there}. This socket has notables in reach that your character "
+                         "can't see; whether the game lets a listed notable land on one is UNVERIFIED",
                 "confidence": "LOW"})
         return notes
 
