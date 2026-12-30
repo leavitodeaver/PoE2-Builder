@@ -106,6 +106,30 @@ def test_no_part_starves_whatever_takes_long(line, seconds):
     assert found.time.at <= start + seconds + 1.0
 
 
+@pytest.mark.parametrize("tasks", [(150.0,), (75.0, 75.0), (300.0, 300.0)])
+def test_no_step_starves_in_a_part_whose_turns_are_short(line, tasks):
+    """The seconds that each step took in a search for Ice Shot of 10 minutes, about 150 of them for a task: three steps of
+    "other skills" never began."""
+    takes = {"gear": 25.0, "supports": 20.0, "prune and regrow": 20.0, "tree": 3.0, "jewels": 20.0, "ascendancy": 16.0, "conditions": 10.0,
+             "press rates": 6.0, "condition sources": 12.0, "persistent": 4.0, "granted metas": 0.0, "meta gems": 8.0, "marks": 6.0,
+             "mirages": 6.0, "roar": 3.0}
+    pays = {"prune and regrow": 0.01, "gear": 0.008, "tree": 0.008, "supports": 0.004}
+    found = line(takes=takes, pays=pays, most=dict.fromkeys(pays, 0.8), quick=True)
+    for seconds in tasks:
+        found.laps(seconds)
+    assert {phase for phase, *_ in found.ran} == set(STEPS)
+    assert not any(fine_turns.undone(found, part) for part in fine_turns.PARTS)
+
+
+def test_a_step_stopped_at_once_had_no_turn(line):
+    found = line(takes={"persistent": 99.0, "curses": 99.0}, quick=True)
+    steps = [s for s in found.steps(math.inf) if s[0] in fine_turns.PARTS["other skills"]]
+    fine_turns.turn(found, "other skills", steps, found.time.at + 1.0, True)
+    assert "curses" in fine_turns.undone(found, "other skills") and fine_turns.undone(found, "gear") == []
+    fine_turns.turn(found, "other skills", steps, found.time.at + 30.0, True)
+    assert "curses" not in fine_turns.undone(found, "other skills")
+
+
 def test_a_turn_is_a_quarter_of_what_is_left(line):
     found = line(takes={phase: 9999.0 for phase in STEPS}, quick=True)
     found.lap(100.0)

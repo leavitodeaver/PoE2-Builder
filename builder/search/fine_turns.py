@@ -11,7 +11,9 @@ Here the steps stand in seven parts (PARTS), and a pass is a lap of turns:
   clock: inner.kept_stop, the hard stop that keeps what a step had found. A part of several steps begins next time with
   the step after the one it ended at.
 - **Whose turn:** a part that a kick touched; then the parts that had no turn yet, in the order of what they gained most
-  in measured searches; then whoever gained most a second lately, and every WAITED-th turn whoever has waited longest.
+  in measured searches; then every second turn a part with steps that never had one (undone), until all have; else
+  whoever gained most a second lately, and every WAITED-th turn whoever has waited longest. (Ice Shot, 10 minutes, 30 Dec
+  2026: "other skills", last of seven parts, had turns of 10, 8, 3 and 0.5 s; the last three of its twelve steps never began.)
 - **A part rests** when a whole turn of it found nothing, until the build has moved by MOVED since: its trials would only
   be made again. None is out for good. When all of them rest the pass is over and the search kicks, as it did.
 - **The trials remember, too:** the tree's prune and regrow goes on to the branches it hasn't tried on this build
@@ -78,8 +80,8 @@ def part_of(phase: str) -> str:
 
 
 def memory(search: Any) -> dict:
-    """The line's turns: {"n": turns so far, "parts": {part: {last, rate, given, cut, rest, turns, full, next}}, "quick": the
-    quick turn's steps}."""
+    """The line's turns: {"n": turns so far, "parts": {part: {last, rate, given, cut, rest, turns, full, next, had, undone}},
+    "quick": the quick turn's steps}."""
     kept = search.__dict__.setdefault("fine", {})
     kept.setdefault("n", 0)
     kept.setdefault("parts", {})
@@ -90,6 +92,11 @@ def quick_steps(search: Any, steps: dict) -> None:
     """(quick_turn) What the quick turn filled, for the first fine turns."""
     if on():
         memory(search)["quick"] = dict(steps)
+
+
+def undone(search: Any, part: str) -> list[str]:
+    """The steps of a part that never had a turn: none that ran to its end, none of LEAST seconds."""
+    return list(((getattr(search, "fine", None) or {}).get("parts", {}).get(part) or {}).get("undone") or ())
 
 
 def rests(entry: dict | None, score: float) -> bool:
@@ -111,6 +118,8 @@ def choose(kept: dict, parts: list[str], score: float, kicked: set[str], left: f
     order = ORDER if kept.get("quick") else ORDER_FRESH
     if new := [p for p in order if p in awake and p not in had]:
         return new[0]
+    if kept["n"] % 2 and (behind := [p for p in awake if had[p].get("undone")]):
+        return min(behind, key=lambda p: had[p]["last"])
     waited = min(awake, key=lambda p: had[p]["last"])
     return waited if kept["n"] % WAITED == WAITED - 1 else max(awake, key=lambda p: (had[p]["rate"], -had[p]["last"]))
 
@@ -133,7 +142,7 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
     entry = memory(search)["parts"].setdefault(part, {"turns": 0})
     at = next((i for i, step in enumerate(steps) if step[0] == entry.get("next")), 0)
     until = clock.now() + WORK * max(0.0, end - clock.now())
-    start, cut, entry["next"] = build.score, False, None
+    start, cut, entry["next"], had = build.score, False, None, entry.setdefault("had", [])
     for i, (phase, fn, args) in enumerate(steps[at:] + steps[:at]):
         if phase in SWEEPS and not full and not (phase.startswith("meta") and "meta" in search.kicked):
             continue
@@ -141,8 +150,10 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
             entry["next"], cut = phase, True
             break
         fn, args = _call(search, phase, fn, args, until, full)
-        before = build.score
+        before, began = build.score, clock.now()
         _, stopped = inner.kept_stop(search, end, phase, fn, *args)
+        if phase not in had and (not stopped or clock.now() - began >= LEAST):
+            had.append(phase)
         if stopped:
             cut = True
             if build.score > before and callable(getattr(search, "checkpoint", None)):
@@ -150,6 +161,7 @@ def turn(search: Any, part: str, steps: list[tuple], end: float, full: bool) -> 
             later = (steps[at:] + steps[:at])[i + 1:]
             entry["next"] = later[0][0] if later else phase
             break
+    entry["undone"] = [phase for phase, *_ in steps if phase not in had]
     return build.score > start + inner.EPSILON, cut
 
 

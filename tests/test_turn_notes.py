@@ -39,6 +39,17 @@ def test_a_quick_turn_that_found_nothing_is_not_said_to_have_picks(search):
     assert "found nothing in its time" in rows(search)["jewels"] and "has the quick turn's picks" in rows(search)["passive tree"]
 
 
+def test_steps_that_never_had_a_turn_are_named(search):
+    """Ice Shot, 10 minutes, 30 Dec 2026: the mirages never began, and nothing on the result said so."""
+    turn_notes.had(search, "persistent")
+    search.fine = {"parts": {"other skills": {"undone": ["mirages", "roar"]}}}
+    turn_notes.notes(search)
+    assert "came to: mirages, Ferocious Roar" in rows(search)[turn_notes.WORDS["other skills"]]
+    search.fine["parts"]["other skills"]["undone"] = []
+    turn_notes.notes(search)
+    assert turn_notes.WORDS["other skills"] not in rows(search)
+
+
 def test_a_part_that_had_its_turn_since_loses_its_row(search):
     turn_notes.notes(search)
     assert len(rows(search)) == len(fine_turns.PARTS)
@@ -58,6 +69,7 @@ def test_the_counts_go_on_with_the_line_and_the_finish_adds_none(search):
 
 def test_every_part_and_every_quick_step_has_its_words():
     assert set(turn_notes.WORDS) == set(fine_turns.PARTS)
+    assert set(turn_notes.STAGES) == {phase for phases in fine_turns.PARTS.values() for phase in phases}
     assert set(turn_notes.QUICK) == {f"quick {step}" for step in quick_turn.STEPS} - {"quick gem levels"}
 
 

@@ -4,7 +4,8 @@ OFF).
 A search that runs out of time delivers what it has. Which parts it had looked at closely, and which not, was in no row:
 the "Not finished" rows spoke of single jewels, slots and picks. Here every step of the search that begins is counted for
 its part (fine_turns.PARTS; the quick turn's own steps apart), the counts go on with the line, and the finished build gets
-one row for each part that had no improving turn. With the switch on these rows stand in for coarse_fill.unreached_notes'
+one row for each part that had no improving turn, or not for each of its steps (Ice Shot, 10 minutes, 30 Dec 2026: "other
+skills" had four turns, none of them came to the mirages, and no row said so). With the switch on these rows stand in for coarse_fill.unreached_notes'
 row for each single pick.
 """
 
@@ -22,6 +23,17 @@ WORDS = {"gear": "gear", "supports": "support gems", "tree": "passive tree", "je
 QUICK = {"quick passives": "tree", "quick gear": "gear", "quick supports": "supports", "quick ascendancy": "ascendancy",
          "quick jewels": "jewels", "quick flasks": "gear", "quick spirit": "other skills",
          "quick feed": "other skills"}
+# The steps in the player's words, for those that never had a turn
+STAGES = {"mana first": "whether Life or Mana takes the hits first", "gear": "gear", "starved makers": "skills that feed your main skill",
+          "supports": "support gems", "socket fill": "sockets still empty", "weapon sets": "which weapon set each skill uses",
+          "tree rebuild": "the passive tree grown anew", "tree": "new passives", "attributes": "attribute passives",
+          "prune and regrow": "swapping weak passives", "jewels": "jewels", "ascendancy": "ascendancy",
+          "conditions": "what you keep up in the fight", "press rates": "how often you press each skill",
+          "condition sources": "new sources of Shock, Chill and the like", "low life bundle": "playing on Low Life",
+          "side presses": "side skills to press", "persistent": "auras and other lasting skills", "curses": "curses",
+          "granted metas": "skills your items and passives grant", "meta gems": "meta gems", "meta spells": "the spells in meta gems",
+          "meta main spell": "your main skill in a meta gem", "totems": "totems", "weaver": "Weaver's Trap", "marks": "marks",
+          "mirages": "mirages", "roar": "Ferocious Roar", "eclipse": "Eclipse"}
 FINE = {phase: part for part, phases in fine_turns.PARTS.items() for phase in phases}
 
 
@@ -66,7 +78,11 @@ def notes(search: Any) -> list[dict]:
     for part, words in WORDS.items():
         turns = counts.get(part) or {"quick": 0, "fine": 0}
         if turns["fine"]:
-            unfinished.done(search.build, STEP, words)
+            if never := fine_turns.undone(search, part):
+                out.append(unfinished.note(search.build, STEP, words, detail=(
+                    "the time ran out before the search came to: " + ", ".join(STAGES.get(p, p) for p in never))))
+            else:
+                unfinished.done(search.build, STEP, words)
             continue
         out.append(unfinished.note(search.build, STEP, words, detail=(
             "it has the quick turn's picks: the time ran out before the search could improve them" if turns.get("found") else
