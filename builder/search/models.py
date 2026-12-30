@@ -27240,7 +27240,26 @@ def companion_rage(per_hit: float, rate: float, fight: float | None) -> tuple[fl
 # (ConfigOptions multiplierMinionRage), which nothing of ours sets, so PoB gives it 0 (probe POE2T4963). Counted as the
 # Idol line's Rage: the support's Rage a melee hit (the minion skill's supportStats) added to any Idol line's, held by
 # companion_rage from the minion's own hits a second (KeywordPopups Rage's rules, MEDIUM by R57-15; 30 maximum UNVERIFIED).
+# (FIX1, U327; seen in game, 30 Dec 2026) A minion's maximum Rage IS 30, 1% more Attack damage each, 5 a Hit with Rage III, held
+# 4 s after the last gain, then 1 lost every 0.2 s: measured on a Squire. Rage III's "higher Attack speed while the user is not at
+# maximum Rage" (RAGE_SUPPORT_SPEED: 10%, not the 15% first written down in R58-4; game 27643583) stood in PoB's number all fight, since
+# nothing tells PoB a minion is at its maximum: rage_at_top's share of the time is taken off again.
 RAGE_SUPPORT_STAT = "gain_x_rage_on_melee_hit"
+RAGE_SUPPORT_SPEED = "support_rage_attack_speed_+%_while_not_at_maximum_rage"
+
+
+def rage_at_top(per_hit: float, rate: float, fight: float | None) -> float:
+    """The share of `fight` s a minion stands at RAGE_MAXIMUM, from `per_hit` Rage on its `rate` hits a second (companion_rage's
+    climb; gains more than RAGE_HELD apart leave it that long at the top of each gap)."""
+    if per_hit <= 0 or rate <= 0:
+        return 0.0
+    step = max(1 / rate, RAGE_HIT_GAP)
+    late = max(step - RAGE_HELD, 0.0)
+    gained = min(per_hit, RAGE_MAXIMUM) - RAGE_LOST_PER_SECOND * late
+    if gained <= 0:
+        return 0.0
+    climb = 1 - min(RAGE_MAXIMUM * step / gained / fight, 1.0) if fight and fight > 0 else 1.0
+    return climb * (RAGE_HELD / step if late else 1.0)
 
 
 def companion_runes_model(texts: list[str], marked: float, how: str, others: float, companions: list[tuple[str, float]],
@@ -27309,12 +27328,16 @@ def companion_runes_model(texts: list[str], marked: float, how: str, others: flo
                          + (f" ({support[key][0]:g} from its Rage support)" if key in support else "") + f", {why}")
             if rage > 0:
                 mods += in_group([line("Minions deal 1% more Attack Damage", rage, skill=name)], group, {name})
+            quick = support[key][2] if key in support and len(support[key]) > 2 else 0.0
+            top = rage_at_top(own, rates.get(key, support.get(key, (0.0, 0.0))[1]), fight) if quick else 0.0
+            if top > 0:  # (FIX1: Rage III's speed is off while it stands at its maximum)
+                mods += in_group([raw_mod("Speed", "INC", -quick * top, name, minion=True, mod_flags=["Attack"])], group, {name})
         label = "Companions' Rage on hit*" if gains else "Minions' Rage from their Rage support*"
         notes.append({"label": label, "value": f"{per_hit:g} a hit" if gains else "a Rage support",
                       "confidence": "MEDIUM",
                       "basis": ("; ".join(parts) or "no Companion in the build: 0") + ". 1% more Attack damage per Rage "
                                "(KeywordPopups Rage). A Companion follows the player's Rage rules (RESEARCH57 R57-15, "
-                               "MEDIUM); its 30 maximum is UNVERIFIED (the popup's default); PoB gives the line nothing"
+                               "MEDIUM), with its 30 maximum (seen in game on a Squire, 30 Dec 2026); PoB gives the line nothing"
                                + ("; Rage I-III on a minion skill: PoB sets only its CanGainRage and its Minion Rage box "
                                   "stays 0 (R58-4)" if support else "")})
     return mods, notes

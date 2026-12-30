@@ -153,6 +153,29 @@ def test_ancestral_call_is_offered_for_his_gem_and_changes_nothing_path_of_build
     assert called["Minion.TotalDPS"] == pytest.approx(plain["Minion.TotalDPS"])
 
 
+def test_the_supports_in_his_gem_reach_his_skill_by_its_own_types(engine10):
+    """(FIX1, U327 / U316) PoB asked the SUMMONING gem's types: Rage, Elemental Armament and every other support for Attacks
+    changed nothing of his. Seen in game, 30 Dec 2026: Rage III's Rage goes to him, and Frozen Spite works on him."""
+    from builder.search import models
+
+    fire = MACE + "Adds 100 to 200 Fire Damage\n"
+    plain, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    armed, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Elemental Armament II 1/0 1")
+    assert 1.05 < armed["Minion.AverageDamage"] / plain["Minion.AverageDamage"] < 1.26  # (25% more, on the Fire part alone)
+    # a support for the summoning gem still counts once, not again on the copy
+    frenzy, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Feeding Frenzy II 1/0 1")
+    assert 1.2 < frenzy["Minion.AverageDamage"] / plain["Minion.AverageDamage"] < 1.4
+    quick, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Rage III 1/0 1")
+    assert 1.05 < quick["Minion.TotalDPS"] / plain["Minion.TotalDPS"] < 1.2  # (its Attack speed; the Rage itself is the model's)
+    asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED, "trigger_ballistic_ice_chunks_on_killing_frozen_enemy"]
+    row = next(s for s in engine10.call("activeSkills", supportStats=asked)["skills"] if s["name"] == "Summon Squire")
+    assert row["copySupportStats"][asked[0]] == 5 and row["copySupportStats"][asked[1]] >= 10
+    assert not (row.get("supportStats") or {}).get(asked[0])  # (never on the summoning gem)
+    score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Frozen Spite 1/0 1")
+    row = next(s for s in engine10.call("activeSkills", supportStats=asked)["skills"] if s["name"] == "Summon Squire")
+    assert row["copySupportStats"][asked[2]] == 1
+
+
 def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):
     stats, _ = score(engine10, BOW, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
     assert not stats.get("Minion.TotalDPS")

@@ -1663,6 +1663,17 @@ end
 -- - Ice Bite I / II (lines 1268, 1269): "Can now support Skills you use or Trigger yourself (previously only those you
 --   use yourself)" (PoB 0.5 excludes SkillType.Triggered; UsedByProxy and Persistent stay excluded).
 -- Their 1.0 numbers (Derange's 30% more non-Ailment DoT, ES cost; Ice Bite's 6 s / Unique buff duration) are other rows.
+-- (FIX1, U327 and U316; a large UNDERCOUNT) THE SUPPORTS IN A COMPANION'S GEM. A Squire, Keeper of the Flame, Demon Magus or
+-- Spirit Vessel uses the skill SOCKETED in its gem, and the supports beside it support that skill, by that skill's own types.
+-- PoB judges a minion's skill by the SUMMONING gem's types (Attack, Hit, Melee ... are not among them; the Spirit Vessel's
+-- minionSkillTypes name five), so of the 319 supports that fit a Skewer 311 never reached the Squire's, among them Rage I to
+-- III, Elemental Armament and Brutality, while they were offered and shown beside it. A companion's copy takes a support that
+-- fits EITHER: the summoning gem (Feeding Frenzy, Loyalty: as before) or its own types.
+-- That also lets in the supports whose text says "Cannot Support Skills used by Minions" (ignoreMinionTypes: the game then
+-- leaves a skill's MINION types out of the question; the socketed skill's own are enough). Seen in game, 30 Dec 2026: Rage III
+-- in his gem gives the Squire Rage (1% more Attack damage each, 30 at most), and Frozen Spite, which has that text, makes its
+-- Ice Fragments at his kills. The other supports with that text by the same rule (MEDIUM). A support that triggers (isTrigger)
+-- stays out, as on every minion's skill in PoB.
 do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 	local GEM77_WIDER_SUPPORTS_10 = {
 		SupportDerangePlayer = { [SkillType.Channel] = true },
@@ -1682,7 +1693,12 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 		end
 		return true
 	end
-	calcLib.canGrantedEffectSupportActiveSkill = function(grantedEffect, activeSkill)
+	-- (FIX1) is `activeSkill` a companion's copy of a skill socketed in its gem?
+	function bridge.companionCopy(activeSkill)
+		local kind = activeSkill.summonSkill and activeSkill.actor and activeSkill.actor.type
+		return kind and (kind == "SpiritVessel" or (bridge.socketCompanions and bridge.socketCompanions[kind] ~= nil)) or false
+	end
+	local function supports(grantedEffect, activeSkill)
 		local drop = grantedEffect and GEM77_WIDER_SUPPORTS_10[grantedEffect.id]
 		if not drop or not rules10() or not plain(grantedEffect.excludeSkillTypes or { }) then
 			return canSupport(grantedEffect, activeSkill)
@@ -1698,6 +1714,10 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 			widened[grantedEffect] = wide
 		end
 		return canSupport(wide, activeSkill)
+	end
+	calcLib.canGrantedEffectSupportActiveSkill = function(grantedEffect, activeSkill)
+		return supports(grantedEffect, activeSkill) or (bridge.companionCopy(activeSkill)
+			and supports(grantedEffect, setmetatable({ summonSkill = false }, { __index = activeSkill })))
 	end
 end
 
@@ -17650,6 +17670,24 @@ function bridge.activeSkills(args)
 				end
 			end
 			skills[#skills].supportStats = stats
+			-- (FIX1, U327) the same of the supports on a companion's copies of its socketed skills (a support on several counts
+			-- once): they never stand in the summoning skill's own list above
+			local copies, once = { }, { }
+			for _, copy in ipairs(activeSkill.minion and activeSkill.minion.activeSkillList or { }) do
+				for _, support in ipairs(bridge.companionCopy(copy) and copy.effectList or { }) do
+					local set = support.grantedEffect.support and (support.grantedEffect.statSets or { })[1]
+					if set and not once[support.grantedEffect.id] then
+						once[support.grantedEffect.id] = true
+						local ok, built = pcall(calcLib.buildSkillInstanceStats, support, support.grantedEffect, set, altGemQuality())
+						for _, stat in ipairs(ok and args.supportStats or { }) do
+							if type(built[stat]) == "number" then
+								copies[stat] = (copies[stat] or 0) + built[stat]
+							end
+						end
+					end
+				end
+			end
+			skills[#skills].copySupportStats = next(copies) and copies or nil
 		end
 		-- Support stats MECH-B's models read on every call (MECHB11: models.TOTEM_ONE_STAT, TOTEM_SPLINTER_STAT,
 		-- MINION_PACT_STAT; minion_deaths has callers that ask for none): read from the support's own constant stats and

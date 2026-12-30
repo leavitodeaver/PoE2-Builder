@@ -120,3 +120,44 @@ def test_the_bridge_takes_his_swing_from_the_games_own_table():
             assert game[(main, main)] == twin, name
     for one, two in ((3, 8), (4, 9), (5, 10)):  # a one-handed and a two-handed weapon of a kind: as two of a kind
         assert game[(one, two)] == game[(two, one)] == ours[kinds[one]][2] == ours[kinds[two]][2]
+
+
+# ---- U327: Rage I to III and the other supports in his gem
+
+def test_the_rage_of_a_support_in_his_gem_joins_his_items():
+    """Seen in game, 30 Dec 2026: Rage III gives the Squire 5 a Hit, 30 at most, 1% more Attack damage each."""
+    (more, slower), (note,) = squire.own_rage("Summon Squire", 2, [], 2.0, 120.0, support=5, quick=10)
+    assert (more["name"], more["type"], more["minion"], more["modFlags"], more["group"]) == ("Damage", "MORE", True, ["Attack"], 2)
+    assert more["value"] == pytest.approx(30 * (1 - 3 / 240))  # (10 a second: 3 s to 30)
+    # its 10% increased Attack Speed holds below the maximum alone: 3 s of the 120
+    assert (slower["name"], slower["type"]) == ("Speed", "INC") and slower["value"] == pytest.approx(-10 * (1 - 3 / 120), rel=1e-3)
+    assert "support in his gem" in note["label"]
+    both, _ = squire.own_rage("Summon Squire", 2, ["Gain 1 Rage on Melee Hit"], 2.0, 120.0, support=5)
+    assert len(both) == 1 and more["value"] < both[0]["value"] < 30  # (never past the maximum, whatever gives it)
+
+
+def test_a_minion_with_rage_iii_has_its_speed_below_the_maximum_alone():
+    from builder.search import models
+
+    assert models.rage_at_top(5, 2.0, 60.0) == pytest.approx(1 - 3 / 60)
+    assert models.rage_at_top(5, 2.0, 2.0) == 0 and models.rage_at_top(5, 0.0, 60.0) == 0 and models.rage_at_top(1, 0.1, 60.0) == 0
+    mods, _ = models.companion_runes_model([], 0.0, "", 0.0, [], 60.0, {("Skeletal Brute", 3): (5.0, 2.0, 10.0)})
+    assert [(m.get("name"), m["group"]) for m in mods] == [(None, 3), ("Speed", 3)]
+    assert mods[1]["value"] == pytest.approx(-9.5) and mods[1]["minion"]
+    assert len(models.companion_runes_model([], 0.0, "", 0.0, [], 60.0, {("Skeletal Brute", 3): (5.0, 2.0)})[0]) == 1
+
+
+def test_a_companions_support_rage_is_counted_in_one_place(monkeypatch):
+    """in_the_fight holds it; with the Idol line (every Companion's Rage on hit) companion_runes_model holds it all."""
+    monkeypatch.setattr(squire, "companion_groups", lambda groups: {2: "Summon Squire"})
+    monkeypatch.setattr(squire, "link_fire", lambda build, copies: ([], []))
+    monkeypatch.setattr(squire, "his_lines", lambda build: [])
+    monkeypatch.setattr(squire, "moves_of", lambda *a, **k: [])
+    monkeypatch.setattr(squire, "rotation_model", lambda *a: ([], [], {"hits": 2.0}))
+    monkeypatch.setattr("builder.search.missing4.map_facts", lambda build: None)
+    build = SimpleNamespace(groups=lambda: [], call=lambda method, **args: {"FullDPS": 1e5}, ctx=None)
+    raging = {("Summon Squire", 2): (5.0, 1.0, 10.0)}
+    mods, _ = squire.in_the_fight(build, [], {}, raging)
+    assert [m["name"] for m in mods] == ["Damage", "Speed"]
+    assert squire.in_the_fight(build, [], {}, raging, idol=True) == ([], [])
+    assert squire.in_the_fight(build, [], {}, {}) == ([], [])

@@ -15409,7 +15409,8 @@ class Assumptions:
                 grim_note["basis"] = grim_note.get("basis", "") + f". Grim Resurrection: {grim_how}; a button"
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         his_mods, his_notes = squire.in_the_fight(  # (SQUIRE2, U143 / U145 / U149 / U150: a companion's every skill at its
-            build, found, build.minion_alive, set(self.minion_rage_supports(main)))  # own pace, his Rage, your Link)
+            build, found, build.minion_alive, self.minion_rage_supports(main),  # own pace, his Rage, your Link)
+            any(models.COMPANION_RAGE_ON_HIT.match(t.strip()) for t in texts))
         hand_mods, hand_notes = hand_mods + his_mods, hand_notes + his_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
@@ -19523,14 +19524,20 @@ class Assumptions:
             return share, f"{how}; in the form until {main}'s next use ({1 / speed:.2f} s)"
         return 0.0, how
 
-    def minion_rage_supports(self, main) -> dict[tuple[str, int], tuple[float, float]]:
+    def minion_rage_supports(self, main) -> dict[tuple[str, int], tuple[float, float, float]]:
         """(MECHB61, R58-4; models.RAGE_SUPPORT_STAT's note) {minion skill: (Rage a melee hit from the Rage I-III
-        supporting it, its minions' hits a second)}: the main group's Minion.Speed x hit chance, another group's
-        useRates minionSpeed."""
+        supporting it, its minions' hits a second, Rage III's Attack Speed while not at maximum Rage)}: the main group's
+        Minion.Speed x hit chance, another group's useRates minionSpeed. (FIX1, U327) A companion's come from the supports on
+        its copies of its socketed skills (the bridge's copySupportStats)."""
         build = self.build
-        raw = [s for s in build.call("activeSkills", supportStats=[models.RAGE_SUPPORT_STAT])["skills"]
+        asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED]
+
+        def stat(s: dict, name: str) -> float:
+            return number((s.get("supportStats") or {}).get(name)) or number((s.get("copySupportStats") or {}).get(name))
+
+        raw = [s for s in build.call("activeSkills", supportStats=asked)["skills"]
                if not s.get("disabled") and s.get("summon") and s.get("group") is not None
-               and number((s.get("supportStats") or {}).get(models.RAGE_SUPPORT_STAT)) > 0]
+               and stat(s, models.RAGE_SUPPORT_STAT) > 0]
         if not raw:
             return {}
         index = (build.main_group() or {}).get("index")
@@ -19539,9 +19546,9 @@ class Assumptions:
         own = build.call("stats", fields=["Minion.Speed", "Minion.HitChance"])
         chance = number(own.get("Minion.HitChance")) / 100 if own.get("Minion.HitChance") is not None else 1.0
         # (MECHB93: keyed by (skill, group): same-named minion skills in two groups (PoB's Tamed Companions) apart)
-        return {(s["name"], s["group"]): (number(s["supportStats"][models.RAGE_SUPPORT_STAT]),
+        return {(s["name"], s["group"]): (stat(s, models.RAGE_SUPPORT_STAT),
                                           number(own.get("Minion.Speed")) * chance if s["group"] == index
-                                          else rates.get(s["group"], 0.0))
+                                          else rates.get(s["group"], 0.0), stat(s, models.RAGE_SUPPORT_SPEED))
                 for s in raw}
 
     @staticmethod
@@ -22280,6 +22287,10 @@ class Assumptions:
             rally_mods, rally_notes = models.rallying_form_model(texts, *self.shifted_share(main))
             mods, notes = mods + rally_mods, notes + rally_notes
         support_rage = self.minion_rage_supports(main)  # (MECHB61, R58-4: Rage I-III on minion skills)
+        if support_rage and not any(models.COMPANION_RAGE_ON_HIT.match(t.strip()) for t in texts):
+            # (FIX1, U327: a companion's own Rage is squire.in_the_fight's, with his items' and from his own rotation's hits)
+            held = squire.companion_groups(self.build.groups())
+            support_rage = {k: v for k, v in support_rage.items() if k[1] not in held}
         bond = any(models.COMPANION_KILL_ONSLAUGHT.match(t.strip()) for t in texts)  # (MECHB74: Bond of the Wolf)
         if bond or support_rage or any(models.COMPANION_MARK_ONSLAUGHT.match(t.strip())
                                        or models.COMPANION_RAGE_ON_HIT.match(t.strip())

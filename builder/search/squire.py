@@ -657,8 +657,11 @@ def his_lines(build) -> list[str]:
 # - The Weakness itself: "Enemies with an Open Weakness you can see take 20% more damage from you" (KeywordPopups Weakness):
 #   for that share of the time his own gloves reveal, on his hits (MEDIUM-LOW: "you" read as the one who reveals it).
 # On a map a Rare has the Weakness, not the pack: missing4.map_facts' share of the time on Rares.
-# Caveats checked: "maximum Rage" / "eaten souls" lines on his items are read; a Rage support in his gem is
-# Assumptions.minion_rage_supports' (its model already holds him near the maximum: his items then add nothing here).
+# Caveats checked: "maximum Rage" / "eaten souls" lines on his items are read.
+# - RAGE I TO III IN A COMPANION'S GEM (FIX1, U327; an UNDERCOUNT: Path of Building let them reach nothing of his): their Rage a
+#   melee Hit joins his items', from the Hits of his whole rotation, and Rage III's speed counts while he is below the maximum.
+#   Seen in game, 30 Dec 2026: the Rage goes to the Squire; 5 a Hit with Rage III, 30 at most, 1% more Attack damage each. With the
+#   Idol line "Companions in your Presence gain N Rage on hit" models.companion_runes_model holds all of a companion's Rage.
 HIS_RAGE = re.compile(r"^Gain (\d+(?:\.\d+)?) Rage on (?:Melee |Attack )?Hit$", re.I)
 HIS_RAGE_MAX = re.compile(r"^([+-]\d+) to maximum Rage$", re.I)
 RAGE_CAP, RAGE_GAP, REVIVE = 30.0, 0.5, 8.0  # Rage; s between two gains; s he is dead at least (KeywordPopups Reviving)
@@ -682,20 +685,31 @@ def rage_held(gain: float, hits: float, cap: float, stretch: float) -> float:
     return cap * (1 - full / (2 * stretch)) if stretch >= full else a_second * stretch / 2
 
 
-def own_rage(name: str, group: int | None, texts: list[str], hits: float, stretch: float) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) of the Rage his items give him."""
+def own_rage(name: str, group: int | None, texts: list[str], hits: float, stretch: float, support: float = 0.0,
+             quick: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of the Rage his items and (`support` a melee Hit) the Rage support in his gem give him; `quick`: Rage III's
+    increased Attack Speed while he is not at maximum Rage, which PoB counts all the time."""
     from builder.search import models
 
-    gain = sum(float(m.group(1)) for t in texts if (m := HIS_RAGE.match(t)))
+    items = sum(float(m.group(1)) for t in texts if (m := HIS_RAGE.match(t)))
+    gain = items + support
     if gain <= 0:
         return [], []
     cap = RAGE_CAP + sum(float(m.group(1)) for t in texts if (m := HIS_RAGE_MAX.match(t)))
     held = rage_held(gain, hits, cap, stretch)
-    return (models.in_group([models.raw_mod("Damage", "MORE", held, name, minion=True, mod_flags=["Attack"])], group, {name}),
-            [{"label": f"{name}: the Rage his own items give him*", "value": f"{held:.1f} Rage on average", "entry": RAGE_ENTRY,
+    a_second = gain * min(hits, 1 / RAGE_GAP)
+    top = max(0.0, 1 - cap / a_second / stretch) if a_second > 0 and stretch > 0 else 0.0
+    mods = [models.raw_mod("Damage", "MORE", held, name, minion=True, mod_flags=["Attack"])]
+    if quick * top > 0:
+        mods.append(models.raw_mod("Speed", "INC", -quick * top, name, minion=True, mod_flags=["Attack"]))
+    source = " and ".join([x for x, n in (("his own items", items), ("the Rage support in his gem", support)) if n > 0])
+    return (models.in_group(mods, group, {name}),
+            [{"label": f"{name}: the Rage from {source}*", "value": f"{held:.1f} Rage on average", "entry": RAGE_ENTRY,
               "confidence": "MEDIUM",
               "basis": (f"{gain:g} Rage a Hit, one Hit every {RAGE_GAP:g} s ({hits:.1f} hits a second), {cap:g} at most, 1% more "
-                        f"Attack damage each; from 0 again after each death ({stretch:.0f} s of fighting in a row)"),
+                        f"Attack damage each; from 0 again after each death ({stretch:.0f} s of fighting in a row)"
+                        + (f"; Rage III's {quick:g}% increased Attack Speed counts for the {1 - top:.0%} of it he is below the "
+                           "maximum" if quick > 0 else "")),
               "play": f"{name} builds Rage by hitting: about {held:.0f} on average, {held:.0f}% more Attack damage."}])
 
 
@@ -788,9 +802,11 @@ def link_fire(build, copies: dict) -> tuple[list[dict], list[dict]]:
         "play": f"Keep {name} Linked: its Attacks gain {low:,.0f} to {high:,.0f} Fire damage."}]
 
 
-def in_the_fight(build, found: list, alive: dict | None = None, raging=()) -> tuple[list[dict], list[dict]]:
+def in_the_fight(build, found: list, alive: dict | None = None, raging: dict | None = None,
+                 idol: bool = False) -> tuple[list[dict], list[dict]]:
     """Assumptions' hook for sections 2 to 4: (mods, notes). `found`: the build's Skills; `alive`: Build.minion_alive;
-    `raging`: the (skill, group) copies a Rage support already gives Rage (Assumptions.minion_rage_supports)."""
+    `raging`: Assumptions.minion_rage_supports; `idol`: an Idol line gives every Companion Rage on hit, so
+    models.companion_runes_model holds it all."""
     from builder.search import assumptions as a, bosses, conditions, missing4, models
 
     copies = {(s.name, s.group): number(s.summon.get("limit")) or 1.0 for s in found
@@ -811,11 +827,14 @@ def in_the_fight(build, found: list, alive: dict | None = None, raging=()) -> tu
         stretch = life_stretch(number(models.copy_get(alive or {}, name, index, 1.0)), fight)
         got = rotation_model(name, index, moves_of(build, index, texts if name == "Summon Squire" else [], boss=True, stretch=stretch))
         mods, notes = mods + got[0], notes + got[1]
-        if name != "Summon Squire" or not texts or not got[2]:
+        if not got[2]:
             continue
-        hits = got[2]["hits"]
-        fury = own_rage(name, index, texts, hits, stretch) if (name, index) not in raging else ([], [])
+        hits, (gain, _, quick) = got[2]["hits"], (raging or {}).get((name, index), (0.0, 0.0, 0.0))
+        fury = ([], []) if idol else own_rage(name, index, texts if name == "Summon Squire" else [], hits, stretch, gain, quick)
+        mods, notes = mods + fury[0], notes + fury[1]
+        if name != "Summon Squire" or not texts:
+            continue
         souls = own_souls(name, index, texts, hits, stretch, conditions.open_weakness_up(build)[0],
                           1.0 if on_map is None else number(on_map.get("rare_time")))
-        mods, notes = mods + fury[0] + souls[0], notes + fury[1] + souls[1]
+        mods, notes = mods + souls[0], notes + souls[1]
     return mods, notes
