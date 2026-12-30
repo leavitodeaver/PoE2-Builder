@@ -140,7 +140,7 @@ const Trade = (() => {
   // Nothing goes out any more: every click in line is told, none is sent later by itself
   function stopped(job, found) {
     const until = found.until ? clock(found.until) : null;
-    const words = found.kind === "check" ? found.why
+    const words = found.kind === "check" || found.kind === "sign_in" ? found.why
       : found.kind === "hour" ? `The 60 looks for this hour are used up. The next can go at ${until}.`
         : `The trade site told us to stop asking for now. Nothing goes out until ${until}; click again after that.`;
     for (const each of line.splice(0, line.length, job)) {

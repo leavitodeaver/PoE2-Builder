@@ -112,14 +112,23 @@ def test_a_click_shows_the_check_first_then_the_price_and_keeps_it(drive, shop):
     assert [s["method"] for s in shop.site.seen] == ["POST", "GET"]
 
 
+def test_a_site_that_wants_a_sign_in_is_put_before_the_user(drive, shop):  # noqa: F811
+    shop.user_passes_the_check()
+    shop.site.refuse = [(401, {})]
+    said = drive([{"eval": shown(MEASURED, OTHER)}, {"eval": f"document.querySelectorAll('{CLICK}').forEach((b) => b.click()), 'CLICKED both'"},
+                  until("signed in"), text_as("STOPPED")])
+    assert "answers only when you are signed in. Sign in there, then click again." in said["STOPPED"]
+    assert shop.told[-1]["show"] and "Sign in here" in shop.told[-1]["words"] and len(shop.site.seen) == 1  # (nobody in line is sent)
+
+
 def test_clicks_stand_in_line_and_wait_for_the_pace_in_plain_sight(drive, shop):  # noqa: F811
     shop.user_passes_the_check()
     shop.site.slow = 0.7
     said = drive([{"eval": shown(MEASURED, OTHER)}, {"eval": f"document.querySelectorAll('{CLICK}').forEach((b) => b.click()), 'CLICKED both'"},
                   text_as("LINE"), until("The next look goes out in", 10), text_as("WAIT"),
                   {"eval": f"'BUTTONS ' + [...document.querySelectorAll('{CLICK}')].map((b) => b.textContent).join()"},
-                  {"eval": "new Promise((done) => { const t = setInterval(() => { if (document.querySelectorAll('#shop .check-price').length === 2) "
-                           "{ clearInterval(t); done('BOTH answered'); } }, 200); })"}])
+                  {"eval": "new Promise((done) => { let n = 0; const t = setInterval(() => { n += 1; const all = document.querySelectorAll('#shop .check-price').length; "
+                           "if (all === 2 || n > 150) { clearInterval(t); done(all === 2 ? 'BOTH answered' : 'no second answer: ' + document.querySelector('#shop').innerText); } }, 200); })"}])
     assert "In line: 1 check before it" in said["LINE"] and "so that the trade site doesn't shut us out" in said["WAIT"]
     assert said["BUTTONS"] == "Check price,Don't wait"
     times = [s["at"] for s in shop.site.seen]

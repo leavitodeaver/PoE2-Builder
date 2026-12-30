@@ -308,6 +308,7 @@ class Shell:
             self.trade = TradeView(self.stack, self.home)
         if show:
             self.trade.show(words)
+            self.window.present()  # (the click may have come from our page in a browser)
         if path:
             self.trade.view.load_uri(TRADE + path)
 

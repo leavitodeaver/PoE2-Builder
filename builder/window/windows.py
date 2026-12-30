@@ -160,6 +160,7 @@ class Shell:
                 self.trade = TradeView(self.window.native, self.home, say)
             if show:
                 self.trade.show(words)
+                place.front(self.window.native.Handle.ToInt64())  # (the click may have come from our page in a browser)
             if path:
                 self.trade.go(TRADE + path)
         self.on_ui(work)

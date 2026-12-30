@@ -18,6 +18,9 @@ ENTER = 25.0  # seconds for the trade site's page to load
 CHECK_WORDS = "The trade site wants to see that you are a person. Pass its check here, then go back and click the price again."
 CHECK = "The trade site shows its check for people. Pass it, then click again."
 CHECK_JOB = "The trade site wants to see a person first: open it from Settings, pass its check, then start this again."
+SIGN_IN_WORDS = "The trade site answers only when you are signed in. Sign in here, then go back and click the price again."
+SIGN_IN = "The trade site answers only when you are signed in. Sign in there, then click again."
+SIGN_IN_JOB = "The trade site answers only when you are signed in: open it from Settings and sign in, then start this again."
 
 
 class Door:
@@ -61,6 +64,12 @@ class Door:
         if show:
             shell.tell(do="trade", words=CHECK_WORDS, path=None if there else self.page, show=True)
         raise TradeStopped(CHECK if show else CHECK_JOB, kind="check")
+
+    def sign_in(self, show: bool = True) -> None:
+        """The site refused a visitor who isn't signed in (a 401): put it before the user, and stop."""
+        if show:
+            self._shell().tell(do="trade", words=SIGN_IN_WORDS, path=None, show=True)
+        raise TradeStopped(SIGN_IN if show else SIGN_IN_JOB, kind="sign_in")
 
     def ask(self, method: str, path: str, body: dict | None) -> tuple[int, dict, str]:
         try:

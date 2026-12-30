@@ -635,6 +635,9 @@ class TradeClient:
                 self.limiter.note(policy, status, answered, 0.0)
                 self.limiter._save()
                 door.check(show=click)  # (raises: the page's check, for the user to pass; nothing is asked again by itself)
+            if status == 401:
+                self.limiter.update(policy, answered)
+                door.sign_in(show=click)  # (raises)
             if status != 200:
                 return self._refused(policy, status, answered, text, "")
             self.limiter.update(policy, answered)

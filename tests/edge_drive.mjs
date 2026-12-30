@@ -24,7 +24,14 @@ await new Promise((r) => ws.addEventListener('open', r));
 let id = 0;
 const waiting = new Map();
 ws.addEventListener('message', (m) => { const msg = JSON.parse(m.data); if (waiting.has(msg.id)) { waiting.get(msg.id)(msg); waiting.delete(msg.id); } });
-const send = (method, params = {}) => new Promise((r) => { const n = ++id; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
+// (WIN1) a browser that stops answering would hold the test, and its Edge, forever: each question has a limit, and the step is named
+const LIMIT = 45000;
+const send = (method, params = {}) => new Promise((r, fail) => {
+  const n = ++id;
+  const late = setTimeout(() => fail(new Error(`no answer in ${LIMIT / 1000} s to ${method} ${JSON.stringify(params).slice(0, 300)}`)), LIMIT);
+  waiting.set(n, (msg) => { clearTimeout(late); r(msg); });
+  ws.send(JSON.stringify({ id: n, method, params }));
+});
 const out = [];
 try {
   await send('Emulation.setDeviceMetricsOverride', { width: plan.width || 1400, height: plan.height || 1000, deviceScaleFactor: 1, mobile: false });
@@ -71,6 +78,8 @@ try {
       out.push(`shot ${step.shot}`);
     }
   }
+} catch (error) {
+  out.push(error.message);  // (the tests refuse an answer that begins with "no ")
 } finally {
   ws.close();
   edge.kill();
