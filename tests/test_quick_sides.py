@@ -169,7 +169,7 @@ def test_a_pick_the_build_cant_keep_costs_the_others_nothing(sides):
     supports = {**{c: {} for c in "abcde"}, "bad": {"worth": -0.5}}
     put, build, search = sides(supports, {"Aura": ["bad", "a", "b", "c"], "Curse": ["d", "e"]})
     assert put == {2: ["d", "e"], 1: ["a", "b"]} and build.score == 1.0
-    assert search.coarse_barred == {1: {"bad"}} and build.settled == 4  # (de|bad a, de, de|bad, de|ab)
+    assert search.coarse_barred == {1: {"bad"}} and build.settled == 5  # (de|bad a, de, de|bad, de|ab)
     assert search.rows == [["quick supports: bad stays out of Aura (the score fell)", 1.0]]
 
 
@@ -201,7 +201,7 @@ def test_stopped_by_the_clock_it_keeps_what_the_build_kept(sides, monkeypatch):
     settled = coarse_fill._settled
 
     def slow(search):
-        if build.settled == 2:
+        if build.settled == 3:  # (all, the build without them, the first half)
             raise OutOfTime
         return settled(search)
 
@@ -290,6 +290,25 @@ def test_the_finish_fills_what_its_own_steps_opened_but_never_for_a_loss(sides, 
     assert quick_turn.last_sockets(search, trace) == {1: ["a", "b"]} and build.score == 1.0
     assert trace[-1] == ["last sockets (1 group(s), 2 socket(s) filled by their tags)", 1.0] and build.stop_at is not None
     assert build.reassume is kept and search.follow_uptimes is kept
+
+
+@pytest.mark.parametrize("finish", [False, True])
+def test_what_a_settling_alone_takes_is_no_cost_of_the_supports(sides, monkeypatch, finish):
+    """The score as it stood was read another way than a fill is: every pick came out for that, or the wrong one was blamed."""
+    _, build, search = sides({"a": {}, "b": {}, "bad": {"worth": -0.5}}, {"Aura": ["a", "bad", "b"]}, seconds=0.0)
+    settled = coarse_fill._settled
+
+    def drifts(search):
+        settled(search)
+        build.score -= 0.03
+        return build.score
+
+    monkeypatch.setattr(coarse_fill, "_settled", drifts)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    rows: list = []
+    put = quick_turn.last_sockets(search, rows) if finish else quick_turn.side_supports(search, build.time.at + 60.0, rows)
+    assert put == {1: ["a", "b"]} and build.held == {1: ["Aura", "a", "b"]}
+    assert [r[0] for r in rows if "stays out" in r[0]] == ["quick supports: bad stays out of Aura (the score fell)"]
 
 
 def test_what_costs_only_once_all_is_read_again_comes_out_in_the_finish(sides, monkeypatch):

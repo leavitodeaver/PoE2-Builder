@@ -406,6 +406,16 @@ def _tag_picks(search: Any) -> dict[int, tuple[list[str], list[str]]]:
     return known
 
 
+def _read_alike(search: Any, snap: dict, shorts: dict[str, float]) -> tuple[float, dict[str, float]]:
+    """The build `snap` settled as a fill is: (its score, its shortfalls, each at least as in `shorts`). What the settling alone
+    moves is no cost of the fill. The build stands on `snap` settled afterwards."""
+    from builder.search import coarse_fill
+
+    search.build.restore(snap)
+    score, now = coarse_fill._settled(search), search.gems._shorts()
+    return score, {k: max(shorts.get(k, 0.0), now.get(k, 0.0)) for k in {*shorts, *now}}
+
+
 def side_supports(search: Any, until: float, rows: list, slack: float | None = None) -> dict[int, list[str]]:
     """Every other open socket: all groups' picks together, settled once, the group with the fewest supports to choose from
     first. Where the build can't keep them, halving finds the one at fault, which stays out of its group, and the others go
@@ -442,7 +452,7 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
 
     def fill(some: list[dict]) -> dict[int, list[str]]:
         """Picks for these groups into the build as it stands, as many as it keeps."""
-        snap, before = build.snapshot(), build.score
+        snap, before, alike = build.snapshot(), build.score, False
         best: tuple | None = None  # (the build with them, {group: picks}, passives set)
         most, why = 0, ""
         missed: dict[int, int] = {}  # {group: its picks that came out}
@@ -456,7 +466,7 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
 
         def costs(room: Room, count: int) -> tuple[bool, float]:
             """The first `count` picks read together: (they block something, how far the score falls: over `slack`, else 0.0)."""
-            nonlocal best, most, why, stands
+            nonlocal best, most, why, stands, before, shorts, alike
             back(snap)
             stands = None
             order = room.order[:count]
@@ -471,6 +481,12 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
                 gems.commit(index, room.names[index] + new, groups[index], resolve=False)
             coarse_fill._settled(search)
             grown, fell = coarse_fill._blocking(search, shorts), before - build.score
+            if (grown or fell > slack) and not alike:  # (once: the build without them, settled the same way)
+                trial, alike = build.snapshot(), True
+                bare, shorts = _read_alike(search, snap, shorts)
+                before = min(before, bare)
+                build.restore(trial)
+                grown, fell = coarse_fill._blocking(search, shorts), before - build.score
             if grown or fell > slack:
                 why = ", ".join(grown) or "the score fell"
             elif count > most:
@@ -689,6 +705,11 @@ def _last_fill(search: Any, trace: list, until: float) -> tuple[dict[int, list[s
         return {}, {}
     try:
         lost = coarse_fill._settled(search) < score - LAST_SLACK or bool(coarse_fill._blocking(search, shorts))
+        if lost:
+            trial = build.snapshot()
+            bare, shorts = _read_alike(search, snap, shorts)
+            build.restore(trial)
+            lost = build.score < min(score, bare) - LAST_SLACK or bool(coarse_fill._blocking(search, shorts))
     except (Cancelled, OutOfTime, PobError):
         lost = True
     if lost:
