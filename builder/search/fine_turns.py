@@ -49,7 +49,7 @@ FALLS = 0.05  # (ln, ~5%; LOW) how far below its start a cut step's state reads 
 
 PARTS: dict[str, tuple[str, ...]] = {
     "gear": ("mana first", "gear"),
-    "supports": ("starved makers", "supports", "socket fill", "weapon sets"),
+    "supports": ("paid supports", "starved makers", "supports", "socket fill", "weapon sets"),
     "tree": ("tree rebuild", "tree", "attributes", "prune and regrow"),
     "jewels": ("jewels",),
     "ascendancy": ("ascendancy",),

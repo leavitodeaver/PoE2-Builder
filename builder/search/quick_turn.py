@@ -51,12 +51,12 @@ STEPS = ("feed", "passives", "gear", "supports", "spirit", "ascendancy", "jewels
 # The steps' parts of the time (LOW: from their seconds on one engine of a shared PC: 114 points 12 s, ten items 38 s, two
 # groups' supports 5 s, the ascendancy 4 s). What a step leaves goes to those behind it
 WEIGHTS = {"feed": 14.0, "passives": 4.0, "gear": 11.0, "supports": 6.0, "ascendancy": 3.0, "jewels": 3.0, "flasks": 1.5, "spirit": 3.0,
-           "gem levels": 0.5}
+           "gem levels": 0.5, "paid supports": 2.0}
 WEIGHING = (0.02, 0.1)  # of the time, kept back for the last weighing: at least, at most (weighing_seconds)
 WEIGH_TRIALS = 0.1  # trials' prices that weighing one effect plainly takes (0.05 on a Comet build)
 FLOORS = ("gear", "supports", "spirit", "last")  # weighings that read the requirements anew; those between keep what these read
 SLOTS = 10  # gear slots, for the weight above
-AGAIN = ("passives", "supports", "gear", "jewels")  # what is still open after the last step, in what is left of the time
+AGAIN = ("paid supports", "passives", "supports", "gear", "jewels")  # what is still open after the last step, in what is left of the time
 WORK = 0.75  # of a step's time, until it begins nothing new
 LEAST = 1.0  # seconds under which no step begins
 COMPANION = 0.5  # of the feeding step's time, for a companion's skills (17 s for five of them; LOW)
@@ -69,6 +69,7 @@ JEWEL = 0.7  # of a new socket's time for its jewel, the rest for the points it 
 FAR = 12  # points to a first jewel socket, while the tree has that many left
 TOGETHER = 12  # points left, until they go one by one
 MAIN = 0.75  # of the supports' time, at most, for the main skill's
+PAID_PART = 0.5  # of what they leave, at most, for those it can't pay for (PAID)
 FIRST, AHEAD = 60, 12  # supports asked for the first socket, by their tags; the best of them, asked again for each next one
 MISSES = 6  # picks taken back, until the main skill's rest goes with the other groups'
 SIDE_MISSES = 6  # supports of the other skills that may turn out unfit, each found by halving
@@ -80,6 +81,14 @@ LAST_GRACE = 5.0  # and after this many more it is stopped (LOW)
 LAST_SLACK = 0.002  # what an empty socket's support may cost there (0.2% damage, LOW): no socket stays empty while one fits
 MISFITS = 10.0  # seconds to find the side support that breaks the build as the finish first reads it whole (LOW)
 LAST_SOCKETS = 3.0  # seconds after which the finish's own fill of them begins nothing new (one settling for all is the rule)
+# A main skill that can pay for less than this share of its uses has its supports looked at once more, for what they cost (LOW). Each is
+# judged as it goes in, and those after it raise the cost: with Atalui's Bloodletting (its Mana cost paid in Life, for at most 40% more
+# damage) a Comet of 300 s paid for 36% of its casts and a Boneshatter for 24%; the same Comet with Zenith II in that socket paid for
+# 99.6% (POE2T39939, 39925, 39926)
+PAID = 0.9
+PAYING = 2  # supports taken out for it at most, one after the other, and as many tried for each (LOW)
+PAID_GAIN = 0.03  # (ln) what the change must bring: one build read twice differs by up to that
+PAID_SECONDS = 8.0  # for it in the finish, where the build needs it (LOW: a batch, then a settling or two for each one tried)
 CHOICES = {"Str": 1, "Dex": 2, "Int": 3}  # an attribute passive's (tree.STRENGTH, DEXTERITY, INTELLIGENCE)
 EACH = 5.0  # what one gives, and what a socketed support asks of its colour's (Room)
 
@@ -110,6 +119,8 @@ def _open(search: Any, name: str) -> bool:
         return bool(coarse_fill.open_gear(search))
     if name == "supports":
         return bool(coarse_fill.open_sockets(search))
+    if name == "paid supports":
+        return unpaid(search) is not None
     if name == "jewels":  # (a tree without a socket takes one)
         sockets = search.jewels.sync()
         return not sockets or any(build.equipped.get(search.jewels.slot(s)) is None for s in sockets)
@@ -235,12 +246,12 @@ def _gear(search: Any, until: float, rows: list) -> Any:
     return got
 
 
-def main_supports(search: Any, until: float) -> list[str]:
+def main_supports(search: Any, until: float, out: tuple = ()) -> list[str]:
     """The main skill's open sockets, one after the other: the FIRST best by their tags in one what-if batch, then the best of it,
     settled once and taken back where the build is worse with it (a cost paid in Life reads well until the models see it),
     then the best AHEAD of the last batch asked again. What gains nothing still takes a socket, by its tags. The quick pass
     asks 24 by their tags and judges all groups' picks together: for Comet most that raise it stood at places 27 to 54,
-    and Atalui's Bloodletting among the picks took all five out again (30 Dec 2026)."""
+    and Atalui's Bloodletting among the picks took all five out again (30 Dec 2026). `out`: what stays out."""
     from builder.search import coarse_fill
 
     gems, build, put = search.gems, search.build, []
@@ -250,7 +261,7 @@ def main_supports(search: Any, until: float) -> list[str]:
         return put
     index, data = group["index"], coarse_fill._role_gems(search)
     names, first, open_ = gems.socket_use(group, target.get("meta", True))
-    names, barred, misses, ahead = list(names), set(), 0, None
+    names, barred, misses, ahead = list(names), set(out), 0, None
     budget, spent = coarse_fill._budget(search)
     while len(put) < open_ and misses < MISSES and clock.now() < until:
         options = [c for c in gems._fill_options(index, names, first, build.groups()) if c not in barred]
@@ -276,6 +287,98 @@ def main_supports(search: Any, until: float) -> list[str]:
         names += pick
         put += pick
     return put
+
+
+def unpaid(search: Any) -> dict | None:
+    """The main skill's group, where the build can pay for less than PAID of its uses and this hasn't been looked into as it stands."""
+    from builder.search import models
+
+    share = models.mana_cap_scale(search.build)
+    if share >= PAID:
+        return None
+    group = next((g for g in search.build.groups() if g.get("main")), None)
+    return None if group is None or _paid_key(group, share) in getattr(search, "quick_paid_tried", ()) else group
+
+
+def _paid_key(group: dict, share: float) -> tuple:
+    return tuple(g["name"] for g in group["gems"]), round(share, 1)
+
+
+def paid_supports(search: Any, until: float, rows: list) -> list[str]:
+    """Where the main skill can't pay for its uses (PAID's note): the support without which it is best by the what-ifs, which read
+    each at the pace it would pay (state.cap_factor), comes out, the best of the others goes into its socket (main_supports), and
+    the change stays where the settled build is better by PAID_GAIN; else the next one. [what came out]."""
+    from builder.pob.engine import PobError
+    from builder.search import coarse_fill, models, pins
+
+    build, gems, out = search.build, search.gems, []
+    while len(out) < PAYING and clock.now() < until and (group := unpaid(search)) is not None:
+        share = models.mana_cap_scale(build)
+        search.__dict__.setdefault("quick_paid_tried", set()).add(_paid_key(group, share))
+        index = group["index"]
+        names, first, _ = gems.socket_use(group, False)
+        names = list(names)
+        stay = {*pins.pinned_in(gems.ctx, group), *(getattr(gems, "required_supports", None) or ())}
+        held = [(slot, n) for slot, n in enumerate(names, 1) if slot > first and n not in stay]
+        if not held:
+            break
+        snap, before, better = build.snapshot(), build.score, False
+        scored = build.gem_deltas([{"group": index, "slot": slot, "remove": True} for slot, _ in held])
+
+        def costs(stats: dict) -> float:  # (a skill that pays for none of its uses reads the same without any of them)
+            return sum(models.number(stats.get(f)) for f in ("ManaPerSecondCost", "LifePerSecondCost"))
+
+        order = sorted(range(len(held)), key=lambda i: (-round(scored[i][0], 6), costs(scored[i][1])))
+        for i in order[:PAYING]:
+            if clock.now() >= until:
+                break
+            name = held[i][1]
+            try:
+                gems.commit(index, [n for n in names if n != name], group, resolve=False)
+                coarse_fill._settled(search)
+                put = main_supports(search, until, (*out, name))
+            except PobError:
+                build.restore(snap)
+                continue
+            if build.score >= before + PAID_GAIN:
+                out.append(name)
+                rows.append([f"paid supports: the main skill could pay for {share:.0%} of its uses, now {models.mana_cap_scale(build):.0%}: "
+                             f"{name} out, {', '.join(put) or 'nothing'} in", round(build.score, 4)])
+                better = True
+                break
+            build.restore(snap)
+        if not better:
+            break
+    return out
+
+
+def last_paid(search: Any, trace: list, seconds: float = PAID_SECONDS) -> list[str]:
+    """In the finish, before its supports: the same, by the clock (Comet's fine turns had 0.6 s for their supports and the finish's
+    own step was cut, POE2T39939). As in the quick turn no settling reads every part-time effect anew; then all is read once, and
+    the change stays only where the build is better so too. [what came out]."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import coarse_fill, inner
+
+    if not on() or unpaid(search) is None:
+        return []
+    build, out = search.build, []
+    snap, score, shorts = build.snapshot(), build.score, search.gems._shorts()
+    follow, trials = getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
+    build.reassume, search.follow_uptimes = None, lambda: None
+    until = clock.now() + seconds
+    try:
+        inner.kept_stop(search, until + LAST_GRACE, "paid supports", lambda: bool(out.extend(paid_supports(search, until, trace)) or out))
+    except (Cancelled, PobError):
+        build.restore(snap)
+        return []
+    finally:
+        build.reassume, search.follow_uptimes = trials, follow
+    if out and (coarse_fill._settled(search) < score or coarse_fill._blocking(search, shorts)):
+        build.restore(snap)
+        trace.append(["paid supports: no better once all is read again; the build as it was", round(score, 4)])
+        return []
+    return out
 
 
 def weigh_exactly(search: Any) -> None:
@@ -727,6 +830,7 @@ def _supports(search: Any, until: float, rows: list) -> Any:
     main = main_supports(search, clock.now() + MAIN * max(0.0, until - clock.now()))
     if main:
         rows.append([f"quick supports of the main skill: {', '.join(main)}", round(search.build.score, 4)])
+    main = paid_supports(search, clock.now() + PAID_PART * max(0.0, until - clock.now()), rows) or main
     others = side_supports(search, until, rows)
     if others:
         rows.append([f"quick supports of {len(others)} other group(s): {sum(map(len, others.values()))} socket(s)", round(search.build.score, 4)])
@@ -753,6 +857,10 @@ def _ascendancy(search: Any, until: float, rows: list) -> Any:
 
 def _jewels(search: Any, until: float, rows: list) -> Any:
     return quick_jewels(search.jewels, until)
+
+
+def _paid(search: Any, until: float, rows: list) -> Any:
+    return paid_supports(search, until, rows)
 
 
 def _flasks(search: Any, until: float, rows: list) -> Any:
@@ -789,7 +897,7 @@ def _gem_levels(search: Any, until: float, rows: list) -> Any:
 
 FILL: dict[str, Callable[[Any, float, list], Any]] = {
     "feed": _feed, "passives": _passives, "gear": _gear, "supports": _supports, "ascendancy": _ascendancy, "jewels": _jewels,
-    "flasks": _flasks, "spirit": _spirit, "gem levels": _gem_levels}
+    "flasks": _flasks, "spirit": _spirit, "gem levels": _gem_levels, "paid supports": _paid}
 
 
 def run(search: Any, end: float, where: str = "quick turn") -> dict:

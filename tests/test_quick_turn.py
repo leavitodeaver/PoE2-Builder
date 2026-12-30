@@ -75,7 +75,7 @@ def test_every_step_has_a_turn_the_points_first_then_the_gear(filled):
     assert [name for name, _, _ in search.ran] == ALL and ALL[:3] == ["passives", "gear", "supports"]
     assert row["cut"] == [] and set(row["steps"]) == set(row["filled"]) == set(ALL)
     assert search.weighed == 1 + len(ALL) and search.kept == len(ALL)  # (each fill weighed and kept in reach)
-    assert set(quick_turn.WEIGHTS) == {"feed", *ALL} and set(ALL) == set(quick_turn.FILL)
+    assert set(quick_turn.WEIGHTS) == {"feed", "paid supports", *ALL} and set(ALL) == set(quick_turn.FILL)
 
 
 def test_a_step_that_takes_too_long_is_stopped_and_the_others_still_have_their_turn(filled):
@@ -550,7 +550,7 @@ def test_a_main_that_deals_nothing_is_fed_before_anything_is_chosen_for_it(starv
         return True
 
     search.starved_finish = feeds
-    assert quick_turn.STEPS[0] == "feed" and set(quick_turn.STEPS) == set(quick_turn.WEIGHTS) == set(quick_turn.FILL)
+    assert quick_turn.STEPS[0] == "feed" and {*quick_turn.STEPS, *quick_turn.AGAIN} == set(quick_turn.WEIGHTS) == set(quick_turn.FILL)
     assert quick_turn._open(search, "feed") == bool(starved)  # (a main that lives on nothing pays nothing)
     build.stats = {"dps": 63.0}
     assert not quick_turn._open(search, "feed")  # (a bare Comet: what it would do with an Infusion is an extra)

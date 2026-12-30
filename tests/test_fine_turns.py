@@ -144,7 +144,7 @@ def test_a_short_task_has_few_turns_that_are_long_enough_and_the_next_goes_on(li
 def test_a_turn_is_a_quarter_of_what_is_left(line):
     found = line(takes={phase: 9999.0 for phase in STEPS}, quick=True)
     found.lap(100.0)
-    assert [phase for phase, *_ in found.ran][:4] == ["mana first", "starved makers", "tree rebuild", "jewels"]
+    assert [phase for phase, *_ in found.ran][:4] == ["mana first", "paid supports", "tree rebuild", "jewels"]
     assert found.ran[0][2] == pytest.approx(fine_turns.WORK * 25.0)
 
 
@@ -181,7 +181,8 @@ def test_a_kick_wakes_its_part_first(line):
     found.ran.clear()
     found.kicked.add("supports")
     found.lap(100.0)
-    assert fine_turns.part_of(found.ran[0][0]) == "supports" and found.ran[1][3] is True  # (a whole sweep)
+    assert fine_turns.part_of(found.ran[0][0]) == "supports"
+    assert next(full for phase, _, _, full in found.ran if phase == "supports") is True  # (a whole sweep)
     assert not found.kicked
 
 

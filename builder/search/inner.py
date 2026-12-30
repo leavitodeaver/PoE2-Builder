@@ -7574,6 +7574,9 @@ class Search:
             # (SYNERGY8: before the supports step, only for a named main that consumes a resource; else as before)
             at = next(i for i, step in enumerate(steps) if step[0] == "supports")
             steps.insert(at, ("starved makers", functools.partial(Search.starved_round, self), (deadline,)))
+        if quick_turn.on() and quick_turn.unpaid(self) is not None:  # (U330 B: before both, one batch and a settling or two)
+            at = next(i for i, step in enumerate(steps) if step[0] in ("starved makers", "supports"))
+            steps.insert(at, ("paid supports", lambda until: bool(quick_turn.paid_supports(self, until, [])), (deadline,)))
         if FILL_IN_SEARCH:  # (SEARCH35: after the supports step; off, the steps are as before)
             steps.insert(3, ("socket fill", self.socket_fill_round, (deadline,)))
         if gems_module.META_MAIN:  # (SEARCH38: after the meta spells; off, the steps are as before)
@@ -11902,6 +11905,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if whole and not score_only:  # (SEARCHB50 row 12: the main skill's supports first, in a window of their own)
         last_look_step(search, "supports", hard, owed(light, "gem levels"), trace)
     if whole:
+        quick_turn.last_paid(search, trace)  # (U330 B: a main skill that can't pay for its uses)
         quick_turn.last_sockets(search, trace, quick_turn.FIRST_SOCKETS)  # (U330 B: what is open first)
     # (SEARCH34; the user, 20 Nov: an empty support socket is a red flag to justify by score) every open socket of the
     # MAIN group gets real trials of its legal supports, and a support needing an exact count (Uhtred's Augury) the group

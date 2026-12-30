@@ -70,7 +70,7 @@ def test_the_counts_go_on_with_the_line_and_the_finish_adds_none(search):
 def test_every_part_and_every_quick_step_has_its_words():
     assert set(turn_notes.WORDS) == set(fine_turns.PARTS)
     assert set(turn_notes.STAGES) == {phase for phases in fine_turns.PARTS.values() for phase in phases}
-    assert set(turn_notes.QUICK) == {f"quick {step}" for step in quick_turn.STEPS} - {"quick gem levels"}
+    assert set(turn_notes.QUICK) == {f"quick {step}" for step in (*quick_turn.STEPS, *quick_turn.AGAIN)} - {"quick gem levels"}
 
 
 def test_off_nothing_is_counted(monkeypatch):

@@ -20,12 +20,13 @@ SWITCH = "POE2_SEARCH_TURN_NOTES"
 STEP = "improving turns"
 WORDS = {"gear": "gear", "supports": "support gems", "tree": "passive tree", "jewels": "jewels", "ascendancy": "ascendancy",
          "play": "how you play (what you press and keep up)", "other skills": "other skills (auras, curses, meta gems)"}
-QUICK = {"quick passives": "tree", "quick gear": "gear", "quick supports": "supports", "quick ascendancy": "ascendancy",
-         "quick jewels": "jewels", "quick flasks": "gear", "quick spirit": "other skills",
+QUICK = {"quick passives": "tree", "quick gear": "gear", "quick supports": "supports", "quick paid supports": "supports",
+         "quick ascendancy": "ascendancy", "quick jewels": "jewels", "quick flasks": "gear", "quick spirit": "other skills",
          "quick feed": "other skills"}
 # The steps in the player's words, for those that never had a turn
 STAGES = {"mana first": "whether Life or Mana takes the hits first", "gear": "gear", "starved makers": "skills that feed your main skill",
-          "supports": "support gems", "socket fill": "sockets still empty", "weapon sets": "which weapon set each skill uses",
+          "paid supports": "support gems that cost more than you can pay", "supports": "support gems",
+          "socket fill": "sockets still empty", "weapon sets": "which weapon set each skill uses",
           "tree rebuild": "the passive tree grown anew", "tree": "new passives", "attributes": "attribute passives",
           "prune and regrow": "swapping weak passives", "jewels": "jewels", "ascendancy": "ascendancy",
           "conditions": "what you keep up in the fight", "press rates": "how often you press each skill",
