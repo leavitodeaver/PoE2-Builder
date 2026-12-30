@@ -632,7 +632,8 @@ def test_a_weakness_is_open_by_the_bosss_life():
 # --- U201: a shield skill of his with both hands full --------------------------------------------------------------------
 def test_the_bridge_keeps_shield_skills_from_a_two_hander():
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
-    assert "return not (kind.squire and TWO_HANDS[weapon] and effect.skillTypes[SkillType.RequiresShield])" in text
+    # (U311 since: a two-hander leaves room for a shield only with Giant's Blood on him, a Quarterstaff never)
+    assert 'return (not TWO_HANDS[weapon] or (weapon ~= "Staff" and bridge.squireGiant())) and (not other or other == "Shield")' in text
     assert "if kind and takes(kind, effect) then" in text  # (a gem he can't use is not yours to use either)
 
 

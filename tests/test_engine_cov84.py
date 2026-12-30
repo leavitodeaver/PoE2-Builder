@@ -70,3 +70,24 @@ def test_a_spectres_animation_moves_its_rate_basic_attacks_included(engine):
         assert before[mid][0] > 0 and after[mid][0] == pytest.approx(before[mid][0] * ratio, rel=0.01), mid
         if before[mid][1] > 0:
             assert after[mid][1] == pytest.approx(before[mid][1] * ratio, rel=0.02), mid
+
+
+def test_a_monster_without_an_attack_time_attacks_as_fast_as_its_animation_lasts(engine):
+    """(U308, 30 Dec 2026) Five Spectres have attackTime 0 in the game's table: PoB gave them 30.3 attacks a second. Beside the
+    Hungry Wolf (table 2250 ms, and 10% less Attack Speed of its own), which has the build's same speed bonuses."""
+    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    index = build.set_group(gems=[{"name": "Summon Spectre"}], fullDPS=True)["index"]
+    times = models.anim_lengths()["attack_times"]
+    assert len(times) == 5
+    wolf = _speed(build, index, WOLF)[0] * 2.250 / 0.9
+    got = {mid: _speed(build, index, mid)[0] for mid in times}
+    print("PROBE U308", wolf, {mid.split("/")[-1]: (row["ms"], got[mid]) for mid, row in times.items()}, flush=True)
+    for mid, row in times.items():
+        if "Spearfisher" in mid:  # (PoB's data has none of its attacks, only its Spear Throw, a skill with a 6 s cooldown)
+            assert 0 < got[mid] < 1
+        else:
+            assert got[mid] == pytest.approx(wolf / (row["ms"] / 1000), rel=0.01), mid

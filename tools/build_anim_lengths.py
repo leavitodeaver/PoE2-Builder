@@ -22,7 +22,8 @@ The chain (RESEARCH105 R105-12 / R105-13, proven on the Arbiter of Ash):
    MEDIUM as a fallback).
 2. MonsterVarieties.ACTFiles -> the monster's .act (text): action -> animation name, per STANCE block (the first quoted
    name after `=`; a `timeline` / `effect_detached` / `tag` part may follow it: AUDIT74 A67-111). A list
-   ("attack_01, attack_02") is one picked per use: the mean length (equal odds, LOW-MEDIUM: no weights in the data). The block is
+   ("attack_01, attack_02") is one picked per use: the mean length (equal odds, LOW-MEDIUM: no weights in the data). One with
+   weights ("attack_01:weight=30, attack_02:weight=70", U326) is the mean by them. The block is
    the variety's own MonsterVarieties.Stance when its .act has that block, else the default (top-level) block; an action
    missing from the stance block falls back to the default block (as the game's stance blocks override, MEDIUM).
 3. MonsterVarieties.AOFiles -> the .ao, whose AnimationController `metadata` names the model's rig.amd (an .ao without
@@ -43,6 +44,17 @@ the monster's attackTime, or the skill's castTime with castTimeOverridesAttackTi
 ratio is table_ms / ms. Skills with skill_allow_base_use_time_when_using_anim_length keep their base time (MECH141's
 reading) and are left out; so are triggered sub-skills with no Animation of their own (nothing to time). The misses (no
 .act action, no rig length) are listed under "missing" with the reason.
+
+MONSTERS WITHOUT AN ATTACK TIME (U308): MonsterVarieties.AttackSpeed is 0 for five of PoB's spectres (27643583: Blackbark
+Demolisher, Firebreather, Krell Throatgnasher, Riptide, Spearfisher; poe2db prints 0 for them too, 27 Dec 2026). PoB divides
+by it, and the server's tick rate alone held them, at 30 attacks a second. "attack_times" gives each the length of its basic
+attack's animation ("ms", with its "skill" and "anim"), which is what the game goes by for every monster (above); one whose
+files give no length gets the middle attack time of all the others (stand_in_ms, "stand_in": true: LOW). engine/bridge.lua
+installAttackTimes hands them to PoB, and "table_ms" of their attacks is that time.
+builder/data/attack_times.json holds these times alone, for the bridge.
+"too_fast": the attacks we couldn't time (a miss, no triggered sub-skill) whose table time is shorter than every attack
+animation of the same monster that we could: {"table_ms", "ms": the shortest one}. No attack of a monster's goes faster than
+its shortest animation: models.spectre_animation_mods holds them at that (the guard of U308, LOW).
 
 Run: python tools/build_anim_lengths.py [--snapshot data/snapshot-<build>] [--pob vendor/PathOfBuilding-PoE2/src]
 (the newest data/snapshot-* by default). For the 1.0 data: run it again on the 1.0 snapshot once that holds the
@@ -110,6 +122,27 @@ def parse_amd(text: str) -> dict[str, tuple[str, int]]:
             for m in re.finditer(r'"([^"]+)"\s*\n\s*(once|loop)\s*\n\s*(\d+)', text)}
 
 
+def anim_list(anim: str) -> list[tuple[str, float]]:
+    """[(animation, weight)] of an .act's list: "attack_01, attack_02" (one each), "attack_01:weight=30, attack_02:weight=70"."""
+    out = []
+    for one in anim.split(","):
+        name, *options = [part.strip() for part in one.split(":")]
+        weights = [float(m.group(1)) for o in options if (m := re.fullmatch(r"weight\s*=\s*([\d.]+)", o))]
+        if name:
+            out.append((name, weights[0] if weights else 1.0))
+    return out
+
+
+def anim_ms(anim: str, lengths: dict[str, tuple[str, int]]) -> tuple[int, bool, int] | None:
+    """(the mean length by the weights, whether one of them loops, the shortest) of an .act's list; None: one has no length."""
+    listed = [(name, weight) for name, weight in anim_list(anim) if weight > 0]
+    if not listed or any(name not in lengths for name, _ in listed):
+        return None
+    found = [(*lengths[name], weight) for name, weight in listed]
+    return (round(sum(ms * weight for _, ms, weight in found) / sum(weight for _, _, weight in found)),
+            any(kind == "loop" for kind, _, _ in found), min(ms for _, ms, _ in found))
+
+
 def ao_rig(snapshot: Path, ao_path: str, depth: int = 0) -> str | None:
     """The rig.amd path an .ao names (following `extends`)."""
     p = game_file(snapshot, ao_path)
@@ -150,6 +183,10 @@ def build(snapshot: Path, pob_src: Path) -> dict:
     rows: dict[str, dict[str, dict]] = {}
     missing: dict[str, dict[str, str]] = {}
     amd_cache: dict[str, dict] = {}
+    own_times: dict[str, dict] = {}  # (U308: the monsters without an attack time)
+    too_fast: dict[str, dict[str, dict]] = {}
+    known = sorted(float(x) for b in spectres.values() for x in re.findall(r"\battackTime = ([\d.]+)", b) if float(x) > 0)
+    stand_in = round(known[len(known) // 2] * 1000) if known else 1000
     for mid, mbody in sorted(spectres.items()):
         at = re.search(r"\battackTime = ([\d.]+)", mbody)
         attack_ms = round(float(at.group(1)) * 1000) if at else None
@@ -159,6 +196,9 @@ def build(snapshot: Path, pob_src: Path) -> dict:
             body = skills.get(sid) or ""
             if body and BASE_TIME_STAT not in body and sid not in carried:
                 carried.append(sid)
+        if at and not attack_ms:  # (U308: the stand-in, until an animation says better below)
+            own_times[mid] = {"ms": stand_in, "stand_in": True}
+            attack_ms = stand_in
         if not carried:
             continue
         miss = missing.setdefault(mid, {})
@@ -183,6 +223,30 @@ def build(snapshot: Path, pob_src: Path) -> dict:
         lengths = amd_cache.get(rig.lower(), {}) if rig else {}
         stance = str(var.get("Stance") or "")
         stance_block = acts.get(stance) if stance and stance in acts else None
+
+        def played(idx: int | None) -> tuple[str, str | None, bool, str]:
+            """(the action, its animations, whether the stance's own block names them, the action the .act names) of an
+            Animation row, along its Mainhand_AnimationKey fallbacks."""
+            first, name, seen = "", "", []
+            while idx is not None and idx not in seen:
+                seen.append(idx)
+                name = str(animations[idx].get("Id") or "")
+                first = first or name
+                own = (stance_block or {}).get(name)
+                if anim := own or acts[""].get(name):
+                    return name if name == first else f"{first} -> {name}", anim, bool(own), name
+                idx = animations[idx].get("Mainhand_AnimationKey")
+            return first, None, False, name
+
+        if mid in own_times:  # (its basic attack: the first of PoB's list that is one, by its own action, else the default Melee)
+            for sid in re.findall(r'"([^"]+)"', block.group(1)):
+                if sid.startswith("MeleeAtAnimationSpeed") and sid in effects:
+                    own = effects[sid].get("Animation")
+                    _, anim, _, _ = played(MELEE_ROW if own is None else own)
+                    if anim and (got := anim_ms(anim, lengths)):
+                        own_times[mid], attack_ms = {"ms": got[0], "skill": sid, "anim": anim}, got[0]
+                        break
+        quickest, untimed = [], {}  # (its attacks' shortest animations; the table times of those with none)
         for sid in carried:
             body = skills[sid]
             effect = effects.get(sid)
@@ -194,34 +258,26 @@ def build(snapshot: Path, pob_src: Path) -> dict:
             if idx is None:
                 miss[sid] = "no Animation of its own (a triggered sub-skill)" if effect else "no GrantedEffects row"
                 continue
-            action, anim, seen, from_stance = str(animations[idx].get("Id") or ""), None, [], False
-            while idx is not None and idx not in seen:  # (the action, then its Mainhand_AnimationKey fallbacks)
-                seen.append(idx)
-                name = str(animations[idx].get("Id") or "")
-                from_stance = bool((stance_block or {}).get(name))
-                anim = (stance_block or {}).get(name) or acts[""].get(name)
-                if anim:
-                    action = name if name == action else f"{action} -> {name}"
-                    break
-                idx = animations[idx].get("Mainhand_AnimationKey")
+            if is_attack and attack_ms and "castTimeOverridesAttackTime" not in body:
+                untimed[sid] = attack_ms
+            action, anim, from_stance, name = played(idx)
             if not anim:
                 miss[sid] = f"its action {action} (and its fallbacks) is in no block of the .act"
                 continue
             if not rig:
                 miss[sid] = f"{action} -> {anim}: the .ao names no rig.amd"
                 continue
-            names = [n.strip() for n in anim.split(",") if n.strip()]
-            found = [lengths[n] for n in names if n in lengths]
-            if not found or len(found) < len(names):
+            got = anim_ms(anim, lengths)
+            if got is None:
                 miss[sid] = f"{action} -> {anim}: no length in {rig}"
                 continue
-            got = ("loop" if any(f[0] == "loop" for f in found) else "once",
-                   round(sum(f[1] for f in found) / len(found)))
+            if is_attack:
+                quickest.append(got[2])
+                untimed.pop(sid, None)
             default_ms = None  # (R105-16: the stance is the spectre's STARTING stance, LOW-MEDIUM; the default block a row)
             if from_stance and acts[""].get(name):
-                dn = [n.strip() for n in acts[""][name].split(",") if n.strip()]
-                if dn and all(n in lengths for n in dn):
-                    default_ms = round(sum(lengths[n][1] for n in dn) / len(dn))
+                if plain := anim_ms(acts[""][name], lengths):
+                    default_ms = plain[0]
             ct = re.search(r"\bcastTime = ([\d.]+)", body)
             cast_ms = round(float(ct.group(1)) * 1000) if ct else None
             if is_attack and "castTimeOverridesAttackTime" not in body:
@@ -231,7 +287,7 @@ def build(snapshot: Path, pob_src: Path) -> dict:
             if not table_ms:
                 miss[sid] = f"{action} -> {anim}: PoB gives it no use time (castTime 0)"
                 continue
-            rows.setdefault(mid, {})[sid] = {"action": action, "anim": anim, "ms": got[1], "loop": got[0] == "loop",
+            rows.setdefault(mid, {})[sid] = {"action": action, "anim": anim, "ms": got[0], "loop": got[1],
                                              "stance": stance if from_stance else "", "table_ms": table_ms,
                                              "kind": kind, "carries_stat": STAT in body,
                                              "default_action": default,
@@ -239,8 +295,10 @@ def build(snapshot: Path, pob_src: Path) -> dict:
                                              **({"default_ms": default_ms} if default_ms else {})}
         if not miss:
             del missing[mid]
+        if slow := {sid: {"table_ms": ms, "ms": min(quickest)} for sid, ms in untimed.items() if quickest and ms < min(quickest)}:
+            too_fast[mid] = slow
     return {"snapshot": snapshot.name, "pob": pob_src.parent.name, "stat": STAT, "monsters": rows,
-            "missing": missing}
+            "missing": missing, "attack_times": own_times, "stand_in_ms": stand_in, "too_fast": too_fast}
 
 
 def main(argv: list[str]) -> int:
@@ -262,6 +320,9 @@ def main(argv: list[str]) -> int:
         print(f"{snap.name}: no spectre skill timed (no .act / .ao / rig.amd files?): {out} left as it was")
         return 1
     out.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    times = {"snapshot": data["snapshot"], "stand_in_ms": data["stand_in_ms"],
+             "ms": {mid: row["ms"] for mid, row in data["attack_times"].items() if not row.get("stand_in")}}
+    out.with_name("attack_times.json").write_text(json.dumps(times, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     n = sum(len(v) for v in data["monsters"].values())
     m = sum(len(v) for v in data["missing"].values())
     print(f"{out}: {n} monster skills timed, {m} missing ({snap.name})")

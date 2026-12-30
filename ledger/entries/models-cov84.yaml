@@ -75,7 +75,15 @@
     time, said in a note: triggered sub-skills (their trigger's rate), an action no .act block names, and
     skill_allow_base_use_time_when_using_anim_length (MECH141's base time: AzmeriPictBowRainOfSpores). Each note's row:
     PoB's table time (x1). The monster chooser rates monsters without it (a GAP, as the other spectre models).
-    RE-RUN tools/build_anim_lengths.py on the 1.0 snapshot.
+    U308 (30 Dec 2026, an OVERCOUNT): five Spectres have no attack time in the game's table (MonsterVarieties.AttackSpeed 0,
+    game 27643583; poe2db prints 0 too): Blackbark Demolisher, Firebreather, Krell Throatgnasher, Riptide, Spearfisher. PoB
+    gave them 30.3 attacks a second. The bridge gives them their basic attack's animation length now (installAttackTimes,
+    builder/data/attack_times.json: 1.750, 1.966, 1.333, 1.333, 3.266 s). A monster whose files gave no length would go by
+    the middle attack time of the others (1.5 s, LOW). The guard: an attack that can't be timed goes no faster than the
+    monster's shortest attack animation (LOW; two skills today, CultistBeastSunder and GAMediumBeetleSunder).
+    U326 (an UNDERCOUNT for the Diretusk Boar, x1.43): an .act list with weights ("attack_01:weight=30, attack_02:weight=70")
+    is the mean by them; six skills on five monsters are timed by it. The table is made from snapshot-27643583 (770 timed).
+    RE-RUN tools/build_anim_lengths.py on each new patch's snapshot.
   sources: ["builder/search/models.py (spectre_animation_mods, COV84)", "tools/build_anim_lengths.py",
             "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-18)",
             "scratch/manager/research/lane-questions-10dec-r105.md (R105-12, R105-13)"]

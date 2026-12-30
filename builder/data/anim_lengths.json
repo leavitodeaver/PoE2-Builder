@@ -1,4 +1,31 @@
 {
+ "attack_times": {
+  "Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/BlackbarkDemolisherStandalone": {
+   "anim": "attack_01",
+   "ms": 1750,
+   "skill": "MeleeAtAnimationSpeedFire"
+  },
+  "Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/FirebreatherStandalone": {
+   "anim": "attack_01",
+   "ms": 1966,
+   "skill": "MeleeAtAnimationSpeed"
+  },
+  "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/RiptideStandalone": {
+   "anim": "attack_01",
+   "ms": 1333,
+   "skill": "MeleeAtAnimationSpeedCold"
+  },
+  "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/SpearfisherStandalone": {
+   "anim": "spear_thrust_combo_01",
+   "ms": 3266,
+   "skill": "MeleeAtAnimationSpeedColdCombo35"
+  },
+  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/ArachnidFaction/TumourSpiderExpedition": {
+   "anim": "attack_01",
+   "ms": 1333,
+   "skill": "MeleeAtAnimationSpeed"
+  }
+ },
  "missing": {
   "Metadata/Monsters/BloodFeverKarui/BloodFeverDrunk": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
@@ -49,10 +76,6 @@
   "Metadata/Monsters/Goblins/Beast/ArenaBeastBossMinion2": {
    "CGEArenaBeastBossSulpurGas": "no Animation of its own (a triggered sub-skill)"
   },
-  "Metadata/Monsters/GoreCharger/GoreCharger": {
-   "GoreChargerCharge": "Melee -> attack_01:weight=30, attack_02:weight=70: no length in Art/Models/MONSTERS/GoreCharger/rig.amd",
-   "MeleeAtAnimationSpeed": "Melee -> attack_01:weight=30, attack_02:weight=70: no length in Art/Models/MONSTERS/GoreCharger/rig.amd"
-  },
   "Metadata/Monsters/Hags/TrenchHag": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
   },
@@ -81,21 +104,11 @@
   "Metadata/Monsters/LeagueAbyss/Pit/FungalArtillery/FungalArtilleryAbyssSpectre": {
    "GSAbyssPitArtilleryMortarImpact": "no Animation of its own (a triggered sub-skill)"
   },
-  "Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/BlackbarkDemolisherStandalone": {
-   "MeleeAtAnimationSpeedFire": "MeleeFire -> attack_01: PoB gives it no use time (castTime 0)"
-  },
   "Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/FirebreatherStandalone": {
-   "GAFirebreatherFireSlam": "its action SpellNovaFire (and its fallbacks) is in no block of the .act",
-   "MeleeAtAnimationSpeed": "Melee -> attack_01: PoB gives it no use time (castTime 0)"
-  },
-  "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/RiptideStandalone": {
-   "MeleeAtAnimationSpeedCold": "MeleeCold -> attack_01: PoB gives it no use time (castTime 0)"
+   "GAFirebreatherFireSlam": "its action SpellNovaFire (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/LeagueExpeditionNew/BoneCultist/ExpeditionBoneCultist": {
    "GSExpeditionBoneCultistEggExplosion": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/ArachnidFaction/TumourSpiderExpedition": {
-   "MeleeAtAnimationSpeed": "Melee -> attack_01: PoB gives it no use time (castTime 0)"
   },
   "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster": {
    "MPSMercurialCasterEnrage": "no Animation of its own (a triggered sub-skill)"
@@ -118,9 +131,6 @@
   },
   "Metadata/Monsters/LeagueIncursionNew/Constructs/VaalConstructSkitterbotIncursion": {
    "GSVaalConstructSkitterbotGrenadeExplode": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/LeagueIncursionNew/Thaumaturge/GoreChargerExperiment": {
-   "MeleeAtAnimationSpeed": "Melee -> attack_01:weight=30, attack_02:weight=70: no length in Art/Models/MONSTERS/GoreCharger/rig.amd"
   },
   "Metadata/Monsters/ManOWar/ManoWar": {
    "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
@@ -264,15 +274,6 @@
    "GSVaalZealotLightningBlast": "no Animation of its own (a triggered sub-skill)",
    "VaalZealotLightningSpark": "no Animation of its own (a triggered sub-skill)",
    "VaalZealotLightningSparkNova": "no Animation of its own (a triggered sub-skill)"
-  },
-  "Metadata/Monsters/VaalSavage/CannibalTribeSpearMelee": {
-   "MeleeAtAnimationSpeedComboTEMP": "MeleeCombo -> Melee -> attack_01:weight=70, attack_02:weight=30: no length in Art/Models/MONSTERS/GenericBiped/BipedMedium/Animations/VaalSavages/spear/rig.amd"
-  },
-  "Metadata/Monsters/VaalSavage/CannibalTribeSpearThrower": {
-   "MeleeAtAnimationSpeedComboTEMP": "MeleeCombo -> Melee -> spear_attack_01:weight=70, spear_attack_02:weight=30: no length in Art/Models/MONSTERS/GenericBiped/BipedMedium/Animations/VaalSavages/spear_dagger/rig.amd"
-  },
-  "Metadata/Monsters/VaalSavage/VaalSavageSpearMelee": {
-   "MeleeAtAnimationSpeedComboTEMP": "MeleeCombo -> Melee -> attack_01:weight=70 , attack_02:weight=30: no length in Art/Models/MONSTERS/GenericBiped/BipedMedium/Animations/VaalSavages/spear/rig.amd"
   },
   "Metadata/Monsters/Wraith/WraithSpookyColdSpectre": {
    "SpookyWraithProjectileExplosionCold": "no Animation of its own (a triggered sub-skill)"
@@ -2920,6 +2921,20 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion1": {
+   "MeleeAtAnimationSpeedFire": {
+    "action": "MeleeFire -> Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2000,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion2": {
    "MeleeAtAnimationSpeedFire": {
     "action": "MeleeFire -> Melee",
@@ -3108,6 +3123,32 @@
     "ms": 2000,
     "stance": "",
     "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/GoreCharger/GoreCharger": {
+   "GoreChargerCharge": {
+    "action": "Melee",
+    "anim": "attack_01:weight=30, attack_02:weight=70",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 746,
+    "stance": "",
+    "table_ms": 1065
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01:weight=30, attack_02:weight=70",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 746,
+    "stance": "",
+    "table_ms": 1065
    }
   },
   "Metadata/Monsters/GreatWhiteOne/GreatWhiteOneMinion1": {
@@ -4200,6 +4241,48 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/BlackbarkDemolisherStandalone": {
+   "MeleeAtAnimationSpeedFire": {
+    "action": "MeleeFire",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1750,
+    "stance": "",
+    "table_ms": 1750
+   }
+  },
+  "Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/FirebreatherStandalone": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1966,
+    "stance": "",
+    "table_ms": 1966
+   }
+  },
+  "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/RiptideStandalone": {
+   "MeleeAtAnimationSpeedCold": {
+    "action": "MeleeCold",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1333
+   }
+  },
   "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/SpearfisherStandalone": {
    "MPSSpearfisherSpearThrow": {
     "action": "Throw",
@@ -4472,6 +4555,20 @@
     "ms": 2266,
     "stance": "",
     "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/LeagueExpeditionNew/Expedition2/ArachnidFaction/TumourSpiderExpedition": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1333
    }
   },
   "Metadata/Monsters/LeagueExpeditionNew/Expedition2/CrustaceanFaction/AnglerFishParasiteExpedition": {
@@ -5315,6 +5412,20 @@
     "ms": 1500,
     "stance": "",
     "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/LeagueIncursionNew/Thaumaturge/GoreChargerExperiment": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01:weight=30, attack_02:weight=70",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 746,
+    "stance": "",
+    "table_ms": 1065
    }
   },
   "Metadata/Monsters/LeagueIncursionNew/Thaumaturge/MonkeyExperiment": {
@@ -7381,6 +7492,32 @@
     "ms": 1350,
     "stance": "",
     "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1": {
+   "GAIcyQuadrillaBossRectSlam": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
+   },
+   "MeleeAtAnimationSpeedUnique": {
+    "action": "Melee",
+    "anim": "attack_pillar_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2266,
+    "stance": "",
+    "table_ms": 1995
    }
   },
   "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion2": {
@@ -9916,6 +10053,35 @@
     "table_ms": 1650
    }
   },
+  "Metadata/Monsters/VaalSavage/CannibalTribeSpearMelee": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "attack_01:weight=70, attack_02:weight=30",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1350,
+    "stance": "",
+    "table_ms": 1245
+   }
+  },
+  "Metadata/Monsters/VaalSavage/CannibalTribeSpearThrower": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "spear_attack_01:weight=70, spear_attack_02:weight=30",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "default_ms": 766,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1350,
+    "stance": "stance3",
+    "table_ms": 975
+   }
+  },
   "Metadata/Monsters/VaalSavage/VaalSavageBeastMaster": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
@@ -10010,6 +10176,20 @@
     "ms": 1866,
     "stance": "",
     "table_ms": 1725
+   }
+  },
+  "Metadata/Monsters/VaalSavage/VaalSavageSpearMelee": {
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "attack_01:weight=70 , attack_02:weight=30",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1350,
+    "stance": "",
+    "table_ms": 1245
    }
   },
   "Metadata/Monsters/VaalSavage/VaalSavageSpearThrower_": {
@@ -10486,6 +10666,21 @@
   }
  },
  "pob": "pob-data-1_0",
- "snapshot": "snapshot-27491293",
- "stat": "action_attack_or_cast_time_uses_animation_length"
+ "snapshot": "snapshot-27643583",
+ "stand_in_ms": 1500,
+ "stat": "action_attack_or_cast_time_uses_animation_length",
+ "too_fast": {
+  "Metadata/Monsters/BoneCultists/BoneCultists_Beast/BoneCultistBeast": {
+   "CultistBeastSunder": {
+    "ms": 3133,
+    "table_ms": 1665
+   }
+  },
+  "Metadata/Monsters/EtchedBeetles/MediumEtchedBeetleArmouredTuskWideSanctumTrial": {
+   "GAMediumBeetleSunder": {
+    "ms": 1800,
+    "table_ms": 1500
+   }
+  }
+ }
 }
