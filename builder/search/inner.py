@@ -9003,7 +9003,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
                   state: dict | None = None, goal: str | None = None, full: bool = False, curses: bool = False,
                   last: bool = False, coarse: float = 0.0, coarse_probe: float = 0.0,
                   coarse_only: bool = False, half: str | None = None, quick: bool = False, drop: bool = False,
-                  apart: list | None = None, offers: list | None = None, exchange: bool = False) -> dict:
+                  apart: list | None = None, offers: list | None = None, exchange: bool = False, rest: float = 0.0) -> dict:
     """`goal` overrides the request's (a balanced run's boss-DPS searches); the result's `value` is
     on that goal, so the run ranks results on its own goal from `dps` and `clear`. `full`: scored on PoB's Full
     DPS, as the delivered build is, the damaging non-main groups included (the run's focus stage). `half` (MISSING6,
@@ -9011,7 +9011,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     only read, once, at the task's end. `quick` (U330 B): the task is the setup's quick turn (quick_turn), no fine step.
     `drop` (U330 E): a new setup that isn't ready when half of the task is over ends there ("not_ready", probe_drop).
     `apart`, `offers`, `exchange` (U330 G, share_finds): which of its setup's engines this is, of how many; what the others
-    found, tried first; and whether the task is only that."""
+    found, tried first; and whether the task is only that. `rest` (U330 I, quick_waves): seconds for what a short quick turn left
+    open on the build, before any fine step."""
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     wall, left_out = time.perf_counter(), clock.paused()
@@ -9086,11 +9087,12 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         search.overrun["setup"] = round(clock.now() - deadline, 2)
     from builder.pob.pool import Cancelled
 
-    if quick:
-        only = True
+    if quick or rest:
+        only = only or quick
         try:
-            coarse_row = quick_turn.run(search, deadline)
+            coarse_row = quick_turn.run(search, deadline if quick else min(deadline, clock.now() + rest))
         except Cancelled:
+            only = True
             search.build.report = None  # (as below: its state is what the run gets)
         if start is not None and start["score"] > search.build.score:  # (never below the PoB code it started from)
             search.build.restore(start)

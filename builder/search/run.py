@@ -26,6 +26,7 @@ from builder.search import tail_costs  # (FINALIZE5: the required tail's measure
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import quick_turn, turn_plan  # (U330 A and B: every stage gets its turn in the time asked; OFF)
+from builder.search import fit_order, quick_waves  # (U330 J and I: which setups get a quick turn, and how many; OFF)
 from builder.search import share_finds  # (U330 G: the engines of one setup share what they find; OFF)
 from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
@@ -1205,13 +1206,14 @@ class Run:
         screen = []
         required = required_items.required_hand_items(self.ctx)
         for skill in skills:
-            archetypes, _ = weapon_archetypes(self.ctx, skill)
+            archetypes = fit_order.apart(weapon_archetypes(self.ctx, skill)[0])  # (U330 J; off: as they are)
             if ascendancy and required:  # (SEARCHD3) the screen's two setups hold the required hand items where one can
                 archetypes = sorted(archetypes, key=lambda a: bool(required_items.unheld(
                     self.ctx, Skeleton(self.ctx.class_of[ascendancy], ascendancy, skill, *a), required)))
             for weapon, sub, offhand in archetypes[:2]:
                 if ascendancy:
-                    screen.append(Skeleton(self.ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand))
+                    home = fit_order.screen_ascendancy(self.ctx, skill, (weapon, offhand), ascendancy)  # (off: the first one)
+                    screen.append(Skeleton(self.ctx.class_of[home], home, skill, weapon, sub, offhand))
         # (SEARCHD7, AUDIT49 A49-7) skills an item base, a unique or a passive grants: their source's setups (two, as a
         # gem's), so the screen sets up the source with the skill
         granted = granted_candidates(self.ctx) if ascendancy else []
@@ -1222,7 +1224,7 @@ class Run:
         elsewhere = []
         for skill in granted:
             found, _ = enumerate_skeletons(self.ctx, [skill])
-            mine = [s for s in found if s.ascendancy == ascendancy][:2]
+            mine = fit_order.order(self.ctx, found)[:2] if fit_order.on() else [s for s in found if s.ascendancy == ascendancy][:2]
             screen += mine
             # (SEARCHB50, FRESH1's D94) a skill that only another allowed ascendancy can have (66 of the 182 in a request that
             # ticks none, Shaman's own in an "Acolyte of Chayula or Shaman" one) was never screened: one setup there, after the rest
@@ -1255,7 +1257,9 @@ class Run:
         # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle
         # (SEARCHD12) the draw follows the run's draw set (seed_base: 0 for every run but a gate's --seed-base N, so
         # nothing moves there); before, every gate seed drew the same screen and its 3 seeds were one draw
-        screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
+        # (U330 J: a request that leaves the ascendancy open doesn't ask for the first one's lines, nor for its class's)
+        asked = None if fit_order.on() and len(self.ctx.ascendancies) > 1 else ascendancy
+        screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, asked,
                                                seed=self.task_seed(0),
                                                code=(self.payload.get("request") or {}).get("seed_code"),
                                                weapon_of=lambda s: s.weapon, mixed=not self.cpu_clock)  # (SEARCHB47 row 3)
@@ -1691,7 +1695,10 @@ class Run:
                 return self.result_infeasible(problems)
             self.warm_before_plan(pool)  # (FINALIZE5: the workers' first-task cost before the plan reads the time)
             probe, finalize = self.plan(len(skeletons))
-            skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
+            waves = quick_waves.on()  # (U330 I: more setups than one quick turn each has room for, and no probes)
+            skeletons = fit_order.order(self.ctx, skeletons)  # (U330 J; off: as they are)
+            if not waves:
+                skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
             coarse_on = coarse.on()  # (SEARCHB18)
             closing = coarse.final_seconds(probe) if coarse_on else 0.0
 
@@ -1705,8 +1712,11 @@ class Run:
             alive = skeletons
             round_index = 0
             # (U330 B: as many setups as get a quick turn anyway need no probe to choose among them; it, if that turn fails)
-            unprobed = quick_turn.on() and len(skeletons) <= quick_turn.lines(self.workers)
-            turned = quick_turn.turn(self, pool, alive, states, lines, finalize) if unprobed else None
+            unprobed = waves or quick_turn.on() and len(skeletons) <= quick_turn.lines(self.workers)
+            turned = (quick_waves if waves else quick_turn).turn(self, pool, alive, states, lines, finalize) if unprobed else None
+            if waves and not turned:
+                skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)
+                alive = skeletons
             alive = turned or alive
             while alive and not turned and not self.should_cancel():
                 self.more_engines(pool)
@@ -1825,6 +1835,8 @@ class Run:
                                   else coarse_fill.TOPUP_SHARE * seconds)
                         for _, args in tasks:
                             args["coarse"] = window
+                    if focus_round == 0:
+                        quick_waves.rest(self, tasks, seconds)  # (U330 I; OFF)
                     share_finds.give(tasks)  # (U330 G; OFF)
                     self.diverge(tasks)
                     if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
@@ -1841,6 +1853,9 @@ class Run:
                     self.keep_states(states, results)
                     if focus_round < rounds - 1:
                         self.restart_behind(lines, tasks, raw)
+                        if (going := quick_waves.narrowed(self, alive, results)) is not alive:  # (U330 I; OFF)
+                            alive, replicas = going, max(1, self.workers // len(going))
+                            goals = replica_goals(self.request.objective, replicas)
                 share_finds.exchange(self, pool, tasks, lines, states, exchange)  # (U330 G; OFF)
 
             if coarse_on and self.best is not None and alive and not self.should_cancel():
@@ -2020,8 +2035,10 @@ class Run:
     def named_mains(self) -> set[str]:
         """(U330 E) The skills the request names, in lower case, as the setups are called (a djinn's Command by its djinn);
         none with the switch off."""
-        if not probe_drop.on():
-            return set()
+        return self.named_centres() if probe_drop.on() else set()
+
+    def named_centres(self) -> set[str]:
+        """named_mains, whatever the switch."""
         return self.required_setups() | {str(n).lower() for n in djinn_main.centres(request_mains(self.request))}
 
     def with_required(self, kept: list[dict], ranked: list[dict]) -> list[dict]:
