@@ -54,6 +54,7 @@ class Round:
 
     def __init__(self, time: Time, takes: dict | None = None, tree: tuple = (), pays: dict | None = None) -> None:
         self.build, self.time, self.turns, self.full_rounds = StandIn(time), time, {}, 0
+        self.by_seed, self.begun = True, False  # (Jewels.by_seed; whether a look over the seeds was cut short)
         self.takes, self.tree, self.pays = takes or {}, list(tree), pays or {}
         self.ran: list[tuple[str, float]] = []
         self.rebuilt: list[tuple[int, bool]] = []
@@ -61,6 +62,9 @@ class Round:
         self.gear = types.SimpleNamespace(settle=lambda: None)
         for name in jewel_turns.TRIALS:
             setattr(self, name, lambda until, name=name: self.trial(name))
+
+    def seeds(self):
+        return types.SimpleNamespace(goes_on=lambda: self.begun)
 
     def slot(self, socket: int) -> str:
         return f"Jewel {socket}"
@@ -94,7 +98,6 @@ def time(monkeypatch):
     monkeypatch.setenv(jewel_turns.SWITCH, "1")
     time = Time()
     monkeypatch.setattr(jewel_turns.clock, "now", time.now)
-    monkeypatch.setattr(jewels, "TIMELESS_JEWEL", True)
     return time
 
 
@@ -125,6 +128,31 @@ def test_what_a_round_did_not_reach_comes_first_in_the_next(time):
     there.ran.clear()
     jewel_turns.jewel_round(there, time.at + 6)
     assert begun and names(there)[0] not in begun
+
+
+def test_the_seeds_have_their_turn_only_where_a_number_is_looked_for(time, monkeypatch):
+    """With the search over all seeds off, a request that names the number on its own jewel still has its socket looked for."""
+    monkeypatch.setattr(jewels, "TIMELESS_JEWEL", False)
+    held = [types.SimpleNamespace(ctx=types.SimpleNamespace(request=types.SimpleNamespace(timeless_seeds=seeds)))
+            for seeds in ({"Heroic Tragedy": "a number"}, None)]
+    assert [jewels.Jewels.by_seed.fget(h) for h in held] == [True, False]
+    there = Round(time, tree=(7,))
+    there.by_seed = False
+    jewel_turns.jewel_round(there, time.at + 240)
+    assert "timeless_trial" not in names(there) and "radius_trial" in names(there)
+
+
+def test_a_look_over_the_seeds_that_was_cut_short_goes_on_first(time):
+    """It holds for the very build it began on, so no other part may change that before."""
+    there = Round(time, tree=(7,))
+    there.build.equipped["Jewel 7"] = "a jewel"
+    there.turns = {"round": 3, "timeless_trial": 3}
+    jewel_turns.jewel_round(there, time.at + 240)
+    assert names(there)[-1] == "timeless_trial"
+    there.ran.clear()
+    there.begun = True
+    jewel_turns.jewel_round(there, time.at + 240)
+    assert names(there)[0] == "timeless_trial"
 
 
 def test_a_light_round_only_fills_and_the_first_jewel_of_a_full_one_is_built_anew(time):

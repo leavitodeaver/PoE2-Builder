@@ -128,7 +128,8 @@ def _filled_sockets(jewels: Any, tree: list[int], items: list[tuple], first: lis
 def _trials(jewels: Any) -> list[str]:
     from builder.search import jewels as module
 
-    off = {name for name, there in (("timeless_trial", module.TIMELESS_JEWEL), ("exposure_trial", module.EXPOSURE_JEWEL),
+    # (by_seed: the search over all seeds is on, or the request names the number on its own jewel)
+    off = {name for name, there in (("timeless_trial", jewels.by_seed), ("exposure_trial", module.EXPOSURE_JEWEL),
                                     ("adorned_trial", module.ADORNED_JEWEL)) if not there}
     return [name for name in TRIALS if name not in off]
 
@@ -155,7 +156,10 @@ def jewel_round(jewels: Any, deadline: float, full: bool = True) -> bool:
         rest.append((FILLED, lambda until: _filled_sockets(jewels, *held, first, until)))
     if full:
         rest += [(name, getattr(jewels, name)) for name in _trials(jewels)]
-    rest.sort(key=lambda part: -1 if part[0] == "try_new_socket" and not tree else last.get(part[0], 0))
+    # A look over the Timeless jewels' seeds that the time cut short goes on first: it holds for the build it began on
+    begun = full and jewels.by_seed and jewels.seeds().goes_on()
+    rest.sort(key=lambda part: -1 if part[0] == ("timeless_trial" if begun else "try_new_socket" if not tree else None)
+              else last.get(part[0], 0))
     queue, later = empty + rest, []
     had: dict[str, tuple[int, float]] = {}  # part -> (turns in this round, the seconds of its last one)
     improved = False
