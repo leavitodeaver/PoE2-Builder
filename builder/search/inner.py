@@ -98,6 +98,7 @@ from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" reco
 from builder.search import usable_gems  # (SEARCHB46 row 6: a skill the build can't use never counts)
 from builder.search import play_state  # (SEARCHB44: the delivered play, carried in the code)
 from builder.search import stage_log  # (U330: where a search's time goes; OFF)
+from builder.search import fine_turns  # (U330 C: the improving rounds' steps take turns; OFF)
 from builder.search import quest_choices  # (SEARCHB48: a pasted code's campaign rewards stay as they are)
 from builder.search import required_items  # (SEARCHD3: required items before the skeleton's weapons)
 
@@ -2865,6 +2866,7 @@ class Search:
             # (a fresh Search) keeps their "Not finished" notes (Jewels.unfinished_notes -> finalize's assumptions, which
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
             "jewel_turns": dict(self.jewels.turns),  # (U330 D: jewel_turns, empty while it is off)
+            "fine_turns": fine_turns.saved(self),  # (U330 C: empty while it is off)
             "jewels_unfinished": {raw: dict(info) for raw, info in self.jewels.unfinished.items()
                                   if any(o is not None and o.raw == raw for o in self.build.equipped.values())},
             "press_choices": press_choices(self.build), "press_rows": copy.deepcopy(self.press_rows),
@@ -3099,6 +3101,7 @@ class Search:
         self.problems = list(state["problems"])
         self.jewels.unfinished.update({raw: dict(info) for raw, info in (state.get("jewels_unfinished") or {}).items()})  # (JEWEL4)
         self.jewels.turns = dict(state.get("jewel_turns") or {})  # (U330 D)
+        fine_turns.loaded(self, state.get("fine_turns"))  # (U330 C)
         setattr(self.build.objective, PRESS_CHOICES, dict(state.get("press_choices") or {}))
         self.press_rows = copy.deepcopy(state.get("press_rows") or {})
         self.totem_main_name, self.totem_main_rows = copy.deepcopy(state.get("totem_main") or (None, {}))  # (MECHR45)
@@ -7580,6 +7583,8 @@ class Search:
         extra_gear_pass = getattr(gear_module, "with_extra_gear_pass", None)
         if extra_gear_pass is not None:
             steps = extra_gear_pass(steps, self.gear, deadline, sweep or "gear" in self.kicked)
+        if fine_turns.on():  # (U330 C: the steps take turns, by what they gain a second)
+            return fine_turns.lap(self, steps, deadline)
         improved = False
         finished = True
         limit = deadline  # (the steps' own stop; GEAR_FIRST_LAST moves it earlier)

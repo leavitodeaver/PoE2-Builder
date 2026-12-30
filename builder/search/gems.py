@@ -22,6 +22,7 @@ from typing import Callable
 from builder import clock, preview, rules10
 from builder.pob.engine import PobError
 from builder.search import minion_counts, state  # (SEARCHB46 row 4)
+from builder.search import fine_turns  # (U330 C)
 from builder.search import support_lead  # (SEARCHB51: whose supports the main support steps choose)
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, UNLISTED_10, gem_group_limit, gem_of, unlisted
@@ -2054,9 +2055,13 @@ class Gems:
         improved = Gems.cost_swap(self, deadline) or improved
         granted = [g["index"] for g in self.filled_granted_groups()]
         side = self.side_fill_groups() if SIDE_SUPPORTS else self.free_groups()
-        for meta, index in [(False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]:
+        for meta, index in fine_turns.waiting_first(self, [  # (U330 C; off: in this order)
+                (False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]):
             if support_deadline_on() and clock.now() > deadline:
                 break  # (ROLES15: the next group's settle and snapshot don't start past the deadline)
+            fine_turns.visited(self, meta, index)
+            if not meta and index is None and fine_turns.main_rests(self, self.build.score):
+                continue
             is_side = index is not None and index not in granted
             if is_side:
                 group = next(g for g in side if g["index"] == index)
@@ -2079,6 +2084,8 @@ class Gems:
                 if not self.supports_round(full_sweep=sweep, meta=meta, granted=index):
                     if sweep and is_side:
                         self.side_idle[index] = (key, self.build.score)
+                    if sweep and not meta and index is None:
+                        fine_turns.main_idle(self, self.build.score)
                     if sweep or not allow_sweep:
                         break
                     sweep = True

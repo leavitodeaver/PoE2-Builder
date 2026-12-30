@@ -30,6 +30,7 @@ from itertools import product
 
 from builder import rules10
 from builder import clock
+from builder.search import fine_turns  # (U330 C)
 from builder.search.state import EPSILON, Build, OutOfTime
 
 SMALL_REACH = 3
@@ -874,9 +875,10 @@ class Tree:
 
     def swap_round(self, deadline: float, attempts: int = 4) -> bool:
         """Remove a weak branch and regrow its points; keep the change only if it pays."""
-        for loss, branch in self.weakest_branches()[:attempts]:
+        for loss, branch in fine_turns.untried(self, self.weakest_branches(), attempts):  # (U330 C; off: the weakest ones)
             if clock.now() > deadline:
                 break
+            fine_turns.began(self, branch)
             snap = self.build.snapshot()
             before = self.build.score
             self.remove_branch(branch)

@@ -1,0 +1,253 @@
+"""(U330 C) The improving rounds' steps take turns, by what they gain a second (POE2_SEARCH_FINE_TURNS, OFF by default). No
+engine: steps that take a known time on a clock of their own."""
+
+from __future__ import annotations
+
+import inspect
+import math
+import re
+import types
+
+import pytest
+
+from builder.search import fine_turns, inner
+from builder.search.inner import Search
+from tests.test_jewel_turns import StandIn, Time
+
+STEPS = [phase for phases in fine_turns.PARTS.values() for phase in phases]
+BIG = {"gear": 40.0, "supports": 30.0, "prune and regrow": 30.0, "jewels": 60.0, "ascendancy": 20.0}
+
+
+class Line:
+    """A stand-in for Search: a step takes the seconds it is told (its trials stop at its deadline) and gains what it is told
+    each second, until it has gained its `most`."""
+
+    def __init__(self, time: Time, takes: dict, pays: dict, most: dict) -> None:
+        self.time, self.build = time, StandIn(time)
+        self.build.objective.score = lambda stats: self.build.score
+        self.takes, self.pays, self.most = takes, pays, dict(most)
+        self.kicked: set[str] = set()
+        self.ran: list[tuple[str, float, float, bool | None]] = []
+        self.passes_done, self.current_step = 0, None
+        self.tree = types.SimpleNamespace(swap_round=lambda until: self.work("prune and regrow", until, None))
+        self.gems = types.SimpleNamespace()
+
+    def step(self, phase: str, fn, *args) -> bool:
+        before = self.build.score
+        fn(*args)
+        return self.build.score > before
+
+    def settle(self) -> bool:
+        return False
+
+    def checkpoint(self) -> None:
+        pass
+
+    def work(self, phase: str, until: float = math.inf, full: bool | None = None) -> bool:
+        began = self.time.at
+        seconds = min(self.takes.get(phase, 0.5), max(0.0, until - began))
+        gain = min(self.pays.get(phase, 0.0) * seconds, self.most.get(phase, 0.0))
+        self.most[phase] = self.most.get(phase, 0.0) - gain
+        self.ran.append((phase, began, seconds, full))
+        self.build.work(seconds, self.build.score + gain)
+        return gain > 0
+
+    def steps(self, deadline: float) -> list[tuple]:
+        def call(phase: str):
+            return lambda until, full=None: self.work(phase, until, full)
+        return [(phase, call(phase), (deadline, False) if phase in ("gear", "supports", "jewels") else (deadline,)) for phase in STEPS]
+
+    def lap(self, seconds: float) -> bool:
+        end = self.time.at + seconds
+        return fine_turns.lap(self, self.steps(end), end)
+
+    def laps(self, seconds: float) -> int:
+        """Laps until the time is up or one of them finds nothing."""
+        end, count = self.time.at + seconds, 0
+        while self.time.at < end - fine_turns.LEAST and count < 50:
+            count += 1
+            if not fine_turns.lap(self, self.steps(end), end):
+                break
+        return count
+
+
+@pytest.fixture
+def line(monkeypatch):
+    monkeypatch.setenv(fine_turns.SWITCH, "1")
+    time = Time()
+    monkeypatch.setattr(fine_turns.clock, "now", time.now)
+
+    def make(takes: dict | None = None, pays: dict | None = None, most: dict | None = None, quick: bool = False) -> Line:
+        found = Line(time, BIG if takes is None else takes, pays or {}, most or {})
+        if quick:
+            fine_turns.quick_steps(found, {"gear": True, "supports": True})
+        return found
+
+    return make
+
+
+def test_every_step_of_a_pass_stands_in_a_part():
+    """Read from Search.blocks itself: a step added there without a part would run with the other skills."""
+    source = inspect.getsource(Search.blocks)
+    named = set(re.findall(r'^\s+\("([a-z ]+)", ', source, re.M)) | set(re.findall(r'steps\.insert\([^("]*\("([a-z ]+)",', source))
+    assert len(named) > 20 and named <= set(STEPS)
+    sweeps = re.search(r"elif phase in \(([^)]*)\) and not sweep", source).group(1)
+    assert set(re.findall(r'"([a-z ]+)"', sweeps)) == set(fine_turns.SWEEPS)
+    assert set(fine_turns.ORDER) == set(fine_turns.ORDER_FRESH) == set(fine_turns.PARTS)
+    assert fine_turns.part_of("a step of tomorrow") == "other skills"
+
+
+@pytest.mark.parametrize("seconds", [40.0, 90.0, 600.0])
+def test_no_part_starves_whatever_takes_long(line, seconds):
+    found = line(takes={**BIG, "gear": 9999.0, "supports": 9999.0}, quick=True)
+    start = found.time.at
+    found.lap(seconds)
+    assert set(fine_turns.memory(found)["parts"]) == set(fine_turns.PARTS)
+    assert found.time.at <= start + seconds + 1.0
+
+
+def test_a_turn_is_a_quarter_of_what_is_left(line):
+    found = line(takes={phase: 9999.0 for phase in STEPS}, quick=True)
+    found.lap(100.0)
+    assert [phase for phase, *_ in found.ran][:4] == ["mana first", "starved makers", "tree rebuild", "jewels"]
+    assert found.ran[0][2] == pytest.approx(fine_turns.WORK * 25.0)
+
+
+@pytest.mark.parametrize("quick, first", [(True, ["gear", "supports", "tree"]), (False, ["gear", "ascendancy", "supports"])])
+def test_the_first_turns_go_by_what_gained_most_before(line, quick, first):
+    found = line(quick=quick)
+    found.lap(600.0)
+    assert list(dict.fromkeys(fine_turns.part_of(phase) for phase, *_ in found.ran))[:3] == first
+
+
+def test_the_time_goes_to_whoever_gains_most_a_second(line):
+    found = line(takes={phase: 9999.0 for phase in BIG}, pays={"supports": 0.1, "gear": 0.01},
+                 most={"supports": 1e9, "gear": 1e9}, quick=True)
+    for _ in range(3):
+        found.lap(200.0)
+    spent = {part: entry["seconds"] for part, entry in fine_turns.memory(found)["parts"].items()}
+    assert max(spent, key=spent.get) == "supports"
+    assert min(spent["gear"], spent["jewels"], spent["tree"]) > 0
+
+
+def test_a_part_that_found_nothing_rests_until_the_build_moves(line):
+    found = line(takes={}, quick=True)
+    assert found.laps(600.0) == 1  # (all found nothing: the pass is over, the search kicks)
+    ran = len(found.ran)
+    assert found.lap(100.0) is False and len(found.ran) == ran
+    found.build.score += 1.0
+    found.lap(100.0)
+    assert len(found.ran) > ran
+
+
+def test_a_kick_wakes_its_part_first(line):
+    found = line(takes={}, quick=True)
+    found.laps(600.0)
+    found.ran.clear()
+    found.kicked.add("supports")
+    found.lap(100.0)
+    assert fine_turns.part_of(found.ran[0][0]) == "supports" and found.ran[1][3] is True  # (a whole sweep)
+    assert not found.kicked
+
+
+def test_a_part_of_many_steps_goes_on_where_it_was_stopped(line):
+    found = line(takes={"press rates": 9999.0, "conditions": 0.1, "condition sources": 3.0, "side presses": 3.0})
+    steps = [s for s in found.steps(0.0) if fine_turns.part_of(s[0]) == "play"]
+    for _ in range(2):
+        fine_turns.turn(found, "play", steps, found.time.at + 20.0, True)
+    ran = [phase for phase, *_ in found.ran]
+    assert ran[:2] == ["conditions", "press rates"] and ran[2] == "condition sources"
+
+
+def test_a_step_that_overruns_its_turn_is_stopped_and_what_it_found_is_kept(line):
+    found = line(quick=True)
+    end = found.time.at + 10.0
+
+    def stuck(until, full=None):
+        found.build.work(500.0, found.build.score + 0.3)
+
+    def worse(until, full=None):
+        found.build.work(500.0, found.build.score - 5.0)
+
+    gained, cut = fine_turns.turn(found, "jewels", [("jewels", stuck, (1e9, True))], end, True)
+    assert gained and cut and found.time.at <= end + 1.0 and found.build.stop_at is None
+    before = found.build.score
+    assert fine_turns.turn(found, "jewels", [("jewels", worse, (1e9, True))], found.time.at + 10.0, True) == (False, True)
+    assert found.build.score == before
+
+
+def test_an_ascendancy_round_that_was_stopped_waits_for_a_longer_turn():
+    parts = {"ascendancy": {"last": 0, "rate": 9.0, "given": 20.0, "cut": True, "rest": None},
+             "gear": {"last": 1, "rate": 0.0, "given": 20.0, "cut": True, "rest": None}}
+    for left, whose in ((30.0, "gear"), (60.0, "ascendancy")):
+        assert fine_turns.choose({"n": 0, "parts": parts}, ["gear", "ascendancy"], 1.0, set(), left) == whose
+
+
+def test_every_third_turn_goes_to_whoever_waited_longest():
+    parts = {name: {"last": last, "rate": rate, "given": 5.0, "cut": False, "rest": None}
+             for name, last, rate in (("gear", 5, 1.0), ("tree", 2, 0.0), ("jewels", 4, 0.5))}
+    picks = [fine_turns.choose({"n": n, "parts": parts}, list(parts), 1.0, set(), 60.0) for n in (6, 7, 8)]
+    assert picks == ["gear", "gear", "tree"]
+
+
+# The tree and the supports remember --------------------------------------------------------------------------------
+
+def test_the_tree_goes_on_to_branches_it_has_not_tried(line):
+    line()
+    tree = types.SimpleNamespace(build=types.SimpleNamespace(score=1.0))
+    ranked = [(0.1 * i, frozenset({i, i + 100})) for i in range(6)]
+    first = fine_turns.untried(tree, ranked, 4)
+    assert first == ranked[:4]
+    for _, branch in first:
+        fine_turns.began(tree, branch)
+    assert fine_turns.untried(tree, ranked, 4) == ranked[4:]
+    tree.build.score = 2.0  # (the build has moved: they are worth another look)
+    assert fine_turns.untried(tree, ranked, 4) == ranked[:4]
+
+
+def test_the_skill_that_waited_longest_gets_its_supports_first(line):
+    line()
+    gems = types.SimpleNamespace(build=types.SimpleNamespace(main_group=lambda: {"gems": [{"name": "Arc"}]}))
+    groups = [(False, None), (True, None), (True, 3)]
+    assert fine_turns.waiting_first(gems, groups) == groups
+    fine_turns.visited(gems, False, None)
+    assert fine_turns.waiting_first(gems, groups) == [(True, None), (True, 3), (False, None)]
+    assert not fine_turns.main_rests(gems, 1.0)
+    fine_turns.main_idle(gems, 1.0)
+    assert fine_turns.main_rests(gems, 1.01) and not fine_turns.main_rests(gems, 1.2)
+
+
+@pytest.mark.parametrize("seconds, gain, anew", [(60.0, 0.5, True), (60.0, -0.5, False), (10.0, 0.5, False)])
+def test_the_quick_points_are_grown_anew_when_the_turn_is_long_enough(line, seconds, gain, anew):
+    found = line()
+    fine_turns.quick_steps(found, {"passives": True})
+    found.tree = types.SimpleNamespace(
+        reset=lambda: found.build.work(0.1, -9.0), grow=lambda until: found.build.work(5.0, 1.0 + gain),
+        attributes_round=lambda: None, candidates={}, round=0)
+    found.resolve = lambda: None
+    began = found.time.at
+    assert fine_turns.regrow(found, began + seconds) is anew
+    assert found.build.score == (1.0 + gain if anew else 1.0) and (found.time.at > began) is (seconds > 24)
+    fn, _ = fine_turns._call(found, "tree rebuild", "the old one", (1.0,), 2.0, True)
+    assert (fn == "the old one") is (seconds > 24)  # (once a line; a turn too short leaves it for the next)
+
+
+def test_the_turns_go_on_with_the_line(line, monkeypatch):
+    found, other = line(quick=True), line()
+    found.laps(50.0)
+    state = fine_turns.saved(found)
+    fine_turns.loaded(other, state)
+    assert fine_turns.memory(other) == fine_turns.memory(found) and state["turns"]["n"] > 0
+    monkeypatch.delenv(fine_turns.SWITCH)
+    assert fine_turns.saved(found) == {}
+
+
+def test_off_the_steps_are_as_they_were(monkeypatch):
+    monkeypatch.delenv(fine_turns.SWITCH, raising=False)
+    tree, gems = types.SimpleNamespace(), types.SimpleNamespace()
+    ranked, groups = [(0.1, frozenset({i})) for i in range(6)], [(True, 3), (False, None)]
+    assert fine_turns.untried(tree, ranked, 4) == ranked[:4] and fine_turns.waiting_first(gems, groups) is groups
+    fine_turns.began(tree, frozenset({1}))
+    fine_turns.visited(gems, True, 3)
+    fine_turns.main_idle(gems, 1.0)
+    assert not fine_turns.main_rests(gems, 1.0) and vars(tree) == vars(gems) == {}
