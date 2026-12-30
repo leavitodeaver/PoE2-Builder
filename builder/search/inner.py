@@ -2864,6 +2864,7 @@ class Search:
             # (JEWEL4, SEARCHD1's gap) the jewels left short of their slots, still equipped: a later step or finalize
             # (a fresh Search) keeps their "Not finished" notes (Jewels.unfinished_notes -> finalize's assumptions, which
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
+            "jewel_turns": dict(self.jewels.turns),  # (U330 D: jewel_turns, empty while it is off)
             "jewels_unfinished": {raw: dict(info) for raw, info in self.jewels.unfinished.items()
                                   if any(o is not None and o.raw == raw for o in self.build.equipped.values())},
             "press_choices": press_choices(self.build), "press_rows": copy.deepcopy(self.press_rows),
@@ -3097,6 +3098,7 @@ class Search:
         self.gear.visit_seconds = dict(state.get("gear_visit_seconds") or {})  # (SEARCHB28, EMPTY_GEAR_SIZED)
         self.problems = list(state["problems"])
         self.jewels.unfinished.update({raw: dict(info) for raw, info in (state.get("jewels_unfinished") or {}).items()})  # (JEWEL4)
+        self.jewels.turns = dict(state.get("jewel_turns") or {})  # (U330 D)
         setattr(self.build.objective, PRESS_CHOICES, dict(state.get("press_choices") or {}))
         self.press_rows = copy.deepcopy(state.get("press_rows") or {})
         self.totem_main_name, self.totem_main_rows = copy.deepcopy(state.get("totem_main") or (None, {}))  # (MECHR45)
