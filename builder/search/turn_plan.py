@@ -128,6 +128,13 @@ def finish_seconds(run: Any, hard_end: float | None) -> float | None:
     return hard_end if hard_end is None or not on() else min(hard_end, max(FINISH_LEAST, run.remaining()))
 
 
+def late_window(seconds: float, empty: bool) -> float:
+    """What an improving step of the finish gets though the hard end leaves it less: `seconds` as before, but only while
+    something is `empty`. (POE2T39920: open sockets 29 s, the last look at the passives 60 and granted presses 18, all
+    begun at the end or past it, for a build with nothing open.)"""
+    return seconds if empty or not on() else 0.0
+
+
 def part_wrap(run: Any, wrap: float) -> float:
     """The seconds a one-part run (Run.execute_focus) keeps back for its finish: `wrap`, or what reading the finished build
     takes. As it was, the finish had 36 of 360 s and no end: 759 s taken on a loaded PC (POE2T39914)."""

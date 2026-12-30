@@ -164,3 +164,31 @@ def test_a_one_part_run_keeps_its_finishs_time_and_ends_it(stubbed, monkeypatch,
     else:
         assert given["focus_task"]["seconds"] > 300.0
         assert "hard_end" not in given["finalize_task"] and "hard_end" not in given["seed_finalize_task"]
+
+
+def test_a_step_of_the_finish_has_no_window_of_its_own_past_the_end_unless_something_is_empty(monkeypatch):
+    """POE2T39920: 107 s of looking again past the time asked, on a build with nothing open."""
+    monkeypatch.setenv(turn_plan.SWITCH, "1")
+    assert turn_plan.late_window(30.0, empty=False) == 0.0 and turn_plan.late_window(30.0, empty=True) == 30.0
+    monkeypatch.delenv(turn_plan.SWITCH)
+    assert turn_plan.late_window(30.0, empty=False) == 30.0
+
+
+@pytest.mark.parametrize("on, left, looks", [(True, 0, []), (True, 5, ["points"]), (False, 0, ["look"])])
+def test_the_last_look_past_the_end_only_places_what_is_left(monkeypatch, on, left, looks):
+    import types
+
+    from builder.search import inner, last_look
+
+    monkeypatch.setenv(turn_plan.SWITCH, "1" if on else "0")
+    seen: list = []
+    monkeypatch.setattr(last_look, "on", lambda: True)
+    monkeypatch.setattr(last_look, "dead_passives", lambda *a: seen.append("look"))
+    monkeypatch.setattr(last_look, "told", lambda *a: "last look, passives")
+    monkeypatch.setattr(last_look, "quick_seconds", lambda tree: 1.0)
+    monkeypatch.setattr(inner, "kept_stop", lambda search, end, phase, fn, *args: (fn(*args), False))
+    monkeypatch.setattr(inner, "quick_fill_round", lambda *a: seen.append("points"))
+    build = types.SimpleNamespace(score=1.0, snapshot=lambda: {"score": 1.0})
+    search = types.SimpleNamespace(build=build, tree=types.SimpleNamespace(points_left=lambda: left))
+    inner.last_look_step(search, "passives", inner.FinalizeClock(0.0), 40.0, [])
+    assert seen == looks

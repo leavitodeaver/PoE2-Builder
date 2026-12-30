@@ -39,6 +39,7 @@ from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive,
 from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, granted_sources, import10, lived_hits, minion_counts
 from builder.search import squire_gear  # (SQUIRE2: what your Squire wears)
+from builder.search import turn_plan  # (U330 A: the time asked, shared out before the search)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.search import pasted_items  # (SEEDFIX1: the ledger's item corrections on a pasted code)
@@ -11420,15 +11421,21 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
     build, started = search.build, clock.now()
     most = last_look.SUPPORT_SECONDS if half == "supports" else last_look.TREE_SECONDS
     least = last_look.LEAST if half == "supports" else last_look.TREE_LEAST
+    if turn_plan.on():  # (U330 A: none of its own past the hard end; the steps for what is empty run below)
+        least = turn_plan.late_window(least, False)
     end = started + max(least, min(most, hard.before(owe) - started))
     snap, cut = build.snapshot(), False
     try:
         if half == "supports":
             bare_supports_round(search, trace, last=True)  # (SEARCHB51, A67-586: a skill still without one)
+            if end <= started:  # (U330 A)
+                return
             _, cut = kept_stop(search, end + LIGHT_GRACE, "last look: supports", last_look.main_supports, search, end)
             text = last_look.told_supports(getattr(search, "last_look_supports", None))
         else:
-            gained: Any = True
+            gained: Any = end > started  # (U330 A: else only what is still open)
+            if not gained and search.tree.points_left() <= 0:
+                return
             while gained and not cut:
                 gained, cut = kept_stop(search, end + LIGHT_GRACE, "last look: passives", last_look.dead_passives, search, end)
             text = last_look.told(getattr(search, "last_look_rows", None) or [], cut)
@@ -11880,7 +11887,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         if not whole:
             pass
         elif LIGHT_FORMS:  # (FINALIZE5: the light window at least, a hard stop that keeps what it found)
-            end = light_end(hard, clock.now() + fill_seconds, light.get("open sockets", 0.0),
+            end = light_end(hard, clock.now() + fill_seconds, turn_plan.late_window(  # (U330 A)
+                light.get("open sockets", 0.0), not turn_plan.on() or bool(coarse_fill.open_sockets(search))),
                             owed(light, "open sockets"))  # (FINALIZE6: the rest's light forms kept)
             gained, cut = kept_stop(search, end + LIGHT_GRACE, "open sockets", search.gems.fill_open, end)
             trace.append(["open sockets" + (" (cut at its window: what it found kept)" if cut else ""),
@@ -11987,7 +11995,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if promise.go("granted presses"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("granted presses"):
             if LIGHT_FORMS:  # (FINALIZE5: inside the hard end, or its light window past it; a hard stop that keeps what it found)
-                end = light_end(scoring, float("inf"), light.get("granted presses", 0.0), owed(light, "granted presses"))
+                end = light_end(scoring, float("inf"), turn_plan.late_window(light.get("granted presses", 0.0), False),  # (U330 A)
+                                owed(light, "granted presses"))
                 gained, cut = own_clock(seen, "granted presses",
                                         lambda: kept_stop(search, end + LIGHT_GRACE, "granted presses", search.include_granted))
                 if gained or cut:
