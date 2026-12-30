@@ -194,3 +194,21 @@ def test_light_radius_widens_radiance_in_full(engine):
     assert burn(engine, "Helmet", GRIEF.format(more=""), "Radiance")[0]["areaRadius"] == pytest.approx(24 * 1.3 ** 0.5, abs=1)
     wide = burn(engine, "Helmet", GRIEF.format(more="100% increased Light Radius\n"), "Radiance")[0]["areaRadius"]
     assert wide == pytest.approx(24 * 2.3 ** 0.5, abs=1)
+
+
+# ---- your minion lines on a skill's own casts (U313)
+def test_a_minion_line_by_a_condition_loses_no_other(engine):
+    """(U313) One line "with Command Skills" made all the others count 0 for Bone Offering's spike and Wardbound Minions."""
+    def more(lines):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("addSkillGroup", text="Bone Offering 20/0 1", main=True)
+        engine.call("setConfig", vars={"customMods": lines or "nil"})
+        skills = engine.call("activeSkills", levelStats=["Bone Offering"])["skills"]
+        return next(s for s in skills if s["name"] == "Bone Offering").get("minionHitMore")
+
+    plain = more("")
+    assert plain and plain > 0
+    both = more("Minions deal 50% increased Damage\nMinions deal 40% increased Damage with Command Skills")
+    engine.call("setConfig", vars={"customMods": "nil"})
+    assert both == pytest.approx(plain * 1.5, rel=0.01)

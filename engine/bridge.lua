@@ -17823,7 +17823,10 @@ function bridge.activeSkills(args)
 			-- PhysicalDamage (INC and MORE). PoB has no minion for the spike, so nothing else reads them.
 			local ok, more = pcall(function()
 				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
-				local minionMods = new("ModList")
+				-- (FIX1, U313; an UNDERCOUNT) made by its constructor: without it the list has no actor and no conditions, and ONE
+				-- line of yours that goes by a condition or a skill type ("... with Command Skills") made PoB fail there, so all
+				-- your minion lines were lost for it (pcall hides it). Such a line itself is judged on its own
+				local minionMods = new("ModList"):ModList()
 				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
 					minionMods:AddMod(value.mod)
 				end
@@ -17960,7 +17963,7 @@ function bridge.activeSkills(args)
 			-- skill's base cast time.
 			local ok, life = pcall(function()
 				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
-				local minionMods = new("ModList")
+				local minionMods = new("ModList"):ModList()  -- (FIX1, U313: see minionHitMore above)
 				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
 					minionMods:AddMod(value.mod)
 				end
