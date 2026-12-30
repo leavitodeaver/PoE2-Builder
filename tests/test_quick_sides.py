@@ -60,6 +60,10 @@ class Build(StandIn):
 class Gems:
     def __init__(self, build: Build, skills: dict, sockets: int) -> None:
         self.build, self.skills, self.sockets = build, skills, sockets
+        self.ctx = types.SimpleNamespace(request=types.SimpleNamespace())
+
+    def copies_allowed(self, name: str) -> int | None:
+        return self.build.supports[name].get("limit")
 
     def socket_use(self, group: dict, meta: bool) -> tuple:
         names = [g["name"] for g in group["gems"]]
@@ -320,6 +324,31 @@ def test_an_engine_error_leaves_the_finished_build_as_it_was(sides, monkeypatch)
     trace: list = []
     assert quick_turn.last_sockets(search, trace) == {} and build.held == {1: ["Aura"]} and build.score == 1.0
     assert trace == [["last sockets (stopped: PobError; the build as it was)", 1.0]]
+
+
+def test_a_support_held_more_often_than_the_game_allows_comes_out_where_it_costs_least(sides, monkeypatch):
+    """Ice Shot, 30 Dec 2026: 431,328 damage with Breachlord's Rift in two skills, a build that PoB refuses. The socket
+    it leaves gets another support."""
+    _, build, search = sides({"rift": {"limit": 1}, "a": {}, "b": {}}, {"Aura": ["rift", "a"], "Curse": ["rift", "b"]}, sockets=1, seconds=0.0)
+    settled = coarse_fill._settled
+
+    def reads(search):
+        settled(search)
+        build.score += 0.5 * ("rift" in build.held[2])  # (the second skill's is worth more)
+        return build.score
+
+    monkeypatch.setattr(coarse_fill, "_settled", reads)
+    build.held, build.stop_at = {1: ["Aura", "rift"], 2: ["Curse", "rift"]}, 7.0
+    reads(search)
+    trace: list = []
+    quick_turn.last_sockets(search, trace)
+    assert build.held == {1: ["Aura", "rift"], 2: ["Curse", "rift"]} and trace == []  # (OFF)
+    monkeypatch.setenv(quick_turn.SWITCH, "1")
+    quick_turn.last_sockets(search, trace)
+    assert build.held == {1: ["Aura", "a"], 2: ["Curse", "rift"]} and build.stop_at == 7.0
+    assert trace[0] == ["one copy: rift out of Aura (more skills held it than the game allows)", 1.5]
+    settles = build.settled
+    assert quick_turn.one_copy(search, trace) == [] and build.settled == settles  # (nothing over: nothing asked)
 
 
 def test_both_fills_of_the_finish_are_followed_by_it():

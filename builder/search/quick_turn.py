@@ -535,6 +535,42 @@ def side_supports(search: Any, until: float, rows: list, slack: float | None = N
     return put
 
 
+def one_copy(search: Any, trace: list) -> list[str]:
+    """A support that more skills hold than the game allows (Gems.copies_allowed) comes out where that costs the least, by a
+    settling each: PoB refuses such a build whole, whichever step let it in. [what came out, and of which skill]."""
+    from builder.pob.engine import PobError
+    from builder.search import coarse_fill, pins
+
+    build, gems, out = search.build, search.gems, []
+    while True:  # (each round takes one copy out)
+        held: dict[str, list[dict]] = {}
+        for group in build.groups():
+            for name in {g["name"] for g in group["gems"] if g["support"]}:
+                held.setdefault(name, []).append(group)
+        over = [n for n, groups in held.items() if (most := gems.copies_allowed(n)) is not None and len(groups) > most]
+        if not over:
+            return out
+        name, snap, best = over[0], build.snapshot(), None
+        asked = name in (getattr(gems, "required_supports", None) or ())
+        for group in held[name]:
+            if name in pins.pinned_in(gems.ctx, group) or (asked and group.get("main")):
+                continue
+            try:
+                gems.commit(group["index"], [g["name"] for g in group["gems"] if g["name"] != name], group, resolve=False)
+                coarse_fill._settled(search)
+            except PobError:
+                build.restore(snap)
+                continue
+            if best is None or build.score > best[0]:
+                best = build.score, build.snapshot(), group["gems"][0]["name"]
+            build.restore(snap)
+        if best is None:  # (the request itself pins every one of them, or none could be read)
+            return out
+        build.restore(best[1])
+        out.append(f"{name} out of {best[2]}")
+        trace.append([f"one copy: {out[-1]} (more skills held it than the game allows)", round(build.score, 4)])
+
+
 def last_sockets(search: Any, trace: list, seconds: float = LAST_SOCKETS) -> dict[int, list[str]]:
     """In the finish, before its full support fill and after the light one: what is still open, or was opened by a skill the finish put in when its time
     was over (POE2T39920: nine sockets of Elemental Conflux and Mirage Deadeye), filled the same way, but never for a loss:
@@ -545,9 +581,17 @@ def last_sockets(search: Any, trace: list, seconds: float = LAST_SOCKETS) -> dic
     from builder.search import coarse_fill
     from builder.search.state import EPSILON, OutOfTime
 
-    if not on() or not coarse_fill.open_sockets(search):
+    if not on():
         return {}
-    build, shorts = search.build, search.gems._shorts()
+    build = search.build
+    armed, build.stop_at = getattr(build, "stop_at", None), None  # (a build that PoB refuses is worth no second saved)
+    try:
+        one_copy(search, trace)
+    finally:
+        build.stop_at = armed
+    if not coarse_fill.open_sockets(search):
+        return {}
+    shorts = search.gems._shorts()
     snap, score, armed, stopped = build.snapshot(), build.score, getattr(build, "stop_at", None), getattr(build, "stopped", False)
     follow, trials = getattr(search, "follow_uptimes", None), getattr(build, "reassume", None)
     had = {g["index"]: [x["name"] for x in g["gems"]] for g in build.groups()}

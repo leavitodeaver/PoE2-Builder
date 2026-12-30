@@ -1138,14 +1138,31 @@ def _add_one(search: Any, end: float, shorts: dict, fill: tuple, rows: list, kep
         _settled(search)
 
 
-def _next_pick(search: Any, index: int, good: list) -> str | None:
+def _full_with(search: Any, index: int, planned: dict[int, list[str]]) -> set[str]:
+    """What group `index` may not take because the others hold as many copies as the game allows, `planned` ({group: its
+    picks}, in the build or still to be put back) counted with them."""
+    used = getattr(search.gems, "used_supports", None)
+    if used is None:  # (a stand-in)
+        return set()
+    groups = []
+    for group in search.build.groups():
+        held = {g["name"] for g in group["gems"]}
+        more = [{"name": n, "support": True} for n in planned.get(group["index"], ()) if n not in held]
+        groups.append({**group, "gems": [*group["gems"], *more]})
+    return used(groups, index)
+
+
+def _next_pick(search: Any, index: int, good: list, planned: dict[int, list[str]] | None = None) -> str | None:
     """The group's next legal support after `good` in its quick order (quick_supports' record), barring what the
-    add-back barred: no family clash with the group's gems or `good`, within the running budget (_choose)."""
+    add-back barred: no family clash with the group's gems or `good`, within the running budget (_choose). The order was
+    made before the later groups had their picks (`planned`): Breachlord's Rift, a Lineage support, was group 5's pick and
+    then took group 3's freed socket too, and PoB refused the build (Ice Shot, 30 Dec 2026)."""
     saved = (getattr(search, "quick_spares", None) or {}).get(index)
     if saved is None:
         return None
     order, taken, banned, budget, spent0 = saved
     barred = set(banned) | set((getattr(search, "coarse_barred", None) or {}).get(index, ()))
+    barred |= _full_with(search, index, planned or {}) - set(good)
     picks = _choose(search, list(good) + [c for c in order if c not in good], len(good) + 1, taken, barred, budget, spent0)
     return picks[-1] if len(picks) > len(good) else None
 
@@ -1203,7 +1220,7 @@ def _quick_pass(search: Any, end: float, where: str, started: float, rows: list)
                             search.gems.commit(i, list(n), g, resolve=False)
 
                         fills.append((f"group {index}'s supports", got[index], put, off,
-                                      lambda good, i=index: _next_pick(search, i, good),
+                                      lambda good, i=index, p=got: _next_pick(search, i, good, p),
                                       kinds.get(index) not in ("side", "free")))
                     for _, _, _, off, *_ in fills:
                         off()
