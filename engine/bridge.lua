@@ -9414,7 +9414,10 @@ end
 -- that name a shield or a pair need nothing here (builder/search/offhand.py's list, its test reads the live file).
 -- A refused skill is switched off through PoB's own DisableSkill flag, so it ends as one without its shield does. A
 -- weapon that counts as all one-handed weapons passes for a dagger (PoB's own countsAsAll1H rule). If the OTHER weapon
--- set meets the line the skill stays as PoB has it: the game swaps to that set to use it (patch notes 0.4.0b / 0.5.5).
+-- set meets the line the game swaps to that set to use it (patch notes 0.4.0b / 0.5.5). (OLD1, U278 (8); E3's finding, an
+-- OVERCOUNT) Until 31 Dec the skill then stayed on in the set in hand and was counted with the Buckler there. Now it is
+-- refused in the set that doesn't fit, and PoB itself moves it to the one that does (SkillsTab ReconcileSocketGroupWeaponSets,
+-- as for a skill whose main hand fits one set alone). POE2_OFFHAND_SET=0: as before.
 -- bridge fields (the main chunk is at LuaJIT's 200 locals).
 bridge.OFF_HAND_KINDS = {
 	["Armoured Shield"] = function(_, off)
@@ -9454,6 +9457,9 @@ function bridge.offHandRefused(env, activeSkill)
 	local worn = env.player.itemList or { }
 	if kinds(hand(worn["Weapon 1"], 1), hand(worn["Weapon 2"], 2)) then
 		return nil
+	end
+	if bridge_env("POE2_OFFHAND_SET") ~= "0" then
+		return need
 	end
 	local tab = env.build and env.build.itemsTab or build and build.itemsTab
 	local swap = (env.weaponSet or 1) == 1 and " Swap" or ""
