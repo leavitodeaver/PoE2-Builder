@@ -138,7 +138,7 @@ def test_the_fresh_reapply_is_recorded_when_it_runs_and_cut_by_its_measured_cost
     tail_costs.record(1, {"reapply fresh": 32.8})
     assert tail_costs.costs(1)["reapply fresh"] == 32.8
     src = inspect.getsource(inner.finalize_task)
-    assert "if fresh is not None and hard.past(fresh_ahead):" in src
+    assert "late = fresh is not None and hard.past(fresh_ahead)" in src
     assert src.index("fresh_started = clock.now()") < src.index('result["tail_costs"]["reapply fresh"]')
     assert '"reapply fresh": c["reapply fresh"]' in inspect.getsource(run_module.finalize_costs_args)
 

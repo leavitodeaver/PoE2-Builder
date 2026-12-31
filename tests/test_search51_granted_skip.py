@@ -24,6 +24,12 @@ class _Build:
             return {"groups": [], "mainSocketGroup": 1}
         return {"nodes": []} if method == "allocatedNodes" else {"SkillDPS": None}
 
+    def snapshot(self):
+        return dict(self.flags)
+
+    def restore(self, snap):
+        self.flags = dict(snap)
+
     def set_group(self, index, enabled=None, fullDPS=None, **kwargs):
         e, f = self.flags[index]
         self.flags[index] = (e if enabled is None else enabled, f if fullDPS is None else fullDPS)

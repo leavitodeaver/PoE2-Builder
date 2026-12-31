@@ -618,6 +618,20 @@ def shown_dps(final: dict) -> float:
     return unsettled_headline(final)[0]
 
 
+def put_aside_note(finals: list[Any], chosen: int) -> str | None:
+    """(inner.FRESH_SHORT) The note on a finished build that read higher than the one delivered until its code was read afresh
+    (or it was settled again): put aside for the best one that holds. None without one."""
+    if not 0 <= chosen < len(finals) or not isinstance(finals[chosen], dict):
+        return None
+    shown = shown_dps(finals[chosen])
+    fell = [unsettled_headline(f) for i, f in enumerate(finals) if i != chosen and isinstance(f, dict)]
+    low, first = max(((low, first) for low, first in fell if first is not None and first > shown), key=lambda r: r[1], default=(0.0, None))
+    if first is None:
+        return None
+    return (f"Another build this run finished read {first:,.0f} DPS at first, but only {low:,.0f} when the same build was read again, "
+            f"so it was put aside: the build shown is the best one whose number held ({shown:,.0f}).")
+
+
 def dps_gate_on_headline(checks: list[dict], gate: float | None, headline: float, pob_full: float | None = None) -> None:
     """(SEEDFIX1; AUDIT97 A67-318, an OVERCOUNT in the verdict) The request's DPS gate is met by the Full DPS headline the
     result shows (unsettled_headline's: Objective.dps with the press rates, uptimes and the tool's models), not PoB's
@@ -2083,6 +2097,8 @@ class Run:
                     row["searched_on"] = final["searched_on"]
             rows.append(row)
         self.final_lines = rows
+        if note := put_aside_note(finals, chosen):
+            self.notes.append(note)
         # (SEARCHB49; POE2T37298: 173 DPS two requirements short was delivered, 2,282 DPS eight short only sat in the record)
         # the build delivered is the one nearest the request; a finished one with far more damage is named beside it
         more = max((r for r in rows if "dps" in r), key=lambda r: number(r["dps"]), default=None)
