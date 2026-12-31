@@ -57049,21 +57049,31 @@ def monster_multipliers(mods: list[dict]) -> dict[int, dict[str, float]]:
     return out
 
 
+# The skills Path of Building rates once more with their lines in: those whose estimate reaches this share of the best one's. The
+# estimate errs by 0 to 20 % (the boss's armour) and reads an ailment of a slowed skill too high, so one below it can't win.
+MONSTER_CONTENDER = 0.5
+
+
 def monster_lines(rates: list[dict], gem_id: str, index: int, forbidden: set[str] = frozenset(), boss_radius: float | None = None,
-                  boss: str | None = None, corpses: float = 0.0) -> dict[str, dict[str, list[dict]]]:
-    """(MON1) {monster id: {skill index: the monster models' lines group `index` would get with that skill chosen}}, for
-    bridge.monsterRates' `lines`: Path of Building itself then says what each is worth."""
+                  boss: str | None = None, corpses: float = 0.0, share: float = MONSTER_CONTENDER) -> dict[str, dict[str, list[dict]]]:
+    """(MON1) {monster id: {skill index: the monster models' lines group `index` would get with that skill chosen}} of the skills
+    that reach `share` of the best estimate (monster_rates_in_game's `rates`), for bridge.monsterRates' `lines`: Path of Building
+    itself then says what each is worth."""
     at, groups = [], []
+    out: dict[str, dict[str, list[dict]]] = {}
+    least = max((monster_top(r) for r in rates), default=0.0) * share
     for r in rates:
         for s in r.get("skills") or []:
-            groups.append({"index": len(at), "skills": [
-                {"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": int(number(s.get("index")) or 1)}]})
-            at.append((r["id"], str(int(number(s.get("index")) or 1))))
-    out: dict[str, dict[str, list[dict]]] = {}
+            if monster_skill_dps(s) < least:
+                continue
+            k = int(number(s.get("index")) or 1)
+            groups.append({"index": len(at), "skills": [{"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": k}]})
+            at.append((r["id"], str(k)))
+            out.setdefault(r["id"], {})[str(k)] = []
     for m in spectre_stat_mods(groups, forbidden, None, boss_radius, boss, corpses)[0]:
         if m.get("group") is not None and m.get("tag") in MONSTER_MODEL_TAGS:
             mid, k = at[m["group"]]
-            out.setdefault(mid, {}).setdefault(k, []).append({**m, "group": index})
+            out[mid][k].append({**m, "group": index})
     return out
 
 
@@ -57119,11 +57129,13 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
 
 
 def monster_rates_exact(rates: list[dict], exact: list[dict]) -> list[dict]:
-    """(MON1) monster_rates_in_game's `rates` with the numbers Path of Building gave each skill with its lines in (`exact`)."""
+    """(MON1) monster_rates_in_game's `rates` with the numbers Path of Building gave each contending skill with its lines in
+    (`exact`); the others keep their estimate."""
     found = {(r.get("id"), s.get("index")): s for r in exact for s in r.get("skills") or []}
     for r in rates:
         for s in r.get("skills") or []:
-            if own := found.get((r.get("id"), s.get("index"))):
+            own = found.get((r.get("id"), s.get("index"))) or {}
+            if own.get("CombinedDPS") is not None or own.get("TotalDPS") is not None:
                 for field in ("TotalDPS", "CombinedDPS", "HeldDPS", "OwnDot", "Speed"):
                     s.pop(field, None)
                     if own.get(field) is not None:

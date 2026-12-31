@@ -353,11 +353,21 @@ def test_the_last_choice_goes_by_what_path_of_building_makes_of_the_lines(monkey
     rates = {r["id"]: r for r in a.rate_monsters(1, 1, "SummonSpectrePlayer", [mid, "x"], exact=True)}
     asked = [kw for m, kw in calls if m == "monsterRates"]
     assert len(asked) == 2 and "lines" not in asked[0] and set(asked[1]["tags"]) == models.MONSTER_MODEL_TAGS
-    assert set(asked[1]["lines"]) == {mid} and all(m["group"] == 1 and m["tag"] in models.MONSTER_MODEL_TAGS
-                                                    for rows in asked[1]["lines"][mid].values() for m in rows)
+    lines = asked[1]["lines"]
+    assert lines.pop("x") == {"1": []} and set(lines) == {mid} and any(lines[mid].values())
+    assert all(m["group"] == 1 and m["tag"] in models.MONSTER_MODEL_TAGS for rows in lines[mid].values() for m in rows)
     assert {models.monster_skill_dps(s) for s in rates[mid]["skills"]} == {8.0} and models.monster_top(rates["x"]) == 30.0
     assert a.choose_monsters() is True and [kw["id"] for m, kw in calls if m == "setMonster"] == ["x"]
     assert len([1 for m, kw in calls if m == "monsterRates" and kw.get("lines")]) == 2  # (not in the rating of them all)
+    # a skill whose estimate is under half of the best isn't asked again; a pool without a line of ours isn't at all
+    guess = [{"id": mid, "skills": [{"index": 1, "TotalDPS": 100.0}, {"index": 2, "TotalDPS": 49.0}]}, {"id": "x", "skills": [
+        {"index": 1, "TotalDPS": 51.0}]}, {"id": "y", "skills": [{"index": 1, "TotalDPS": 10.0}]}]
+    assert {i: list(by) for i, by in models.monster_lines(guess, "SummonSpectrePlayer", 1).items()} == {mid: ["1"], "x": ["1"]}
+    exact = [{"id": mid, "skills": [{"index": 1, "TotalDPS": 60.0, "CombinedDPS": 70.0}, {"index": 2}]}]
+    assert [s["TotalDPS"] for s in models.monster_rates_exact(guess, exact)[0]["skills"]] == [60.0, 49.0]  # (an estimate stays)
+    b, calls = chooser(monkeypatch, {"x": [{"TotalDPS": 30.0, "Speed": 1.0}]})
+    b.rate_monsters(1, 1, "SummonSpectrePlayer", ["x"], exact=True)
+    assert [m for m, _ in calls] == ["monsterRates"]
 
 
 def test_a_present_monster_that_deals_nothing_doesnt_blank_the_others_ratings(monkeypatch):

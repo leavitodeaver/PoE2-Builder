@@ -16898,8 +16898,8 @@ end
 -- as minionSkillHit). Gives { kind, rates = { { id, name, CombinedDPS, TotalDPS, Speed, spiritFlat, spiritPercent,
 -- skills = { { index, name, CombinedDPS, HeldDPS, OwnDot, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
 -- other gems' own choices, and chosen; the list, the choice, the main group and outputs are put back.
--- (MON1) args.lines { [id] = { [skill index] = { assumptions } } }, args.tags: each skill scored with these lines in place of the
--- group's own ones of those tags (Assumptions.rate_monsters' exact pass); the answer then says lined = true.
+-- (MON1) args.lines { [id] = { [skill index] = { assumptions } } }, args.tags: the skills named there, and no others, scored with
+-- these lines in place of the group's own ones of those tags (Assumptions.rate_monsters' exact pass); the answer says lined = true.
 bridge.BEST_AILMENT = { ["Best Bleed DPS"] = "BleedDPS", ["Best Corr. Blood DPS"] = "CorruptingBloodDPS", ["Best Ignite DPS"] = "IgniteDPS",
 	["Best Burning Ground DPS"] = "BurningGroundDPS", ["Best Poison DPS"] = "PoisonDPS", ["Best Caustic Ground DPS"] = "CausticGroundDPS" }
 function bridge.monsterRates(args)
@@ -17002,7 +17002,15 @@ function bridge.monsterRates(args)
 		local entry = { id = id, name = data.minions[id] and data.minions[id].name or id }
 		if data.minions[id] then
 			-- (FIX2, U326: the gem's saved skill number is its present monster's; any other monster is rated by its first)
-			local env = score(id, id == savedMinion and savedSkill or nil, args.lines)
+			local first = id == savedMinion and savedSkill or nil
+			local named = args.lines and (args.lines[id] or { })
+			if named then
+				first = nil
+				for k in pairs(named) do
+					first = math.min(first or tonumber(k), tonumber(k))
+				end
+			end
+			local env = score(id, first, args.lines)
 			if env then
 				local output = env.minion.output or { }
 				read(entry, output, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
@@ -17023,7 +17031,8 @@ function bridge.monsterRates(args)
 					entry.skills = { }
 					for k = 1, count do
 						-- (MON1: the one scored above isn't scored twice; CombinedDPS: its damage over time too)
-						local env2 = k == entry.skill and env or score(id, k, args.lines)
+						local asked = not named or named[tostring(k)]
+						local env2 = asked and (k == entry.skill and env or score(id, k, args.lines))
 						local row = { index = k }
 						if env2 then
 							local out2 = env2.minion.output or { }
@@ -17033,7 +17042,7 @@ function bridge.monsterRates(args)
 							-- (its own damage over time, whichever pool PoB puts it in: models.spectre_dot_mods)
 							row.OwnDot = (out2.TotalDotCalcSection or 0) > 0 and jsonNumber(out2.TotalDotCalcSection) or nil
 						end
-						entry.skills[#entry.skills + 1] = row
+						entry.skills[#entry.skills + 1] = asked and row or nil
 					end
 				end
 			else

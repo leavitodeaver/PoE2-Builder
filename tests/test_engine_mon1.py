@@ -274,17 +274,26 @@ def test_the_exact_rating_is_the_number_the_build_gets(engine):
     bare = engine.call("monsterRates", index=index, ids=models.monster_candidates("spectreList"), skills=True)["rates"]
     guess = {r["id"]: r for r in models.monster_rates_in_game(bare, gem)}
     top = sorted(guess.values(), key=models.monster_top, reverse=True)
-    cut = [r for r in top if any(m.get("modFlags") for by in models.monster_lines([r], gem, index).values()
+    cut = [r for r in top if any(m.get("modFlags") for by in models.monster_lines([r], gem, index, share=0).values()
                                  for rows in by.values() for m in rows)]
     ids = list(dict.fromkeys(r["id"] for r in [*top[:12], *cut[:6]]))
-    lines = models.monster_lines([guess[i] for i in ids], gem, index)
-    first = next(i for i in ids if i in lines)
-    engine.call("setAssumptions", mods=next(iter(lines[first].values())), fields=[])  # (a present monster's lines on the group)
+    lines = models.monster_lines([guess[i] for i in ids], gem, index, share=0)
+    engine.call("setAssumptions", mods=next(rows for by in lines.values() for rows in by.values() if rows), fields=[])  # (a present
+    # monster's lines on the group: taken out while the others are rated)
     before, t0 = full(), time.perf_counter()
     answer = engine.call("monsterRates", index=index, ids=ids, skills=True, lines=lines, tags=sorted(models.MONSTER_MODEL_TAGS))
     print(f"PROBE MON1 exact: {len(ids)} monsters, {sum(len(r['skills']) for r in answer['rates'])} skills in "
           f"{time.perf_counter() - t0:.2f} s")
     assert answer["lined"] is True and full() == pytest.approx(before)
+    few = models.monster_lines([guess[i] for i in ids], gem, index)  # (the search's own question: the contenders alone)
+    t0 = time.perf_counter()
+    short = engine.call("monsterRates", index=index, ids=list(few), skills=True, lines=few, tags=sorted(models.MONSTER_MODEL_TAGS))
+    print(f"PROBE MON1 exact, contenders: {len(few)} monsters, {sum(map(len, few.values()))} skills in {time.perf_counter() - t0:.2f} s")
+    everyone = {(r["id"], s["index"]): s for r in answer["rates"] for s in r["skills"]}
+    for r in short["rates"]:
+        assert {str(s["index"]) for s in r["skills"]} == set(few[r["id"]])
+        for s in r["skills"]:
+            assert s == everyone[r["id"], s["index"]]
     tried = far = 0
     for r in answer["rates"]:
         for s in r["skills"]:
