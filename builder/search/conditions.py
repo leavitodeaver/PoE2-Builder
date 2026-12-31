@@ -7756,8 +7756,11 @@ def herald_hinder_box(share_of, quality: float, stats: dict, texts: list[str], k
     return up, (f"Herald of Plague's quality: {quality:g}% chance to Hinder on each Poison spread onto the boss, "
                 f"{kills:.3f} add kills a second x {chance:.0%} Poison chance = {rate:.3f} Hinders a second, "
                 f"{getattr(models, 'HINDER_SECONDS', 4.0) * scale:g} s each: {up:.0%} (BEAST11's reading; a lone boss: 0)")
-# "Warcries Debilitate Enemies" (PoB: DebilitateChance 100): the trigger is the line's subject, before the verb
-WARCRIES_SUBJECT = re.compile(r"^\s*warcries\s+debilitate\b", re.I)
+# "Warcries Debilitate Enemies" (PoB: DebilitateChance 100): the trigger is the line's subject, before the verb. (OLD1, U603; an
+# UNDERCOUNT) "Warcries inflict Blind" too, an amulet's Bloodforged suffix (warcries_inflict_blind): it read 0, its rate "not
+# modelled". POE2_BLOOD_LINES=0: as before
+BLOOD_LINES = os.environ.get("POE2_BLOOD_LINES", "1") != "0"
+WARCRIES_SUBJECT = re.compile(r"^\s*warcries\s+(?:debilitate|inflict blind)\b" if BLOOD_LINES else r"^\s*warcries\s+debilitate\b", re.I)
 # (MECH90) "against <ailment> Enemies" names the hits that apply it (Crippling Toxins' "25% chance for Attacks to Maim on
 # Hit against Poisoned Enemies", the one such line in PoB's ModCache: checked, its keys with a debuff verb and "against"
 # and no increased / reduced / more / less): counted at the boss's share of that ailment (TARGET_AILMENT); any other

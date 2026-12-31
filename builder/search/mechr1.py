@@ -670,6 +670,42 @@ def shade_haunted_mods(texts, hit: dict | None, distance: float | None) -> tuple
         "play": f"Fight within {radius:g} m of the boss and keep a Shade standing: without one x1.000"}]
 
 
+# (OLD1, U603; an UNDERCOUNT: nothing read it) The gloves' Bloodforged suffix "Inflict Haunted for 6 seconds on Blinding an enemy"
+# (apply_haunted_for_x_ms_on_blind). Each Blind of yours puts Haunted on for its own seconds, longer than Blind's 4. The boss's Blinded
+# share is the build's own (Build.enemy_shares, a round behind; no Blind source: 0). With b of the fight Blinded and Blinds that come at
+# random, 1 - (1 - b)^(6 s / the Blind's seconds) of it is Haunted. The boss is Haunted once: the Shades' share is taken out, and
+# missing11's Killstreak takes this one out. Minions' Ailments aren't counted (the lower reading).
+BLIND_HAUNTED = re.compile(r"^Inflict Haunted for (\d+(?:\.\d+)?) seconds? on Blinding (?:an enemy|a target|enemies|targets)$", re.I)
+BLIND_HAUNTED_ENTRY = "model-old1-blind-haunted"
+
+
+def blind_haunted_mods(texts, blinded: float, shades: float = 0.0) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, the share of the fight it adds) of the gloves' line: `blinded` the boss's Blinded share, `shades` the share the
+    Shades already keep the boss Haunted."""
+    from builder.search import models
+    from builder.search.conditions import BLOOD_LINES
+
+    seconds = max((float(m.group(1)) for t in texts or () if (m := BLIND_HAUNTED.match(str(t or "").strip()))), default=0.0)
+    if seconds <= 0 or not BLOOD_LINES:
+        return [], [], 0.0
+    label = "Haunted by your Blinds (the gloves' line)*"
+    b = min(max(models.number(blinded), 0.0), 1.0)
+    blind_for = models.BLIND_SECONDS * models.duration_scale(list(texts), "blind")
+    up = (1 - (1 - b) ** max(seconds / blind_for, 0.0)) * (1 - min(max(models.number(shades), 0.0), 1.0)) if blind_for > 0 else 0.0
+    if up <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": BLIND_HAUNTED_ENTRY,
+                     "basis": "nothing in the build Blinds the boss" if b <= 0 else "the Shades keep the boss Haunted already",
+                     "play": "Blind the boss to feed it: without a Blind x1.000"}], 0.0
+    value = HAUNTED_MORE * up
+    return [models.raw_mod("AilmentMagnitude", "MORE", value, keywords=[k], tag=BLIND_HAUNTED_ENTRY)
+            for k in DAMAGING_AILMENT_KEYWORDS], [{
+        "label": label, "value": f"+{value:.1f}% more ailment damage on average", "confidence": "MEDIUM", "entry": BLIND_HAUNTED_ENTRY,
+        "basis": (f"Haunted's 10% more damage over time from Damaging Ailments (KeywordPopups) for {seconds:g} s from each Blind: the "
+                  f"boss is Blinded {b:.0%} of the fight ({blind_for:g} s each), so Haunted {up:.0%}"
+                  + (" beside your Shades'" if shades > 0 else "") + ". Minions' ailments not counted"),
+        "play": f"Keep Blinding the boss: without a Blind x1.000; here Haunted {up:.0%} of the fight"}], up
+
+
 # --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread
 # row 1763, an UNDERCOUNT for Pin builds against an armoured boss) ---------------------------------------------------------
 # 1.0 tree notable (hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies; its only carrier, checked:

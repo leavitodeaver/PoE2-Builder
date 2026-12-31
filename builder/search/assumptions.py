@@ -12055,6 +12055,9 @@ class Assumptions:
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
                 line_texts, number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))
             stat_mods, stat_notes = stat_mods + mr31sf_mods, stat_notes + mr31sf_notes
+        haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U603: Haunted from your own Blinds)
+            line_texts, number((getattr(build, "enemy_shares", None) or {}).get("Blinded")), number(getattr(build, "haunted_shades", 0.0)))
+        stat_mods, stat_notes = stat_mods + haunt_mods, stat_notes + haunt_notes
         if any(mechr1.BLINDED_PRESENCE.match(t.strip()) for t in line_texts):  # (MECHR31: Blistering Sandstorm)
             mr31bp_mods, mr31bp_notes = mechr1.blinded_presence_mods(
                 line_texts, self.fight_metres()[0],
