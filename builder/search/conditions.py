@@ -29,6 +29,7 @@ from builder.search import missing4  # (MISSING4: Pinned, Armour Breaker's 1.0 q
 from builder.search import missing10  # (MISSING10: Encroaching Ground's growth)
 from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
 from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered Armour on Hit)
+from builder.search import mana_curve  # (FIX3, U286: your Mana over the fight)
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
@@ -20961,7 +20962,8 @@ class Conditions:
 
         added = getattr(self.build, "added_stats", None)
         return {**self.build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | set(poba4.LOW_FIELDS))),
-                **(added() if callable(added) else {})}
+                **(added() if callable(added) else {}),
+                mana_curve.KEY: getattr(self.build, "mana_curve", None)}  # (FIX3, U286: mana_cap's, a round behind)
 
     def _leeching(self, texts: list[str], gems: set[str]) -> dict[str, tuple[float, str]]:
         """(MECHC31) leeching_shares on PoB's recovery outputs, its Leech rates and the search's added recovery stats."""

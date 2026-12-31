@@ -20665,7 +20665,7 @@ end
 -- cfg.overrideCond (ModStore:GetCondition), so no recalculation. Left out (LOW): the "legacy chain breaker" INC moves
 -- and the regeneration a flipped condition adds through mods CalcDefence itself creates mid-pass (Arcane Surge's MORE is
 -- already in the modDB by then). args.vars: PoB condition names. Returns { state = {var: on now}, flips = {pool: {var:
--- regeneration with it flipped - now}} } (only nonzero deltas).
+-- regeneration with it flipped - now}} } (only nonzero deltas), cost and mom (FIX3, below).
 function bridge.regenFlips(args)
 	local out = { state = { }, flips = { } }
 	local env = build.calcsTab and build.calcsTab.mainEnv
@@ -20695,6 +20695,26 @@ function bridge.regenFlips(args)
 				out.flips[resource][var] = delta
 			end
 		end
+		-- (FIX3, U286: search/mana_curve.py) the main skill's Mana cost with it flipped / now (its increases, its more and its
+		-- Cost Efficiency, CalcOffence's three factors, without their rounding), and the change of the damage taken from Mana
+		-- before Life, in percent
+		local main = env.player.mainSkill
+		if main and main.skillModList then
+			local flipped = copyTable(main.skillCfg or { }, true)
+			flipped.overrideCond = setmetatable({ [var] = not now }, { __index = (main.skillCfg or { }).overrideCond })
+			local function costAt(cfg)
+				return calcLib.mod(main.skillModList, cfg, "ManaCost", "Cost")
+					/ math.max(calcLib.mod(main.skillModList, cfg, "ManaCostEfficiency", "CostEfficiency"), 0.01)
+			end
+			local was = costAt(main.skillCfg)
+			if was > 0 then
+				out.cost = out.cost or { }
+				out.cost[var] = costAt(flipped) / was
+			end
+		end
+		out.mom = out.mom or { }
+		out.mom[var] = modDB:Sum("BASE", { overrideCond = { [var] = not now } }, "DamageTakenFromManaBeforeLife")
+			- modDB:Sum("BASE", nil, "DamageTakenFromManaBeforeLife")
 	end
 	return out
 end

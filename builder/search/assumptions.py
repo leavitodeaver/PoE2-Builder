@@ -37,6 +37,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
+from builder.search import mana_curve  # (FIX3, U286: your Mana over the fight, for the casts it pays and for Low Mana)
 from builder.search import missing4  # (MISSING4: what the last 113 audit rows hid)
 from builder.search import missing6  # (MISSING6: what pays when something else dies, on adds and maps)
 from builder.search import strikes  # (MISSING6: melee skills that Hit several times in one use)
@@ -29660,6 +29661,8 @@ class Assumptions:
         self.build.null_trap_mana_pay = None  # (MECHR65: duplicity.MANA_PAY, set below)
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
         self.build.cost_cap_drain_flow = {}  # (MISSING11, U205: objective.DRAIN_FLOW, set with it)
+        self.build.mana_curve = None  # (FIX3, U286: your Mana over the fight, mana_curve.py; set below)
+        mana_taken: dict = {}  # (its hits' part)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         self.orb_plan = None  # (MODEL15: a main Orb of Storms' play, models.orb_main_plan, set below; the hook reads it)
@@ -29947,6 +29950,8 @@ class Assumptions:
                     mom_row = (sum(got.values()) + d_extra - d_charged, sum(got.values()) + extra - charged)
                 mom_start = (sum(got.values()) + extra, mom_hit_part, mom_steady)  # (R10 MODEL21: the starting pool)
                 extra -= charged
+                mana_taken = {"hit": mom_hit_part, "steady": mom_steady, "burst": mom_burst, "cost": mom_cost, "hits": mom_hits,
+                              "charged": charged, "read": mom_read}
                 self.build.cost_cap_drain["Mana"] = charged  # (SEARCHB35, F43: objective.COST_CAP_DRAIN)
                 self.build.cost_cap_drain_flow["Mana"] = (  # (MISSING11, U205: objective.DRAIN_FLOW)
                     sum(got.values()) + number(back.get("Mana")), mom_hit_part, mom_start[0] + mom_back, mom_cost, mom_hits, mom_steady,
@@ -30150,6 +30155,7 @@ class Assumptions:
             mom_pool_how = (f"; the starting {starts['Mana']:,.0f} Mana shared with the hits ({hit_full:,.1f}/s) and the "
                             f"damage over time ({dot:,.1f}/s) through Mind over Matter: the casts' {share:.0%} of it")
             starts["Mana"] *= share
+        mana_words = len(mom_pool_how)
         if life_start is not None and "Life" in pools:  # (R10 MODEL24: the same sharing of the starting Life)
             income0, hit_full, dot = life_start
             spend0 = max(number(pools["Life"][2]), 0.0)
@@ -30332,6 +30338,28 @@ class Assumptions:
             income, how, spend = pools[pool]
             pools[pool] = (income + moved, how, spend)
             regens[pool] = number(regens.get(pool)) + moved
+        # (FIX3, U286 / U264: mana_curve.py's note) one curve of your Mana for the casts it pays and for the Low Mana state. What the
+        # casts get of the full pool is read off it: their share of the pool shared with the boss's hits (above) also counted the income
+        # they had while it lasted; and where Low Mana changes your costs or your income, the bottom of the pool is paid at the Low Mana
+        # figures whichever state PoB holds, so both of the state's readings are cut alike
+        mana_flow = None
+        if mana_curve.ON and "Mana" in pools:
+            fed_mana = sum(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["Mana"]))
+                           * min(number(f.get("used")) / number(f.get("speed")), 1.0) for f in fed if number(f.get("speed")) > 0)
+            mana_flow, low_side = mana_curve.make(
+                self.build, lines, stats, pools, number(hits.get("Mana")), fed_mana, mana_taken, number(regens.get("Mana")), fight,
+                main_share, breaks, phases, regen_box_shares(self.build).get("conditionLowMana") if regen_shift else None)
+        if mana_flow is not None:
+            if low_side is not None:
+                pools["Mana"] = (low_side[0], pools["Mana"][1] + "; at the bottom of the pool, on Low Mana", low_side[1])
+            got_start = mana_curve.cast_start(mana_flow)
+            if abs(got_start - number(starts.get("Mana"))) > 1e-9 * max(got_start, 1.0):
+                empty_after = mana_curve.time_to(mana_flow["free"], 0.0, mana_flow["low"] * mana_flow["top"], mana_flow["off"],
+                                                 mana_flow["on"])
+                mom_pool_how = (f"; of the starting {mana_flow['free']:,.0f} Mana the casts get {got_start:,.0f}: the boss's hits and the "
+                                f"damage over time take {mana_flow['taken']:,.1f}/s of the same pool, which lasts {empty_after:,.1f} s"
+                                + mom_pool_how[mana_words:])
+                starts["Mana"] = got_start
         if main.name == "Shadow Extraction" and "Mana" in pools and number(stats.get("Speed")) > 0:  # (MECHR65)
             from builder.preview import duplicity
 
@@ -30356,6 +30384,12 @@ class Assumptions:
                 hits["Mana"], atmos_paid = 0.0, min(atmos_paid, m7_paid)
         scale, row = models.mana_cap_row(pools, main.name, fed, bool(main.triggered), starts, fight, breaks, phases,
                                          regens, hits, main_share, main_share_how)
+        if mana_flow is not None:
+            rest_of = {p: v for p, v in pools.items() if p != "Mana"}
+            other_pace = models.mana_cap_row(rest_of, main.name, fed, bool(main.triggered), starts, fight, breaks, phases, regens, hits,
+                                             main_share, main_share_how)[0] if rest_of else 1.0
+            self.build.mana_curve = mana_curve.at_pace(
+                {**mana_flow, "pace_income": number(pools["Mana"][0]), "pace_own": number(hits.get("Mana"))}, other_pace)
         if atmos_paid < 1.0:  # (the Mana those uses really take: models.mana_cap_paid_spend's readers)
             self.build.mana_cap_pace *= atmos_paid
         if row is not None and regen_shift_how:
