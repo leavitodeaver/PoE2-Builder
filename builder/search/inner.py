@@ -771,7 +771,7 @@ PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
 # comes back. Put on afresh, the same items read the first state with none of that: the cost cap holds the skill at nothing,
 # so it never hits, crits or Bleeds anything, and the next reading finds nothing to pay with again. The search's put-backs
 # (restore) kept whichever state was saved: "damage or none by the order of its three granted skills" was the mark of an item
-# put on afresh, not the cause. A fight starts on a full pool (THE USER's rule of 27 Nov 2026, REGEN_CRIT_BOXES' note, which
+# put on afresh, not the cause. A fight starts on a full pool (the rule in REGEN_CRIT_BOXES' note, which
 # mended the same loop for Critical Hits' Mana regeneration alone), so the build gets the state it reaches from its full
 # pace: a settle that ends with the main held at nothing lifts the cap's line, reads the conditions and the models again, and
 # keeps what the cap then says. Once for each build (pool_key), and at most FULL_POOL_SHARE of the search's time past the first

@@ -9,8 +9,7 @@ So, near the end of the finish, a build short by at most gear.CLOSE_GAP_MAX (and
 each rare the search made: the missing stat's line in place of each line of the same kind, in an open place, or one of its better
 tiers in place of a worse one, each at every tier the money allows. All are read as what-ifs, the best few put on and settled;
 one stays where the build scores higher and is short of less. Where no such trade does it, a whole rare is rebuilt around the
-missing stat (Gear.close_gap). THE USER, 9 Dec 2026: "drop one mod in favor of another from another item ... there's almost
-always a way to hit your requirements by shifting mods around". POE2_SEARCH_FINISH_GAP=0: no such step."""
+missing stat (Gear.close_gap). POE2_SEARCH_FINISH_GAP=0: no such step."""
 
 from __future__ import annotations
 
