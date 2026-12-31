@@ -106,6 +106,16 @@ NEGATIVE_FIELDS = {"LifeFlaskDrain", "ManaFlaskDrain", "EnergyShieldSacrificed",
                    # (POBAFIX3) corrections to PoB's own regeneration, not event income (ManaSacrificeCapped is >= 0)
                    "LifeSacrificeCapped", "ManaSacrificeCapped"}  # (losses, not event income: Income.pool leaves them out)
 LEECH_RESISTED = {"Life": "LifeLeechResisted", "Mana": "ManaLeechResisted", "EnergyShield": "EnergyShieldLeechResisted"}
+# (FIX2, U356: mostly an UNDERCOUNT) What is lost of the Leech, as a share of PoB's {pool}LeechRate, beside the amount: the amount
+# was read at one state of the build and then stood beside the Leech of another. PoB's Leech moves with the hits a second, so with
+# the cost cap's cut and with every gem, item or passive a comparison brings; the amount taken off did not. Of 592 sample builds 53
+# leech Mana, and 3 had more of it taken off than there was: one bow build, cut to 0 at that moment, had no Leech left and 67.7 Mana
+# a second still taken off, and never came up again (its Mana regeneration alone paid for its skill twice over). In a comparison
+# the other way: a gem that doubles the hits doubled PoB's Leech and left the loss as it was. Now with_leech_now takes the share off
+# the Leech there is. MEDIUM: the share itself moves a little with the hits a second (ONE_LEECH: fewer hits, less of it is lost);
+# the next pass reads it again.
+LEECH_LOST_SHARE = {pool: f"{pool}LeechLostShare" for pool in LEECH_RESISTED}
+LEECH_EXCESS_SHARE = "LifeLeechExcessShare"  # (the same for Soul Tether's EnergyShieldLeechExcess, leech_excess_income)
 for _pool, _field in LEECH_RESISTED.items():
     FIELDS[_pool] = (*FIELDS[_pool], _field)
 ALL_FIELDS = tuple(f for fields in FIELDS.values() for f in fields)
@@ -662,6 +672,8 @@ class Income:
     # (MECHC94) {pool: amount a second} of build.extra_income's sources a restricting line allows (extra_income's note:
     # Mana "regeneration" under Indigon's line, Life "leech" under Vaal Pact's): restrict keeps them
     extra_kept: dict[str, float] = field(default_factory=dict)
+    # (FIX2, U356: LEECH_LOST_SHARE's note) {LEECH_LOST_SHARE's and LEECH_EXCESS_SHARE's fields: the share}
+    leech: dict[str, float] = field(default_factory=dict)
 
     def add(self, name: str, amount: float, how: str, main: float = 0.0) -> None:
         """`main`: the share of `amount` the main skill's own hits make (0: none, or not tagged; MAIN_HIT_TAGS)."""
@@ -1619,6 +1631,17 @@ def leech_kept(stats: dict, resist: float, texts=(), pool: str = "Life") -> tupl
     return kept, kept + max(single, 0.0)
 
 
+def with_leech_now(stats: dict) -> dict:
+    """(FIX2, U356: LEECH_LOST_SHARE's note) `stats` with the Leech that is lost worked out from the Leech PoB has in the same
+    `stats`, and Soul Tether's Energy Shield too. Unchanged without the shares (a stand-in build) or without PoB's Leech in them."""
+    for pool, name in LEECH_LOST_SHARE.items():
+        if name in stats and f"{pool}LeechRate" in stats:
+            stats[LEECH_RESISTED[pool]] = -_num(stats[name]) * _num(stats[f"{pool}LeechRate"])
+    if LEECH_EXCESS_SHARE in stats and "LifeLeechRate" in stats:
+        stats["EnergyShieldLeechExcess"] = _num(stats[LEECH_EXCESS_SHARE]) * _num(stats["LifeLeechRate"])
+    return stats
+
+
 def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[dict]:
     """The boss's Leech resistance as negative recovery (LEECH_RESISTED), at the enemy `level` PoB scores against; its
     note, or [] when PoB gives the build no leech. `texts` (MECHC83): the amount / speed lines PoB misreads
@@ -1627,7 +1650,11 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
     parts, single_parts, line_parts = [], [], []
     plain = leech_cuts(stats, resist)
     r78 = False
-    for pool, (lost, single, how, rows) in leech_rows(stats, resist, texts).items():
+    read = leech_rows(stats, resist, texts)
+    for pool, name in LEECH_LOST_SHARE.items():  # (U356; no Leech now: what the boss resists of any that a comparison brings)
+        rate = _num(stats.get(f"{pool}LeechRate"))
+        income.leech[name] = read[pool][0] / rate if rate > 0 and pool in read else 0.0 if rate > 0 else resist
+    for pool, (lost, single, how, rows) in read.items():
         rate = _num(stats.get(f"{pool}LeechRate"))
         amount, faster, fix_how = leech_line_fix(stats, texts, pool) if texts else (1.0, 1.0, "")
         if fix_how and lost != plain.get(pool, (0.0,))[0]:
@@ -1825,6 +1852,7 @@ def leech_excess_income(income: Income, stats: dict, texts: list[str]) -> list[d
     upper = kept * full
     lower = min(kept * LEECH_EXCESS_HALF * max(refills, 0.0), upper) if 0 < full < 1 else 0.0
     if lower > 0:
+        income.leech[LEECH_EXCESS_SHARE] = lower / _num(stats.get("LifeLeechRate"))  # (U356)
         income.add("EnergyShieldLeechExcess", lower,
                    f"excess Life Leech applied to Energy Shield: {LEECH_EXCESS_HALF:g} s of {kept:,.1f} Life Leech/s a "
                    f"refill x {refills:.3f} refills/s (the lower reading, LOW)")

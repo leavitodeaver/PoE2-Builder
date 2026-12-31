@@ -1703,7 +1703,7 @@ class Objective:
         from builder.search import packs
 
         return with_movement(with_life_es(with_boss_recovery(with_darkness(with_req_overrides(
-            packs.with_map_packs(stats))))))
+            packs.with_map_packs(recovery_module.with_leech_now(stats)))))))  # (FIX2, U356)
 
     def set_added(self, parts: dict[str, float]) -> None:
         """The build's damage computed outside PoB, by source (Assumptions.models at each resolve): added_dps is their sum

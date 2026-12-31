@@ -24495,7 +24495,7 @@ class Assumptions:
         if recovery.overflow_kinds(texts):  # (MECHC49: the Overflow carriers' rows, plans/kw-overflow.md)
             guard_rows += self.overflow_rows(texts, income)
         clock_every, clock_rate = self.es_clock_starts(skills, main, texts, income)  # (COVU2: Jiquani's / Quipolatl's)
-        build.recovery_sources = {**income.rates, flasks.ES_STARTS_FIELD: starts,
+        build.recovery_sources = {**income.rates, **income.leech, flasks.ES_STARTS_FIELD: starts,  # (leech: U356)
                                   flasks.ES_UNBROKEN_FIELD: flasks.es_unbroken_window(texts),  # (COVU2: Prayers for Rain)
                                   flasks.ES_PERIODIC_START_FIELD: clock_every, flasks.ES_RANDOM_START_FIELD: clock_rate}
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
