@@ -3786,6 +3786,38 @@ def undamageable_minions(build: Build, found: list[models.Skill]) -> set[str]:
     return out
 
 
+def minion_hit_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None) -> dict[tuple, float]:
+    """(U437, models.PACT_FULL's note) {Reviving minion copy: the boss's uses that land on one of its minions a second}, by the same
+    placement as minion_boss_kill_rates, for the quick heal of a minion that Minion Pact drains. {} without the support, and under 0.5's
+    rules (the quick heal is read for 1.0: rules10_quick)."""
+    from builder import rules10 as rules10_quick
+    from builder.search import bosses
+
+    if not (models.PACT_FULL and rules10_quick.on()) or not any(
+            models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0 for s in found):
+        return {}
+    copies = {(s.name, s.group): models.number(s.summon.get("limit")) for s in found if s.summon and s.summon.get("persistent")
+              and not models.number(s.summon.get("duration")) and not models.undamageable(s)}
+    if not copies:
+        return {}
+    name = boss or bosses.DEFAULT
+    every = models.number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
+    slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
+    split = round(1.0 / (1.0 + max(sum(copies.values()), 1.0)), 4)
+    config = build.call("getConfig") or {}
+    config = config.get("input", config) if isinstance(config, dict) else {}
+    player = models.number(config.get("enemyDistance")) / 10 or None
+    out = {}
+    for copy in copies:
+        row = copy_row(rows, copy)
+        life = models.number(row.get("minionLife"))
+        if life > 0:
+            place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+            out[copy] = models.boss_hits_landed(row.get("minionDefence") or {}, life, place, copy[0], name, slow, player=player,
+                                                split=split)[0]
+    return out
+
+
 def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None,
                            beasts: dict[int, dict] | None = None) -> dict[str, tuple[float, str, dict]]:
     """(MECHB87, MECHB88) {Reviving minion skill: (one of its minions' deaths a second to the boss's hits under THE
@@ -3805,6 +3837,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     build.minion_life_slope = None  # (MISSING13, U259: missing13.life_slope, the main skill's own minion's)
     main_at = (build.main_group() or {}).get("index") if hasattr(build, "main_group") else None
     build.minion_places = []  # (PARSE13: each copy's count, Life and stance, parse13_lines.watcher_explosion)
+    build.minion_healed = {}  # (U437: each copy's heals a second, models.pact_supply)
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
@@ -3858,6 +3891,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                           1.0) or 1.0,
             "melee": row.get("minionMelee"), "range": models.number(row.get("minionRange")) / 10})
         font, font_how, font_all = fonts.get(copy, (0.0, "", 0.0))  # (MECHB111: Font of Blood's Leech, with the heals)
+        build.minion_healed[copy] = heal + font  # (U437)
         args = (row.get("minionDefence") or {}, lives[copy], regens[copy] + heal + font, place, skill, name, slow)
         routed = routed_at.get(copy)
         rk = {"routed": routed} if routed else {}  # (MECHB104: in the headline and every row)
@@ -11379,6 +11413,7 @@ class Assumptions:
         build.hollow_guard_cast = 0.0  # (MECHB114: set by minion_guard_stats when Hollow Shell's Guard reaches a minion)
         build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss,
                                                          getattr(self, "beast_choices", None))  # (MECHB115: Ethereal)
+        build.minion_boss_hits = minion_hit_rates(build, found, rows, boss)  # (U437: Minion Pact's supply)
         build.wolf_deaths = wolf_deaths(build, found, rows, boss)  # (MECHR61: Pounce's wolves, models.WOLF_FIELD's note)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (R10 MECHBB1, 1.0.0 line 901: plants made inside a Toxic Domain Bloom are Overgrown; models.overgrown_share)
@@ -11439,6 +11474,7 @@ class Assumptions:
             self.eternal_march(found, stats, main),  # (MECHB41: Eternal March's Runic Ward revives)
             command_extras(build))  # (MECHB114: Mad Flight's presses for Replenishing Horde, a round behind)
         stats = {**stats, "_minion_lives": build.minion_lives, "_minion_regens": build.minion_regens,
+                 models.MINION_BOSS_HITS_STAT: build.minion_boss_hits, models.MINION_HEALS_STAT: getattr(build, "minion_healed", None),  # (U437)
                  "_curse_durations": build.curse_durations,
                  "_bloom_overgrow": build.bloom_overgrow,  # (R10 MECHBB1: line 901)
                  "_overgrown_more": missing6.wet_more(build),  # (MISSING6, U96: Thrashing Vines' alternate quality)

@@ -42,8 +42,9 @@ def test_what_consumes_a_reviving_minion_may_still_take_one_the_game_calls_reviv
     assert models.killable([RUZHAN, brained, offering]) == [brained]
 
 
-def test_minion_pact_drains_the_warriors_not_the_djinn():
+def test_minion_pact_drains_the_warriors_not_the_djinn(monkeypatch):
     """An undercount of the djinn (it was dead part of the fight) and an overcount of the Pact (it drained an invulnerable minion)."""
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     rate, how = models.minion_deaths([SLAM, RUZHAN], SLAM, STATS)
     assert rate == 0 and "no Persistent minions to be Killed" in how
     rate, _ = models.minion_deaths([SLAM, RUZHAN, WARRIORS], SLAM, STATS)
@@ -54,6 +55,7 @@ def test_minion_pact_drains_the_warriors_not_the_djinn():
 
 
 def test_minion_pact_beside_a_djinn_alone_adds_nothing(monkeypatch):
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     mods, notes = models.minion_pact_model([SLAM, RUZHAN], SLAM, STATS)
     assert notes[0]["value"].startswith("x0.769") and any(m.get("value") == pytest.approx(-100 * 0.3 / 1.3, abs=1e-3) for m in mods)
     assert "can't be damaged" in notes[0]["basis"]
@@ -62,7 +64,8 @@ def test_minion_pact_beside_a_djinn_alone_adds_nothing(monkeypatch):
     assert "of uses" in models.minion_pact_model([SLAM, RUZHAN], SLAM, STATS)[1][0]["value"]
 
 
-def test_a_living_undead_minion_that_cannot_be_killed_counts_whole():
+def test_a_living_undead_minion_that_cannot_be_killed_counts_whole(monkeypatch):
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     brained = _summon("Skeletal Brutes", 6, limit=2, undead=True, undamageable=True)
     alive, _ = models.undead_alive([SLAM, brained, WARRIORS], SLAM, STATS)
     mortal, _ = models.undead_alive([SLAM, WARRIORS], SLAM, STATS)

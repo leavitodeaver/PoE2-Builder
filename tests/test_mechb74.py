@@ -41,9 +41,10 @@ def test_archon_on_revive_holds_per_minion_with_its_recovery():
     assert models.archon_on_revive_share(5, 10, 0) == 0.0 and models.archon_on_revive_share(0, 10, 8) == 0.0
 
 
-def test_lord_of_the_squall_gives_spell_minions_archon_at_their_revives_and_attackers_nothing():
+def test_lord_of_the_squall_gives_spell_minions_archon_at_their_revives_and_attackers_nothing(monkeypatch):
     """R70-4: only the build's own minion deaths make them revive (none: 0, noted); an Elemental Spell minion gets 25%
     more Damage at its Archon share, a non-Elemental Spell minion loses its damage at that share, an attacker nothing."""
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     text = ["Grant Elemental Archon to your Minions for 5 seconds when they Revive"]
     spells = {"spell": True, "elemental": True}
     mage = models.Skill("Skeletal Storm Mage", group=2, summon={"limit": 2, "duration": 0, "persistent": True,

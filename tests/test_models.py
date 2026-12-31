@@ -3757,12 +3757,13 @@ def test_a_one_totem_support_holds_pobs_ailment_stacks_to_one_totem():
     assert mods == []
 
 
-def test_minion_pact_kills_a_minion_each_use_and_holds_its_bonus_to_uses_that_find_one():
+def test_minion_pact_kills_a_minion_each_use_and_holds_its_bonus_to_uses_that_find_one(monkeypatch):
     """AUDIT23 A23-2 (MECHB11), AUDIT25 A25-2 (MECHB12): Minion Pact removes 100% / 150% of YOUR maximum Life from a nearby
     minion on use; a minion its summoner brings to 0 Life is Killed (KeywordPopups Sacrifice / MinionDeath): one Killed
     per ceil(minion Life / Life removed) uses, capped by revival; none counted when no minion's Life is read. Its 30% more
     is held to the uses that find a minion."""
     from builder.search import models
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
 
     zombies = models.Skill("Raise Zombie", summon={"limit": 6, "duration": 0, "persistent": True, "undead": True})
     main = models.Skill("Spark", group=1, spell=True)
@@ -3810,11 +3811,12 @@ def test_the_boss_presets_killed_adds_supply_corpses():
     assert share == pytest.approx(0.1) and "UNVERIFIED" in why
 
 
-def test_sacrifice_supplies_corpses_at_the_builds_own_undead_minion_deaths():
+def test_sacrifice_supplies_corpses_at_the_builds_own_undead_minion_deaths(monkeypatch):
     """MECHB19 (AUDIT27 A27-4): Sacrifice lets undead Reviving minions be used in place of corpses: the supply is the
     build's own undead Reviving minion deaths (models.minion_deaths: here the corpse skill's own uses, capped by
     revival), for corpse_supply's readers (MECH-C's recover-on-consume, corpse_model, Profanity). No death source, no
     undead minions or no Sacrifice: 0 (no flat rate). The main corpse skill is never rated above its own Speed."""
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     skeletons = models.Skill("Summon Skeletal Warriors", group=3,
                              summon={"limit": 6, "persistent": True, "undead": True, "reviveBase": 12, "reviveSpeed": 0.6})
     sacrifice = models.Skill("Sacrifice", group=4)
@@ -6438,12 +6440,13 @@ def test_dark_defiler_gains_chaos_per_undead_minion_alive():
     assert models.dark_defiler_model(["+10 to Strength"], [spark, warriors], spark, {}) == ([], [])
 
 
-def test_umbilicus_immortalis_stops_minion_pact_kills_while_the_life_flask_is_up():
+def test_umbilicus_immortalis_stops_minion_pact_kills_while_the_life_flask_is_up(monkeypatch):
     """MECHB39 (an OVERCOUNT before): Umbilicus Immortalis' "Minions cannot Die while affected by a Life Flask" (with "Your
     Life Flask also applies to your Minions"): Minion Pact's Kills (through 0 Life, KeywordPopups MinionDeath) x (1 - the
     Life flask's uptime); Sacrifice's consumption and Explosive Demise stay counted (UNVERIFIED), the cut reading in the
     note. No line or no Life flask: nothing changes."""
     from builder.search import models
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
 
     belt = ("Umbilicus Immortalis\nLinen Belt\nYour Life Flask also applies to your Minions\n"
             "Minions cannot Die while affected by a Life Flask\n")
@@ -6552,9 +6555,10 @@ def test_a_one_instance_skill_pressed_beyond_its_duration_never_loses_presses_wh
     assert models.press_use_rate({**longer, "speed": 0.1}, 0.5)[0] == pytest.approx(0.1)  # (never faster than its speed)
 
 
-def test_gigantic_after_reviving_counts_at_the_revived_recently_share():
+def test_gigantic_after_reviving_counts_at_the_revived_recently_share(monkeypatch):
     """MECHB39 (an UNDERCOUNT before: PoB holds the Genesis belt line with no mod): "Your Minions are Gigantic if they have
     Revived Recently" gives 20% more Minion Damage at revived_recently_share's share; nothing kills them: 0 with a note."""
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     text = ["Your Minions are Gigantic if they have Revived Recently"]
     zombies = models.Skill("Raise Zombie", summon={"limit": 6, "duration": 0, "persistent": True, "undead": True})
     main = models.Skill("Spark", group=1, spell=True)

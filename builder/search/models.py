@@ -1957,6 +1957,67 @@ def copy_label(key) -> str:
         key[0] if isinstance(key, tuple) else str(key))
 
 
+# (U437, an OVERCOUNT of the main skill's damage and of the deaths) What Minion Pact asks of a minion. The gem's own text (GemEffects of
+# 26650308, 27491293 and 27643583, the same words on the PoE2 wiki's Minion_Pact page): it "drain[s] the life from one of your Minions on
+# use in order to boost the Skill's damage. Only takes effect if you have a Minion with enough Life to drain the full amount." So:
+#  - a minion with less Life than the amount (100% / 150% of YOUR maximum Life) gives a use nothing: ours let any living one pay;
+#  - no use takes a minion's last Life: the Kills pact_uses_per_kill counted (one a use for a minion under the amount, one every so many
+#    for a bigger one) aren't there, nor what they fed (Cast on Minion Death, Kills, revivals). OPEN: a Steam player's word of Dec 2024,
+#    "consumes 1 of your minions" (RESEARCH89), reads otherwise (UNVERIFIED in game); the need of enough Life stands either way.
+# The uses a second that do take effect (pact_supply): each able minion pays floor(its Life / the amount) of them a life, and again what
+# comes back to it: its regeneration, your heals on it, and the quick heal of a Reviving Minion (REVIVING_HEAL's note) in the time it has
+# gone REVIVING_CALM s without damage. A drain is no damage (KeywordPopups Sacrifice: "does not count as taking damage"), so only the
+# boss's uses that land on it hold that heal up: exp(-8 x those a second), Assumptions.minion_hit_rates. Not counted: a drained minion
+# dies to a smaller hit of the boss (an overcount of the minions alive); the fight's first Life beyond that of a revival (an undercount).
+# POE2_PACT_FULL=0: as before.
+PACT_FULL = os.environ.get("POE2_PACT_FULL", "1") != "0"
+MINION_BOSS_HITS_STAT = "_minion_boss_hits"  # {(skill, group): the boss's uses that land on one of its minions a second}
+MINION_HEALS_STAT = "_minion_heals"  # {(skill, group): Life a second your heals give one of its minions}
+PACT_KILLS_NONE = ("it takes effect only with a minion that has the Life for the whole amount, and leaves it alive (the gem's text), so it "
+                   "Kills none")
+
+
+def pact_main_uses(stats: dict) -> float:
+    """The main skill's uses a second as its Minion Pact drains by them: at its share of the fight where that is set, else at what it pays."""
+    share = stats.get(SACRIFICE_SHARE_STAT)
+    share = stats.get("_main_share") if share is None else share
+    if share is not None:  # (MECHR3, AUDIT99 A67-378's rest: the share holds the cost cut)
+        return number(stats.get("Speed")) * max(0.0, min(1.0, number(share)))
+    return number(stats.get("Speed")) * main_paid_of(stats)  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY)
+
+
+def pact_supply(drained: list[Skill], pact: float, stats: dict, alive: float = 1.0, deaths: float = 0.0
+                ) -> tuple[float, str, float] | None:
+    """(U437) (the uses of Minion Pact a second that the Life of your minions `drained` pays in full, how, the Life one use takes), `alive`
+    the share of them alive and `deaths` each one's a second (it comes back with full Life). None where no Life is read."""
+    amount = number(stats.get("Life")) * pact / 100
+    lives, regens = stats.get("_minion_lives") or {}, stats.get("_minion_regens") or {}
+    heals, hits = stats.get(MINION_HEALS_STAT) or {}, stats.get(MINION_BOSS_HITS_STAT) or {}
+    total, paying, short = 0.0, [], []
+    for s in drained:
+        life = number(copy_get(lives, s.name, s.group))
+        if life <= 0 or amount <= 0:
+            continue
+        label = copy_label((s.name, s.group)) if sum(x.name == s.name for x in drained) > 1 else s.name
+        if life < amount * (1 - 1e-9):
+            short.append(f"{label} {life:,.0f}")
+            continue
+        count, full = number(s.summon.get("limit")) if s.summon else 1.0, math.floor(life / amount + 1e-9)
+        steady = max(0.0, number(copy_get(regens, s.name, s.group)) + number(copy_get(heals, s.name, s.group)))
+        landed = copy_get(hits, s.name, s.group)
+        calm = 0.0 if landed is None else math.exp(-REVIVING_CALM * max(0.0, number(landed)))
+        back = steady + calm * REVIVING_HEAL * life
+        uses = count * (alive * back / amount + deaths * full)
+        total += uses
+        paying.append(f"{count:g} x {label} ({life:,.0f} Life: {full:g} use{'s' if full != 1 else ''} a life, {back:,.0f} Life a second "
+                      f"back" + (f", {calm:.0%} of the time {REVIVING_CALM:g} s without damage" if landed is not None else "")
+                      + f"): {uses:.2f} a second")
+    if not paying and not short:
+        return None
+    return total, ("; ".join(paying) + ("; " if paying and short else "")
+                   + (f"without the Life for it: {', '.join(short)}" if short else "")), amount
+
+
 def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple[float, str]:
     lives = stats.get("_minion_lives") or {}
     regens = stats.get("_minion_regens") or {}
@@ -2237,13 +2298,10 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                          f"({uses:.2f} uses/s, {source}; one corpse per use; RESEARCH26 R26-68: a living minion, consumed, "
                          "that revives later, MEDIUM-HIGH)")
     pact = number(main.support_stats.get(MINION_PACT_STAT)) if main is not None else 0.0
-    pact_share = stats.get(SACRIFICE_SHARE_STAT)
-    pact_share = stats.get("_main_share") if pact_share is None else pact_share
-    if pact_share is not None:  # (MECHR3, AUDIT99 A67-378's rest, an OVERCOUNT: the main's uses over the whole fight)
-        pact_uses = number(stats.get("Speed")) * max(0.0, min(1.0, number(pact_share)))  # (the share holds the cost cut)
-    else:
-        pact_uses = number(stats.get("Speed")) * main_paid_of(stats)
-    if pact > 0 and pact_uses > 0:
+    pact_uses = pact_main_uses(stats)
+    if pact > 0 and pact_uses > 0 and PACT_FULL:  # (U437)
+        parts.append(f"Minion Pact with {main.name}: {PACT_KILLS_NONE}")
+    elif pact > 0 and pact_uses > 0:
         uses = pact_uses  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY; MECHR3: at the main's share when set)
         without = kills
         drained = [s for s in reviving if not undamageable(s)]  # (U420)
@@ -2264,6 +2322,9 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     for side_name, _, side_uses, side_pact, side_how in (stats.get(SIDE_PACT_STAT) or ()) if SIDE_PACT else ():
         # (MECHB106: SIDE_PACT's note) a Minion Pact with a side skill you press, at its own uses
         if side_uses <= 0 or side_pact <= 0 or (main is not None and side_name == main.name):
+            continue
+        if PACT_FULL:  # (U437)
+            parts.append(f"Minion Pact with {side_name} (a side skill): {PACT_KILLS_NONE}")
             continue
         side_per, side_per_how = pact_uses_per_kill([s for s in reviving if not undamageable(s)], side_pact,
                                                     {**stats, "Speed": side_uses})
@@ -51034,6 +51095,32 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
     revive = dead_wait(found, reviving, count, rate, stats)  # (MECHR60)
     share = number(found.get("found", 1.0))  # (MECHR60: any living minion will do)
+    paid = pact_supply([s for s in reviving if not undamageable(s)], pact, stats, max(0.0, 1.0 - rate * revive / count),
+                       rate / count) if PACT_FULL else None  # (U437)
+    if paid is not None:
+        supply, paid_how, amount = paid
+        wanted = pact_main_uses(stats)
+        side_wanted = sum(number(u) * number(p) / pact for n, _, u, p, _ in (stats.get(SIDE_PACT_STAT) or ())
+                          if number(u) > 0 and n != main.name)  # (a side skill's own Pact drinks from the same minions)
+        demand = wanted + side_wanted
+        share = min(share, supply / demand) if demand > 0 else share
+        if share >= 0.999:
+            return [], []
+        scale = (1 + more / 100 * share) / (1 + more / 100)
+        return main_group_only([raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], main), [{
+            "label": "Minion Pact: a minion with the Life for it*",
+            "value": f"{share:.0%} of uses" if share > 0 else f"x{scale:.3f} (its {more:g}% more out)",
+            "basis": f"Each use drains {amount:,.0f} Life ({pact:g}% of your maximum) and 'only takes effect if you have a Minion with "
+                     f"enough Life to drain the full amount' (the gem's text). Your minions: {paid_how}. {main.name} is used {wanted:.2f} "
+                     f"times a second" + (f", a side skill with Minion Pact asks for {side_wanted:.2f} more" if side_wanted > 0 else "")
+                     + f", so {share:.0%} of its uses get the {more:g}% more, which PoB counts on every one: x{scale:.3f}. "
+                     f"{rate:.2f} of your {count:g} minions are Killed a second (none by the Pact), each dead about {revive:.3g} s and back with "
+                     "full Life. Not counted: a drained minion dies to a smaller hit",
+            "confidence": "HIGH (the gem's text, the minions' Life read)" if share <= 0 else
+                          f"MEDIUM (the gem's text; how fast a minion's Life comes back: {REVIVING_HEAL:.0%} a second after "
+                          f"{REVIVING_CALM:g} s without damage is LOW)",
+            "play": f"Minion Pact needs a minion with at least {amount:,.0f} Life: a Companion or another big minion, not a pack of small "
+                    "ones"}]
     why = (f"{count:g} Reviving minions, {rate:.2f} a second Killed and each dead about {revive:.3g} s: a minion is there "
            f"for {share:.0%} of uses")
     if share >= 0.999:
