@@ -11857,6 +11857,12 @@ class Assumptions:
             mr1w_k = next((number((r.get("supportStats") or {}).get(mechr1.WIND_BLADE_STAT)) for r in build.call(
                 "activeSkills", supportStats=[mechr1.WIND_BLADE_STAT])["skills"] if r.get("name") == main.name
                 and r.get("group") == main.group and not r.get("disabled")), 0.0)
+            if mr1w_k > 0 and (u298_share := mechr1.bladed_share(build)) < 1:  # (U298: Bladed weapons only)
+                mr1w_k *= u298_share
+                stat_notes = stat_notes + [{
+                    "label": "Wind Blades: the Hits of a Bladed weapon", "value": f"{u298_share:.0%} of the main skill's Hits",
+                    "basis": "the support asks for Attacks made with Bladed weapons, and only Swords, Axes and Daggers have blades",
+                    "confidence": "datamined"}]
             # (MECHR8) Slicing Winds' buff: its Sword Attacks apply 1 Wind Blade while it is up (gem-10's
             # r10_gemr1.slicing_winds publishes the uptime as build.slicing_winds_up; 0 until it does). (MECHR13,
             # A67-393) run for THIS pass: the writer sits later in models(), so the attribute alone was a pass stale.

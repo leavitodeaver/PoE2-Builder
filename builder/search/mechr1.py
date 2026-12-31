@@ -1191,6 +1191,24 @@ def is_sword_attack(build, main) -> bool:
     return "sword" in str(getattr(item, "type", "") or "").lower()
 
 
+# (U298, an OVERCOUNT of x1.2 on a mace) the Wind Blades support "Supports Melee Attacks that Hit and are made with Bladed weapons" (the
+# gem, 27643583; poe2db Wind_Blades, 31 Dec 2026, the same words); KeywordPopups Bladed: "Swords, Axes, and Daggers have blades".
+BLADED = ("sword", "axe", "dagger")
+
+
+def bladed_share(build) -> float:
+    """The share of the main skill's Hits that a Bladed weapon makes: of the hands that hit (PoB's per-hand hits), those that hold one.
+    1 where the build tells no weapon (a stand-in)."""
+    equipped = getattr(build, "equipped", None) or {}
+    held = {hand: str(getattr(equipped.get(slot), "type", "") or "").lower()
+            for hand, slot in (("MainHand", "Weapon 1"), ("OffHand", "Weapon 2"))} if isinstance(equipped, dict) else {}
+    if not any(held.values()):
+        return 1.0
+    hits = build.call("stats", fields=["MainHand.AverageHit", "OffHand.AverageHit"])
+    hitting = [hand for hand in held if number(hits.get(f"{hand}.AverageHit")) > 0] or ["MainHand"]
+    return sum(any(kind in held[hand] for kind in BLADED) for hand in hitting) / len(hitting)
+
+
 # (MECHR34, an UNDERCOUNT: nothing read it) "Hits from your Sand Disks inflict N Wind Blade(s)": the Master at Arms'
 # Maraketh Artefacts (node 37 on data/pob-tree-1_0; virtual TRADITION_LINES) and Edge of Confluence (Arced Blade; the
 # same text, with "+1 Wind Blade on Unique targets" beside it). Carriers of the stat: UniqueSandDisksApplyWindBlades1

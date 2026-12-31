@@ -546,3 +546,17 @@ def test_arctic_armour_is_never_cast_so_it_costs_no_mana():
     build = SimpleNamespace(main_group=lambda: groups[0], groups=lambda: groups, call=lambda name, **kw: {"rates": rows})
     total, how = assumptions.side_mana_spend(build)
     assert total == pytest.approx(72.0 / 6.0) and "Arctic Armour" not in how
+
+
+@pytest.mark.parametrize("main, off, hits, share", [
+    ("One Handed Mace", None, (90, 0), 0), ("Quarterstaff", None, (90, 0), 0), ("Two Handed Axe", None, (90, 0), 1), ("Dagger", "Dagger", (90, 90), 1),
+    ("One Handed Sword", "One Handed Mace", (90, 90), 0.5), ("One Handed Sword", "Shield", (90, 0), 1), (None, None, (90, 0), 1)])
+def test_wind_blades_come_from_bladed_weapons_only(main, off, hits, share):
+    """U298: Swords, Axes and Daggers have blades; with two weapons that both hit, the share of those that have one."""
+    from types import SimpleNamespace
+
+    from builder.search import mechr1
+
+    worn = {slot: SimpleNamespace(type=kind) for slot, kind in (("Weapon 1", main), ("Weapon 2", off)) if kind}
+    build = SimpleNamespace(equipped=worn, call=lambda name, **kw: dict(zip(("MainHand.AverageHit", "OffHand.AverageHit"), hits)))
+    assert mechr1.bladed_share(build) == share
