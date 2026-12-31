@@ -178,7 +178,8 @@ def table(snapshot: Path, name: str) -> list[dict]:
 # animation or its cooldown (GrantedEffectsPerLevel), the longer (MEDIUM-LOW: the names, no table holds the link; a parent
 # with several projectiles sets off several, an UNDERCOUNT). No stem fits: the quickest special move of the monster is the
 # most it can do ("at_most", LOW), never more than PoB's rate. A move without an animation in the files counts at its cooldown, a
-# charge at its start's and end's animations (the run between them comes on top). A skill that goes off on the monster's own
+# charge at its start's and end's animations (the run between them comes on top); for the "at_most", one whose animation
+# has no length in the files goes by the table's use time. A skill that goes off on the monster's own
 # death ("death": the id says OnDeath / DeathMortar / DeathExplode, and PoB's authors name them "Death Explosion", "Death
 # Mortar") has no time. Left alone, the monster having no timed move: the time PoB gives.
 KIND = re.compile(r"^(?:MPS|MPW|MPA|GPS|GPA|EAS|EAA|EDS|EGS|GS|GT|GA|TB|TC|CGE|EG|SO|SSM|DTT|MAAS|MAS|MD)(?=[A-Z])")
@@ -330,24 +331,28 @@ def build(snapshot: Path, pob_src: Path) -> dict:
                                              "default_action": default,
                                              "basic": default or bool(re.search(r'^\tname = "Basic Attack', body, re.M)),
                                              **({"default_ms": default_ms} if default_ms else {})}
-        moves, strikes = {}, set()  # (strikes: no special move: a plain blow, a turn on the spot, blowing itself up) (MON1: every skill of the monster, those PoB lacks too: its animation, or its cooldown if longer)
+        moves, strikes, unknown = {}, set(), {}  # (strikes: no special move: a plain blow, a turn on the spot, blowing itself up) (MON1: every skill of the monster, those PoB lacks too: its animation, or its cooldown if longer)
         for at_row in var.get("GrantedEffects") or []:
             effect = effect_rows[at_row]
             kind = str(actives[effect["ActiveSkill"]].get("Id") or "") if effect.get("ActiveSkill") is not None else ""
             anim = played(effect["Animation"])[1] if effect.get("Animation") is not None else None
             got = anim_ms(anim, lengths) if anim else None
+            sid, pause = str(effect["Id"]), cooldowns.get(at_row, 0)
             ms = got[0] if got else 0
+            if not ms and sid.startswith(("MPW", "MPA")):  # (a shot by the default Melee action; a GA is set off itself)
+                ms = (rows.get(mid) or {}).get(sid, {}).get("ms", 0)
             if not ms and kind == "table_charge":
                 ends = [anim_ms(a, lengths) for a in (acts[""].get("ChargeStart"), acts[""].get("ChargeEnd")) if a]
                 ms = sum(e[0] for e in ends if e)
-            sid, pause = str(effect["Id"]), cooldowns.get(at_row, 0)
             if not ms and (sid in miss or pause < STAND_IN):  # (set off itself; or a pause too short to say how often)
+                if effect.get("Animation") is not None and kind != "melee" and "suicide" not in kind and not TURN.search(sid):
+                    unknown[sid] = max(int(effect.get("CastTime") or 0), pause) or STAND_IN  # (a move of its own, its length not found)
                 continue
             if ms := max(ms, pause):
                 moves[sid] = ms
                 if kind == "melee" or "suicide" in kind or TURN.search(sid):
                     strikes.add(sid)
-        special = {s: ms for s, ms in moves.items() if s not in strikes} or moves
+        special = {**{s: ms for s, ms in moves.items() if s not in strikes}, **unknown} or moves
         for sid, why in miss.items():
             if "a triggered sub-skill" not in why and not ON_DEATH.search(sid):
                 continue

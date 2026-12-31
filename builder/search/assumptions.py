@@ -34275,7 +34275,7 @@ class Assumptions:
                 # (MON1, an UNDERCOUNT) by each one's BEST skill. Before, by its first alone (PoB's default), so a monster whose
                 # strong skill stands further down its list was held out of the shortlist by its weak one: the best skill isn't
                 # the first of 145 of 748 Spectres and 44 of 176 beasts, the strongest of both among them (Yseld, whose first
-                # deals nothing; Chained Chimera) (level-1 build, both data sets' monsters, 31 Dec 2026).
+                # deals nothing; Chained Chimera); of the 611 from before 1.0 59 of 503 and 23 of 137 (31 Dec 2026).
                 rates = self.rate_monsters(group["index"], active, skill["id"], models.monster_candidates(pool, bool(natural)))
                 rated = sorted((r for r in rates if models.monster_top(r) > 0), key=lambda r: -models.monster_top(r))
                 self.monster_rated[(pool, bool(natural))] = rated

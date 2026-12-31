@@ -122,6 +122,14 @@ def test_the_builder_times_the_skills_another_skill_sets_off(tmp_path):
         "GSXOther": {"how": "at_most", "by": "TCXCharge", "ms": 3000, "table_ms": 1000},  # (the charge's start and end; not the turn)
         "GSXFrogDeathExplode": {"how": "death", "table_ms": 1000}}}
     assert got["corpse_skills"] == {"XDetonateDead": 5000}
+    # (a special move whose animation the files don't name goes by the table's use time: here quicker than the charge)
+    effects.append({"Id": "MPSXDart", "ActiveSkill": 2, "Animation": 3, "CastTime": 1500})
+    (tables / "GrantedEffects.json").write_text(json.dumps(effects), encoding="utf-8")
+    (tables / "MonsterVarieties.json").write_text(json.dumps([
+        {"Id": "Metadata/Monsters/X/X", "ACTFiles": ["Metadata/Monsters/X/X.act"], "AOFiles": ["Metadata/Monsters/X/X.ao"],
+         "GrantedEffects": list(range(len(effects)))}]), encoding="utf-8")
+    assert tool.build(snap, pob)["triggered"]["Metadata/Monsters/X/X"]["GSXOther"] == {
+        "how": "at_most", "by": "MPSXDart", "ms": 1500, "table_ms": 1000}
 
 
 def test_the_builder_keeps_the_table_when_a_snapshot_has_no_animation_files(tmp_path):

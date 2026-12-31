@@ -18817,66 +18817,30 @@
    }
   },
   "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion": {
-   "CGEGemlingBossBloodTrail": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
-    "table_ms": 1000
-   },
-   "GSGemlingBossBloodPool": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
-    "table_ms": 1000
-   },
    "GSGemlingBossGemBlast": {
     "by": "GemlingBossGemBlastCombo",
     "how": "by",
     "ms": 23000,
     "table_ms": 1000
    },
-   "GSGemlingBossGemBreath": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
-    "table_ms": 1000
-   },
    "GSGemlingBossPorcupineSkyFallImpact": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
+    "by": "MPWGemlingBossPorcupineSkyFall",
+    "how": "by",
+    "ms": 1783,
     "table_ms": 1000
    }
   },
   "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2": {
-   "CGEGemlingBossBloodTrail": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
-    "table_ms": 1000
-   },
-   "GSGemlingBossBloodPool": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
-    "table_ms": 1000
-   },
    "GSGemlingBossGemBlast": {
     "by": "GemlingBossGemBlastCombo",
     "how": "by",
     "ms": 23000,
     "table_ms": 1000
    },
-   "GSGemlingBossGemBreath": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
-    "table_ms": 1000
-   },
    "GSGemlingBossPorcupineSkyFallImpact": {
-    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
-    "how": "at_most",
-    "ms": 4100,
+    "by": "MPWGemlingBossPorcupineSkyFall",
+    "how": "by",
+    "ms": 1783,
     "table_ms": 1000
    }
   },
@@ -19160,21 +19124,21 @@
   },
   "Metadata/Monsters/Painter/PainterRARE": {
    "GSPainterColdProjExplode": {
-    "by": "MPSPainterTriggerProjectileCold",
+    "by": "MPSPainterBasicProjectileLightning",
     "how": "at_most",
-    "ms": 2200,
+    "ms": 2000,
     "table_ms": 1000
    },
    "GSPainterFireProjExplode": {
-    "by": "MPSPainterTriggerProjectileCold",
+    "by": "MPSPainterBasicProjectileLightning",
     "how": "at_most",
-    "ms": 2200,
+    "ms": 2000,
     "table_ms": 1000
    },
    "GSPainterLightningProjExplode": {
-    "by": "MPSPainterTriggerProjectileCold",
+    "by": "MPSPainterBasicProjectileLightning",
     "how": "at_most",
-    "ms": 2200,
+    "ms": 2000,
     "table_ms": 1000
    },
    "GSPainterTriSlamFirstCascade": {
@@ -19560,17 +19524,17 @@
   },
   "Metadata/Monsters/Wraith/WraithSpookyColdSanctumTrialTime": {
    "SpookyWraithProjectileExplosionCold": {
-    "by": "GraveyardGhostDashToTarget",
+    "by": "SpookyWraithProjectileColdTime",
     "how": "at_most",
-    "ms": 3000,
+    "ms": 1500,
     "table_ms": 1000
    }
   },
   "Metadata/Monsters/Wraith/WraithSpookyColdSpectre": {
    "SpookyWraithProjectileExplosionCold": {
-    "by": "GraveyardGhostDashToTarget",
+    "by": "SpookyWraithProjectileCold",
     "how": "at_most",
-    "ms": 3000,
+    "ms": 1500,
     "table_ms": 1000
    }
   },
