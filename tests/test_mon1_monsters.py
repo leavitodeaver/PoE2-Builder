@@ -201,3 +201,46 @@ def test_a_monster_that_shoots_or_casts_gains_no_rage_on_melee_hit():
     got = Assumptions.minion_rage_supports(SimpleNamespace(build=build), None)
     assert got == {("Spectre: Wolf", 1): (5.0, 1.0, 10.0), ("Spectre: Old", 4): (5.0, 1.5, 10.0),  # (an answer without types: as before)
                    ("Summon Squire", 5): (5.0, 1.5, 10.0)}  # (his socketed skill's own supports: judged by its own types)
+
+
+def chosen(mid: str, sid: str, gem: str = "SummonSpectrePlayer") -> list[dict]:
+    return [{"index": 3, "skills": [{"id": gem, "name": "Spectre: X", "minion": mid,
+                                     "minionSkill": models.monster_skill_order(mid).index(sid) + 1}]}]
+
+
+SHRIEKER, CRAWLER = "Metadata/Monsters/CaveDweller/CaveDweller", "Metadata/Monsters/VaalConstructs/Skitterbot/VaalConstructSkitterbot"
+BLOATER, PALE = "Metadata/Monsters/Cenobite/CenobiteBloater/CenobiteBloater", "Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleElite1_"
+PRIEST = "Metadata/Monsters/VaalMonsters/Living/BloodPriests/VaalBloodPriestMale"
+
+
+def test_a_skill_that_another_sets_off_goes_as_often_as_that_one():
+    """(an overcount) Path of Building gives an Impact, an explosion, a death blast one use a second, and they topped the ranking."""
+    for mid, sid, every, sure in ((SHRIEKER, "GSCaveDwellerSuperProjectile", 8.0, "MEDIUM-LOW"),
+                                  (CRAWLER, "GSVaalConstructSkitterbotGrenadeExplode", 4.0, "LOW")):
+        mods, notes = models.spectre_animation_mods(chosen(mid, sid))
+        assert [(m["name"], m["type"], m["group"]) for m in mods] == [("Speed", "MORE", 3)], mid
+        assert mods[0]["value"] == pytest.approx((1.0 / every - 1) * 100) and notes[0]["confidence"] == sure
+    mods, notes = models.spectre_animation_mods(chosen(BLOATER, "GSCenobiteBloaterOnDeath"))
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("Damage", "MORE", -100.0)] and "dies" in notes[0]["value"]
+    assert models.spectre_animation_mods(chosen(BLOATER, "GSCenobiteBloaterOnDeath"), {models.ANIM_ENTRY}) == ([], [])
+
+
+def test_a_pair_the_trigger_model_times_is_not_timed_twice():
+    sid = "GSHellscapePaleEliteBoltImpact"
+    assert models.spectre_trigger_pair(PALE, sid) and sid in models.anim_lengths()["triggered"][PALE]
+    assert not models.spectre_trigger_pair(SHRIEKER, "GSCaveDwellerSuperProjectile")
+    assert not [m for m in models.spectre_animation_mods(chosen(PALE, sid))[0] if m["name"] == "Speed"]
+    assert [m for m in models.spectre_trigger_mods(chosen(PALE, sid))[0] if m["name"] == "Speed"]
+
+
+def test_a_monsters_detonate_dead_goes_by_the_builds_corpses():
+    groups = chosen(PRIEST, "VaalBloodPriestDetonateDead")
+    seconds = models.anim_lengths()["monsters"][PRIEST]["VaalBloodPriestDetonateDead"]["ms"] / 1000
+    for corpses, more in ((0.0, -100.0), (0.1, -100.0 * (1 - 0.1 * seconds)), (50.0, None)):
+        mods, notes = models.spectre_corpse_mods(groups, corpses=corpses)
+        assert [m["value"] for m in mods] == ([pytest.approx(more)] if more is not None else []) and len(notes) == 1
+    assert models.spectre_corpse_mods(groups, {models.SPECTRE_ENTRY}) == ([], [])
+    assert models.spectre_corpse_mods(chosen(SHRIEKER, "GSCaveDwellerSuperProjectile")) == ([], [])
+    bare = [{"id": PRIEST, "skills": [{"index": groups[0]["skills"][0]["minionSkill"], "TotalDPS": 100.0, "Speed": 0.8}]}]
+    rated = lambda n: models.monster_rates_in_game(bare, "SummonSpectrePlayer", corpses=n)[0]["skills"][0]["TotalDPS"]  # noqa: E731
+    assert rated(0.0) == 0.0 < rated(0.1) < rated(50.0)

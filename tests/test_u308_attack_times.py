@@ -46,6 +46,7 @@ def _built(folder: Path, time="1.5", melee="attack_01, attack_02", slam="slam_01
     files = {
         snap / "tables/MonsterVarieties.json": json.dumps([{"Id": X, "ACTFiles": [X + ".act"], "AOFiles": [X + ".ao"], "Stance": ""}]),
         snap / "tables/GrantedEffects.json": json.dumps([{"Id": "SkSlam", "Animation": 2}, {"Id": BASIC, "Animation": None}, {"Id": "SkSub", "Animation": None}]),
+        snap / "tables/ActiveSkills.json": "[]", snap / "tables/GrantedEffectsPerLevel.json": "[]",
         snap / "tables/Animation.json": json.dumps([{"Id": "Idle"}, {"Id": "Melee"}, {"Id": "GroundSlam"}]),
         snap / "files" / (X.lower() + ".act"): f'{{\n\tMelee = "{melee}";\n\tGroundSlam = "{slam}";\n}}\n',
         pob / "Data/Spectres.lua": "".join(f'minions["{key}"] = {{\n\tname = "O",\n\tattackTime = {at},\n\tskillList = {{\n\t\t{skills}\n\t}},\n}}\n' for key, at, skills in (

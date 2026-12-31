@@ -65,6 +65,11 @@
    "skill": "MeleeAtAnimationSpeed"
   }
  },
+ "corpse_skills": {
+  "AzmeriPictMaleDetonateDead": 5000,
+  "CarverShamanDetonateDead": 0,
+  "VaalBloodPriestDetonateDead": 0
+ },
  "missing": {
   "Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__": {
    "CGECarrierAntPounce": "no Animation of its own (a triggered sub-skill)"
@@ -18521,6 +18526,1072 @@
    "GARisenArbalestSanctumRoA": {
     "ms": 2500,
     "table_ms": 1500
+   }
+  }
+ },
+ "triggered": {
+  "Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__": {
+   "CGECarrierAntPounce": {
+    "by": "DTTExpeditionCarrierAntPounce",
+    "how": "at_most",
+    "ms": 14000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/AsalasGuardEliteWorshipper": {
+   "GSAsalasEliteGuardWorshipperIceSpikeExplode": {
+    "by": "MPSAsalasEliteGuardWorshipperIceSpike",
+    "how": "by",
+    "ms": 1466,
+    "table_ms": 1000
+   },
+   "GSAsalasEliteGuardWorshipperIceSpikeSmallExplode": {
+    "by": "MPSAsalasEliteGuardWorshipperIceSpike",
+    "how": "by",
+    "ms": 1466,
+    "table_ms": 1000
+   },
+   "GSAsalasEliteGuardWorshipperIceSpikeSmallExplodeGround": {
+    "by": "MPSAsalasEliteGuardWorshipperIceSpike",
+    "how": "by",
+    "ms": 1466,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/BloodBathers/BloodBatherFlail/BloodBatherFlail": {
+   "GSBloodBatherFlailProj": {
+    "by": "MPSBloodBatherFlailFireBall",
+    "how": "by",
+    "ms": 3400,
+    "table_ms": 1000
+   },
+   "GSBloodBatherFlailProjAir": {
+    "by": "EASBloodBatherFlameEnrage",
+    "how": "at_most",
+    "ms": 3400,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/BoneCultists/BoneCultist_Zealots/LocustMaster/LocustMasterofLelagLengLANDMARK": {
+   "GSLocustMasterBugBombImpact": {
+    "by": "GPSLocustMasterBugBomb",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   },
+   "GSLocustMasterLocustSwarm": {
+    "by": "SSMLocustMasterLocustSwarm",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/BoneCultists/OgTheMangler/OgTheManglerLandmarkRare": {
+   "CGEOgTheBonewallFlameChargeGround": {
+    "by": "TCOgTheBonewallFlameCharge",
+    "how": "by",
+    "ms": 12000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/CaveDweller/CaveDweller": {
+   "GSCaveDwellerSuperProjectile": {
+    "by": "GPSCaveDwellerSuperProjectile",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/CaveDweller/CaveDwellerSanctumTrial__": {
+   "GSCaveDwellerSuperProjectile": {
+    "by": "GPSCaveDwellerSuperProjectileSanctum",
+    "how": "by",
+    "ms": 2000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Cenobite/CenobiteBloater/CenobiteBloater": {
+   "GSCenobiteBloaterOnDeath": {
+    "how": "death",
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/ChimeraCreature/ChimeraCreature": {
+   "GSChimeraCreatureFlakCannonExplosion": {
+    "by": "MPSChimeraCreatureFlakCannon",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   },
+   "GSChimeraCreatureFlameLeapCone": {
+    "by": "DTTChimeraCreatureFlameLeap",
+    "how": "by",
+    "ms": 12000,
+    "table_ms": 1000
+   },
+   "GSChimeraCreatureGasExplode": {
+    "by": "GAChimeraDownwardFlamebreath",
+    "how": "at_most",
+    "ms": 1066,
+    "table_ms": 1000
+   },
+   "GSChimeraCreatureTailExplosionImpact": {
+    "by": "MPSChimeraCreatureTailExplosion",
+    "how": "by",
+    "ms": 3866,
+    "table_ms": 1000
+   },
+   "GSChimeraCreatureTailExplosionImpactTerrain": {
+    "by": "MPSChimeraCreatureTailExplosion",
+    "how": "by",
+    "ms": 3866,
+    "table_ms": 1000
+   },
+   "GSChimeraDownwardFlamebreathNova": {
+    "by": "GAChimeraDownwardFlamebreath",
+    "how": "by",
+    "ms": 1066,
+    "table_ms": 1000
+   },
+   "TriggerIgniteOilGroundChimeraCreature": {
+    "by": "GAChimeraDownwardFlamebreath",
+    "how": "at_most",
+    "ms": 1066,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Conquerors/Vampire/AssassinConquerorsRARE": {
+   "GSVampireAssassinConquerorsBatPillarDown": {
+    "by": "EASVampireAssassinConquerorsBatPhaseOut",
+    "how": "at_most",
+    "ms": 6000,
+    "table_ms": 1000
+   },
+   "GSVampireAssassinConquerorsBatPillarUp": {
+    "by": "EASVampireAssassinConquerorsBatPhaseOut",
+    "how": "at_most",
+    "ms": 6000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Conquerors/Vampire/WingedCreatureConquerorsWILDWOOD": {
+   "MPSWingedCreatureConquerorsBarrage": {
+    "by": "EASWingedCreatureConquerorsBarrage",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/CountesDreamScriptureAngel/CountessDreamAngel": {
+   "GSCountessDreamAngelHolyBeamSmall": {
+    "by": "GACountessDreamAngelSwordBlast",
+    "how": "at_most",
+    "ms": 2133,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/DemonSpiders/BlackStriderSanctumTrial": {
+   "CGESanctumBlackStriderWeb": {
+    "by": "MPWBlackStriderWebProjectileSanctum",
+    "how": "at_most",
+    "ms": 6500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Doryani/HeadBomb/HeadBombDoryanisDream": {
+   "CGEHeadBombDoryaniHeadBloodPool": {
+    "by": "MPSHeadBombDoryaniBasicProjectile",
+    "how": "at_most",
+    "ms": 1233,
+    "table_ms": 1000
+   },
+   "GSHeadBombBeam": {
+    "by": "EASHeadBombBeam",
+    "how": "by",
+    "ms": 12000,
+    "table_ms": 1000
+   },
+   "GSHeadBombHeadExplode": {
+    "by": "MPSHeadBombDoryaniBasicProjectile",
+    "how": "at_most",
+    "ms": 1233,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Doryani/SummonerVessel/SummonerVesselDoryanisDream": {
+   "GSSummonerVesselFlyingFireballImpact": {
+    "by": "MDSummonerVesselDoryaniSolarOrb",
+    "how": "at_most",
+    "ms": 1900,
+    "table_ms": 1000
+   },
+   "GSSummonerVesselGroundFireballImpact": {
+    "by": "MDSummonerVesselDoryaniSolarOrb",
+    "how": "at_most",
+    "ms": 1900,
+    "table_ms": 1000
+   },
+   "GSSummonerVesselMortarImpact": {
+    "by": "MDSummonerVesselDoryaniSolarOrb",
+    "how": "at_most",
+    "ms": 1900,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Doryani/WingedVessel/WingedVesselDoryanisDream": {
+   "GSWingedVesselBarrageBurst": {
+    "by": "MPSWingedVesselDoryaniBasicLightningProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   },
+   "GSWingedVesselBarrageImpact": {
+    "by": "MPSWingedVesselDoryaniBasicLightningProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   },
+   "MPSWingedVesselBarrageProjectile": {
+    "by": "MPSWingedVesselDoryaniBasicLightningProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/EtchedBeetles/SmallEtchedBeetleArmoured": {
+   "GSBeetleLightningNova": {
+    "by": "EABeetleNovaCharge",
+    "how": "at_most",
+    "ms": 7000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/EtchedBeetles/SmallEtchedBeetleArmouredDull": {
+   "GSBeetleLightningNova": {
+    "by": "EABeetleNovaCharge",
+    "how": "at_most",
+    "ms": 7000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/EtchedBeetles/SmallEtchedBeetleArmouredDullSanctumScorpionBoss": {
+   "GSBeetleLightningNova": {
+    "by": "EABeetleNovaCharge",
+    "how": "at_most",
+    "ms": 7000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/FallenGods/FallenLunarisMonster": {
+   "CGEFallenFireBeam": {
+    "by": "SGLFallenFireGroundLaser",
+    "how": "at_most",
+    "ms": 10000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/FallenGods/FallenSolarisMonster": {
+   "GSFallenSolarisVomitImpact": {
+    "by": "MPSSolarisMonsterVomit",
+    "how": "at_most",
+    "ms": 1733,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/FarudinMiniboss/FarudinCorpseStriderEmergeLANDMARK_": {
+   "GSCorpseStriderLighting": {
+    "by": "GTCorpseStriderLighting",
+    "how": "by",
+    "ms": 16500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/FungusZombie/FungusZombieLarge": {
+   "FungusZombieCausticOnDeathLarge": {
+    "how": "death",
+    "table_ms": 1000
+   },
+   "FungusZombieExplodeOnDeathLarge": {
+    "how": "death",
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion": {
+   "CGEGemlingBossBloodTrail": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   },
+   "GSGemlingBossBloodPool": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   },
+   "GSGemlingBossGemBlast": {
+    "by": "GemlingBossGemBlastCombo",
+    "how": "by",
+    "ms": 23000,
+    "table_ms": 1000
+   },
+   "GSGemlingBossGemBreath": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   },
+   "GSGemlingBossPorcupineSkyFallImpact": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2": {
+   "CGEGemlingBossBloodTrail": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   },
+   "GSGemlingBossBloodPool": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   },
+   "GSGemlingBossGemBlast": {
+    "by": "GemlingBossGemBlastCombo",
+    "how": "by",
+    "ms": 23000,
+    "table_ms": 1000
+   },
+   "GSGemlingBossGemBreath": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   },
+   "GSGemlingBossPorcupineSkyFallImpact": {
+    "by": "TCGemlingBossBloodHuntEmpoweredBounce",
+    "how": "at_most",
+    "ms": 4100,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/GiantStarfish/GiantStarfish_": {
+   "CGEStarFishSpitCausticGround": {
+    "by": "MPSStarfishVomit",
+    "how": "at_most",
+    "ms": 2133,
+    "table_ms": 1000
+   },
+   "GSStarFishSpitImpact": {
+    "by": "MPSStarfishVomit",
+    "how": "at_most",
+    "ms": 2133,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/GladiatorsUndead/GladiatorUndead01/GladiatorHorn__": {
+   "GSGladiatorFireHorn": {
+    "by": "EASGladiatorHornBlow",
+    "how": "at_most",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Goblins/Beast/ArenaBeastBossMinion1_": {
+   "CGEArenaBeastBossSulpurGas": {
+    "by": "GTArenaBeastBossShockwave",
+    "how": "at_most",
+    "ms": 1666,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Goblins/Beast/ArenaBeastBossMinion2": {
+   "CGEArenaBeastBossSulpurGas": {
+    "by": "GTArenaBeastBossShockwave",
+    "how": "at_most",
+    "ms": 1666,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/KaruiSoulCaster/SoulCasterJadeSpirit": {
+   "GSSoulCasterJadeMortarExplode": {
+    "by": "EASSoulCasterJadeMortarSplinters",
+    "how": "by",
+    "ms": 4000,
+    "table_ms": 1000
+   },
+   "MMSSoulCasterJadeMortar": {
+    "by": "MPSSoulCasterJadeSpiritBasicProjectile",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueAbyss/Blackblood/PaleEliteSpectre_": {
+   "GSAbyssPaleEliteSnowBallImpact": {
+    "by": "MPSAbyssPaleEliteSnowBall",
+    "how": "by",
+    "ms": 1633,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueAbyss/Lightless/CarrionWingAbyssSpectre": {
+   "GSAbyssCarrionWingBeamImpact": {
+    "by": "TBAbyssCarrionWingBeam",
+    "how": "by",
+    "ms": 2000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueAbyss/Lightless/Cocoon3Spectre": {
+   "GSAbyssCocoon3BallSpitImpact": {
+    "by": "MPSAbyssCocoon3BallSpit",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   },
+   "GSAbyssCocoon3BallSpitSmallImpact": {
+    "by": "MPSAbyssCocoon3BallSpitSmall",
+    "how": "by",
+    "ms": 1166,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueAbyss/Pit/FungalArtillery/FungalArtilleryAbyssSpectre": {
+   "GSAbyssPitArtilleryMortarImpact": {
+    "by": "MPSAbyssPitArtillery",
+    "how": "by",
+    "ms": 1333,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueExpeditionNew/BoneCultist/ExpeditionBoneCultist": {
+   "GSExpeditionBoneCultistEggExplosion": {
+    "by": "MPSExpeditionBoneCultistProjectiles",
+    "how": "at_most",
+    "ms": 1333,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueExpeditionNew/MercurialArmour/MercurialArmourCaster": {
+   "MPSMercurialCasterEnrage": {
+    "by": "GSMercurialCasterBlast",
+    "how": "by",
+    "ms": 6000,
+    "table_ms": 1330
+   }
+  },
+  "Metadata/Monsters/LeagueExpeditionNew/VaalArmour/ExpeditionArmourCaster": {
+   "GSArmourCasterVolatileExplode": {
+    "by": "ExpeditionGroundLaser",
+    "how": "at_most",
+    "ms": 2000,
+    "table_ms": 1000
+   },
+   "MPSArmourCasterBasic": {
+    "by": "ExpeditionGroundLaser",
+    "how": "at_most",
+    "ms": 2000,
+    "table_ms": 1170
+   }
+  },
+  "Metadata/Monsters/LeagueHellscape/DemonFaction/BeastFlyingMageCreature": {
+   "GSFlyingMageCreatureBeam": {
+    "by": "EASFlyingMageCreatureBeam",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueHellscape/PaleFaction/HellscapePaleElite1_": {
+   "GSHellscapePaleEliteBoltImpact": {
+    "by": "TBHellscapePaleLightningBoltSpammableLeft",
+    "how": "at_most",
+    "ms": 1633,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueIncursionNew/Constructs/VaalConstructSkitterbotIncursion": {
+   "GSVaalConstructSkitterbotGrenadeExplode": {
+    "by": "GPSVaalSkitterbot",
+    "how": "at_most",
+    "ms": 4000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/LeagueRitual/DryadFaction/FungalZombie/DruidicFungusZombieTreeHollowSpectre": {
+   "GSDruidicFungusZombieTreeHollowProjectileImpact": {
+    "by": "MPSDruidicFungusZombieTreeHollowProjectile",
+    "how": "by",
+    "ms": 8233,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MarakethWarriors/MarakethWarriorBow_": {
+   "MarakethWarriorAsalaBowTornado": {
+    "by": "MPWMarakethWarriorAsalaBowTornadoShot",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MartyrStatue/MartyrStatue": {
+   "GSMartyrStatueSwordExplode": {
+    "by": "EASMartyrStatueSwordFlurry",
+    "how": "by",
+    "ms": 12000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MineBat/MineBatDesertCaveNoEmerge": {
+   "GSDesertBatZap": {
+    "by": "TBDesertBatZap",
+    "how": "by",
+    "ms": 6000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHeadMinion": {
+   "CGEMudBurrowerVomit": {
+    "by": "MPAMudBurrowerVomitProj",
+    "how": "by",
+    "ms": 3500,
+    "table_ms": 1000
+   },
+   "GAMudBurrowerDivePush": {
+    "by": "MPAMudBurrowerBloodProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   },
+   "MudBurrowerMaggotSummon": {
+    "by": "MPAMudBurrowerBloodProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MudBurrower/MudBurrowerHeadBossMinion1": {
+   "CGEMudBurrowerVomit": {
+    "by": "MPAMudBurrowerVomitProj",
+    "how": "by",
+    "ms": 3500,
+    "table_ms": 1000
+   },
+   "GAMudBurrowerDivePush": {
+    "by": "MPAMudBurrowerBloodProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   },
+   "MudBurrowerMaggotSummon": {
+    "by": "MPAMudBurrowerBloodProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MudBurrower/MudBurrowerHeadBossMinion2": {
+   "CGEMudBurrowerVomit": {
+    "by": "MPAMudBurrowerVomitProj",
+    "how": "by",
+    "ms": 3500,
+    "table_ms": 1000
+   },
+   "GAMudBurrowerDivePush": {
+    "by": "MPAMudBurrowerBloodProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   },
+   "MudBurrowerMaggotSummon": {
+    "by": "MPAMudBurrowerBloodProj",
+    "how": "at_most",
+    "ms": 1500,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MundaneMagi/BagLady": {
+   "CGEBagLadyCausticGround": {
+    "by": "GABagLadySlamChaos",
+    "how": "at_most",
+    "ms": 5000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/MushroomFungus/MushroomFungus": {
+   "GSFungusMushroomSporeThrowerDamageLightning": {
+    "by": "EASFungusMushroomSporeThrowerLightning",
+    "how": "at_most",
+    "ms": 4333,
+    "table_ms": 1000
+   },
+   "MPSFungusMushroomSporeThrowerLightning": {
+    "by": "EASFungusMushroomSporeThrowerLightning",
+    "how": "by",
+    "ms": 4333,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Overmind/FleshOvermind": {
+   "GSFleshOvermindChargeBeamImpact": {
+    "by": "MDFleshOvermindChargeBeam",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   },
+   "GSFleshOvermindEyeBlastBeamDamage": {
+    "by": "EASFleshOvermindEyeBlast",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   },
+   "GSFleshOvermindEyeBlastExplosion": {
+    "by": "EASFleshOvermindEyeBlast",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Painter/PainterRARE": {
+   "GSPainterColdProjExplode": {
+    "by": "MPSPainterTriggerProjectileCold",
+    "how": "at_most",
+    "ms": 2200,
+    "table_ms": 1000
+   },
+   "GSPainterFireProjExplode": {
+    "by": "MPSPainterTriggerProjectileCold",
+    "how": "at_most",
+    "ms": 2200,
+    "table_ms": 1000
+   },
+   "GSPainterLightningProjExplode": {
+    "by": "MPSPainterTriggerProjectileCold",
+    "how": "at_most",
+    "ms": 2200,
+    "table_ms": 1000
+   },
+   "GSPainterTriSlamFirstCascade": {
+    "by": "GSPainterTriSlam",
+    "how": "by",
+    "ms": 4200,
+    "table_ms": 1000
+   },
+   "GSPainterTriSlamSecondCascade": {
+    "by": "GSPainterTriSlam",
+    "how": "by",
+    "ms": 4200,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/PrimordialMonsters/PrimordialHound": {
+   "GSPrimordialHoundNova": {
+    "by": "EASPrimordialHoundChargeUp",
+    "how": "by",
+    "ms": 12000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/QuillCrab/QuillCrabBigElite": {
+   "CGEQuillCrabFireGround": {
+    "by": "QuillCrabSpikeBurstEmptyAction",
+    "how": "at_most",
+    "ms": 1666,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/QuillCrab/QuillCrabBigPoisonElite": {
+   "CGEQuillCrabCausticGround": {
+    "by": "QuillCrabSpikeBurstEmptyAction",
+    "how": "at_most",
+    "ms": 1666,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/RatKing/RatKingMinion": {
+   "GSRatKingCloseRangeVomit": {
+    "by": "EASRatKingCloseRangeVomitStandalone",
+    "how": "by",
+    "ms": 15000,
+    "table_ms": 1000
+   },
+   "GSRatKingVomitBallPop": {
+    "by": "MDRatKingVomitStandalone",
+    "how": "at_most",
+    "ms": 3433,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/RootedGuys/Cocoons3/Cocoons3": {
+   "GSCocoonMortarImpact": {
+    "by": "MPSCocoonLightningMortarCharged",
+    "how": "at_most",
+    "ms": 4000,
+    "table_ms": 1000
+   },
+   "GSCocoonMortarImpactAir": {
+    "by": "MPSCocoonLightningMortarCharged",
+    "how": "at_most",
+    "ms": 4000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/RootedGuys/RootedGuy01/RootedGuy1____": {
+   "CGERootedSporeLightning": {
+    "by": "EASRootedStartSpores",
+    "how": "at_most",
+    "ms": 15000,
+    "table_ms": 1000
+   },
+   "CGERootedSporeLightningStun": {
+    "by": "EASRootedStartSpores",
+    "how": "at_most",
+    "ms": 15000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/RootedGuys/RootedGuy02/RootedGuy2_": {
+   "GSRootedRootCascade": {
+    "by": "GTRootedRootCascade",
+    "how": "by",
+    "ms": 5000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/RootedGuys/RootedGuy04/RootedGuy4": {
+   "GSRootedGuy4SporeProjectileCreateExplosion": {
+    "by": "GPSRootedGuy4Proj",
+    "how": "by",
+    "ms": 2733,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/RootedGuys/RootedGuy05/RootedGuy5": {
+   "GSRootedGuyFissureDamage": {
+    "by": "MDRootedGuyFissure",
+    "how": "by",
+    "ms": 2166,
+    "table_ms": 1000
+   },
+   "GSRootedGuyPodDamage": {
+    "by": "GTRootedGuyPods",
+    "how": "by",
+    "ms": 7000,
+    "table_ms": 1000
+   },
+   "GSRootedHeadProjectileImpact": {
+    "by": "MPSRootedHeadProjectile",
+    "how": "by",
+    "ms": 1333,
+    "table_ms": 1000
+   },
+   "RootedGrowingGround": {
+    "by": "MPSRootedHeadProjectile",
+    "how": "at_most",
+    "ms": 1333,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Sanctified/Monstrosity/SanctifiedMonstrosity": {
+   "CGESanctifiedMonstrosityPusGround": {
+    "by": "MPWCleansedMonstrosityRailgun",
+    "how": "at_most",
+    "ms": 15000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/ShellMonster/ShellMonster": {
+   "ShellMonsterDeathMortar": {
+    "how": "death",
+    "table_ms": 1500
+   },
+   "ShellMonsterSprayMortar": {
+    "by": "EDSShellMonsterFlamethrower",
+    "how": "at_most",
+    "ms": 4750,
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/ShellMonster/ShellMonsterPoison_": {
+   "ShellMonsterDeathMortarPoison": {
+    "how": "death",
+    "table_ms": 1500
+   },
+   "ShellMonsterSprayMortarPoison": {
+    "by": "EDSShellMonsterPoisonSpray",
+    "how": "at_most",
+    "ms": 11000,
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/SkeletonGolemancer/SkeletonGolemancer": {
+   "SkelemancerSkelenado": {
+    "by": "MPSSkeletonMancerBasicProj",
+    "how": "at_most",
+    "ms": 1650,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/SpectacularDemonBeast": {
+   "GSSpectacularDemonBeastEyeBlastAoE": {
+    "by": "EASSpectacularDemonBeastEyeBlast",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TheCountsGuardEliteCorruptedMageLessCorrupted/CorruptedEliteGuardBeast": {
+   "GSCorruptedMageBeastBloodOrbExplode": {
+    "by": "SOCorruptedMageBeastBloodOrb",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TheLieutenantMage/TheLieutenantMage_": {
+   "GSLieutenantMageFireStorm": {
+    "by": "GTLieutenantMageFireStorm",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   },
+   "GSVoidMageArmageddonBrandTrigger": {
+    "by": "EASVoidMageArmageddonBrand",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TheScientist1/Scientist1_": {
+   "GSScientist1LightningNova": {
+    "by": "MPSScientist1FlaskProj",
+    "how": "at_most",
+    "ms": 1733,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TheScientists3/Scientist3_": {
+   "GSScientist3LightningSpearNova": {
+    "by": "MPWScientist3IceSpear",
+    "how": "at_most",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TheScientists5/Scientist5_": {
+   "GSScientist5ShieldBurst": {
+    "by": "EASScientist5ShieldBuff",
+    "how": "by",
+    "ms": 2133,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TongueCaster/TongueCaster": {
+   "GSTongueCasterCrossSlashLightning": {
+    "by": "MPSTongueCasterProj",
+    "how": "by",
+    "ms": 1533,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TumourMonsters/Spiders/BabyBabyTumourSpider": {
+   "GSBabyTumourSpiderDeathExplode": {
+    "how": "death",
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpiderBeast": {
+   "GSTumourSpiderBeastDeathExplode": {
+    "how": "death",
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpiderUndercroftRARE": {
+   "GSBigTumourSpiderSpit": {
+    "by": "CGEUndercroftSpiderCaustic",
+    "how": "at_most",
+    "ms": 1733,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TumourMonsters/Statue07/TumourStatue7_Beast": {
+   "GSTumourStatueBeastMortarImpact": {
+    "by": "GTTumourMonsterBeastChestBurst",
+    "how": "at_most",
+    "ms": 10000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Orb/ExcavatorOrb": {
+   "GSExcavatorOrbDonutExplosion": {
+    "by": "TCExcavatorOrbCharge",
+    "how": "at_most",
+    "ms": 4566,
+    "table_ms": 1000
+   },
+   "GSExcavatorOrbExplosion": {
+    "by": "TCExcavatorOrbCharge",
+    "how": "by",
+    "ms": 4566,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TwilightOrderCultists/TwilightOrderRuneTracer": {
+   "GSTwilightRuneTracerRuneExplode": {
+    "by": "GTTwilightRuneTracerRune",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   },
+   "MPSTwilightRuneTracerLightningProj": {
+    "by": "SOTwilightOrderRuneTracerHolyRune",
+    "how": "at_most",
+    "ms": 2533,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TwilightOrderExcavationOverseer/TwilightOrderOverseerDomes": {
+   "GSTwilightOverseerHolyFireRain": {
+    "by": "EASTwilightOverseerHolyFireRain",
+    "how": "by",
+    "ms": 8000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalConstructs/Skitterbot/VaalConstructSkitterbot": {
+   "GSVaalConstructSkitterbotGrenadeExplode": {
+    "by": "GPSVaalSkitterbot",
+    "how": "at_most",
+    "ms": 4000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalConstructs/Skitterbot/VaalConstructSkitterbotAncient_": {
+   "GSVaalConstructSkitterbotGrenadeExplode": {
+    "by": "GPSVaalSkitterbot",
+    "how": "at_most",
+    "ms": 4000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalMonsters/Living/BloodPriests/VaalBloodPriestMale": {
+   "CGEBloodPriestBoilingBlood": {
+    "by": "EGBloodPriestSacrifice",
+    "how": "at_most",
+    "ms": 1300,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalMonsters/Living/VaalGoliathLivingCrystalThrower": {
+   "GSVaalGoliathCrystalExplosion": {
+    "by": "GAVaalGoliathCrystalStomp",
+    "how": "by",
+    "ms": 5000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalMonsters/Zealots/VaalFlayedSpearLightningUltimatium_": {
+   "GSVaalZealotLightningBlast": {
+    "by": "SOVaalZealotLightningBlast",
+    "how": "by",
+    "ms": 1200,
+    "table_ms": 1200
+   },
+   "VaalZealotLightningSpark": {
+    "by": "SOVaalZealotLightningBlast",
+    "how": "by",
+    "ms": 1200,
+    "table_ms": 1200
+   },
+   "VaalZealotLightningSparkNova": {
+    "by": "SOVaalZealotLightningBlast",
+    "how": "by",
+    "ms": 1200,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalMonsters/Zealots/VaalZealotSpearLightning": {
+   "GSVaalZealotLightningBlast": {
+    "by": "SOVaalZealotLightningBlast",
+    "how": "by",
+    "ms": 1200,
+    "table_ms": 1200
+   },
+   "VaalZealotLightningSpark": {
+    "by": "SOVaalZealotLightningBlast",
+    "how": "by",
+    "ms": 1200,
+    "table_ms": 1200
+   },
+   "VaalZealotLightningSparkNova": {
+    "by": "SOVaalZealotLightningBlast",
+    "how": "by",
+    "ms": 1200,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/VaalSavage/CannibalTribeGiant": {
+   "CGECannibalGiantCausticGround": {
+    "by": "GACannibalGiantGroundSlam",
+    "how": "at_most",
+    "ms": 6000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/WormsKing/WormsKing_": {
+   "CGEWormsMaggotPool": {
+    "by": "MPSWormsMaggotSpray",
+    "how": "at_most",
+    "ms": 6000,
+    "table_ms": 1000
+   },
+   "GSWormsMaggotSprayImpact": {
+    "by": "MPSWormsMaggotSpray",
+    "how": "by",
+    "ms": 6000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Wraith/WraithSpookyColdSanctumTrialTime": {
+   "SpookyWraithProjectileExplosionCold": {
+    "by": "GraveyardGhostDashToTarget",
+    "how": "at_most",
+    "ms": 3000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Wraith/WraithSpookyColdSpectre": {
+   "SpookyWraithProjectileExplosionCold": {
+    "by": "GraveyardGhostDashToTarget",
+    "how": "at_most",
+    "ms": 3000,
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Wraith/WraithSpookyFireLANDMARK": {
+   "CGEFireWraithDashGround": {
+    "by": "MPSSpookyGhostFireProj",
+    "how": "at_most",
+    "ms": 1333,
+    "table_ms": 1000
+   },
+   "CGEFireWraithGeyser": {
+    "by": "GTFireWraithGeyser",
+    "how": "by",
+    "ms": 10000,
+    "table_ms": 1000
+   },
+   "GSSpookyGhostFireProj": {
+    "by": "MPSSpookyGhostFireProj",
+    "how": "by",
+    "ms": 1333,
+    "table_ms": 1000
    }
   }
  }

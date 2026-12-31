@@ -19021,6 +19021,7 @@ class Assumptions:
         if bell_targets:
             stats = {**stats, models.CORPSE_EXTRA_TARGETS_STAT: bell_targets}
         build.corpses_of_its_own = (models.sacrifice_rate(stats) if any(s.name == models.SACRIFICE for s in found) else 0.0)
+        self.monster_corpses = models.corpse_supply({s.name for s in found}, stats)  # (MON1: models.spectre_corpse_mods)
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
         if any("Deatheater" in names for names in supports.values()):  # (MISSING4: Life and Mana a Corpse on entering Stealth)
             m4_pools = build.call("stats", fields=["Life", "Mana"])
@@ -22337,7 +22338,8 @@ class Assumptions:
                                              "forbid_ledger_entries", None) or ()),
             curse_slots=lambda: self.build.call("cursesInflicted") or {},  # (MECH140: the curse-slot check)
             boss_radius=self.spread_boss_radius(),  # (COV77: models.spectre_spread_mods)
-            boss=getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None))  # (COV77)
+            boss=getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None),  # (COV77)
+            corpses=getattr(self, "monster_corpses", 0.0))  # (MON1: set by models above)
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
@@ -34329,7 +34331,8 @@ class Assumptions:
         """(FIX2, U326) The rated monsters as the build would get them: each skill with its own animation's length and the
         other monster models (models.monster_rates_in_game), the present monster's lines on the group taken out."""
         return models.monster_rates_in_game(rates, gem_id, *self.monster_model_args(),
-                                            installed=models.monster_multipliers(getattr(self, "mods", None) or []).get(index))
+                                            installed=models.monster_multipliers(getattr(self, "mods", None) or []).get(index),
+                                            corpses=getattr(self, "monster_corpses", 0.0))
 
     def read_beast_lines(self, index: int) -> None:
         """(FIX2, U326) The monster models' lines of the monster group `index` holds NOW, for beast_base: a species under
@@ -34337,7 +34340,8 @@ class Assumptions:
         group = [g for g in self.build.groups() if g.get("index") == index]
         forbidden, radius, boss = self.monster_model_args()
         self.__dict__.setdefault("beast_lines", {})[index] = [
-            m for m in models.spectre_stat_mods(group, forbidden, None, radius, boss)[0] if m.get("group") == index]
+            m for m in models.spectre_stat_mods(group, forbidden, None, radius, boss, getattr(self, "monster_corpses", 0.0))[0]
+            if m.get("group") == index]
 
     def beast_base(self, index: int) -> list[dict]:
         """(BEAST1; FIX2, U326) self.mods with the other companions' kept mods and without group `index`'s own, its

@@ -39,6 +39,9 @@ def _fake(tmp_path: Path) -> tuple[Path, Path]:
         {"Id": "SkSlam", "Animation": 3}, {"Id": "SkBasic", "Animation": None}, {"Id": "SkSub", "Animation": None},
         {"Id": "SkCombo", "Animation": 2}, {"Id": "SkSpell", "Animation": 4}, {"Id": "SkBase", "Animation": 3}]),
         encoding="utf-8")
+    (tables / "ActiveSkills.json").write_text(json.dumps([
+        {"Id": "melee"}, {"Id": "table_charge"}, {"Id": "geometry_spell"}, {"Id": "monster_detonate_dead_area"}]), encoding="utf-8")
+    (tables / "GrantedEffectsPerLevel.json").write_text("[]", encoding="utf-8")
     (tables / "Animation.json").write_text(json.dumps([
         {"Id": "Idle"}, {"Id": "Melee"}, {"Id": "MeleeCombo", "Mainhand_AnimationKey": 1}, {"Id": "GroundSlam"},
         {"Id": "SpellAreaOfEffect"}]), encoding="utf-8")
@@ -86,6 +89,39 @@ def test_the_builder_joins_action_stance_fallback_and_rig_length(tmp_path):
     assert "triggered sub-skill" in missing["SkSub"]
     assert "SkBase" not in rows and "SkBase" not in missing  # (MECH141: the base use time)
     assert "SkNotInPoB" not in rows and "SkNotInPoB" not in missing  # (PoB can't use a skill it doesn't define)
+
+
+def test_the_builder_times_the_skills_another_skill_sets_off(tmp_path):
+    """(MON1) by the id's stem, its setter's animation or cooldown; else the quickest special move; a death blast has no time."""
+    tool = _tool()
+    snap, pob = _fake(tmp_path)
+    tables = snap / "tables"
+    effects = [{"Id": "MeleeAtAnimationSpeed", "ActiveSkill": 0}, {"Id": "EASXFrogRain", "ActiveSkill": 2, "Animation": 4},
+               {"Id": "GSXFrogRain", "ActiveSkill": 2}, {"Id": "GPSXToadSpit", "ActiveSkill": 2}, {"Id": "GSXToadSpitImpact", "ActiveSkill": 2},
+               {"Id": "TCXCharge", "ActiveSkill": 1}, {"Id": "GSXOther", "ActiveSkill": 2}, {"Id": "GSXFrogDeathExplode", "ActiveSkill": 2},
+               {"Id": "XDetonateDead", "ActiveSkill": 3, "Animation": 4}, {"Id": "EASXTurn90", "ActiveSkill": 2, "Animation": 1}]
+    (tables / "GrantedEffects.json").write_text(json.dumps(effects), encoding="utf-8")
+    (tables / "GrantedEffectsPerLevel.json").write_text(json.dumps([
+        {"GrantedEffect": 1, "Cooldown": 6000}, {"GrantedEffect": 3, "Cooldown": 4000}, {"GrantedEffect": 8, "Cooldown": 5000}]),
+        encoding="utf-8")
+    (tables / "MonsterVarieties.json").write_text(json.dumps([
+        {"Id": "Metadata/Monsters/X/X", "ACTFiles": ["Metadata/Monsters/X/X.act"], "AOFiles": ["Metadata/Monsters/X/X.ao"],
+         "GrantedEffects": list(range(len(effects)))}]), encoding="utf-8")
+    _write(snap / "files" / "metadata/monsters/x/x.act", 'animated_object "Metadata/Monsters/X/X.ao"\n{\n\tMelee = "attack_01";\n'
+           '\tSpellAreaOfEffect = "cast_01";\n\tChargeStart = "attack_01";\n\tCharge = "slam_02";\n\tChargeEnd = "attack_02";\n}\n')
+    mine = ["GSXFrogRain", "GSXToadSpitImpact", "GSXOther", "GSXFrogDeathExplode", "XDetonateDead", "MeleeAtAnimationSpeed"]
+    _write(pob / "Data" / "Spectres.lua", 'local minions = {}\nminions["Metadata/Monsters/X/X"] = {\n\tname = "X",\n\tattackTime = 1.5,\n'
+           '\tskillList = {\n' + "".join(f'\t\t"{x}",\n' for x in mine) + '\t},\n}\n')
+    _write(pob / "Data" / "Skills" / "spectre.lua", "".join(
+        f'skills["{x}"] = {{\n\tskillTypes = {{ [SkillType.{"Attack" if x == mine[-1] else "Spell"}] = true, }},\n\tcastTime = 1,\n}}\n'
+        for x in mine))
+    got = tool.build(snap, pob)
+    assert got["triggered"] == {"Metadata/Monsters/X/X": {
+        "GSXFrogRain": {"how": "by", "by": "EASXFrogRain", "ms": 6000, "table_ms": 1000},  # (its cooldown, over the 2.5 s cast)
+        "GSXToadSpitImpact": {"how": "by", "by": "GPSXToadSpit", "ms": 4000, "table_ms": 1000},  # (no animation: its cooldown)
+        "GSXOther": {"how": "at_most", "by": "TCXCharge", "ms": 3000, "table_ms": 1000},  # (the charge's start and end; not the turn)
+        "GSXFrogDeathExplode": {"how": "death", "table_ms": 1000}}}
+    assert got["corpse_skills"] == {"XDetonateDead": 5000}
 
 
 def test_the_builder_keeps_the_table_when_a_snapshot_has_no_animation_files(tmp_path):

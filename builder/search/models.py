@@ -29947,10 +29947,41 @@ def spectre_far_factor(metres: float) -> float:
     return 1.0 if metres <= near else 0.0 if metres >= far else (far - metres) / (far - near)
 
 
+# (MON1, an OVERCOUNT) A monster's Detonate Dead (Azak Shaman, Blood Priest, the Azmeri Cultist Warriors) blows up a corpse, as the
+# player's does, and PoB scores it with a corpse every use. Which skills: the game's ActiveSkills row monster_detonate_dead_area
+# (anim_lengths.json's "corpse_skills" with their cooldowns). That it needs a dead target: the name; second source, patch 0.1.1:
+# "Fixed a bug where enemies could cast detonate dead on players minions when the player was using the Sacrifice Gem" (its undead
+# minions count as corpses). Its uses count at the build's own corpses a second (corpse_supply: Sacrifice, the boss's killed
+# adds) over the uses it could make, none without them. Not split with the build's other corpse users (LOW, said).
+def spectre_corpse_mods(groups: list[dict], forbidden: set[str] = frozenset(), corpses: float = 0.0,
+                        data: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(a Damage MORE on each group's minion whose chosen skill blows up corpses, notes): see the note above."""
+    if SPECTRE_ENTRY in forbidden:
+        return [], []
+    data = data if data is not None else anim_lengths()
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        if sid not in (data.get("corpse_skills") or {}):
+            continue
+        row = ((data.get("monsters") or {}).get(mid) or {}).get(sid) or {}
+        seconds = max(number(row.get("ms")) or 1000.0, number(data["corpse_skills"][sid])) / 1000
+        share = min(max(number(corpses), 0.0) * seconds, 1.0)
+        if share < 1.0:
+            mods.append({**raw_mod("Damage", "MORE", -100.0 * (1.0 - share), tag=SPECTRE_ENTRY, minion=True), "group": index})
+        notes.append({"label": f"{gem}: {sid} needs a corpse each use*", "value": f"x{share:.2f} of its uses",
+                      "confidence": "MEDIUM-LOW", "entry": SPECTRE_ENTRY,
+                      "basis": f"{mid.split('/')[-1]}'s {sid} is a monster's Detonate Dead: it blows up a corpse. Your build has "
+                               f"{number(corpses):.3g} corpses a second (Sacrifice's undead minions, the boss's adds you kill), it "
+                               f"could use one every {seconds:.2f} s. Path of Building scores every use with one",
+                      "rows": ["without a corpse: 0", "with a corpse for each use: x1 (Path of Building's reading)"]})
+    return mods, notes
+
+
 def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                       curse_slots=None, boss_radius: float | None = None,
-                      boss: str | None = None) -> tuple[list[dict], list[dict]]:
+                      boss: str | None = None, corpses: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above).
+    `corpses`: the build's own corpses a second (corpse_supply), for a monster's Detonate Dead.
     `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
     curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
@@ -30030,8 +30061,9 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
     spread_mods, spread_notes = spread_mods + far_mods, spread_notes + far_notes
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
     anim_mods, anim_notes = spectre_animation_mods(groups, forbidden)  # (COV84: the animation's length)
-    return (mods + spread_mods + trig_mods + anim_mods,
-            notes + spread_notes + trig_notes + anim_notes + spectre_summon_notes(groups))
+    dead_mods, dead_notes = spectre_corpse_mods(groups, forbidden, corpses)  # (MON1: its Detonate Dead's corpses)
+    return (mods + spread_mods + trig_mods + anim_mods + dead_mods,
+            notes + spread_notes + trig_notes + anim_notes + dead_notes + spectre_summon_notes(groups))
 
 
 # (COV77, coverage list B: projectile_spread_radius on 34 spectre skills, 4.72; an OVERCOUNT before) A monster
@@ -30282,6 +30314,13 @@ def spectre_trigger_info(text: str | None = None) -> dict[str, dict]:
     return out
 
 
+def spectre_trigger_pair(mid: str, sid: str) -> bool:
+    """(MON1) Does spectre_trigger_mods time this skill (a GS whose TB is in the data, so its rate is the TB's)?"""
+    info = spectre_trigger_info()
+    k = info.get(sid, {}).get("fired_by", -1)
+    return k >= 0 and any(s != sid and info.get(s, {}).get("fires") == k for s in monster_skill_lists().get(mid, ([], 0))[0])
+
+
 def spectre_trigger_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods on each group's minion, notes) for a chosen TB or GS skill of a TB -> GS pair (see the note above)."""
     if SPECTRE_TRIGGER_ENTRY in forbidden:
@@ -30410,8 +30449,12 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # reversal of the A67-112 x1 ruling); a non-default stance block LOW-MEDIUM (R105-16: MonsterVarieties.Stance read as
 # the starting stance; a row gives the .act's default block); an .act list ("attack_01, attack_02") at its mean, LOW.
 # Each note's row: with PoB's table time, x1.
-# Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
-# whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
+# (MON1, an OVERCOUNT) Triggered sub-skills with no Animation of their own (an Impact, an explosion) stood at PoB's stand-in of
+# one use a second, and topped the chooser's list so (Tombshrieker's projectile: its skill has an 8 s cooldown). The file's
+# "triggered" gives the time of the skill that sets each off, by the ids' stems (tools/build_anim_lengths.py's note at KIND:
+# MEDIUM-LOW), or the monster's quickest special move as the most it can do (LOW); one that goes off on the monster's own
+# death counts 0 (nothing says how often it dies: an UNDERCOUNT, said). A TB -> GS pair of spectre_trigger_mods keeps its own.
+# Left at PoB's time, said: the few sub-skills of a monster with no timed skill at all, skills whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
 # (U308, an OVERCOUNT) Five Spectres have no attack time in the game's table (0: PoB gave them 30.3 attacks a second). The
 # bridge gives them the length of their basic attack's animation (installAttackTimes), so their table_ms is that already: x1,
 # said in a note. One whose files gave no length would go by the middle attack time of the others (LOW, said). And the guard:
@@ -30444,6 +30487,28 @@ def anim_confidence(row: dict) -> str:
     return "MEDIUM-HIGH" if row.get("basic") else "MEDIUM"  # (R105-14: basic attacks take their animation's length)
 
 
+def spectre_triggered_time(gem: str, mid: str, sid: str, row: dict) -> tuple[dict, dict]:
+    """(MON1: the note above) (the mod without its group, the note) for a triggered sub-skill's row of anim_lengths()["triggered"]."""
+    name, table = mid.split("/")[-1], float(row.get("table_ms") or 0) / 1000
+    label = f"{gem}: {sid}, set off by another skill*"
+    if row["how"] == "death":
+        return (raw_mod("Damage", "MORE", -100.0, tag=ANIM_ENTRY, minion=True),
+                {"label": label, "value": "0 (only when it dies)", "confidence": "MEDIUM", "entry": ANIM_ENTRY,
+                 "basis": f"{name}'s {sid} goes off when the monster itself dies (its id; Path of Building's name for the kind: "
+                          "\"Death Explosion\"); PoB scores it once a second. How often it dies isn't modelled: an UNDERCOUNT",
+                 "rows": ["as PoB scores it: x1"]})
+    seconds = float(row["ms"]) / 1000
+    ratio = table / seconds
+    how = (f"it goes off when the monster uses {row['by']}, by their names (no table holds the link)" if row["how"] == "by" else
+           f"no skill's name says what sets it off; the monster's quickest special move, {row['by']}, is the most it can do")
+    return (raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True),
+            {"label": label, "value": f"x{ratio:.2f} uses", "confidence": "MEDIUM-LOW" if row["how"] == "by" else "LOW", "entry": ANIM_ENTRY,
+             "basis": f"{name}'s {sid} has no animation of its own: {how}: once every {seconds:.2f} s (that skill's animation, or its "
+                      f"cooldown where longer), not PoB's stand-in of {table:.2f} s. Several projectiles set off several: not counted "
+                      "(an UNDERCOUNT)",
+             "rows": ["with PoB's stand-in time: x1"]})
+
+
 def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                            data: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(a Speed MORE on each group's minion, notes): its chosen monster skill's use time is its animation's length, not
@@ -30469,6 +30534,11 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
                                        "R104-18; U308)")})
         if not row:
             why = (missing.get(mid) or {}).get(sid)
+            if (set_off := ((data.get("triggered") or {}).get(mid) or {}).get(sid)) and not spectre_trigger_pair(mid, sid):
+                mod, note = spectre_triggered_time(gem, mid, sid, set_off)
+                mods.append({**mod, "group": index})
+                notes.append(note)
+                continue
             if slow := (too_fast.get(mid) or {}).get(sid):  # (the guard: no faster than its shortest animation)
                 ratio = float(slow["table_ms"]) / float(slow["ms"])
                 mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
@@ -56924,7 +56994,7 @@ def monster_multipliers(mods: list[dict]) -> dict[int, dict[str, float]]:
 
 def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = frozenset(),
                           boss_radius: float | None = None, boss: str | None = None,
-                          installed: dict[str, float] | None = None) -> list[dict]:
+                          installed: dict[str, float] | None = None, corpses: float = 0.0) -> list[dict]:
     """(FIX2, U326) bridge.monsterRates' answer with each skill's own monster models in it (the note above): new rows with
     TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone) as the build would get them,
     "pob" the bare TotalDPS. A cooldown still holds the uses (CastRate: the uses a second without it). `installed`: the
@@ -56941,7 +57011,7 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
             groups.append({"index": len(rows), "skills": [
                 {"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": int(number(at) or 1)}]})
             rows.append(row)
-    own = monster_multipliers(spectre_stat_mods(groups, forbidden, None, boss_radius, boss)[0])
+    own = monster_multipliers(spectre_stat_mods(groups, forbidden, None, boss_radius, boss, corpses)[0])
     for k, row in enumerate(rows):
         x = own.get(k) or {"Speed": 1.0, "Damage": 1.0}
         total, speed = number(row.get("TotalDPS")), number(row.get("Speed"))
