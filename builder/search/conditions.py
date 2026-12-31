@@ -10842,16 +10842,37 @@ def _consumer(subject: str) -> str:
 # no line makes a minion's Critical Hit count as yours; KeywordPopups Minion: "summoned Allies which ... fight alongside
 # you"; PoB's stat descriptions hold no "minion ... Critical ... Recently / count as yours" text; patch notes: no hit, not
 # proof of absence). Skills crit recently: the same.
-def crit_recently_share(stats: dict) -> float:
-    """Share of the fight you've dealt a critical hit in the past 4 s (CRIT_RECENTLY's note)."""
+def crit_recently_share(stats: dict, seconds: float = RECENTLY) -> float:
+    """Share of the fight you've dealt a critical hit in the past 4 s (CRIT_RECENTLY's note), or in the past `seconds`."""
     main = models.at_main_share(stats)
     hits = (models.hits_per_second(main) if "HitChance" in main or number(main.get("LedgerNoHit"))
             else number(main.get("Speed")))  # (R10 MECH148: a main skill that doesn't Hit crits nothing)
-    absent = main_absent(main, min(max(number(main.get("CritChance")), 0.0), 100.0) / 100.0, hits, RECENTLY)
+    absent = main_absent(main, min(max(number(main.get("CritChance")), 0.0), 100.0) / 100.0, hits, seconds)
     for row in stats.get("_side_rows") or ():
         if (h := number(row.get("hits"))) > 0 and (k := number(row.get("crits"))) > 0:
-            absent *= periodic_absent(min(k / h, 1.0), h * RECENTLY)
+            absent *= periodic_absent(min(k / h, 1.0), h * seconds)
     return 1.0 - absent
+
+
+# (FIX2, U343, an UNDERCOUNT) "... if you've dealt a Critical Hit in the past 8 seconds" (PoB: Condition CritInPast8Sec) had no
+# rule of its own: each of the two boxes for the past 4 s ("Crit recently", "Skills crit recently") sets it too, and the two,
+# weighed as apart, come close to the 8 seconds. But where those two are off (under SWITCH_ON, 7% of the fight) the line gave
+# nothing, though a Critical Hit in 8 s may be there for about twice that share. Its own box (ConfigOptions 1155) is on at the 8
+# seconds' own share then, for a build with such a line; beside one of the other two it stays off (crit_eight_covered), which
+# would bring the line all fight long and take its share from this one's weighing.
+CRIT_EIGHT_VAR, CRIT_EIGHT = "conditionCritInPast8Sec", 8.0
+CRIT_EIGHT_LINE = re.compile(r"\b(?:crit|critical hit) in the past 8 seconds\b", re.I)
+CRIT_FOUR_VARS = ("conditionCritRecently", "conditionSkillCritRecently")
+
+
+def crit_in_eight_share(stats: dict) -> float:
+    """(U343) Share of the fight you've dealt a critical hit in the past 8 s; 0 for a build without a line that asks."""
+    return crit_recently_share(stats, CRIT_EIGHT) if stats.get("_crit_eight_line") else 0.0
+
+
+def crit_eight_covered(found: dict) -> bool:
+    """Whether a box for the past 4 s stands in `found`, so that the 8 seconds' line comes with it."""
+    return any(var in found and found[var][0] is not False for var in CRIT_FOUR_VARS)
 
 
 def _uptime(stats: dict, chance_field: str) -> bool:
@@ -17755,6 +17776,9 @@ CONDITIONS: list[Condition] = [
     Condition("conditionSkillCritRecently", "Skills crit recently",
               stat=lambda s: crit_recently_share(s) >= MIN_UPTIME, uptime_fn=crit_recently_share,
               fields=("CritChance", "Speed")),
+    Condition(CRIT_EIGHT_VAR, "Crit in the past 8 seconds",  # (FIX2, U343: CRIT_EIGHT_VAR's note)
+              stat=lambda s: crit_in_eight_share(s) >= MIN_UPTIME, uptime_fn=crit_in_eight_share,
+              fields=("CritChance", "Speed")),
     Condition("conditionNonCritRecently", "Dealt a Non-Critical Hit recently (MECH86: the main skill's hits)",
               value_fn=_non_crit_recently, fields=("CritChance", "Speed", "HitChance")),
     Condition("conditionEnemyShocked", "Shocked", stat=lambda s: shock_share(s) >= MIN_UPTIME, uptime_fn=shock_share,
@@ -20882,6 +20906,7 @@ class Conditions:
         lines = self.build.call("sourceLines")["lines"]
         self.main_types = self.main_kinds()  # (U344)
         stats = self.build.call("stats", fields=EVIDENCE_FIELDS)
+        stats["_crit_eight_line"] = any(CRIT_EIGHT_LINE.search(line["text"]) for line in lines)  # (FIX2, U343)
         stats.update(models.map_keys(self.build))  # (R10 MAP3: a mapping request's map monsters for the Frozen /
         # Electrocuted / Heavy Stunned boxes: their Poise, stun length and per-monster bars; {} otherwise)
         from builder.search import packs as map_pace
@@ -23080,6 +23105,8 @@ class Conditions:
                     del found[var]
         for var in floored:  # (a whole-fight value now: no part-time weighing)
             self.found_uptimes.pop(var, None)
+        if CRIT_EIGHT_VAR in found and crit_eight_covered(found):  # (FIX2, U343)
+            del found[CRIT_EIGHT_VAR]
         changes: dict[str, object] = {}
         for condition in CONDITIONS:
             want = found.get(condition.var)
