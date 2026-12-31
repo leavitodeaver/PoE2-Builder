@@ -19296,7 +19296,7 @@ class Conditions:
     def _minion_waves(skills: list, stats: dict | None = None) -> tuple[float, float]:
         """(N, T) of the deaths' waves (minion_wave_uptime): the build's Persistent Reviving minions (models.minion_deaths'
         own filter) and their revival time (models.revive_seconds)."""
-        reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+        reviving = models.killable(skills, stats)  # (U420)
         count = sum(number(s.summon.get("limit")) for s in reviving)
         return (count, models.revive_seconds(reviving, stats)[0]) if count > 0 else (0.0, 0.0)  # (PARSE13)
 

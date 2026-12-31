@@ -18508,6 +18508,8 @@ function bridge.activeSkills(args)
 					duration = base * calcLib.mod(list, cfg, "Duration", "PrimaryDuration"),
 					persistent = types[SkillType.Persistent] and true or false,
 					undead = types[SkillType.CreatesUndeadMinion] and true or false,
+					-- (U420: models.killable) minions that can't be damaged: the skill's own type, or a support's (Brutus' Brain)
+					undamageable = types[SkillType.MinionsAreUndamagable] and true or nil,
 					-- (models.fallen_skeletons, MECH-B, MECHB20: Death Storm strikes fallen Skeletons)
 					skeleton = types[SkillType.CreatesSkeletonMinion] and true or false,
 					-- (models.minion_deaths, MECH-B) revival: PoB's MinionRevivalSpeed modifier (Sacrifice's 40% slower,

@@ -4386,7 +4386,7 @@ def pact_mix(base: float, minion_part: float, own_part: float, self_more: float,
     return added, (100 * (expected / denom - 1) if denom > 0 else 0.0), expected
 
 
-def pact_minions(assumptions, found, rows) -> list[tuple]:
+def pact_minions(assumptions, found, rows, name: str = "") -> list[tuple]:
     """The build's Reviving minions as models.pact_press_model takes them: (skill, maximum Life, count, revive s, that
     copy's Full DPS, Life regenerated a second), the same reading as the granted Pact's block (Assumptions.unbuilt_grants)."""
     from builder.search import models
@@ -4394,6 +4394,7 @@ def pact_minions(assumptions, found, rows) -> list[tuple]:
     build = assumptions.build
     reviving = [r for r in found or [] if (r.summon or {}).get("persistent") and not number((r.summon or {}).get("duration"))
                 and not getattr(r, "disabled", False)]
+    reviving = models.pact_takes(name, reviving)  # (U420)
     if not reviving:
         return []
     lives = getattr(build, "minion_lives", None) or {}
@@ -4435,7 +4436,7 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
         return [], []
     share = pct / 100
     if minions is None:
-        minions = pact_minions(assumptions, found, rows) if found is not None else []
+        minions = pact_minions(assumptions, found, rows, main.name) if found is not None else []
     own = number(stats.get("Life")) or number(build.call("stats", fields=["Life"]).get("Life"))
     gem_level = max(1, min(20, int(number(gem.get("level")) or 20)))
     lo, hi = models.PACT_DAMAGE[main.name][gem_level]

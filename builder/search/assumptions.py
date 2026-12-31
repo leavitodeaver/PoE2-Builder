@@ -13275,8 +13275,7 @@ class Assumptions:
         from builder.search import parse5_lines as p5_unholy  # (PARSE5: Unholy Might on a minion's Revive)
 
         if any(p.match(t.strip()) for t in texts for p in (p5_unholy.UNHOLY_ON_REVIVE, p5_unholy.MINION_UNHOLY_ON_REVIVE)):
-            uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
-                           and not number(s.summon.get("duration"))]
+            uh_reviving = models.killable(found, stats)  # (U420)
             uh_out: dict = {}
             uh_deaths, uh_how = models.minion_deaths(found, main, stats, out=uh_out)
             uh_count = sum(number(s.summon.get("limit")) for s in uh_reviving)
@@ -13425,8 +13424,7 @@ class Assumptions:
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
         if (watcher := p13_lines.watcher_line(line_texts)) is not None:  # (PARSE13: The Watcher in the Dark)
             w_deaths, w_how = models.minion_deaths(found, main, stats)
-            w_reviving = sum(number(s.summon.get("limit")) for s in found if s.summon and s.summon.get("persistent")
-                             and not number(s.summon.get("duration")))
+            w_reviving = sum(number(s.summon.get("limit")) for s in models.killable(found, stats))  # (U420)
             w_boss = bosses.of(stats).name
             w_dps, w_notes = p13_lines.watcher_explosion(
                 watcher, w_deaths, w_how, w_reviving, getattr(build, "minion_places", None) or [],
@@ -22919,7 +22917,7 @@ class Assumptions:
         else:
             regen = models.number(build.call("stats", fields=["WardRegenRecovery"]).get("WardRegenRecovery"))
             share = min(1.0, regen / (uses * ward)) if uses * ward > 0 else 1.0
-        reviving = [s for s in found if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))]
+        reviving = models.killable(found, stats)  # (U420: nothing to Revive in the others)
         lives = [models.number(models.copy_get(getattr(build, "minion_lives", None) or {}, s.name, s.group))
                  for s in reviving]  # (MECHB94: each copy's own Life, (skill, group) keys)
         counts = [models.number(s.summon.get("limit")) or 1.0 for s in reviving]
@@ -26352,6 +26350,7 @@ class Assumptions:
                 entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
                 reviving = [models.Skill.of(x) for x in skills if (x.get("summon") or {}).get("persistent")
                             and not number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
+                reviving = models.pact_takes(m.group(1), reviving)  # (U420)
                 regens = getattr(self.build, "minion_regens", None) or {}  # (MECHB82: regeneration between casts)
                 # (MECHB94) each copy's own Life and regeneration ((skill, group) keys, models.copy_get)
                 # (MECHB94) each copy's own share of PoB's Full DPS (copy_full_dps: entries carry the shared NAME only;
@@ -27030,8 +27029,7 @@ class Assumptions:
         if harvest:  # (Essence Harvest's Recoup on its supported minions' deaths, models.essence_harvest_income)
             harvest_found, (deaths, deaths_how), harvest_groups = harvest
             on = {i for i, names in harvest_groups.items() if models.ESSENCE_HARVEST in names}
-            reviving = [s for s in harvest_found if s.summon and s.summon.get("persistent")
-                        and not number(s.summon.get("duration"))]
+            reviving = models.killable(harvest_found)  # (U420)
             total = sum(number(s.summon.get("limit")) for s in reviving)
             ours = sum(number(s.summon.get("limit")) for s in reviving if s.group in on)
             pct = max((number((s.get("supportStats") or {}).get(models.ESSENCE_HARVEST_STAT))
@@ -35540,7 +35538,8 @@ class Assumptions:
         changed. No Arsonist with another Reviving minion to detonate: nothing to choose."""
         state = self.demise
         at = next((i for i, s in enumerate(found) if s.name == models.ARSONIST and s.summon), None)
-        reviving = [s for s in found if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+        reviving = [s for s in found if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
+                    and not models.undamageable(s)]  # (U420)
         if at is None or sum(number(s.summon.get("limit")) for s in reviving) <= number(found[at].summon.get("limit")):
             state.update(key=None, rate=None, most=0.0, trials={}, due=False)
             return found

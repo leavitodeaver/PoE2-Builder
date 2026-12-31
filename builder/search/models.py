@@ -2139,6 +2139,46 @@ def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
     return number(stats.get("Speed")) * paid, "PoB's Speed" + cut
 
 
+# (U420, AUD1; TOO HIGH for the pact, too low for the minion) MINIONS THAT CAN'T BE DAMAGED WERE DRAINED AND KILLED. The game types
+# their skills MinionsAreUndamagable (27643583: Azmerian Swarms, Beetle Swarm, Kelari's Malediction, Kelari, Navira, Ruzhan, Manifest
+# Weapon, Mist Raven, Ravenous Swarm, Spiralling Conspiracy, Supporting Fire; Brutus' Brain gives it to what it supports), and what lives on
+# a minion's death or Life refuses them: 18 supports exclude the type (Last Gasp, Loyalty, Minion Instability, Infernal Legion, Meat Shield
+# ...), Explosive Demise carries command_minion_cannot_target_non_damageable_minions, Abyssal Pact takes "a damageable Minion's life".
+# Second source, the patch notes: 1.0.1 "Fixed a bug where Undamageable minions were able to die ...", 0.1.1 "... Minion Pact Support was
+# able to drain the Life of Lingering Illusions". So no Kill, no drain and no time dead for them. Left as it was, UNVERIFIED: what CONSUMES a
+# Reviving Minion instead of damaging it (Bunkerbuster, Spinehail, Sacrifice) still takes one that the game's own is_resummoning_minion
+# marks as Reviving (the djinns, Mist Raven, Manifest Weapon, Spiralling Conspiracy; the bridge's reviveSpeed), and Dark Pact ("the life of a
+# Minion") beside no other minion. POE2_UNDAMAGEABLE=0: as before.
+UNDAMAGEABLE_LEFT = os.environ.get("POE2_UNDAMAGEABLE", "1") != "0"
+
+
+def undamageable(skill: Skill) -> bool:
+    """(U420) Whether `skill`'s minions can't be damaged (the bridge's summon.undamageable; the two swarms by name, for the 0.5 data)."""
+    return UNDAMAGEABLE_LEFT and bool((skill.summon or {}).get("undamageable") or skill.name in (RAVENOUS_SWARM, AZMERIAN_SWARMS))
+
+
+def killable(skills: Iterable[Skill], stats: dict | None = None) -> list[Skill]:
+    """(U420) The skills whose Persistent, Reviving minions something in the build can Kill: without those that can't be damaged, but for the
+    ones a consumer in the build (the note above) may take."""
+    from builder.search import parse13_lines
+
+    skills = list(skills)
+    every = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    if not any(undamageable(s) for s in every):
+        return every
+    eats = any(number(((stats or {}).get(k) or (0.0,))[0]) > 0 for k in (BOW_SACRIFICE_STAT, parse13_lines.BUNKER_STAT))
+    offered = any(s.name == SACRIFICE for s in skills)
+    return [s for s in every if not undamageable(s)
+            or s.summon.get("reviveSpeed") is not None and (eats or offered and s.summon.get("undead"))]
+
+
+def pact_takes(name: str, minions: list[Skill]) -> list[Skill]:
+    """(U420) Those of the Persistent `minions` whose Life the pact `name` can take: Abyssal Pact "a damageable Minion's"; Dark Pact ("the
+    life of a Minion") one that can't be damaged only beside no other (UNVERIFIED, as before)."""
+    left = [s for s in minions if not undamageable(s)]
+    return left if left or name == "Abyssal Pact" else list(minions)
+
+
 def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                   sacrifice_only: bool = False, out: dict | None = None) -> tuple[float, str]:
     """Your Persistent, Reviving minions Killed per second against a boss, from the build's own sources (see above), capped
@@ -2149,7 +2189,7 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     mean seconds a dead one waits (dead_wait), "own" / "steady" / "pace": the build's own kills a second before revival, its
     busiest source's, and that pace where it is the only one and the boss kills none."""
     names = {s.name for s in skills}
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     if count <= 0:
         return 0.0, "the build has no Persistent minions to be Killed (temporary minions expiring aren't Killed)"
@@ -2182,7 +2222,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     if pact > 0 and pact_uses > 0:
         uses = pact_uses  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY; MECHR3: at the main's share when set)
         without = kills
-        per_kill, how = pact_uses_per_kill(reviving, pact, stats)
+        drained = [s for s in reviving if not undamageable(s)]  # (U420)
+        per_kill, how = pact_uses_per_kill(drained, pact, stats)
         guarded = ""
         if per_kill > 0:
             pact_kills = uses / per_kill
@@ -2200,7 +2241,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         # (MECHB106: SIDE_PACT's note) a Minion Pact with a side skill you press, at its own uses
         if side_uses <= 0 or side_pact <= 0 or (main is not None and side_name == main.name):
             continue
-        side_per, side_per_how = pact_uses_per_kill(reviving, side_pact, {**stats, "Speed": side_uses})
+        side_per, side_per_how = pact_uses_per_kill([s for s in reviving if not undamageable(s)], side_pact,
+                                                    {**stats, "Speed": side_uses})
         if side_per <= 0:
             parts.append(f"Minion Pact with {side_name} (a side skill you press, {side_uses:.2f} uses/s, {side_how}): "
                          f"{side_per_how}")
@@ -2232,7 +2274,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                      f"({bunker_casts:.2f} casts/s, {bunker_how}; one that finds none consumes nothing)")
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
-    if arsonist is not None and count > number(arsonist.summon.get("limit")):
+    aimed = sum(number(s.summon.get("limit")) for s in reviving if not undamageable(s))  # (U420: its targets, itself with them)
+    if arsonist is not None and aimed > number(arsonist.summon.get("limit")):
         pressed, _, press_how = command_rate(arsonist, "Skeletal Arsonist", EXPLOSIVE_DEMISE_COOLDOWN,
                                              EXPLOSIVE_DEMISE_CAST)  # (MECHD28, R102-8: several Arsonists in turn)
         every = 1 / pressed if pressed > 0 else math.inf
@@ -2763,7 +2806,7 @@ def is_skeleton(skill: Skill) -> bool:
 
 def fallen_skeletons(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, float, str]:
     """(mean Reviving Skeletons lying fallen at a moment, Skeletons Killed per second, how), from minion_deaths' rate."""
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     skeletons = [s for s in reviving if is_skeleton(s)]
     count = sum(number(s.summon.get("limit")) for s in reviving)
     bones = sum(number(s.summon.get("limit")) for s in skeletons)
@@ -3403,7 +3446,7 @@ def gigantic_revived_model(texts: list[str], skills: list[Skill], main: Skill | 
     """The belt's Gigantic minions at the share of their time they've Revived Recently (see above)."""
     if not any(GIGANTIC_REVIVED.match(t.strip()) for t in texts):
         return [], []
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     if not reviving:
         share, how = 0.0, "the build has no Reviving minions"
     else:
@@ -3459,7 +3502,7 @@ def lord_squall_model(texts: list[str], skills: list[Skill], main: Skill | None,
     seconds = sum(float(m.group(1)) for t in texts if (m := LORD_SQUALL.match(t.strip())))
     if seconds <= 0:
         return [], []
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     found: dict = {}
     deaths, how = (minion_deaths(skills, main, {**stats, "_skills": skills}, out=found) if reviving else
@@ -4891,7 +4934,7 @@ def sacrifice_corpses(skills: list[Skill], main: Skill | None, stats: dict) -> t
     """Corpses per second Sacrifice supplies: the build's undead Reviving minions Killed per second (see above), and how."""
     if SACRIFICE not in {s.name for s in skills}:
         return 0.0, "no Sacrifice in the build"
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     total = sum(number(s.summon.get("limit")) for s in reviving)
     undead = sum(number(s.summon.get("limit")) for s in reviving if s.summon.get("undead"))
     if undead <= 0:
@@ -10172,7 +10215,7 @@ RECENTLY_SECONDS = 4.0
 
 def revived_recently_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
     skills = stats.get("_skills") or [skill]
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     found: dict = {}
     deaths, how = minion_deaths(skills, main, stats, out=found)
@@ -46944,18 +46987,21 @@ def dark_defiler_model(texts: list[str], skills: list[Skill], main: Skill | None
     pct = max((float(m.group(1)) for t in texts if (m := DARK_DEFILER.search(t.strip()))), default=0.0)
     if pct <= 0:
         return [], []
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    undead = [s for s in reviving if s.summon.get("undead")]
+    reviving = killable(skills, stats)  # (U420)
+    safe = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
+            and s not in reviving]  # (U420: they can't be Killed: always up)
+    undead = [s for s in reviving + safe if s.summon.get("undead")]
     total = sum(number(s.summon.get("limit")) for s in reviving)
     count = sum(number(s.summon.get("limit")) for s in undead)
+    mortal = sum(number(s.summon.get("limit")) for s in undead if s not in safe)
     temporary = sorted({s.name for s in skills if s.summon and s.summon.get("undead") and number(s.summon.get("duration"))})
     dead, how = 0.0, "nothing in the build kills them: all alive"
-    if count > 0:
+    if mortal > 0:
         found: dict = {}
         deaths, death_how = minion_deaths(skills, main, stats, out=found)
         if deaths > 0:
             revive = dead_wait(found, reviving, total, deaths, stats)  # (MECHR60)
-            dead = min(count, deaths * count / total * revive)
+            dead = min(mortal, deaths * mortal / total * revive)
             how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
     alive = max(count - dead, 0.0)
     gain = pct * alive
@@ -50641,7 +50687,7 @@ def minion_alive_share(mod: dict) -> float | None:
 def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, texts: Iterable[str] = (),
                        mana_uses: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the build's Reviving minions' damage x the share of the fight they're alive (see above)."""
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     if count <= 0:
         return [], []
@@ -50849,9 +50895,10 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
         return [], []
     found: dict = {}
     rate, how = minion_deaths(skills, main, stats, out=found)
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
-    if count <= 0 and temporary is not None and temporary <= 0:  # (MECH149: no minion at all to drain, above)
+    spared = [s for s in skills if s.summon and s.summon.get("persistent") and undamageable(s)]  # (U420: nothing to drain in them)
+    if count <= 0 and (temporary is not None and temporary <= 0 or spared and not any(s.summon and s not in spared for s in skills)):  # (MECH149: no minion at all to drain, above)
         scale = 1 / (1 + more / 100)
         # (TRAIN173, AUDIT66 A66-103: MECHBB6's main_group_only on this return too, or a same-name group without Minion
         # Pact loses its 30% / 35% here: an UNDERCOUNT)
@@ -50863,7 +50910,7 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
                       "(their own model). Row: PoB's x1"),
             "confidence": "HIGH (the gem's own text; the supply its model's)",
             "play": "Minion Pact needs a living minion: without one it adds nothing"}]
-    if count <= 0 or any(s.summon and s not in reviving for s in skills):
+    if count <= 0 or any(s.summon and s not in reviving and s not in spared for s in skills):
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
     revive = dead_wait(found, reviving, count, rate, stats)  # (MECHR60)
     share = number(found.get("found", 1.0))  # (MECHR60: any living minion will do)
@@ -68233,17 +68280,20 @@ def undead_alive(skills: list[Skill], main: Skill | None, stats: dict,
     """(JEWEL16) (the build's Persistent undead minions alive on average, how): dark_defiler_model's count. (JEWEL18)
     `bound`: the Soul Crystal groups (soul_crystal_groups) whose minion is His Grave Command's Bound Undead."""
     bound = set(bound)
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    undead = [s for s in reviving if s.summon.get("undead") or s.group in bound]
+    reviving = killable(skills, stats)  # (U420)
+    safe = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
+            and s not in reviving]  # (U420: they can't be Killed: always up)
+    undead = [s for s in reviving + safe if s.summon.get("undead") or s.group in bound]
     total = sum(number(s.summon.get("limit")) for s in reviving)
     count = sum(number(s.summon.get("limit")) for s in undead)
+    mortal = sum(number(s.summon.get("limit")) for s in undead if s not in safe)
     dead, how = 0.0, "nothing in the build kills them: all alive"
-    if count > 0:
+    if mortal > 0:
         found: dict = {}
         deaths, death_how = minion_deaths(skills, main, stats, out=found)
         if deaths > 0:
             revive = dead_wait(found, reviving, total, deaths, stats)  # (MECHR60)
-            dead = min(count, deaths * count / total * revive)
+            dead = min(mortal, deaths * mortal / total * revive)
             how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
     names = ", ".join(f"{s.name} {number(s.summon.get('limit')):g}" for s in undead) or "none"
     temporary = sorted({s.name for s in skills if s.summon and s.summon.get("undead") and number(s.summon.get("duration"))})
