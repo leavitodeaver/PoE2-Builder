@@ -302,6 +302,49 @@ def ascendancy_choices(core: dict[int, list[int]], options: dict[int, list[int]]
     return core, options, (set(required) - picked) | {parent_of[o] for o in picked}
 
 
+# (POE2T39948, 30 Dec 2026: a Master at Arms delivered with 0 of 8 ascendancy points spent) Three things about ascendancies whose passives
+# grant skills or open others: warband_options, warbands, and a granted skill among what a lost try is blamed for. "0": as before
+WARBANDS = "POE2_SEARCH_WARBANDS"
+
+
+def warbands_on() -> bool:
+    return os.environ.get(WARBANDS, "1") != "0"
+
+
+def warband_options() -> frozenset[int]:
+    """The options of "Lessons in War", put in before the passives they open: put in after them, Path of Building refused those, and an
+    allocation of 8 points stood there with 5."""
+    from builder.preview.master_at_arms import REAL_LESSONS
+
+    return frozenset(REAL_LESSONS) if warbands_on() else frozenset()
+
+
+def warbands(core: dict[int, list[int]], ctx: Callable[[], Any]) -> tuple[dict[int, list[int]], Callable[..., bool]]:
+    """Master at Arms' "Lessons in War": each warband opens its own four passives alone, and the four "Select a Warband ..." places hold
+    nothing. An allocation that mixes them, Brinerot with "Molten Offering", had its strangers dropped by Path of Building: 4 of 8
+    points spent. (`core` without the empty places, whether a set of passives, with its picks where they are known, is one the game
+    allows)."""
+    if not warbands_on():
+        return core, lambda *_: True
+    from builder.preview.master_at_arms import LESSONS, REAL_FANS, REAL_LESSONS
+
+    if not any(i in REAL_FANS for i in core):
+        return core, lambda *_: True
+    nodes = ctx().nodes
+    empty = {i for i in core if i not in REAL_FANS and any("Select a Warband to reveal" in (s or "") for s in nodes[i].get("stats") or [])}
+    core = {i: [j for j in core[i] if j not in empty] for i in core if i not in empty}
+    band = {i: lesson for i, name in REAL_FANS.items() for lesson, names in LESSONS.items() if name in names}
+
+    def fits(ids: Any, picks: Any = None) -> bool:
+        bands = {band[i] for i in ids if i in band}
+        if len(bands) > 1:
+            return False
+        chosen = {REAL_LESSONS[i] for i in picks or () if i in REAL_LESSONS}
+        return not bands or not chosen or bands == chosen
+
+    return core, fits
+
+
 class Tree:
     socket_value: Callable[[], float] | None = None  # (JEWEL2: class defaults, for a Tree made without __init__)
     fill_socket: Callable[[int, float], bool] | None = None
@@ -1640,7 +1683,11 @@ class Tree:
         # (GGG4, AUDIT79 A67-150) a notable every try holds (a choose-one parent, Manifold Master, a free hub like
         # Smith's Masterwork) can't be told apart as the culprit: it is left out of the lost sets, so two losses don't
         # skip every later try
-        notables_of = lambda ids: {i for i in ids if nodes[i].get("type") in ("Notable", "Keystone")} or set(ids)
+        # (warbands_on) and a passive that grants a skill, whatever its kind: what-ifs give it nothing, and settled the skill can take
+        # the main skill's time. Master at Arms' "Redblade" (its thrown weapon: -17% on Boneshatter) is an option, no notable: every
+        # try held it, all five lost, and 0 of 8 points were spent
+        tells = {i for i in adjacency if any(GRANTS_SKILL.match(line or "") for line in nodes[i].get("stats") or [])} if warbands_on() else set()
+        notables_of = lambda ids: {i for i in ids if i in tells or nodes[i].get("type") in ("Notable", "Keystone")} or set(ids)
         everywhere = set.intersection(*(notables_of(ids) for _, ids in tries))
         # (GGG6, bt23) each real try is a resolve, and the search's resolve does not settle in one pass (bt23's delivered
         # build, nothing changed: 9.781 -> 9.515 -> 9.5135 -> 9.5131), so a try was judged against a score one resolve
@@ -1926,7 +1973,8 @@ class Tree:
         each multiple-choice node's options expanded, in allocation order."""
         points = self.ascendancy_points()  # (R10 NEWD2: fewer when the build holds 1.0 virtual nodes)
         free, group = self.free_nodes(core)
-        subsets = [s for s in rooted_subsets(start, core, points, free, group) if required <= s]
+        core, fits = warbands(core, lambda: self.ctx)
+        subsets = [s for s in rooted_subsets(start, core, points, free, group) if required <= s and fits(s)]
 
         # (GGG4, AUDIT79 A67-148) only PAID nodes make an allocation non-maximal: a free node is optional (each group
         # both ways, taken or not), never forced. ea30f56b6 counted a reachable free node as room to grow, so every
@@ -1949,7 +1997,8 @@ class Tree:
         for subset in maximal or subsets:
             parents = [i for i in subset if options.get(i)]
             for picks in product(*(options[p] for p in parents)):
-                allocations.append(self.bfs_order(start, subset | set(picks), adjacency))
+                if fits(subset, picks):
+                    allocations.append(self.bfs_order(start, subset | set(picks), adjacency))
         return allocations
 
     def free_nodes(self, core: dict[int, list[int]]) -> tuple[frozenset[int], dict[int, object]]:
@@ -2011,10 +2060,10 @@ class Tree:
 
     @staticmethod
     def bfs_order(start: int, members: set[int], adjacency: dict[int, list[int]]) -> list[int]:
-        order, seen, queue = [], {start}, deque([start])
+        order, seen, queue, first = [], {start}, deque([start]), warband_options()
         while queue:
             node = queue.popleft()
-            for other in adjacency[node]:
+            for other in sorted(adjacency[node], key=lambda i: i not in first) if first else adjacency[node]:
                 if other in members and other not in seen:
                     seen.add(other)
                     order.append(other)
