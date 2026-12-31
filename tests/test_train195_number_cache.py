@@ -51,7 +51,7 @@ def test_it_is_asked_and_kept_with_plain_numbers():
     assert out == plain and out.__class__ is Traced and len(seen) == 1  # (the same question: kept, not played again)
     assert played.cache_info().hits == 1
     assert _slope(out, "a") == pytest.approx(1.0) and _slope(out, "size") == pytest.approx(1.0) and _slope(out, "each") == pytest.approx(1.0)
-    assert len(seen) == 4  # (played again, 5 % lower, for each number, when somebody asked how it moves)
+    assert len(seen) == 7  # (played again, 5 % lower and 5 % higher (U257), for each number, when somebody asked how it moves)
     for got in seen:
         numbers = [got[0], *got[1][0], got[2].each]
         assert all(x.__class__ is float for x in numbers) and got[2].__class__ is Gains and got[2].on is True
@@ -68,7 +68,7 @@ def test_nothing_is_played_again_until_somebody_asks():
         return a * a, 7
     square, count = pair(_read(3.0, "a"))
     assert (square, count) == (9.0, 7) and count.__class__ is int and played == [3.0]
-    assert _slope(2 * square, "a") == pytest.approx(2.0) and len(played) == 2
+    assert _slope(2 * square, "a") == pytest.approx(2.0) and len(played) == 3  # (a step down and a step up: U257)
 
 
 def test_an_answer_that_stops_or_turns_is_held_fixed_and_a_jump_is_no_slope():
@@ -80,7 +80,12 @@ def test_an_answer_that_stops_or_turns_is_held_fixed_and_a_jump_is_no_slope():
     def leap(a: float) -> float:
         return 100.0 if a >= 3.0 else 1.0
     assert terms_of(over(_read(3.0, "a"))) == {(): 1.0}
-    assert _slope(leap(_read(3.0, "a")), "a") == traced.MOST_POWER
+    assert terms_of(leap(_read(3.0, "a"))) == {(): 100.0}  # (U257: it jumps a step down and stands still a step up: held fixed)
+
+    @number_cache(maxsize=8)
+    def steep(a: float) -> float:
+        return a ** 9
+    assert _slope(steep(_read(3.0, "a")), "a") == traced.MOST_POWER
     assert over(_read(2.0, "a")) == 0.0
 
 
@@ -101,9 +106,23 @@ def test_a_simulation_moves_as_it_does_when_it_is_played_again(function, args, n
     base = function.__wrapped__(*args)
     assert float(out) == base
     for i in numbers:
-        lower = [x * 0.95 if i == j else x for j, x in enumerate(args)]
-        true = math.log(function.__wrapped__(*lower) / base) / math.log(0.95)
-        assert _slope(out, f"n{i}") == pytest.approx(min(max(true, -traced.MOST_POWER), traced.MOST_POWER), abs=1e-6)
+        ways = []
+        for way in (0.95, 1.05):  # (U257: the smaller of the two, 0 where they disagree)
+            after = function.__wrapped__(*[x * way if i == j else x for j, x in enumerate(args)])
+            ways.append(min(max(math.log(after / base) / math.log(way), -traced.MOST_POWER), traced.MOST_POWER))
+        true = min(ways, key=abs) if ways[0] * ways[1] > 0 else 0.0
+        assert _slope(out, f"n{i}") == pytest.approx(true, abs=1e-6)
+
+
+def test_at_a_threshold_the_two_steps_disagree_and_the_number_is_held(monkeypatch):
+    """(U257) An answer that turns at the build's own number (it rises both ways) has no slope there; the step down alone, which told one,
+    is a switch."""
+    @number_cache(maxsize=8)
+    def valley(a: float) -> float:
+        return 1.0 + (a - 3.0) ** 2
+    assert terms_of(valley(_read(3.0, "a"))) == {(): 1.0}
+    monkeypatch.setattr(traced, "BOTH_WAYS", False)
+    assert abs(_slope(valley(_read(3.0, "a")), "a")) > 0.1
 
 
 @pytest.mark.parametrize("stored", [1, 2])

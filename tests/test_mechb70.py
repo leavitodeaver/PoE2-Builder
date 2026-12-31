@@ -56,10 +56,11 @@ def test_comet_lands_after_its_fall_on_the_boss_still_there():
     assert models.delayed_landing_model(comet, boss, 0.0) == ([], [])
 
 
-def test_a_cloud_poisons_on_landing_and_every_2_s_with_no_tail_past_its_applications():
+def test_a_cloud_poisons_on_landing_and_every_2_s_with_no_tail_past_its_applications(monkeypatch):
     """RESEARCH67 R67-1 (THE USER's clip): n = ceil(life / 2.02) applications, (n - 1) x min(2.02, d) + d s covered at
     the default limit; an 8 s cloud covers 8 s (not 10), a 4 s cloud gives 2 Poisons (not 2.5); overlapping clouds
     hold one; a raised limit stacks n x d; a changed duration shows both readings, the lower the headline."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (U504: 0.5's re-Poisoning cloud; 1.0's one Necrotic Poison: test_fix3_necrotic_clouds)
     assert models.cloud_poison_cover(8.0, 2.0, models.CLOUD_REPOISON) == (4, pytest.approx(8.0))
     assert models.cloud_poison_cover(4.0, 2.0, models.CLOUD_REPOISON) == (2, pytest.approx(4.0))
     assert models.cloud_poison_cover(7.02, 2.0, models.CLOUD_REPOISON)[0] == 4  # (R67-1's clouds: 4 Poisons each)

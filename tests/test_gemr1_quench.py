@@ -74,7 +74,9 @@ def _attack(name="Lightning Arrow", **stats):
     return SimpleNamespace(name=name, attack=True, support_stats=stats, group=1)
 
 
-def test_spectral_family_rate_caps():
+def test_spectral_family_rate_caps(monkeypatch):
+    from builder.search import models
+    monkeypatch.setattr(models, "SPECTRAL_STORE", False)  # (R41-15's reading; U608's: tests/test_fix3_spectral.py)
     assert r10_gemr1.spectral_family_rate(1.0, 10, 2.0, 0.75) == (1.0, "one stored a use")
     rate, cap = r10_gemr1.spectral_family_rate(3.0, 10, 2.0, 0.75)
     assert rate == pytest.approx(1 / 0.75) and "0.75" in cap
@@ -96,7 +98,8 @@ def test_twinshot_and_staggershot_models(monkeypatch):
                       r10_gemr1.SPECTRAL_FAMILY_STATS[2]: 750})
     mods, _ = r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot"],
                                               {"Speed": 2.0, "TotalDPS": 100, "ProjectileCount": 2})
-    assert mods[0]["value"] == pytest.approx(100 * (1 / 0.75) * 0.7 / (2.0 * 2), abs=1e-3)
+    # (U608: ten uses at 2 a second, the 2 s wait, nine gaps of 0.75 s)
+    assert mods[0]["value"] == pytest.approx(100 * 10 / (5 + 2 + 6.75) * 0.7 / (2.0 * 2), abs=1e-3)
     assert r10_gemr1.spectral_family_model(stag, ["Spectral Staggershot", "Spectral Volley"], {"Speed": 1,
                                            "TotalDPS": 1}) == ([], [])  # (Volley's own model counts that group)
     # (A67-334) a main PoB doesn't support with it (none of its stats): nothing

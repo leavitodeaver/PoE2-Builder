@@ -169,13 +169,20 @@ def quench_for(assumptions, main, group: dict | None, main_types: set[str],
 # projectile count: the lower reading) x the Spectral part's scale / the own projectiles' scale; all reaching the boss
 # (aimed: MEDIUM). DPS MORE 1 + rate x that / (uses x projectiles x 1); hits a use 1 + rate / uses (HIT_CUT_PER_USE).
 SPECTRAL_FAMILY = {"Spectral Staggershot": (10.0, 2.0, 0.75), "Spectral Twinshot": (1.0, 0.35, 0.10)}
+# (U608) "fired in volleys every wait while attacking" was R41-15's reading; the game's sentence holds the store back while
+# uses come closer together than the wait: models.spectral_fire (Staggershot at 0.75 uses a second x1.42, not x1.70;
+# Twinshot one a use up to 1 / 0.35 s = 2.9 uses a second, then one every d + 0.35 s).
 SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "support_spectral_arrows_base_duration_ms",
-                         "support_spectral_arrows_delay_between_projectiles_ms")
+                         "support_spectral_arrows_delay_between_projectiles_ms")  # (models' own: asked for by U609)
 SPECTRAL_FAMILY_ENTRY = "model-gemr1-spectral-family"
 
 
 def spectral_family_rate(speed: float, most: float, wait: float, delay: float) -> tuple[float, str]:
     """(Spectral Projectiles fired a second, which cap binds)."""
+    from builder.search import models
+    if models.SPECTRAL_STORE:  # (U608)
+        volleys, each, how = models.spectral_fire(speed, most, wait, delay)
+        return volleys * each, how
     caps = {"one stored a use": speed, f"{most:g} stored every {wait:g} s": most / wait if wait > 0 else speed,
             f"one every {delay:g} s when firing": 1.0 / delay if delay > 0 else speed}
     which = min(caps, key=caps.get)
@@ -214,16 +221,24 @@ def spectral_family_model(main, supports: list[str], stats: dict,
     head = 1.0 + rate * strength / (speed * projectiles)
     literal = most / (wait + most / speed + max(0.0, most - 1) * delay)  # (R41-15's other reading: fill, wait, fire)
     row = 1.0 + min(rate, literal) * strength / (speed * projectiles)
+    said = (f"Spectral Volley's volley-every-wait reading, RESEARCH41 R41-15, taken for the family",
+            f"Row: the store filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}")
+    if models.SPECTRAL_STORE:  # (U608)
+        most_a_second = min(speed, most / wait if wait > 0 else speed, 1.0 / delay if delay > 0 else speed)
+        said = ("the game: they fire once none was made for the wait; a full store makes no new one, UNVERIFIED",
+                f"Rows: a volley every wait whatever you do (RESEARCH41 R41-15's reading) "
+                f"x{1.0 + most_a_second * strength / (speed * projectiles):.3f}; a new one taking the oldest's place: nothing "
+                f"fires while your uses come closer together than the wait, the best pattern of uses and pauses "
+                f"x{models.spectral_pauses(speed, most, wait, strength, projectiles):.3f}")
     return [models.with_per_use(models.raw_mod("DPS", "MORE", round(100 * (head - 1), 4), main.name,
                                                tag=SPECTRAL_FAMILY_ENTRY), 1.0 + rate / speed)], [{
         "label": f"{main.name}: {name}'s Spectral Projectiles*", "value": f"x{head:.3f}", "confidence": "MEDIUM-LOW",
         "entry": SPECTRAL_FAMILY_ENTRY,
         "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). {name} (1.0): "
                   f"one stored a use, at most {most:g}, fired {wait:g} s after the last was made, {delay:g} s apart: "
-                  f"{rate:.2f} a second ({cap} binds; Spectral Volley's volley-every-wait reading, RESEARCH41 R41-15, "
-                  f"taken for the family), each {strength:.2f}x one of the attack's {projectiles:g} projectiles (PoB's "
-                  f"use split over them, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Row: the store "
-                  f"filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}"),
+                  f"{rate:.2f} a second ({cap}{'' if models.SPECTRAL_STORE else ' binds'}; {said[0]}), "
+                  f"each {strength:.2f}x one of the attack's {projectiles:g} projectiles (PoB's "
+                  f"use split over them, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. {said[1]}"),
         "play": f"Keep attacking with {main.name}: its Spectral Projectiles fire {wait:g} s after the last one made."
     }] + part_notes
 

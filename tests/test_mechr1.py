@@ -609,12 +609,13 @@ def test_greentusk_keeps_parried_for_main_hand_hits(monkeypatch):
     assert models.parried_keep(Fake(), "Fangs of Frost") == 0.99
 
 
-def test_spectral_volley_stores_one_a_attack():
+def test_spectral_volley_stores_one_a_attack(monkeypatch):
     """(MECHR2, GEMR1's find) at 0.75 attacks/s a 3 s volley holds 2.25 Spectral Projectiles, not 5 (one stored a
     attack); at 2 attacks/s still the cap of 5."""
     import pytest
 
     from builder.search import models
+    monkeypatch.setattr(models, "SPECTRAL_STORE", False)  # (R41-15's reading; U608's: tests/test_fix3_spectral.py)
     bow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
                                                                           models.SPECTRAL_MORE_STAT: 20})
     mods, notes = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 0.75, "TotalDPS": 300.0,
