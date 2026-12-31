@@ -137,9 +137,10 @@ def test_charged_staffs_buff_takes_no_impale_out(engine):
 
 def test_an_increase_of_all_damage_counts_once_for_brambleslam(engine):
     """(U360) "Increases and reductions to Thorns Damage apply to Hit Damage with this skill"."""
-    fresh(engine, MACE, "Rolling Slam 20/0 1", "Brambleslam 1/0 1")
-    skills = [s["name"] for s in next(g for g in engine.call("groups")["groups"])["skills"]]
-    at = next(i for i, name in enumerate(skills, 1) if "Brambles" in name)
+    fresh(engine, MACE, "Earthquake 20/0 1", "Brambleslam 1/0 1")
+    skills = [s["name"] for s in engine.call("groups")["groups"][0]["skills"]]
+    at = next((i for i, name in enumerate(skills, 1) if "Brambles" in name), None)
+    assert at, skills
     index = engine.call("groups")["groups"][0]["index"]
     engine.call("setGroup", index=index, main=True, mainActiveSkill=at)
     hit = lambda: (lambda got: got.get("AverageHit") or got.get("MainHand.AverageHit"))(told(engine, "AverageHit", "MainHand.AverageHit"))
@@ -204,8 +205,9 @@ def test_a_command_counts_the_kinds_of_persistent_minions(engine):
         index = next(g["index"] for g in engine.call("groups")["groups"] if "Sniper" in str(g))
         found.append({i: engine.call("minionSkillHit", index=index, skill=i).get("AverageDamage") or 0 for i in ids})
     ratios = {i: found[1][i] / found[0][i] for i in ids if found[0][i]}
-    print("FIX3 kinds", ratios, flush=True)
-    assert max(ratios.values()) == pytest.approx(1.2, abs=0.01) and min(ratios.values()) == pytest.approx(1)
+    print("FIX3 kinds", ratios, found, flush=True)
+    best = max(ratios, key=ratios.get)  # (its Hits are counted in whole points: one point more or less of a small one)
+    assert ratios[best] == pytest.approx(1.2, abs=1.1 / found[0][best]) and min(ratios.values()) == pytest.approx(1)
 
 
 def test_broken_armour_is_one_state_of_the_boss(engine):
