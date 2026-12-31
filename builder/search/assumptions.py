@@ -34206,8 +34206,8 @@ class Assumptions:
                                                               any("Shapeshift" in t for t in types))[0]
                     if name == "Furious Slam":
                         rage = conditions_mod.rage_held(texts, dict(own))[0]
-                up, how = conditions_mod.jagged_ground(name, types, gems, {"Speed": rate}, gains, aftershock, rage,
-                                                       texts=texts)
+                up, how = conditions_mod.jagged_ground(name, types, gems, {"Speed": rate, **asked_boss(self.build)}, gains,
+                                                       aftershock, rage, texts=texts)
                 if up > 0:
                     off *= 1 - up
                     parts.append(f"{name} pressed {rate:.2f}/s: {how}")
@@ -34248,7 +34248,7 @@ class Assumptions:
                 return 0.0, "no source of Jagged Ground on the main skill"
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime", "EvadeChance",
                                                                           "EffectiveBlockChance", "EffectiveProjectileBlockChance"]),
-                 "_main_types": main_types}
+                 "_main_types": main_types, **asked_boss(self.build)}  # (U400: the walking out is the ASKED boss's)
         # (MECH94: the main skill's hits, uses and Endurance Charges from them at its share of the fight, as
         # Conditions.evidence reads them; an OVERCOUNT for builds pressing side skills before)
         stats = with_main_share(self.build, stats, SimpleNamespace(name=main))

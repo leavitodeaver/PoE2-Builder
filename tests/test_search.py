@@ -3369,6 +3369,7 @@ def test_persistent_ground_lengthens_the_main_skills_shocked_ground():
 def test_jagged_ground_reads_its_duration_lines(monkeypatch):
     """AUDIT32 A32-12 (MECH68, an UNDERCOUNT): the Perforation notable's "40% increased Jagged Ground Duration" and
     Persistent Ground's 50% increased Ground Surface duration lengthen each patch (fixed 4 s / 6 s before)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (OLD1, U400: 1.0's Earthquake patch lies for its Detonation Time)
     # (MECH114: the boss standing still in the ground, the reading this test pins; the walk-out: test_mech114.py)
     monkeypatch.setattr("builder.search.conditions.ground_stay", lambda *a, **k: (1.0, 1.0, ""))
     from builder.search.conditions import jagged_ground

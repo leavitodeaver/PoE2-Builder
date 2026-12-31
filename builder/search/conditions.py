@@ -16141,11 +16141,23 @@ JAGGED_GROUND_RADIUS = 1.5  # m (MECH114: MECHD9's survey estimate; no radius st
 # holding jagged: area +% stats only; used only where PoB gives the skill no AreaOfEffectRadius; LOW)
 
 
-def quake_patch_share(uses: float, fuse: float) -> float:
+# (OLD1, U400, AUD1's find: an UNDERCOUNT on every Earthquake with "to enemies on Jagged Ground") 1.0.0: "The delay before
+# Earthquake's Jagged Ground erupts is now a detonation time rather than a skill effect duration. Earthquake is no longer
+# restricted from creating Jagged Ground on top of an existing patch"; the gem's own text on 27643583: "Cannot create Jagged Ground
+# if you already have the maximum number of active patches", and no word of an existing one. So under 1.0 each use lays a patch
+# under the boss, on another one or not, until the Limit is up; each lies for the detonation time, which the "Jagged Ground
+# Duration" lines don't touch. POE2_QUAKE_OVERLAP=0: as before.
+QUAKE_OVERLAP = os.environ.get("POE2_QUAKE_OVERLAP", "1") != "0"
+
+
+def quake_patch_share(uses: float, fuse: float, overlap: bool = False) -> float:
     """(MECH105) Share of the fight one Earthquake spot holds a patch: a patch lasts `fuse` s and the next comes with the
-    first of the evenly spaced uses (`uses` a second) after it erupts, so fuse / (ceil(fuse x uses) / uses)."""
+    first of the evenly spaced uses (`uses` a second) after it erupts, so fuse / (ceil(fuse x uses) / uses). (U400)
+    `overlap`: 1.0, where a patch goes on an existing one: covered whenever a use comes within the fuse."""
     if uses <= 0 or fuse <= 0:
         return 0.0
+    if overlap:
+        return min(1.0, fuse * uses)
     return min(1.0, fuse * uses / max(1, math.ceil(fuse * uses - 1e-9)))
 
 
@@ -16188,17 +16200,25 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
         # the one under it (a patch can't go on an existing one), so it doesn't change the share: said, not applied.)
         # (MECH105, an OVERCOUNT before: min(1, uses x fuse)) No patch goes on an existing one, so the next comes with the
         # first use after the eruption: with evenly spaced uses a patch every ceil(fuse x uses) uses, up fuse / that period
-        limit, own, short = earthquake if earthquake else (0.0, seconds, None)
-        fuse = short if short and short < seconds else seconds
-        up = quake_patch_share(uses, fuse)
-        period = math.ceil(uses * fuse - 1e-9) / uses if uses > 0 else 0.0
-        up = walk(up, fuse, 1.0 / period if period > 0 else 0.0)
-        parts.append(f"Earthquake's patch on each use that finds none ({uses:.2f}/s, evenly spaced: a patch every "
-                     f"{math.ceil(uses * fuse - 1e-9) if uses > 0 else 0:g} use(s), {fuse:g} s"
-                     + (f": Overabundance's less duration on the fuse (R56-6, MEDIUM); with the full {seconds:g} s: "
-                        f"{quake_patch_share(uses, seconds):.0%}" if fuse < seconds else "")
-                     + (f"; its Limit of {limit:g} caps the patches beside the boss, not the one under it" if limit > 0
-                        else "") + f"): {up:.0%}")
+        if QUAKE_OVERLAP and rules10.on():  # (U400: its note)
+            limit, fuse, _ = earthquake if earthquake else (0.0, models.earthquake_fuse_1_0(), None)
+            made = min(uses, limit / fuse) if limit > 0 and fuse > 0 else uses
+            up = walk(quake_patch_share(uses, fuse, True), fuse, made)
+            parts.append(f"Earthquake's patches, one a use ({uses:.2f}/s), each until it erupts after its Detonation Time of "
+                         f"{fuse:g} s (Jagged Ground Duration lines don't touch it); 1.0 lays them on top of each other"
+                         + (f", at most {limit:g} at once" if limit > 0 else "") + f": {up:.0%}")
+        else:
+            limit, own, short = earthquake if earthquake else (0.0, seconds, None)
+            fuse = short if short and short < seconds else seconds
+            up = quake_patch_share(uses, fuse)
+            period = math.ceil(uses * fuse - 1e-9) / uses if uses > 0 else 0.0
+            up = walk(up, fuse, 1.0 / period if period > 0 else 0.0)
+            parts.append(f"Earthquake's patch on each use that finds none ({uses:.2f}/s, evenly spaced: a patch every "
+                         f"{math.ceil(uses * fuse - 1e-9) if uses > 0 else 0:g} use(s), {fuse:g} s"
+                         + (f": Overabundance's less duration on the fuse (R56-6, MEDIUM); with the full {seconds:g} s: "
+                            f"{quake_patch_share(uses, seconds):.0%}" if fuse < seconds else "")
+                         + (f"; its Limit of {limit:g} caps the patches beside the boss, not the one under it" if limit > 0
+                            else "") + f"): {up:.0%}")
         off *= 1 - up
     if main == "Stampede":
         up = walk(min(1.0, uses * 6.0 * factor), 6.0 * factor, uses)
