@@ -5130,11 +5130,50 @@ def roll_paces(build) -> list[float]:
     """The faster paces inner.choose_roll_pace tries: ROLL_PACES, the build's roll time (rolling back to back) and the
     point between 1 s and it; none below the roll time, all below the default."""
     s = roll_seconds(build)
+    spends = mountain_pace(build)  # (U426: the one pace Mountain's Wake wants; a slower or faster one gives it less)
+    if spends > 0 and not roll_fed(build, chosen=False):
+        return [round(spends, 3)]
     got = {round(p, 3) for p in (*ROLL_PACES, (1.0 + s) / 2, s) if s - 1e-9 <= p < models.DODGE_EVERY}
     least = stampede_pace(build)
     if least > s:  # (U415: no faster than the Stags' Attacks can use; that pace itself is one to try)
         got = {p for p in got if p > least} | ({round(least, 3)} if least < models.DODGE_EVERY else set())
-    return sorted(got, reverse=True)
+    return sorted(got | ({round(spends, 3)} if spends > 0 else set()), reverse=True)
+
+
+MOUNTAIN_MOVES = os.environ.get("POE2_MOUNTAIN_MOVES", "1") != "0"  # (U426, below)
+MOUNTAIN_PACE = "mountain_pace"  # (the build's attribute, U426: s between rolls that spend all the Crushing Pressure you bank; 0: not offered)
+
+
+def mountain_pace(build) -> float:
+    """(U426) The time between moves on purpose, each as long as a dodge roll, that spends just what Kaom's Roots bank
+    standing (parse7_lines.mountain_share), where the main skill has to pay for them; 0 where that isn't offered: no such
+    boots, out of the slams' reach, a main skill you can walk with, or the fight's own rolls that already do it. No more
+    than an offer: without the search's choice the build moves only when the fight makes it."""
+    return number(getattr(build, MOUNTAIN_PACE, 0.0))
+
+
+def mountain_moves(build, texts: list[str], main, types: set, moving_all: bool, place: tuple | None) -> tuple[float, str]:
+    """(U426) (the share of the fight your own dodge rolls take, the main skill you can walk with at no cost, or "") for
+    parse7_lines.mountain_rate, and mountain_pace kept for this pass."""
+    from builder.search import conditions as conditions_mod, parse7_lines
+
+    if not MOUNTAIN_MOVES:
+        return 0.0, ""
+    seconds = roll_seconds(build)
+    fight = min(fight_rolls(build)[0] * seconds, 1.0)
+    best = parse7_lines.mountain_share(texts)
+    near = place is None or place[0] <= place[1] + 1e-9
+    stands = bool(build.call("getConfig")["input"].get("conditionStationary")) and any(
+        conditions_mod.STATIONARY_LINE.search(t) and not parse7_lines.MOUNTAIN_GAIN.match(t.strip()) for t in texts)
+    walks = (main.name if main is not None and not stands and "Channel" not in types
+             and models.pob_audit2.usable_while_moving(main.name, types) else "")
+    offer = near and not moving_all and not walks and best > fight + 1e-9
+    try:
+        setattr(build, MOUNTAIN_PACE, seconds / best if offer else 0.0)
+    except Exception:  # (a stand-in build in a unit test)
+        pass
+    rolls = 1 / roll_pace(build) if roll_feeds_headline(build, texts) else 0.0
+    return min(max(fight, rolls * seconds), 1.0), walks
 
 
 STAMPEDE_PACE = "stampede_pace"  # (the build's attribute, U415: s between rolls that fill every Attack's 3 Wisps; 0: no such bound)
@@ -5329,8 +5368,8 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
     purposeful = max(0.0, 1 / pace - fight)
     if purposeful <= 0:
         return [], []
-    walked = map_walk(build)
-    travel_share = walked[1] if walked else 0.0
+    walked = map_walk(build) if roll_fed(build, texts) else None  # (U426: slams on the way to the next pack hit no one, so no
+    travel_share = walked[1] if walked else 0.0  # move made for Mountain's Wake alone is counted as that walk)
     seconds = roll_seconds(build)
     paid = purposeful * (1 - travel_share) * seconds
     busy = min(max(paid - max(charged, 0.0), 0.0), 0.95)
@@ -5354,8 +5393,17 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
 
 
 def roll_feeds_headline(build, texts: list[str] | None = None, chosen: bool = True) -> bool:
-    """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_reliant, or a Vivid Stampede skill
-    (its Wisps from movement)."""
+    """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_fed, or (U426) Mountain's Wake, which
+    moving on purpose feeds only once the search has chosen a pace for it (`chosen` False: whether it's offered)."""
+    if mountain_pace(build) > 0 and (
+            not chosen or number(getattr(getattr(build, "objective", None), ROLL_PACE, None)) > 0):
+        return True
+    return roll_fed(build, texts, chosen)
+
+
+def roll_fed(build, texts: list[str] | None = None, chosen: bool = True) -> bool:
+    """Whether rolling every models.DODGE_EVERY s, THE USER's default, feeds the build's headline: roll_reliant, or a Vivid
+    Stampede skill (its Wisps from movement)."""
     if texts is None:
         try:
             texts = [e["text"] for e in build.call("sourceLines")["lines"]]
@@ -11503,6 +11551,7 @@ class Assumptions:
         source_lines = build.call("sourceLines")["lines"]  # (one call: the models below all read the build's lines)
         try:  # (R10 MAP4: roll_rate sets it again for a roll-reliant build this pass; inner.choose_roll_pace reads it)
             setattr(build, ROLL_PACE_OFFERED, False)
+            setattr(build, MOUNTAIN_PACE, 0.0)  # (U426: mountain_moves sets it again)
         except Exception:
             pass
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
@@ -13303,9 +13352,13 @@ class Assumptions:
             p7_place = None
             if conditions_mod.AROUND_YOU and any(parse7_lines.MOUNTAIN_SPEND.match(t.strip()) for t in texts):  # (U426)
                 p7_place = (missing6.boss_metres(build, main), conditions_mod.around_reach(build, conditions_mod.wake_metres(build))[0])
+            p7_own = (0.0, "")  # (U426: your own rolls' share of the fight, the main skill you can walk with)
+            if any(parse7_lines.MOUNTAIN_SPEND.match(t.strip()) for t in texts):
+                p7_own = mountain_moves(build, texts, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                                        p7_moving, p7_place)
             p7_mods, p7_notes, p7_groups = parse7_lines.item_trigger_lines(
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
-                p7_rolling, p7_place)
+                p7_rolling, p7_place, *p7_own)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
         if any(parse7_lines.GEYSER_LINE.match(t.strip()) for t in texts):  # (PARSE10: Keelhaul's Geyser per Flask use)
             from builder.search import conditions as p10_conditions, passive_models as p10_passive

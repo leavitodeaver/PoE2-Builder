@@ -7515,12 +7515,15 @@ class Search:
         settle_at(None)
         best, best_score = None, self.build.score
         default_dps = objective.dps(self.build.stats)
-        tried = [f"every {models_module.DODGE_EVERY:g} s (the default): {default_dps:,.0f} DPS"]
+        # (U426: rolling feeds Mountain's Wake alone: the default is to move only when the fight makes you)
+        slams = assumptions_module.mountain_pace(self.build) > 0 and not assumptions_module.roll_fed(self.build, chosen=False)
+        tried = [("moving only when the fight makes you" if slams else f"every {models_module.DODGE_EVERY:g} s (the default)")
+                 + f": {default_dps:,.0f} DPS"]
         best_dps = default_dps
         paces = list(assumptions_module.roll_paces(self.build))
         # (MECHR43, assumptions.ROLL_PACE_NONE: not rolling on purpose is a play too, kept only when strictly better;
         # not with Cast on Dodge, a skill used by rolling)
-        if not assumptions_module.roll_reliant(self.build, [], chosen=False):
+        if not slams and not assumptions_module.roll_reliant(self.build, [], chosen=False):
             paces.append(assumptions_module.ROLL_PACE_NONE)
         for pace in paces:
             settle_at(pace)
@@ -7539,6 +7542,17 @@ class Search:
                           "between map packs); " + "; ".join(tried) + " (the search's choice on the full score, defence "
                           f"floors included). Without it (rolling every {models_module.DODGE_EVERY:g} s): "
                           f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
+                "confidence": "theory"}
+            return best != before
+        if slams:
+            self.play_notes[attr] = {
+                "label": ("Don't move on purpose for Mountain's Wake" if best is None else
+                          f"Move on purpose for Mountain's Wake: as long as a dodge roll, every {best:.3g} s"),
+                "value": f"{best_dps:,.0f} DPS",
+                "basis": ("Kaom's Roots bank Crushing Pressure while you stand and spend it in slams while you move, round the "
+                          "boss by a roll or on foot; your main skill stops for it. " + "; ".join(tried) + " (the search's choice "
+                          f"on the full score, defence floors included). Without it: {default_dps:,.0f} DPS; with it: "
+                          f"{dps:,.0f} DPS"),
                 "confidence": "theory"}
             return best != before
         shown = float(f"{assumptions_module.roll_pace(self.build):.3g}")  # (U415: no faster than the Stags' Attacks can use)
