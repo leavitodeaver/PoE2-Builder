@@ -19,6 +19,7 @@ another reason to pool several.
 from __future__ import annotations
 
 import gzip
+import itertools
 import json
 import os
 import time
@@ -39,6 +40,7 @@ FOLDER = "ggg-exchange"
 _ORB = "Metadata/Items/Currency/"
 UNITS = {_ORB + "CurrencyModValues": "divine", _ORB + "CurrencyAddModToRare": "exalted", _ORB + "CurrencyRerollRare": "chaos"}
 DIVINE = _ORB + "CurrencyModValues"
+_WRITES = itertools.count()  # (a number for each file written: write_atomic)
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,9 @@ class Traded:
 def write_atomic(path: Path, text: str) -> None:
     """Write a file so that a reader (this process's or another's) sees the old one or the new one, never half of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    # (U303) a name of its own for each writing, not for each process: the button pressed while the tool refreshed by itself
+    # wrote the same file twice at once, and one of the two took the other's away
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{next(_WRITES)}.tmp")
     tmp.write_text(text, encoding="utf-8")
     for attempt in range(20):
         try:

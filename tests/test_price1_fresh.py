@@ -260,6 +260,27 @@ def test_a_reader_never_sees_half_a_file(tmp_path):
     assert wrong == [] and [p.name for p in tmp_path.iterdir()] == ["list.json"]
 
 
+def test_two_writers_of_one_file_never_take_each_others_away(tmp_path):
+    """(U303) The button pressed while the tool refreshes by itself: both write the same lists at once."""
+    path, wrong, start = tmp_path / "list.json", [], threading.Barrier(2)
+
+    def write(who):
+        start.wait()
+        for n in range(80):
+            try:
+                exchange_feed.write_atomic(path, json.dumps({"who": who, "n": n, "pad": "x" * 50_000}))
+            except OSError as error:
+                wrong.append(error)
+
+    writers = [threading.Thread(target=write, args=(who,)) for who in "ab"]
+    for thread in writers:
+        thread.start()
+    for thread in writers:
+        thread.join()
+    assert wrong == [] and [p.name for p in tmp_path.iterdir()] == ["list.json"]
+    assert json.loads(path.read_text(encoding="utf-8"))["n"] == 79
+
+
 # Before a search ------------------------------------------------------------------------------
 
 def test_a_search_asks_for_todays_prices_before_it_reads_them(tmp_path):
