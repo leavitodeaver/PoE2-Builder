@@ -11207,6 +11207,8 @@ def ward_free_parts() -> frozenset[str]:
 
 
 class Assumptions:
+    _totem_pace = False  # (U434: a Totem acts while you don't, models.totems_own_pace; cannons_ready reads it each pass)
+
     def __init__(self, build: Build) -> None:
         self.build = build
         self.mods: list[dict] = []
@@ -13925,7 +13927,7 @@ class Assumptions:
                 moves, boss_hits.red_flash_rate({**chill_seen, "_texts": texts})[0], 1.0 / models.DODGE_EVERY)
             moves_how = f"{moves_how}; {rolled_how}"
         if moves > 0 and BOSS_TIME_CUTS:
-            hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * moves, tag="RedFlashMoves")]
+            hand_mods = hand_mods + [models.your_time(moves, "RedFlashMoves", self._totem_pace)]
         # (A67-665) the same time off a Sprint through the boss, whose Hits no Speed line reaches: queens_procession_built, sprint_alone
         build.off_boss = 1 - (1 - number(moves)) * (1 - number(frozen)) if BOSS_TIME_CUTS else 0.0
         build.off_boss_how = " and ".join(x for x in (f"{moves:.1%} stepping out of his red-flash attacks" if moves > 0 else "",
@@ -13938,7 +13940,7 @@ class Assumptions:
         if (time_freeze := getattr(build, "time_freeze", None)) and time_freeze[0] > 0:
             cost = min(1.0, time_freeze[1] * time_freeze[2])
             if BOSS_TIME_CUTS:
-                hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * cost, tag="TimeFreezePress")]
+                hand_mods = hand_mods + [models.your_time(cost, "TimeFreezePress", self._totem_pace)]
             hand_notes = hand_notes + [{
                 "label": "Time Freeze pressed on cooldown*",
                 "value": f"the boss stopped {time_freeze[0]:.1%} of the fight; {cost:.1%} of it spent pressing",
@@ -13952,7 +13954,8 @@ class Assumptions:
             "value": f"{moves:.1%} of the fight not attacking (Speed x{1 - moves:.3f})",
             "basis": (f"{moves_how}. Rows: tanks it (stands in them, a tanky build): 0% lost, every red-flash hit lands in "
                       f"full; the old skill-count rate: {skills_rate:.1%}; R41-2's videos: ~1 s when rolled, 0 s out of "
-                      "range or tanked, about 0.5-1 s a use on average"),
+                      "range or tanked, about 0.5-1 s a use on average"
+                      + ("; your Totems attack on meanwhile" if self._totem_pace else "")),
             "confidence": "LOW (MECH-D's per-use rate; 0.75 s a dodge roll; the rate under re-check)",
             "play": (f"move out of the boss's red-flash attacks: {moves:.1%} of the fight lost; if your defences take them "
                      "(tanks it): none lost, but the full hit lands" if moves > 0 else "")}]
@@ -14001,7 +14004,7 @@ class Assumptions:
                 light_row["basis"] += "; " + action_how + "; rows: " + "; ".join(
                     f"{label}: {v:.1%}" for label, v in action_rows)
         if stunned > 0 and BOSS_TIME_CUTS:
-            hand_mods = hand_mods + [models.raw_mod("Speed", "MORE", -100.0 * stunned, tag="LightStunned")]
+            hand_mods = hand_mods + [models.your_time(stunned, "LightStunned", self._totem_pace)]
         hand_notes = hand_notes + stun_rows
         if any(models.FORTIFIED_ON_BLOCK.match(t.strip()) for t in texts):  # (PARSE21 r2: The Celestial Brace)
             from builder.search import boss_hits as fo_hits, bosses as fo_bosses
@@ -25342,7 +25345,7 @@ class Assumptions:
         mods = [models.raw_mod("Multiplier:PurpleFlamesCount", "BASE", stacks - pob, tag=PURPLE_TAG)] \
             if abs(stacks - pob) > 1e-9 else []
         if walk and walk["walk"] > 0:
-            mods.append(models.raw_mod("Speed", "MORE", -100.0 * walk["walk"], tag=BREACH_WALK_TAG))
+            mods.append(models.your_time(walk["walk"], BREACH_WALK_TAG, self._totem_pace))
         notes = [{
             "label": "Into the Breach: Purple Flame stacks*", "value": f"{stacks:.2f} of {PURPLE_MAX} (PoB's default {pob:g})",
             "basis": (f"{rate:.3f} Purple Flames collected a second ({flames_how}"
@@ -25678,8 +25681,7 @@ class Assumptions:
         base = [m for m in self.mods or [] if m.get("tag") not in (PURPLE_TAG, BREACH_WALK_TAG)]
         scored = {}
         for strategy, stacks, extra in (("moves", st_moves, []),
-                                        ("route", st_route, [models.raw_mod("Speed", "MORE", -100.0 * walk,
-                                                                            tag=BREACH_WALK_TAG)])):
+                                        ("route", st_route, [models.your_time(walk, BREACH_WALK_TAG, self._totem_pace)])):
             mods = base + [models.raw_mod("Multiplier:PurpleFlamesCount", "BASE", stacks - pob, tag=PURPLE_TAG)] + extra
             scored[strategy] = objective.dps(build.call("setAssumptions", mods=mods, fields=objective.fields)["stats"])
         build.call("setAssumptions", mods=self.mods or [], fields=[])
@@ -36446,6 +36448,7 @@ class Assumptions:
         own uses a second and the player's fastest projectile Attack, from PoB's useRates."""
         # (TIME5) kept for main_free: under the line a totem main's uses follow the player's attacks (a round behind)
         self._cannons_ready = any(models.CANNONS_READY.search(t.strip()) for t in texts)
+        self._totem_pace = models.totems_own_pace(found, self._cannons_ready)  # (U434: the lines of your own lost time)
         if not self._cannons_ready:
             return [], []
         build = self.build

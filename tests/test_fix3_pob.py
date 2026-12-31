@@ -362,3 +362,30 @@ def test_a_hidden_half_as_the_main_skill_goes_at_the_rate_it_is_given(engine):
     assert some["TotalDPS"] / plain["TotalDPS"] == pytest.approx(0.2 / plain["Speed"], rel=0.01)
     assert (none["CombinedDPS"] or 0) < 0.001 * plain["CombinedDPS"]
     assert half["TotalDPS"] == pytest.approx(plain["TotalDPS"] / 2, rel=0.01)
+
+
+def test_a_totem_attacks_on_in_the_time_that_you_lose(engine):
+    """U434: 30% of the fight lost to rolls and stuns is off your own skill, not off the Totem's."""
+    from builder.search import models
+
+    fresh(engine, MACE, "Boneshatter 20/0 1")
+    engine.call("addSkillGroup", text="Shockwave Totem 20/0 1")
+
+    def speeds(*lines):
+        engine.call("setAssumptions", mods=list(lines), fields=[])
+        out = {}
+        for group in engine.call("groups")["groups"]:
+            for i, skill in enumerate(group["skills"], 1):
+                row = engine.call("useRates", indices=[group["index"]], actives=[i])["rates"][0]
+                out[group["index"], i, skill["name"]] = row.get("speed") or 0
+        return out
+
+    plain = speeds()
+    before = speeds(models.your_time(0.3, "RedFlashMoves"))
+    after = speeds(models.your_time(0.3, "RedFlashMoves", True))
+    print("U434", plain, before, after)
+    mine = next(k for k in plain if k[2] == "Boneshatter")
+    totem = [k for k in plain if k[0] != mine[0] and plain[k] > 0]
+    assert totem and before[mine] == pytest.approx(0.7 * plain[mine]) == pytest.approx(after[mine])
+    assert any(before[k] == pytest.approx(0.7 * plain[k], rel=0.02) for k in totem)
+    assert all(after[k] == pytest.approx(plain[k]) for k in totem)

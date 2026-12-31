@@ -15405,6 +15405,14 @@ local function installAssumptions()
 				if mod.slots then
 					tags[#tags + 1] = { type = "SlotName", slotNameList = mod.slots }
 				end
+				-- (U434: models.your_time) not on a skill that has one of these types, e.g. "UsedByTotem": PoB's own SkillType tag, neg
+				if mod.notSkillTypes then
+					local types = { }
+					for i, name in ipairs(mod.notSkillTypes) do
+						types[i] = SkillType[name]
+					end
+					tags[#tags + 1] = { type = "SkillType", skillTypeList = types, neg = true }
+				end
 				if mod.group then  -- (MECHB62, U1) only that socket group's copy of the skill: installGroupAssumptions
 					tags[#tags + 1] = { type = "Condition", var = "BridgeGroup" .. mod.group }
 				end

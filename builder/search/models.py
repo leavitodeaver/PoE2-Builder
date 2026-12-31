@@ -232,6 +232,30 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
     return mod
 
 
+# (U434, AUD1's find of 31 Dec, an UNDERCOUNT up to 29% of a Totem's own damage) The time YOU lose (rolling out of the boss's big attacks,
+# Light Stuns on you, casting Time Freeze, walking to Remnants) went into PoB as a plain "Speed" MORE, which every skill of yours reads, a
+# Totem's too. The game: "Totems are allied constructs which use skills for you" (KeywordPopups Totem): they attack on while you do any of
+# that, as PoB keeps your action speed off them (CalcOffence 2850 to 2863: a Totem has its TotemActionSpeed) and as main_free says of them.
+# So such a line leaves out the skills that a Totem uses and those that place one, whose Speed in PoB is the Totem's. Not under Cannons,
+# Ready! ("Totems only use Skills when you fire an Attack Projectile"), where they wait for you. Only in a build with a Totem: elsewhere the
+# lines are what they were. The walk to a target's Remnants (TARGET_WALK_TAG) stays on them too: they stand where you left them (LOW). POE2_TOTEM_OWN_PACE=0: as before.
+TOTEM_OWN_PACE = os.environ.get("POE2_TOTEM_OWN_PACE", "1") != "0"
+TOTEM_SKILL_TYPES = ("SummonsTotem", "SummonsAttackTotem", "UsedByTotem")
+
+
+def totems_own_pace(found: list["Skill"], cannons: bool) -> bool:
+    """(U434) whether this build has a Totem that acts while you don't."""
+    return TOTEM_OWN_PACE and not cannons and any(s.by_totem or number(s.totem_limit) > 0 for s in found or ())
+
+
+def your_time(share: float, tag: str, own_pace: bool = False) -> dict:
+    """(U434) The line for a `share` of the fight in which you use no skill; with `own_pace` a Totem's own skills go on."""
+    mod = raw_mod("Speed", "MORE", -100.0 * share, tag=tag)
+    if own_pace:
+        mod["notSkillTypes"] = list(TOTEM_SKILL_TYPES)
+    return mod
+
+
 def trigger_rate(skill: str, rate: float) -> list[dict]:
     return [{"kind": "SkillData", "skill": skill, "key": "triggerRate", "value": _round(rate)},
             {"kind": "SkillData", "skill": skill, "key": "triggered", "value": True}]
