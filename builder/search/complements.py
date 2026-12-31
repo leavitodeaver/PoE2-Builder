@@ -17,6 +17,7 @@ Sources, all game data (never popularity):
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -488,17 +489,35 @@ def main_builds(gems: list[dict]) -> dict[str, tuple[int, str]]:
 MAKER_CLAUSE = re.compile(r"\b(?:creat|leav|apply|applies|applied|inflict|generat|grant|spawn|summon|lay)\w*\b[^.,;:]*", re.I)
 
 
+# (U265, OLD1: an UNDERCOUNT in what the search tries) A skill that pays when YOU cause a state words it as the event, which the
+# states' read_text ("shocked", "ignited") misses: Galvanic Field "Shocking an enemy consumes the Buff", Jagged Edge "extracting
+# Impales coats your Melee Weapons", Starborn Onslaught "Glory by Freezing or Chilling enemies" (found by reading each description
+# of the 1.0 catalog, 27643583, that names one of 17 states as a verb). A gerund that says what the skill itself does ("Igniting
+# enemies in front of you"; "Igniting any enemy with the Explosion") makes the state and stays out: read are "enemies you <verb>",
+# a sentence that opens with the event, "by <verb>ing" and "extracting". GENERIC, as every reading of a text.
+# POE2_PAYOFF_EVENTS=0: as before.
+PAYOFF_EVENTS = os.environ.get("POE2_PAYOFF_EVENTS", "1") != "0"
+_EVENT_VERBS = {"Freeze": ("Freeze", "Freezing"), "Chill": ("Chill", "Chilling"), "Shock": ("Shock", "Shocking"),
+                "Ignite": ("Ignite", "Igniting"), "Electrocute": ("Electrocute", "Electrocuting"), "Pin": ("Pin", "Pinning"),
+                "Poison": ("Poison", "Poisoning"), "Daze": ("Daze", "Dazing"), "Blind": ("Blind", "Blinding"),
+                "Impale": ("Impale", "Impaling")}
+EVENT_READS = {state: re.compile(
+    rf"\b(?:enem(?:y|ies)|targets?) you {verb}\b|(?:^|[.!] +)(?:\w+ing or )?{gerund}(?: or \w+ing)? (?:an?|any) (?:enemy|target)\b(?! with\b)"
+    rf"|\bby (?:\w+ing or )?{gerund}\b|\bextracting {verb}s\b", re.I) for state, (verb, gerund) in _EVENT_VERBS.items()}
+
+
 def payoff_reads(gem: dict) -> dict[str, tuple[int, str]]:
     """{state: (weight, why)} a candidate reads or consumes, from its OWN gem: EXPLICIT when its stat ids or skill types
     name the state, GENERIC when only its description does (its clauses that MAKE something left out: MAKER_CLAUSE)."""
     ids, types, text = gem_profile(gem)
+    events = {s for s, rx in EVENT_READS.items() if rx.search(text)} if PAYOFF_EVENTS else set()
     text = MAKER_CLAUSE.sub(" ", text)
     out: dict[str, tuple[int, str]] = {}
     for state in STATES:
         hits = _match(state.read_stats, ids) + sorted(state.read_types & types)
         if hits:
             out[state.name] = (EXPLICIT, ", ".join(sorted(hits)[:3]))
-        elif state.read_text and re.search(state.read_text, text, re.I):
+        elif state.name in events or state.read_text and re.search(state.read_text, text, re.I):
             out[state.name] = (GENERIC, "its description")
     return out
 
