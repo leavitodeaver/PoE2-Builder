@@ -13,6 +13,7 @@
 -- WHO CAN BE HAD. The game's own markers, the ones PoB's Scripts/spectreList.lua reads:
 --   NotSpectre false; no boss health bar unless a Beast; not a player's minion; a real name, AI and skill; no mod
 --   CannotBeUsedAsMinion; no tag unusable_corpse; SpectreOverrides: the form a corpse is raised as.
+-- The monster's OWN NotSpectre decides first, then its raised form's marks (the note at `banned`).
 -- NotSpectre holds for taming a Rare beast too (0.3.1: "The Bloodthief Queen Monster can no longer be Tamed or bound as a
 -- Spectre"; 0.4.0: "The Frozen Mandibles monster can once again no longer be bound as a Spectre or Tamed Beast"; the table
 -- has the flag on both, and on the Gilded Beetle and the Boulder Ant the notes disabled). poe2db's Tame Beast page lists 33
