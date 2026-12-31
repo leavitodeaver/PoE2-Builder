@@ -10995,6 +10995,9 @@ function bridge.loadXml(args)
 		error("PoB rejected the build: " .. tostring(__mainObject__.promptMsg))
 	end
 	BRIDGE_STALE = nil  -- (PARSE2, A67-300: the loaded build calculated)
+	if bridge.wandAfterLoading() then
+		recalc()  -- (OLD1, U276)
+	end
 	local saved = args.xml:match('<BuilderTraveller choices="([^"]*)"')
 	if saved and saved ~= "" then
 		local choices = { }
@@ -14031,6 +14034,32 @@ function bridge.arcaneArcheryOn(override)
 	return false
 end
 
+-- (OLD1, U276; E3's finding 16, an UNDERCOUNT) A saved build or a pasted code lost the Wand beside its Bow: PoB fills the item
+-- slots before the passive tree is there, so the keystone wasn't known yet and the Wand was taken off. PoB has the same
+-- question for Giant's Blood and says yes until the build has been calculated once (IsItemValidForSlot: "assume we have
+-- Giant's Blood until proven wrong"), then ValidateWeaponSlots asks again. The same here: before the first calculation
+-- (calcsTab.mainEnv) the pair stays; bridge.loadXml takes the Wand off after loading when the keystone isn't there.
+-- POE2_WAND_LOAD=0: as before.
+function bridge.wandAtLoading(tab)
+	local calcs = tab.build and tab.build.calcsTab
+	return rules10_on() and not (calcs and calcs.mainEnv) and bridge_env("POE2_WAND_LOAD") ~= "0"
+end
+
+-- After a build has loaded: a Wand beside a Bow without the keystone goes (PoB's own rule), in each weapon set. True if one went.
+function bridge.wandAfterLoading()
+	local tab, gone = build.itemsTab, false
+	for off, main in pairs({ ["Weapon 2"] = "Weapon 1", ["Weapon 2 Swap"] = "Weapon 1 Swap" }) do
+		local slot, bow = tab.slots[off], tab.slots[main]
+		local wand = slot and tab.items[slot.selItemId or 0]
+		local held = bow and tab.items[bow.selItemId or 0]
+		if wand and wand.type == "Wand" and held and held.base and held.base.type == "Bow" and not bridge.arcaneArcheryOn() then
+			slot:SetSelItemId(0)
+			gone = true
+		end
+	end
+	return gone
+end
+
 function bridge.installArcaneArchery()
 	local class = common and common.classes and common.classes["ItemsTab"]
 	local valid = class and class.IsItemValidForSlot
@@ -14045,7 +14074,8 @@ function bridge.installArcaneArchery()
 			local slot = set[main] or self.slots[main]
 			local id = slot and slot.selItemId
 			local held = id and id ~= 0 and self.items[id] or nil
-			if held and held.base and held.base.type == "Bow" and bridge.arcaneArcheryOn() then
+			if held and held.base and held.base.type == "Bow"
+					and (bridge.arcaneArcheryOn() or (not (...) and bridge.wandAtLoading(self))) then
 				return true
 			end
 		end
