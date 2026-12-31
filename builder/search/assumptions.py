@@ -722,12 +722,13 @@ VERISIUM_COUNT_STAT = "verisium_infusion_skill_number_of_verisium_infusion_to_gr
 VERISIUM_DURATION_STAT = "verisium_infusion_duration_+%"
 
 
-def verisium_infusions(build) -> tuple[float, str, float]:
+def verisium_infusions(build) -> tuple[float, str, float, tuple[float, float]]:
     """(MECHC58, VERISIUM's note) (Verisium Infusions a second, how, the gem's increased duration %: MECHC63,
-    VERISIUM_DURATION_STAT) from Powered by Verisium's Ward-paid uses."""
+    VERISIUM_DURATION_STAT, (its casts a second, Infusions a cast): U445, INFUSION_BUNCH) from Powered by Verisium's
+    Ward-paid uses."""
     row = (getattr(build, "ward_sustain", None) or {}).get(VERISIUM)
     if not row or number(row[1]) <= 0:
-        return 0.0, ("its Runic Ward pays for none of its uses" if row else ""), 0.0
+        return 0.0, ("its Runic Ward pays for none of its uses" if row else ""), 0.0, (0.0, 0.0)
     level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[VERISIUM])["skills"]
                   if r.get("name") == VERISIUM and r.get("levelStats")), {})
     count = number(level.get(VERISIUM_COUNT_STAT)) or 1.0
@@ -736,7 +737,7 @@ def verisium_infusions(build) -> tuple[float, str, float]:
     inc = number(level.get(VERISIUM_DURATION_STAT))
     return count * number(row[1]), (f"{count:g} a cast x {number(row[1]):.3f} casts/s its Runic Ward pays for "
                                     f"(of {number(row[0]):.3f} planned)"
-                                    + (f", each lasting {inc:+g}% (its quality)" if inc else "")), inc
+                                    + (f", each lasting {inc:+g}% (its quality)" if inc else "")), inc, (number(row[1]), count)
 
 
 def siphon_rates(build) -> tuple[float, str, dict[str, float]]:
@@ -1875,6 +1876,169 @@ def infusion_found(supply: float, uses: float, keep: float = 0.0, cap: int = INF
     return (1.0 - before[0]) * min(1.0, expiry)
 
 
+# (FIX5, U445; LOOP1's find of 31 Dec 2026, an OVERCOUNT: 55% of a finished Spark's casts found an Infusion where 41% do) Two
+# things in the pool of infusion_found were too kind to Verisium Infusions:
+# 1. Powered by Verisium gives its Infusions AT ONCE (4 at level 20; verisium_infusion_skill_number_of_verisium_infusion_to_grant)
+#    and at an even pace (a Cooldown), but they arrived one by one: with 3 the most held, the fourth is lost at every cast.
+# 2. The pool's limit was the element's own plus the Verisium one (3 + 3 = 6), also where the build makes none of the element. The
+#    game (27643583, KeywordPopups VerisiumInfusion): "Your maximum number of Verisium Infusions is equal to the maximum number of
+#    any single type of Elemental Infusion you can have (3 by default)", "Skills will prioritise using non-Verisium Infusions": two
+#    counters, the element's own used first. SECOND SOURCE: patch notes 0.5.1 line 70; poe2db Powered_by_Verisium (31 Dec 2026).
+# So where a build makes Verisium Infusions a use asks both counters (infusion_found_two), step by step over the evenly spaced uses
+# between two casts of Powered by Verisium; the chance is exact but for the random pickups (as before) and the mean of a whole and
+# the next number of uses between casts. POE2_INFUSION_BUNCH=0: one pool, one by one, as before.
+INFUSION_BUNCH = os.environ.get("POE2_INFUSION_BUNCH", "1") != "0"
+
+
+def _infusion_expiry(supply: float, uses: float, keep: float, cap: int, seconds: float) -> float:
+    """infusion_found's own factor for the expiry (MECHC46), asked for one counter alone."""
+    wait = cap / uses if keep <= 0 else (3 * cap / (uses * (1 - keep)) if keep < 1 else math.inf)
+    if not (math.isfinite(seconds) and wait > seconds and math.exp(-supply * seconds) > 1e-6):
+        return 1.0
+    free = _infusion_simulated(supply, uses, keep, cap, math.inf)
+    return min(1.0, _infusion_simulated(supply, uses, keep, cap, seconds) / free) if free > 0 else 1.0
+
+
+@number_cache(maxsize=4096)
+def infusion_found_two(own: float, single: float, casts: float, each: float, uses: float, keep: float = 0.0,
+                       own_cap: int = INFUSION_CAP, cap: int = INFUSION_CAP, own_seconds: float = INFUSION_SECONDS,
+                       seconds: float = INFUSION_SECONDS) -> float:
+    """(U445, INFUSION_BUNCH) The share of `uses` a second (evenly spaced) that find an Infusion in one of two counters: the
+    element's own (`own` a second at random, at most `own_cap`, used first) and the Verisium one (`single` a second at random,
+    and `each` at once `casts` times a second, evenly spaced; at most `cap`). Each counter has its own timer."""
+    bunch = casts > 0 and each > 0
+    if own <= 0 and single <= 0 and not bunch:
+        return 0.0
+    if uses <= 0:
+        return 1.0
+    if bunch and casts >= uses:
+        return 1.0  # (each use comes after at least one cast)
+    own_cap, cap = max(1, int(own_cap)) if own > 0 else 0, max(1, int(cap))
+    if own > 0:
+        own *= _infusion_expiry(own, uses, keep, own_cap, own_seconds)
+    if single > 0:
+        single *= _infusion_expiry(single, uses, keep, cap, seconds)
+    width = cap + 1  # (a state: the element's own held x width + the Verisium ones held)
+    states = [(e, v) for e in range(own_cap + 1) for v in range(width)]
+
+    def arrivals(rate: float, most: int) -> list[float]:
+        if rate <= 0:
+            return [1.0]
+        mean = rate / uses
+        p = [math.exp(-mean) * mean ** k / math.factorial(k) for k in range(most)]
+        return [*p, max(0.0, 1.0 - sum(p))]
+
+    def moves(to) -> list[list[tuple[int, float]]]:
+        rows = []
+        for e, v in states:
+            row: dict[int, float] = {}
+            for e2, v2, p in to(e, v):
+                if p > 0:
+                    at = min(own_cap, e2) * width + min(cap, v2)
+                    row[at] = row.get(at, 0.0) + p
+            rows.append(list(row.items()))
+        return rows
+
+    def push(held: list[float], rows: list[list[tuple[int, float]]]) -> list[float]:
+        out = [0.0] * len(held)
+        for i, p in enumerate(held):
+            if p:
+                for j, q in rows[i]:
+                    out[j] += p * q
+        return out
+
+    mine, others = arrivals(own, own_cap), arrivals(single, cap)
+    came = moves(lambda e, v: [(e + i, v + j, p * q) for i, p in enumerate(mine) for j, q in enumerate(others)])
+    taken = moves(lambda e, v: [(0, 0, 1.0)] if not e and not v else
+                  [(e, v, keep), (e - 1, v, 1.0 - keep) if e else (0, v - 1, 1.0 - keep)])
+    low, more = int(each), each - int(each)  # (4.1 a cast: 4, and one time in ten 5)
+    gives = moves(lambda e, v: [(e, v + low, 1.0 - more), (e, v + low + 1, more)])
+    between = uses / casts if bunch else 1.0  # (the uses from one cast to the next: a whole number, or now and then one more)
+    whole, part = int(between), between - int(between)
+    lasts = seconds * uses  # (so many uses after a cast its Infusions stand, unless a single one started the timer anew)
+    alone = math.exp(-single * seconds) if math.isfinite(seconds) else 0.0
+    held, share = [1.0] + [0.0] * (len(states) - 1), 0.0
+    for _ in range(2000):
+        now = push(held, gives) if bunch else held
+        found, kept = 0.0, now
+        for step in range(whole + (part > 0)):
+            gone = min(1.0, max(0.0, step + 1.0 - lasts)) * alone if bunch else 0.0
+            ready = push(push(now, moves(lambda e, v: [(e, v, 1.0 - gone), (e, 0, gone)])) if gone > 0 else now, came)
+            hit = 1.0 - ready[0]
+            after = push(ready, taken)
+            if step >= whole:  # (the one more use, now and then)
+                found += part * hit
+                kept = [(1.0 - part) * x + part * y for x, y in zip(now, after)]
+                break
+            found += hit
+            still = (not bunch or lasts >= between or step >= lasts) and max(abs(x - y) for x, y in zip(now, after)) < 1e-13
+            now = kept = after
+            if still:  # (nothing moves any more before the next cast)
+                found += hit * (between - step - 1)
+                break
+        settled = max(abs(x - y) for x, y in zip(kept, held)) < 1e-12
+        held, share = kept, found / between
+        if settled:
+            break
+    return min(1.0, max(0.0, share))
+
+
+def infusion_pool_found(supply: dict, elements: list[str], uses: float, keep: float, lines: list[str]) -> float:
+    """(U445) The share of `uses` a second that find an Infusion of one of `elements` (none: Verisium alone) in the build's
+    `supply` (infusion_supply): infusion_found's one pool where the build makes no Verisium Infusion, two counters where it does."""
+    elements = sorted(elements)
+    own, any_ = sum(number(supply.get(e)) for e in elements), number(supply.get("Any"))
+    most = infusion_cap(lines, "", True) - infusion_cap(lines, "")
+    if not INFUSION_BUNCH or any_ <= 0:
+        cap = sum(infusion_cap(lines, e) for e in elements) + (most if any_ > 0 else 0)
+        pools = [infusion_pool_seconds(lines, e, supply) for e in elements] or [infusion_pool_seconds(lines, "", supply)]
+        return infusion_found(own + any_, uses, keep, max(cap, 1), min(pools))
+    casts, each = supply.get("_bunch") or (0.0, 0.0)
+    return infusion_found_two(own, max(0.0, any_ - casts * each), casts, each, uses, keep,
+                              max(1, sum(infusion_cap(lines, e) for e in elements)), most,
+                              min([infusion_seconds(lines, e) for e in elements] or [INFUSION_SECONDS]),
+                              infusion_pool_seconds(lines, "", supply))
+
+
+def infusion_held_words(supply: dict, element: str, lines: list[str]) -> str:
+    """(U445) How many Infusions can be held, for a note."""
+    own, any_ = infusion_cap(lines, element), number(supply.get("Any"))
+    if any_ <= 0:
+        return f"{own} held"
+    most = infusion_cap(lines, "", True) - infusion_cap(lines, "")
+    if not INFUSION_BUNCH:
+        return f"{own + most} held"
+    casts, each = supply.get("_bunch") or (0.0, 0.0)
+    return ((f"{own} {element} and " if number(supply.get(element)) > 0 else "") + f"{most} Verisium held"
+            + (f" ({VERISIUM} gives {each:g} at once, so {each - most:g} of them lost at every cast)"
+               if casts > 0 and each > most else ""))
+
+
+def verisium_usable(supply: dict, lines: list[str]) -> float:
+    """(U445) The Verisium Infusions a second that a mean reading may count: without those that come over the limit at a cast."""
+    any_ = number(supply.get("Any"))
+    casts, each = supply.get("_bunch") or (0.0, 0.0)
+    if not INFUSION_BUNCH or casts <= 0:
+        return any_
+    return max(0.0, any_ - casts * max(0.0, each - (infusion_cap(lines, "", True) - infusion_cap(lines, ""))))
+
+
+def verisium_held(supply: dict, uses: float, keep: float, lines: list[str]) -> float:
+    """(U445) The share of the fight a Verisium Infusion is held (pobaudit1.held_share's reading): what a use finds, or with no
+    consumer the time since the last pickup."""
+    any_, seconds = number(supply.get("Any")), infusion_pool_seconds(lines, "", supply)
+    if any_ <= 0:
+        return 0.0
+    if uses > 0:
+        return infusion_pool_found(supply, [], uses, keep, lines)
+    if not math.isfinite(seconds):
+        return 1.0
+    casts, each = supply.get("_bunch") or (0.0, 0.0)
+    if not INFUSION_BUNCH or casts <= 0:
+        return 1.0 - math.exp(-any_ * seconds)
+    return 1.0 - (1.0 - min(1.0, casts * seconds)) * math.exp(-max(0.0, any_ - casts * each) * seconds)
+
+
 def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[str] | dict[str, float],
                     siphon: tuple[float, str] = (0.0, ""), bomb: tuple[float, str] = (0.0, ""),
                     orb: tuple[float, str] = (0.0, ""), far: bool = False,
@@ -1999,6 +2163,8 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
         supply["Any"] += verisium[0]
         own += max(verisium[0], 0.0)
         supply["_verisium"] = (verisium[0], verisium[2] if len(verisium) > 2 else 0.0)  # (MECHC63: infusion_pool_seconds)
+        if len(verisium) > 3 and verisium[0] > 0:  # (U445: its casts a second, Infusions a cast)
+            supply["_bunch"] = verisium[3]
         used.append(f"{VERISIUM} {verisium[0]:.2f}/s Verisium ({verisium[1]})" if verisium[1]
                     else f"{VERISIUM} 0/s (not used: no use rate)")
     if extraction[0] > 0:  # (MECHC93: EXTRACTION_STAT's note; an add's Verisium Infusion Remnant, not self-driven)
@@ -27638,16 +27804,17 @@ class Assumptions:
         smooth = min(1.0, mine / needed) if needed > 0 else float(have > 0)
         # (MECHC45: at most `cap` held, the rest picked up at the cap lost: infusion_found; every consumer's uses as one
         # even stream, each finding one with the same chance)
-        cap = infusion_cap(lines, element, supply["Any"] > 0)
+        # (U445: the element's own and the Verisium ones, two counters: infusion_pool_found)
         seconds = infusion_pool_seconds(lines, element, supply)  # (MECHC46: each lasts this long; MECHC63: the pool)
-        share = infusion_found(have, uses + others, keep, cap, seconds) if uses + others > 0 else float(have > 0)
+        share = infusion_pool_found(supply, [element], uses + others, keep, lines) if uses + others > 0 else float(have > 0)
         basis = (f"{have:.2f} {element} Infusions/s from {', '.join(used) or 'nothing'} for {uses:.2f} casts/s"
                  + (f" (the {paid:.0%} of PoB's {unpaid:.2f} casts/s the Mana pays for)" if uses < unpaid and pace >= 1.0
                     else f" (PoB's {unpaid:.2f} casts/s at its {pace:.0%} share of your time, {paid:.0%} of that paid "
                          "for by its Mana)" if uses < unpaid else "")
                  + (f", {keep:.0%} of casts keeping theirs" if keep else "")
                  + (f"; shared with {other_how}, so {mine:.2f}/s reach the main skill" if others > 0 else "")
-                 + f"; at most {cap} held (Infusions picked up at the cap are lost; random pickups, MEDIUM-LOW), each "
+                 + f"; at most {infusion_held_words(supply, element, lines)} (Infusions picked up at the cap are lost; random "
+                   "pickups, MEDIUM-LOW), each "
                    f"sharing one {seconds:g} s timer that each pickup refreshes (RESEARCH36, MEDIUM): "
                    f"{share:.0%} of casts find one (smoothly spread pickups: {smooth:.0%})")
         return share, basis
@@ -32565,14 +32732,13 @@ class Assumptions:
         have = supply["Any"]
         if have <= 0:
             return 0.0, "the build makes no Verisium Infusion"
-        cap = infusion_cap(texts, "Fire", True) - infusion_cap(texts, "Fire")
         main = self.main_skill()
         stats = build.call("stats", fields=["Speed"])
         if callable(getattr(getattr(build, "objective", None), "busy", None)):
             stats = {**stats, "_main_share": main_time_share(build, None) if main else 1.0}
         short, short_how = (conditions_mod.Conditions(build, main).verisium_shortfall(build.call("sourceLines")["lines"],
                                                                                        stats) if main else (0.0, ""))
-        share = infusion_found(have, uses + short, 0.0, cap, infusion_pool_seconds(texts, "", supply))  # (MECHC63)
+        share = infusion_pool_found(supply, [], uses + short, 0.0, texts)  # (MECHC63; U445)
         return share, (f"{have:.2f} Verisium Infusions/s from {', '.join(used)}, for Skyfall's {uses:.3f} casts/s, Skyfall "
                        "first (the other consumers prioritise their own element's Infusions: RESEARCH60 R60-7, HIGH)"
                        + (f"; shared with {short_how}" if short > 0 else "") + f": {share:.0%} of casts find one")

@@ -192,6 +192,7 @@ LEAST = {
     "builder.preview.new_nodes._explode_at": [(1.0,)],
     "builder.search.assumptions.mote_fight_average": [(0.001, 0.001, 1, 1.0, 0), (5.0, 9.0, 8, 0.05, 8)],
     "builder.search.assumptions.infusion_found": [(0.001, 0.001), (5.0, 0.05, 0.9, 3, 20.0), (2.0, 1.5, 0.0, 3)],
+    "builder.search.assumptions.infusion_found_two": [(0.001, 0.001, 0.001, 1.0, 0.002), (0.3, 0.2, 0.2, 4.0, 1.44, 0.1, 3, 3, 20.0, 20.0)],
     "builder.search.boss_hits.poisson_held": [(0.001, 1), (900.0, 50), (12.0, 10)],
     "builder.search.conditions.poisson_at_least": [(0.001, 1), (900.0, 50), (40.0, 50)],
     "builder.search.conditions._held_chain": [(0.001, 0.001, 0.05, 1, 0.1), (5.0, 1.0, 1.0, 4, 20.0)],

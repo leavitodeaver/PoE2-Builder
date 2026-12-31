@@ -20017,16 +20017,16 @@ class Conditions:
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         total = sum(uses.values())
         mine = have * arc / total if total > 0 else 0.0
-        from builder.search.assumptions import infusion_cap, infusion_found, infusion_pool_seconds
+        from builder.search.assumptions import infusion_held_words, infusion_pool_found
 
-        cap = infusion_cap(texts, "Lightning", supply["Any"] > 0)  # (MECHC45: the Infusion cap, infusion_found)
-        # (MECHC46: the expiry; MECHC63: the pool's timer, infusion_pool_seconds)
-        share = infusion_found(have, total, keep, cap, infusion_pool_seconds(texts, "Lightning", supply))
+        # (MECHC45: the Infusion cap; MECHC46: the expiry; MECHC63: the pool's timer; U445: Verisium's own counter)
+        share = infusion_pool_found(supply, ["Lightning"], total, keep, texts)
         return share, (f"{have:.2f} Lightning Infusions/s from {', '.join(made) or 'nothing'}"
                        + (f", shared with {', '.join(sorted(users - {ARC}))}" if users - {ARC} else "")
                        + f": {mine:.2f}/s for {ARC}'s {arc:.2f} casts/s"
                        + (f" ({keep:.0%} keeping theirs)" if keep else "")
-                       + f"; at most {cap} held, pickups at random: {share:.0%} of casts find one (MEDIUM-LOW)")
+                       + f"; at most {infusion_held_words(supply, 'Lightning', texts)}, pickups at random: {share:.0%} of "
+                         "casts find one (MEDIUM-LOW)")
 
     def _flame_wall(self, stats: dict) -> tuple[float, str]:
         """(MECHB55) (the share of the fight a Flame Wall stands in your line of fire, how): FLAME_WALL's note. Its uses
@@ -20074,7 +20074,7 @@ class Conditions:
         casts less those that keep the Infusion, capped and with their expiry (assumptions.infusion_found). `own`
         (A67-600): the uses a second of `skill` that take an Infusion, where the caller knows them."""
         from builder.search import missing3
-        from builder.search.assumptions import infusion_cap, infusion_found, infusion_keep, infusion_pool_seconds
+        from builder.search.assumptions import infusion_held_words, infusion_keep, infusion_pool_found
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
         names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)} | {self.main_skill}
@@ -20100,14 +20100,14 @@ class Conditions:
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
         keep = min(1.0, keep + models.own_infusion_keep(self.build, skill))  # (COV76: its alternate quality's keep)
         total = sum(uses.values())
-        cap = infusion_cap(texts, element, supply["Any"] > 0)
-        share = infusion_found(have, total, keep, cap, infusion_pool_seconds(texts, element, supply))  # (MECHC63)
+        share = infusion_pool_found(supply, [element], total, keep, texts)  # (MECHC63; U445)
         part = have * mine / total if total > 0 else 0.0
         return share, (f"{have:.2f} {element} Infusions/s from {', '.join(made) or 'nothing'}"
                        + (f", shared with {', '.join(sorted(users - {skill}))}" if users - {skill} else "")
                        + f": {part:.2f}/s for {skill}'s {mine:.2f} casts/s"
                        + (f" ({keep:.0%} keeping theirs)" if keep else "")
-                       + f"; at most {cap} held, pickups at random: {share:.0%} of casts find one (MEDIUM-LOW)")
+                       + f"; at most {infusion_held_words(supply, element, texts)}, pickups at random: {share:.0%} of casts "
+                         "find one (MEDIUM-LOW)")
 
     def _infusion_consumed(self, lines: list[dict], stats: dict) -> tuple[float, str]:
         """(Infusions consumed per second, how): the build's consumers (INFUSION_CONSUMERS) take what it makes."""
@@ -20136,16 +20136,12 @@ class Conditions:
         have = sum(supply[e] for e in elements) + supply["Any"]
         self._infusion_own = min(1.0, number(supply.get("_self")) / have) if have > 0 else 0.0  # (RAMP5: Verisium's share)
         cast = sum(uses.values())
-        from builder.search.assumptions import infusion_cap, infusion_found, infusion_pool_seconds
+        from builder.search.assumptions import infusion_pool_found
 
         # (MECHC45: at most the caps of the consumed elements held, pickups at random: infusion_found; before min(have,
-        # cast), an unlimited cap)
+        # cast), an unlimited cap; MECHC46: the expiry; MECHC63: the pool's timer; U445: Verisium's own counter)
         texts = [line["text"] for line in lines]
-        cap = sum(infusion_cap(texts, e) for e in elements) + (infusion_cap(texts, "", True) - infusion_cap(texts, "")
-                                                               if supply["Any"] > 0 else 0)
-        seconds = (min(infusion_pool_seconds(texts, e, supply) for e in elements) if elements
-                   else infusion_pool_seconds(texts, "", supply))  # (MECHC63: the pool's timer)
-        rate = cast * infusion_found(have, cast, 0.0, max(cap, 1), seconds) if cast > 0 else 0.0  # (MECHC46: the expiry)
+        rate = cast * infusion_pool_found(supply, list(elements), cast, 0.0, texts) if cast > 0 else 0.0
         self._infusion_tries = (cast, rate / cast if cast > 0 else 0.0)  # (RAMP1: _infusion_recently's chance tries)
         return rate, (f"{rate:.2f}/s: {have:.2f} {'/'.join(sorted(elements)) or 'Verisium'} Infusions/s from "
                       f"{', '.join(made) or 'nothing'}, for {', '.join(f'{n} {u:.2f}/s' for n, u in uses.items())}"
@@ -20251,7 +20247,9 @@ class Conditions:
         if INCINERATE in uses:  # (COV76, RESEARCH101 R101-78: its 'on use' re-runs once each sustain step, not each cast)
             uses[INCINERATE], sustain = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())
         supply, made = self._infusion_supply(lines, bomb=True, elements={"Fire"})  # (MECHR7: Living Bomb's Fire Infusions count, as infusion_share's; c269800e6 left bomb off with no reason)
-        have = supply["Fire"] + supply["Any"]
+        from builder.search.assumptions import verisium_usable
+
+        have = supply["Fire"] + verisium_usable(supply, [line["text"] for line in lines])  # (U445)
         total = sum(uses.values())
         for name in sorted(names & set(INFUSED_MAKERS)):
             rate = min(uses[name], have * uses[name] / total) if total > 0 else 0.0

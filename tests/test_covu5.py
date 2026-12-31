@@ -218,7 +218,7 @@ def test_cov76_verisium_alt_quality_adds_to_its_infusions_a_cast():
                 assumptions.VERISIUM_COUNT_STAT: 4, models.VERISIUM_ALT_EXTRA: self.alt}}]}
 
     plain = assumptions.verisium_infusions(B(alt=0, ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))[0]
-    alt, how, _ = assumptions.verisium_infusions(B(alt=20, ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))
+    alt, how, *_ = assumptions.verisium_infusions(B(alt=20, ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))
     assert plain == pytest.approx(0.4) and alt == pytest.approx(0.42) and "4.2 a cast" in how
 
 
