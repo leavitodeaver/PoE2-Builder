@@ -10080,16 +10080,14 @@ def chain_first_hit_10(build) -> tuple[list[dict], list[dict]]:
 
 
 # (R10 GEM77, AUDIT66 A66-7) Gems 1.0 converts in an imported build. Lines 1209, 1250, 1281: Cold / Fire / Lightning
-# Penetration "Can no longer be obtained, existing items have been converted into the new Elemental Penetration Support"
-# (Fire Penetration II, line 1251, the same family). Elemental Penetration, 1.0: "Supported Skills Penetrate 30% of
+# Penetration "Can no longer be obtained, existing items have been converted into the new Elemental Penetration Support".
+# Elemental Penetration, 1.0: "Supported Skills Penetrate 30% of
 # Enemy Elemental Resistances" (poe2db 1.0, 8 Dec: ELEMENTAL_PENETRATION_10, provisional; the new support's numbers are
 # GEMB1's: FOR GEMB1 to own the constant). PoB 0.5 maps the old gems' base_reduce_enemy_<element>_resistance_% to that
 # element's Penetration BASE on the supported skill, so under rules10.on() each skill they support gets the difference:
 # every element's Penetration brought to ELEMENTAL_PENETRATION_10 (one Elemental Penetration a skill: the same support
 # can't be socketed twice on one skill), FirePenetration / ColdPenetration / LightningPenetration BASE per skill. Not
-# here: the 1.2 cost multiplier (the old gem's own multiplier stays in PoB's cost); Fire Penetration II's 0.5 "Hits
-# ignore enemy Fire resistance" (hits_ignore_enemy_fire_resistance, a PoB flag a mod can't take back: kept, a labelled
-# OVERCOUNT against 1.0's 30% where the boss has Fire resistance; its Cold / Lightning still gain 30%); and Armour Break I-III (line 1174:
+# here: the 1.2 cost multiplier (the old gem's own multiplier stays in PoB's cost); and Armour Break I-III (line 1174:
 # "Existing gems now grant the same benefit as Break Endurance"): their 0.5 breaks are read by conditions.BREAK_STATS and
 # their Endurance Charges by conditions' MECHC53 reader, MECH-A's / MECHCB1's code (FOR MECHCB1 in GEM77's report).
 # Catharsis and Volatility (DELETED_GEMS_10, lines 1205, 1371, 555: deleted at login) score nothing under 1.0 already:
@@ -10101,9 +10099,15 @@ ELEMENTAL_PENETRATION_10 = 30.0
 PENETRATION_STATS = {"base_reduce_enemy_fire_resistance_%": "FirePenetration",
                      "base_reduce_enemy_cold_resistance_%": "ColdPenetration",
                      "base_reduce_enemy_lightning_resistance_%": "LightningPenetration"}
-PENETRATION_GEMS = ("Fire Penetration", "Fire Penetration I", "Fire Penetration II", "Cold Penetration",
-                    "Lightning Penetration")
+PENETRATION_GEMS = ("Fire Penetration", "Fire Penetration I", "Cold Penetration", "Lightning Penetration")
 PENETRATION_IGNORE = "hits_ignore_enemy_fire_resistance"  # (Fire Penetration II)
+# (U701, an OVERCOUNT up to x1.6 on a Cold or Lightning hit against 50% resistance) Fire Penetration II was turned into Elemental
+# Penetration with the three above, so its skill got 30% Cold and Lightning Penetration on top of ignoring Fire Resistance. The notes say of
+# it only "Can no longer be obtained" (1.0.0 line 1255 of our copy), with no word of a conversion, where the other three's lines have one; and the game of
+# 27643583 still holds the old gem as it was (SupportFirePenetrationPlayerTwo: hits_ignore_enemy_fire_resistance and no other stat). So a
+# build that still has one keeps what the gem says: PoB's own flag, and nothing of ours. POE2_FIRE_PENETRATION_II=0: before.
+FIRE_PENETRATION_II = "Fire Penetration II"
+FIRE_PENETRATION_II_KEPT = os.environ.get("POE2_FIRE_PENETRATION_II", "1") != "0"
 CONVERTED_TAG = "GEM77ConvertedGems"
 
 
@@ -10121,7 +10125,8 @@ def converted_gems_10(build) -> tuple[list[dict], list[dict]]:
         if not g.get("enabled", True):
             continue
         for n in g.get("gems") or []:
-            if n.get("enabled", True) and n.get("name") in PENETRATION_GEMS:
+            if n.get("enabled", True) and (n.get("name") in PENETRATION_GEMS
+                                           or n.get("name") == FIRE_PENETRATION_II and not FIRE_PENETRATION_II_KEPT):
                 held.add(g["index"])
             if n.get("enabled", True) and n.get("name") in DELETED_GEMS_10:
                 deleted.add(n["name"])
@@ -10135,7 +10140,7 @@ def converted_gems_10(build) -> tuple[list[dict], list[dict]]:
             if not ignore and not any(models.number(stats.get(k)) > 0 for k in PENETRATION_STATS):
                 continue
             done.add(row["name"])
-            adds = ["Fire resistance still ignored (Fire Penetration II's 0.5 flag: a labelled OVERCOUNT)"] if ignore else []
+            adds = ["Fire resistance ignored (Fire Penetration II's own line)"] if ignore else []
             for stat, mod in PENETRATION_STATS.items():
                 if ignore and mod == "FirePenetration":
                     continue
@@ -10149,7 +10154,7 @@ def converted_gems_10(build) -> tuple[list[dict], list[dict]]:
         notes.append({
             "label": "Fire / Cold / Lightning Penetration converted to Elemental Penetration (1.0)*",
             "value": "; ".join(parts),
-            "basis": (f"1.0.0 lines 1209, 1250, 1251, 1281: existing copies become the Elemental Penetration Support, "
+            "basis": (f"1.0.0 lines 1209, 1250, 1281: existing copies become the Elemental Penetration Support, "
                       f"{ELEMENTAL_PENETRATION_10:g}% Penetration of every Elemental Resistance (poe2db 1.0, provisional; "
                       f"GEMB1's number); its x1.2 cost not read; POE2_RULES=0.5 scores the old gems"),
             "confidence": "MEDIUM (1.0 notes; poe2db's number)"})
@@ -35989,7 +35994,10 @@ class Assumptions:
         row = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"]), {})
         sets = self.build.call("setRates", index=spot[0], active=spot[1]).get("sets") or []
         hit = number((sets[0] if sets else {}).get("AverageDamage"))
-        return models.storm_caster_model(found, main, number(row.get("duration")) or None, hit)
+        lasts = number(row.get("duration")) or models.STORM_CASTER_DURATION
+        radius = number((sets[0] if sets else {}).get("AreaOfEffectRadius")) / 10 or models.STORM_CASTER_RADIUS
+        stay = self.storm_stay(radius, lasts - models.STORM_CASTER_CHASE) if lasts > models.STORM_CASTER_CHASE else None  # (U702)
+        return models.storm_caster_model(found, main, lasts, hit, stay)
 
     def storm_stay(self, radius: float | None, duration: float | None) -> tuple[float, float, str]:
         """(MECHB116, models.storm_stay) the share of an Elemental Storm's life the boss stays in it, the every-move

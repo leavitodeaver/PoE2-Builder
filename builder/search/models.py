@@ -5346,16 +5346,24 @@ def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | Non
 # Cooldown Recovery), each hitting 1 / 0.2 s: hits a second = up x 5. No limit stat sits on the tornado (checked: every
 # "max_number_of_storms" / "storm_skill_limit" stat in game 27340507 sits on other storms, Morgana's Tempest's support
 # and Byrnabas' own UniqueStormLimit1 "+1 to Limit of Storm Skills"; statuse.py): uncapped overlap (UNVERIFIED).
-# The boss is in the tornado's area each hit (it chases the boss; the area radius 2.5 m: MEDIUM); no stay cut.
+# (U702, an OVERCOUNT) It was taken to be on the boss for its whole life, "it chases the boss"; but the stat noted above says for how long:
+# archon_of_chayula_chase_enemies_for_ms 1000 of base_skill_effect_duration 6000 (both tornadoes, 27643583), at half a tornado's speed. So
+# every hit of its first second lands, and for the rest of its life it is a storm left where it is: the boss stays in its 2.5 m
+# (active_skill_base_area_of_effect_radius 25, PoB's radius with the build's Area) by the one rule for such storms (storm_stay). What it does
+# after its chase is in no stat (it may drift on, or happen to follow: LOW), so "it follows all the way" is a row. Archon of Chayula's own
+# tornadoes aren't touched: their row holds no such limit (checked: ArchonOfChayulaTornadoPlayer's whole stat row, RCK1). POE2_STORM_CASTER_CHASE=0: before.
+STORM_CASTER_CHASE = 1.0 if os.environ.get("POE2_STORM_CASTER_CHASE", "1") != "0" else math.inf
+STORM_CASTER_RADIUS = 2.5
 STORM_CASTER = "Storm Caster"
 STORM_CASTER_INTERVAL = 6.0  # base_cooldown_modifiable_repeat_interval_ms 6000 (ByrnabasLightningPlayer)
 STORM_CASTER_HIT_INTERVAL = 0.2  # archon_of_chayula_tornado_attack_interval_ms 200 (the tornado)
 STORM_CASTER_DURATION = 6.0  # base_skill_effect_duration 6000 (the tornado), where PoB gives none
 
 
-def storm_caster_model(found: list[Skill], main: Skill | None, duration: float | None, hit: float = 0.0
-                       ) -> tuple[list[dict], list[dict], set[int]]:
-    """(mods, notes, groups to count in Full DPS): the Storm Caster tornado's hits a second (see above)."""
+def storm_caster_model(found: list[Skill], main: Skill | None, duration: float | None, hit: float = 0.0,
+                       stay: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict], set[int]]:
+    """(mods, notes, groups to count in Full DPS): the Storm Caster tornado's hits a second (see above). `stay` (U702): storm_stay's
+    answer for the part of its life after its chase (None: it is on the boss all its life)."""
     tornado = next((s for s in found if s.name == STORM_CASTER and s.spell and s.group is not None), None)
     if tornado is None or (main is not None and main.group == tornado.group):
         return [], [], set()
@@ -5364,12 +5372,19 @@ def storm_caster_model(found: list[Skill], main: Skill | None, duration: float |
     every = STORM_CASTER_INTERVAL / recovery
     lasts = number(duration) or STORM_CASTER_DURATION
     up = lasts / every
-    rate = up / STORM_CASTER_HIT_INTERVAL
-    note = {"label": "Storm Caster: the tornado's hits a second*", "value": round(rate, 3), "confidence": "MEDIUM",
+    whole = up / STORM_CASTER_HIT_INTERVAL
+    chase = min(STORM_CASTER_CHASE, lasts)
+    share = lambda kept: (chase + (lasts - chase) * kept) / lasts
+    rate = whole * (share(stay[0]) if stay else 1.0)
+    where = (f"It chases for {chase:g} s, when every hit lands, then the boss stays in it for {stay[0]:.0%} of the other "
+             f"{lasts - chase:.2f} s ({stay[2]}): {share(stay[0]):.0%} of its hits. Rows: it follows all the way {whole:.2f} a second, "
+             f"every move of the boss its mean length {whole * share(stay[1]):.2f} (LOW: what it does after its chase is in no stat)"
+             if stay else "It chases the boss: every hit lands (MEDIUM)")
+    note = {"label": "Storm Caster: the tornado's hits a second*", "value": round(rate, 3), "confidence": "LOW" if stay else "MEDIUM",
             "basis": (f"a tornado every {every:.2f} s ({STORM_CASTER_INTERVAL:g} s / Cooldown Recovery x{recovery:.2f}), "
                       f"each lasting {lasts:.2f} s (PoB's duration), so {up:.2f} up at once, each hitting every "
-                      f"{STORM_CASTER_HIT_INTERVAL:g} s: {rate:.2f} hits a second"
-                      + (f" of {hit:,.1f}" if hit > 0 else "") + ". It chases the boss: every hit lands (MEDIUM); no "
+                      f"{STORM_CASTER_HIT_INTERVAL:g} s: {whole:.2f} hits a second"
+                      + (f" of {hit:,.1f}" if hit > 0 else "") + f". {where}; no "
                       "limit on overlapping tornadoes (no limit stat on it: UNVERIFIED). PoB gave it no rate (0 before)")}
     return trigger_rate(STORM_CASTER, rate), [note], {tornado.group}
 

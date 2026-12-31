@@ -714,9 +714,10 @@ def throw_seconds(build: Any, main: Any, uses: float) -> float:
 
     if uses <= 0:
         return 0.0
-    if not models.LEDGER_HELD_PACE:
+    group = getattr(main, "group", None)
+    if not models.LEDGER_HELD_PACE or group is None:
         return 1 / uses
-    row = next((r for r in build.call("useRates", indices=[main.group])["rates"] if r.get("index") == main.group), None) or {}
+    row = next((r for r in build.call("useRates", indices=[group])["rates"] if r.get("index") == group), None) or {}
     if models.number(row.get("cooldown")) <= 0 or models.number(row.get("speed")) <= 0:
         return 1 / uses
     return min(models.press_action(row), 1 / uses)
