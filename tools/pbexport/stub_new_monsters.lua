@@ -316,8 +316,27 @@ end
 -- they also call 37 sets "area" and 19 "melee" the game doesn't type so (25 of 47 "GA" slams, by no rule found), which here
 -- leaves "increased Area Damage" off a new slam (an UNDERCOUNT); and they leave "projectile" off the plain melee attacks
 -- (Melee..., MAAS...), whose type Projectile is for a ranged weapon: so does this.
+-- Most monster skills have no name in the game (DisplayedName is empty), and the build guide would name the attack with nothing.
+-- Such a one is named by its id in words, without the letters that say its kind: GSTwilightOverseerHolyFireRain -> "Twilight
+-- Overseer Holy Fire Rain". skills.lua reads the id as letters and digits only, so an id with a "_" stays without.
+local KINDS = { }
+for kind in ("MPS MPW MPA GPS GPA EAS EAA EDS EGS GS GT GA TB TC CGE EG SO SSM DTT MAAS MAS MD ABTT EA"):gmatch("%u+") do
+	KINDS[kind] = true
+end
+local function nameOf(granted)
+	local id = granted.Id
+	if (granted.ActiveSkill.DisplayName or "") ~= "" or not id:match("^%w+$") then
+		return ""
+	end
+	local kind = id:match("^(%u+)%u%l")
+	if kind and KINDS[kind] then
+		id = id:sub(#kind + 1)
+	end
+	return " " .. (id:gsub("(%l)(%u)", "%1 %2"):gsub("(%u)(%u%l)", "%1 %2"):gsub("(%a)(%d)", "%1 %2"):gsub("(%d)(%u%l)", "%1 %2"))
+end
+
 local function block(granted, types, what)
-	local flags, lines = { }, { "#skill " .. granted.Id }
+	local flags, lines = { }, { "#skill " .. granted.Id .. nameOf(granted) }
 	for _, t in ipairs(granted.ActiveSkill.SkillTypes or { }) do
 		local flag = FLAG_OF[skillTypeName[t._rowIndex] or ""]
 		if flag == "projectile" and types.Melee and (granted.Id:match("^Melee") or granted.Id:match("^MAAS")) then

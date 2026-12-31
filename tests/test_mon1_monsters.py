@@ -181,6 +181,15 @@ def test_no_skill_was_added_that_an_older_monster_has():
         assert mid in added or not new & set(skills), mid
 
 
+def test_every_skill_added_has_a_name_the_guide_can_print():
+    """(358 of them have none in the game: the guide would name the monster's attack with nothing)"""
+    names = models.spectre_skill_names()
+    new = {r[0] for r in in_force() if r[3] == "skill added"}
+    assert not [sid for sid in new if re.fullmatch(r"\w+", sid) and "_" not in sid and not names[sid].strip()]
+    assert names["GSTwilightOverseerHolyFireRain"] == "Twilight Overseer Holy Fire Rain"
+    assert names["MonsterSplitArrow"] == "Split Arrow"  # (the game's own name stays)
+
+
 def test_a_monster_that_shoots_or_casts_gains_no_rage_on_melee_hit():
     """(U327, an overcount) Rage I to III fit a Spectre's or a tamed beast's gem whatever its monster does; the Rage comes on
     MELEE Hit (gain_x_rage_on_melee_hit)."""
