@@ -12,6 +12,11 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ui2-edge-'));
 const edge = spawn(EDGE, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
   '--disable-gpu', '--hide-scrollbars', `--window-size=${plan.width || 1400},${plan.height || 1000}`, 'about:blank'],
 { windowsHide: true, stdio: 'ignore' });
+// (OLD1, U263) the browser and its profile (24 MB each; 598 lay in the Windows Temp folder) go with this process, however it ends
+process.on('exit', () => {
+  edge.kill();
+  try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* a helper process still holds a file */ }
+});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let targets;
 for (let i = 0; i < 60; i++) {
