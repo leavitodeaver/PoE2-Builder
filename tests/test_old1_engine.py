@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from builder.pob import tree10
+from builder.preview import traps
 from builder.search import models
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +32,7 @@ def engine():
     faulthandler.disable()
     try:
         made = PobEngine()
+        traps.install(made)  # (this PoB has no trap base of its own)
         try:
             yield made
         finally:
@@ -64,17 +67,20 @@ def test_a_build_saved_before_1_0_stands_on_the_live_tree(engine, name):
     """(U278 (2)) its passives hold today's words, and what the live tree no longer has is told."""
     xml = (OLD / f"{name}.xml").read_text(encoding="utf-8")
     said = engine.call("loadXml", xml=xml)
-    folder = os.environ.get("POE2_TREE10_DIR")
-    nodes = json.loads((Path(folder) / "tree.json").read_text(encoding="utf-8"))["nodes"].values() if folder else []
+    folder = tree10.ensure()
+    nodes = json.loads((folder / "tree.json").read_text(encoding="utf-8"))["nodes"].values() if folder else []
     live = {n["skill"]: n for n in nodes if n.get("skill")}
     taken = {n["id"]: n["name"] for n in engine.call("allocatedNodes")["nodes"]}
     print("PROBE", name, said.get("oldCode"), len(taken), "passives")
     assert said["oldCode"]["tree"] and re.search(r'<Spec[^>]*treeVersion="1_0"', engine.call("exportXml")["xml"])
     before = {int(i) for i in re.search(r'<Spec[^>]*\snodes="([^"]*)"', xml).group(1).split(",") if i}
-    assert len(taken) >= 0.8 * len(before)  # (a few have gone from the tree, the ascendancy's aren't in this list)
-    if live:
-        wrong = {i: (n, live[i].get("name")) for i, n in taken.items() if i in live and live[i].get("name") != n}
-        assert not {i: w for i, w in wrong.items() if w[1] and "Attribute" not in w[1]}, wrong
+    # (joined by the live tree's paths within the build's own points; the ascendancy's aren't in this list)
+    assert len(before) - 12 <= len(taken) <= len(before) and len(before & set(taken)) >= 0.7 * len(taken)
+
+    def names(node):
+        return {node.get("name"), *(o.get("name") for o in (node.get("options") or {}).values() if isinstance(o, dict))}  # (one a class)
+    wrong = {i: (n, names(live[i])) for i, n in taken.items() if i in live and n not in names(live[i]) and "Attribute" not in names(live[i])}
+    assert not wrong
 
 
 def test_a_renamed_base_and_an_old_penetration_gem_stay(engine):
