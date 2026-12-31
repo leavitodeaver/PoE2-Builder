@@ -31767,14 +31767,48 @@ def ruzhan_recent(main_speed: float, side: dict[str, float] | None = None) -> tu
                         "OVER side; no cap stated)")
 
 
+# (U506, AUD1's find, an OVERCOUNT for a build that uses no damaging Skill) Ruzhan's Zealotry struck at every 4 s cooldown in
+# every build that has him. The game (27643583): "When you use a damaging Skill, Ruzhan emerges to Strike enemies near your
+# target" (ActiveSkills djinn_fire_slice; summon_fire_djinn.csd "Attacks with Ruzhan's Zealotry when you use a damaging Skill
+# with a 4 second cooldown"). So a strike each cooldown at most, and no more often than you use damaging Skills (`zeal`: the main
+# skill where it deals damage and you use it yourself, and the pressed side skills: Assumptions' djinn_commands). With none, the
+# weapon's own attack (every weapon brings one: PoB's "Default Attack" group) pressed once a cooldown is the play that feeds him:
+# a button of its own under the cap, its time a player main's loss; no button free: 0, with the row. That a Command counts as a
+# damaging Skill you use is UNVERIFIED (not counted). POE2_ZEALOTRY_USES=0: a strike every cooldown, as before.
+ZEALOTRY_USES = os.environ.get("POE2_ZEALOTRY_USES", "1") != "0"
+ZEALOTRY = "FlameSliceFireDjinn"
+ZEALOTRY_COOLDOWN = 4.0
+BASIC_ATTACK_SECONDS = 1.0  # s (a slow weapon's attack; the time a press of the weapon's own attack takes: LOW)
+DAMAGING_TYPES = frozenset({"Damage", "Hit", "Attack", "DamageOverTime"})
+
+
+def zealotry_plan(own: float, cooldown: float, attack: str, room: bool, player_dps: float = 0.0, each: float = 0.0,
+                  how: str = "") -> tuple[float, float, str]:
+    """(U506) (strikes a second, presses of the weapon's own attack a second, how) of Ruzhan's Zealotry: `own` your damaging
+    uses a second (`how`), `cooldown` its cooldown, `attack` the weapon's own attack, `room` a button left for it, `each` a
+    strike's hit, `player_dps` what a player main loses a second you attack with it."""
+    most = 1.0 / max(cooldown, 0.1)
+    if own > 0:
+        return min(own, most), 0.0, f"you use a damaging Skill {own:.3g} times a second ({how})"
+    row = f"you use no damaging Skill yourself; with {attack} pressed once each {cooldown:.3g} s: {each * most:,.1f} DPS"
+    if not room:
+        return 0.0, 0.0, f"{row}, but every button is taken (max_buttons): 0"
+    if player_dps * BASIC_ATTACK_SECONDS >= each:
+        return 0.0, 0.0, f"{row}, less than the {player_dps * BASIC_ATTACK_SECONDS * most:,.1f} DPS its time costs: 0"
+    return most, most, (f"you use no damaging Skill yourself, so {attack} is pressed once each {cooldown:.3g} s to set him off, a "
+                        "button of its own; without it: 0")
+
+
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,
                          radius: tuple[float, str] = (0.3, "the worst-case 0.3 m"),
-                         recent: tuple[float, float, str] | None = None, boss: dict | None = None
+                         recent: tuple[float, float, str] | None = None, boss: dict | None = None,
+                         zeal: tuple[float, float, str] | None = None
                          ) -> tuple[float, list[dict], list[dict], dict]:
     """(added DPS, mods, notes, presses {Command: (uses a second, how)}) for the djinn Commands. `rows`: each Command
     the build has with {stat set: the bridge's minionSkillHit with it}; `player_dps`: the main skill's DPS a press's
     0.4 s costs (0 for a minion main skill); `chilled`: the share of the fight the boss stands on your Chilled Ground;
-    `radius`: the scored boss's hit radius (bosses.hit_radius), for Brutality's blades."""
+    `radius`: the scored boss's hit radius (bosses.hit_radius), for Brutality's blades; `zeal` (U506): zealotry_plan's
+    (strikes a second, presses of your weapon's own attack, how) for Ruzhan's Zealotry."""
     def score(command: DjinnCommand, hits: dict, share: float, run: float | None = None
               ) -> tuple[float, dict, tuple | None, float]:
         """(DPS, note, press, the share of the djinn's time it fills) at `share` of the Command's free use rate; `run`:
@@ -31793,6 +31827,14 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
         cooldown = min(found) if found else command.cooldown
         factor, how, more, rows, spaced = 1.0, "", "", "", ""
         cost = DJINN_COMMAND_CAST if command.pressed else 0.0
+        if zeal is not None and command.skill == ZEALOTRY:  # (U506)
+            if zeal[0] <= 0:
+                return 0.0, {"label": label, "value": 0, "confidence": "MEDIUM",
+                             "basis": (f"{command.name}: 'When you use a damaging Skill, Ruzhan emerges to Strike': {zeal[2]}")
+                             }, None, 0.0
+            cooldown = max(cooldown, 1.0 / zeal[0])
+            if zeal[1] > 0:
+                cost, spaced = BASIC_ATTACK_SECONDS, "Hit once with your weapon's own attack each time he is ready: "
         if command.skill == "KnifeThrowSandDjinn":
             factor = blades_on_boss(radius[0])
             how = (f"{factor:.1f} of its {KNIVES} blades' 1 m eruptions reach the boss (spread evenly over 3 m; "
@@ -31869,6 +31911,8 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             more = f"; all {EMBERS}: {EMBERS * each / max(cooldown, 0.1):,.1f} DPS"
         elif command.skill == "FlameSliceFireDjinn":
             how = "one strike a cooldown while you use damaging skills (Barya of Ruzhan's passive; no press)"
+            if zeal is not None:  # (U506)
+                how = f"a strike when you use a damaging Skill, at most one a cooldown: {zeal[2]}"
         elif command.skill == "ChilledGroundBurstWaterDjinn":
             factor = chilled
             how = f"only with the boss on your Chilled Ground, {chilled:.0%} of the fight"

@@ -5799,6 +5799,50 @@ def dark_effigy(build: Build) -> tuple[list[dict], list[dict]]:
     return models.dark_effigy_model(debuffs, pob, 1.0 if hexed else 0.0, 1.0 if poisoned else 0.0)
 
 
+def used_by_you(build: Build, main: models.Skill | None) -> bool:
+    """(U506) Whether the main skill is a damaging Skill that you use yourself: it deals damage by its types, and no minion,
+    totem or trigger uses it."""
+    if main is None or getattr(main, "triggered", False) or getattr(main, "by_totem", False):
+        return False
+    types = set(skill_types_of(build.ctx, main.name))
+    return bool(types & models.DAMAGING_TYPES) and not types & {"Minion", PRESSED_TOTEM, "Triggered", "InbuiltTrigger"}
+
+
+def button_free(build: Build, but: set[str], more: int = 0) -> bool:
+    """(U506) Whether the request's button cap leaves room for one more press, beside the search's own count of the build's
+    buttons (Gems.buttons; `but`: names not to count, `more`: presses this pass still has to record)."""
+    cap = getattr(getattr(getattr(build, "ctx", None), "request", None), "max_buttons", None)
+    if cap is None:
+        return True
+    from types import SimpleNamespace
+
+    from builder.search import gems as gems_mod
+
+    try:
+        names = gems_mod.Gems.buttons(SimpleNamespace(build=build, ctx=build.ctx))
+    except Exception:  # noqa: BLE001 - (a stand-in build: nothing to count)
+        return True
+    last = getattr(build, persist_press.PRESSES_LAST, None) or {}  # (those that a model of this pass hasn't recorded yet)
+    return len((set(names) | set(last)) - but) + more < cap
+
+
+def zealotry_uses(build: Build, main: models.Skill | None, speed: float, side: dict[str, float], hits: dict, player: float
+                  ) -> tuple[tuple[float, float, str], str]:
+    """(U506) (models.zealotry_plan's answer, the weapon's own attack) for Ruzhan's Zealotry with `hits` its minionSkillHit
+    by stat set, `speed` the main skill's uses a second (0 where you don't use it), `side` the pressed damaging side skills'."""
+    found = [models.number(h.get("Cooldown")) for h in hits.values() if models.number(h.get("Cooldown")) > 0]
+    each = sum(models.number(h.get("AverageDamage")) or models.number(h.get("AverageHit")) for h in hits.values())
+    attack = next((g["skills"][0]["name"] for g in build.groups()
+                   if g.get("source") == "Default Attack" and g.get("skills")), "your weapon's own attack")
+    parts = ([f"{main.name} {speed:.3g}"] if speed > 0 and main is not None else []) + [
+        f"{n} {r:.3g}" for n, r in side.items() if r > 0]
+    own = speed + sum(r for r in side.values() if r > 0)
+    pressed = f"{attack} (sets off Ruzhan's Zealotry)"
+    room = own > 0 or button_free(build, {pressed}, len(getattr(build, "djinn_presses_last", None) or ()))
+    return models.zealotry_plan(own, min(found) if found else models.ZEALOTRY_COOLDOWN, attack, room, player, each,
+                                ", ".join(parts)), pressed
+
+
 def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Disciple of Varashta's djinn Commands (models.djinn_commands_model, MECH83): the
     djinns' groups (the Barya notables' granted summons), the Commands the tree grants, each scored by the bridge's
@@ -5853,9 +5897,18 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
             for r in build.call("useRates", indices=sorted(side_groups))["rates"]:
                 if r.get("index") in side_groups:
                     side_rates[side_groups[r["index"]]] = conditions_mod.skill_use_rate(r, choices)[0]
+    zeal, attack = None, ""
+    strikes = next((h for c, h in rows if c.skill == models.ZEALOTRY), None)
+    if models.ZEALOTRY_USES and strikes is not None:  # (U506)
+        speed = speed if used_by_you(build, main) else 0.0
+        zeal, attack = zealotry_uses(build, main, speed, side_rates, strikes, player)
+        if zeal[1] > 0:  # (the weapon's own attack is a damaging Skill you use, so his "used Recently" counts it too)
+            side_rates[attack] = zeal[1]
+            persist_press.record(build, attack, zeal[1], zeal[2])
     dps, mods, notes, presses = models.djinn_commands_model(rows, player, chilled, radius,
                                                             models.ruzhan_recent(speed, side_rates),  # (RAMP13)
-                                                            boss={"_boss": boss})  # (MECH142, A62-2: Ruzhan's stay)
+                                                            boss={"_boss": boss}, zeal=zeal)  # (MECH142, A62-2: Ruzhan's stay)
+    build.djinn_presses_last = tuple(presses)  # (U506: button_free's `more`, a round behind)
     fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the ledger's share, its presses with it)
     dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
     presses = {n: (r * fit, how) for n, (r, how) in presses.items()} if fit < 1 else presses
