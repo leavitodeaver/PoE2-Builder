@@ -215,6 +215,39 @@ def test_ice_burst_with_nothing_to_set_it_off_deals_nothing(monkeypatch):
     assert _rate(mods, "Ice Burst") == 0
 
 
+def _silent(mods, name, group):
+    return ([m["value"] for m in mods if m.get("key") == "triggerRate" and m["skill"] == name and m["group"] == group],
+            [m["value"] for m in mods if m.get("name") == "DPS" and m["skill"] == name and m["group"] == group])
+
+
+@pytest.mark.parametrize("groups, at", [([{**SNOW, "mainActiveSkill": 1}, SLAM], 1),  # (the throw itself is the main skill: build 6.5)
+                                        ([{**SNOW, "main": False}, {**SLAM, "main": True, "fullDPS": True}], 1)])
+def test_ice_burst_beside_another_main_skill_loses_path_of_buildings_own_entry(monkeypatch, groups, at):
+    """An OVERCOUNT: 6,890 of build 6.5's 6,928 DPS were the hidden half's own entry beside the throw's 38 (POE2T40307)."""
+    from builder.preview import master_at_arms as maa
+
+    build = Build(groups, [{"name": "Ice Burst", "dps": 6890.0}], total=38.0)
+    mods, names = follow_ups.beside(build, maa.THROWN_HALVES)
+    assert names == ["Ice Burst"] and _silent(mods, "Ice Burst", at) == ([0.0], [-100])
+    assert "taken out" == follow_ups.beside_note(names)[0]["value"]
+    monkeypatch.setattr(follow_ups, "MAIN_HALF", False)
+    assert follow_ups.beside(build, maa.THROWN_HALVES) == ([], [])
+
+
+def test_the_scored_half_and_a_group_out_of_full_dps_are_left(monkeypatch):
+    from builder.preview import knight, master_at_arms as maa
+
+    for groups in ([SNOW, SLAM], [{**SNOW, "main": False, "fullDPS": False}, {**SLAM, "main": True}],
+                   [{**SNOW, "main": False, "enabled": False}, {**SLAM, "main": True}]):
+        assert follow_ups.beside(Build(groups, []), maa.THROWN_HALVES) == ([], [])
+    assert follow_ups.beside_note([]) == []
+    same = {"index": 1, "main": True, "fullDPS": True, "mainActiveSkill": 2, "skills": [  # (a Standard and what it makes share one name)
+        {"name": "Kalguuran Standard", "id": "Maker"}, {"name": "Kalguuran Standard", "id": "CulturalBannerKalguurRunePlayer"}]}
+    assert follow_ups.beside(Build([same], []), knight.STANDARD_HALVES) == ([], [])
+    mods, names = follow_ups.beside(Build([{**same, "main": False}, {**SLAM, "main": True}], []), knight.STANDARD_HALVES)
+    assert names == ["Kalguuran Standard"] and _silent(mods, "Kalguuran Standard", 1) == ([0.0], [-100])
+
+
 def test_a_thrown_weapon_asks_for_a_second_one(monkeypatch):
     label = f"{LESSON}: you need a second weapon"
     assert label in _thrown(monkeypatch, [SNOW, SLAM])[1]

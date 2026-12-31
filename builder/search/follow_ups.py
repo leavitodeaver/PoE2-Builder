@@ -98,6 +98,35 @@ def at_share(name: str, share: float, group: int | None = None) -> list[dict]:
     return models.in_group([models.with_hit_cut(models.raw_mod("DPS", "MORE", round((share - 1) * 100, 4), name), share)], group, {name})
 
 
+def beside(build, ids) -> tuple[list[dict], list[str]]:
+    """(U406 / U409; build 6.5: the throw's own 38 DPS beside 6,890 of its Ice Burst, an OVERCOUNT) (mods, names): PoB's own Full DPS entry of
+    every skill of `ids` that is NOT the scored one goes to 0. PoB counts each skill of a ticked group, these at its nonstop rate; the
+    caller's own row counts what really comes of them."""
+    if not MAIN_HALF or not callable(getattr(build, "groups", None)):
+        return [], []
+    main = (build.main_group() if callable(getattr(build, "main_group", None)) else None) or {}
+    at, skills = max(int(number(main.get("mainActiveSkill")) or 1), 1), main.get("skills") or []
+    own = (main.get("index"), skills[at - 1].get("name")) if at <= len(skills) else None  # (the scored one's name in its group: left)
+    mods, names = [], []
+    for g in build.groups():
+        for s in g.get("skills") or []:
+            if (s.get("id") in ids and (g["index"], s["name"]) != own and g.get("fullDPS") and g.get("enabled") is not False
+                    and not s.get("disabled")):
+                mods += at_rate(s["name"], 0.0, g["index"])
+                names.append(s["name"])
+    return mods, names
+
+
+def beside_note(names: list[str], asterisk: str = "*") -> list[dict]:
+    """The row of `beside`'s names; [] without one."""
+    if not names:
+        return []
+    said = ", ".join(dict.fromkeys(names))
+    return [{"label": f"{said}: Path of Building's own count{asterisk}", "value": "taken out", "confidence": "MEDIUM",
+             "basis": (f"{said} comes only when something else sets it off, and Path of Building counts it as an attack you use all the "
+                       f"time; what comes of it here has its own row{asterisk}")}]
+
+
 def fed_by(build, main, takes) -> tuple[float, float, str, str]:
     """(U410, U411) (uses a second, those that Hit, how, the best one's name) of the build's other skills that set the main skill `main`
     off: `takes(skill)` says which (a bridge group's skill entry). What the build presses anyway (Full DPS) at its pressed rate, and the

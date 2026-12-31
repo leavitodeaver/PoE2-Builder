@@ -1136,6 +1136,9 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     # Lessons in War
     lesson = alloc.get("lessons")
     half = thrown_half(build) if lesson else None  # (U406)
+    beside_mods, beside_names = follow_ups.beside(build, THROWN_HALVES)
+    mods += beside_mods
+    notes += follow_ups.beside_note(beside_names, ASTERISK)
     if half and not lessons_usable(held):
         mods += follow_ups.at_rate(main.name, 0.0, main.group)
     if lesson and not lessons_usable(held):
