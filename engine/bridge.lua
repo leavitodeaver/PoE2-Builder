@@ -2216,6 +2216,12 @@ end
 -- anything wraps calcs.offence. The vendor file stays as PoB wrote it. A piece that isn't there once keeps PoB's reading and says so
 -- in engineLog (tests/test_fix3_offence.py fails then). `env` set to 0: PoB's, as before.
 bridge.OFFENCE_MENDS = {
+	-- (OLD1, U604; both ways) Goldshaper's Molten Gold: "Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits
+	-- as Fire Damage" (KeywordPopups MoltenGold, 27643583). PoB has no "taken as" for the enemy: that part of each Hit meets his Fire
+	-- Resistance instead of his Armour or his other resistance (bridge.takenAsFire; the share: models.molten_gold_mods).
+	{ name = "Hits taken as Fire", env = "POE2_MOLTEN_GOLD",
+		find = "damageTypeHitMin = damageTypeHitMin * effMult\n",
+		put = "effMult = bridge.takenAsFire(effMult, damageType, skillModList, enemyDB, cfg, skillFlags, calcResistForType, useThisResist)\n\t\t\t\t\t\tdamageTypeHitMin = damageTypeHitMin * effMult\n" },
 	-- (U369; an UNDERCOUNT, 4 for 5,914 on one recorded build) Inspiring Ally ("Increases and Reductions to Companion Damage also
 	-- apply to you"): PoB asks for the Companions' lines with a copy of the skill's question, but the copy holds the SAME table of
 	-- types (copyTable's second argument: one level only), so the main skill was a "creates a Companion" skill from then on. The
@@ -2369,6 +2375,32 @@ function bridge.critOwnMagnitude(list, cfg, ailment, output)
 	local share = math.min(math.max(output.CritChance or 0, 0), 100) / 100
 	local byPlain, byCrit = (output[ailment .. "ChanceOnHit"] or 0) * (1 - share), (output[ailment .. "ChanceOnCrit"] or 0) * share
 	return byPlain + byCrit > 0 and (plain * byPlain + crit * byCrit) / (byPlain + byCrit) or plain
+end
+
+-- (U604) what the boss lets through of a Hit's `kind` (`eff`) where a share of it is taken as Fire: that share by his Fire Resistance,
+-- with your penetration of it, and what raises the Fire damage he takes (as PoB's own lines for a Fire Hit).
+function bridge.takenAsFire(eff, kind, list, enemyDB, cfg, flags, resistFor, counts)
+	if kind ~= "Physical" and kind ~= "Cold" and kind ~= "Lightning" then
+		return eff
+	end
+	local share = math.min(math.max(list:Sum("BASE", cfg, "LedgerHitTakenAsFire") / 100, 0), 1)
+	if share <= 0 then
+		return eff
+	end
+	local inc = enemyDB:Sum("INC", cfg, "DamageTaken", "FireDamageTaken") + enemyDB:Sum("INC", cfg, "ElementalDamageTaken")
+	if flags.projectile then
+		inc = inc + enemyDB:Sum("INC", nil, "ProjectileDamageTaken") + (flags.attack and enemyDB:Sum("INC", nil, "ProjectileAttackDamageTaken") or 0)
+	end
+	local fire = (1 + inc / 100) * enemyDB:More(cfg, "DamageTaken", "FireDamageTaken")
+	if counts("Fire") then
+		local resist = resistFor("Fire", cfg)
+		if not list:Flag(cfg, "CannotElePenIgnore") then
+			local least = list:Sum("BASE", cfg, "FirePenetrationMinimum", "ElementalPenetrationMinimum")
+			resist = resist > least and math.max(resist - list:Sum("BASE", cfg, "FirePenetration", "ElementalPenetration"), least) or resist
+		end
+		fire = fire * (1 - resist / 100)
+	end
+	return eff * (1 - share) + fire * share
 end
 
 -- (U360) of these lines, the ones that name `flag` (a line without flags answers every question)

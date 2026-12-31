@@ -12055,6 +12055,10 @@ class Assumptions:
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
                 line_texts, number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))
             stat_mods, stat_notes = stat_mods + mr31sf_mods, stat_notes + mr31sf_notes
+        if any(mechr1.MOLTEN_GOLD.match(t.strip()) for t in line_texts):  # (U604: Goldshaper)
+            gold_mods, gold_notes = mechr1.molten_gold_mods(line_texts, main, models.heavy_stun_rate(
+                {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}))
+            stat_mods, stat_notes = stat_mods + gold_mods, stat_notes + gold_notes
         haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U603: Haunted from your own Blinds)
             line_texts, number((getattr(build, "enemy_shares", None) or {}).get("Blinded")), number(getattr(build, "haunted_shades", 0.0)))
         stat_mods, stat_notes = stat_mods + haunt_mods, stat_notes + haunt_notes

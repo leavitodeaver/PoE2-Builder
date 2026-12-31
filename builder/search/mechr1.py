@@ -706,6 +706,40 @@ def blind_haunted_mods(texts, blinded: float, shades: float = 0.0) -> tuple[list
         "play": f"Keep Blinding the boss: without a Blind x1.000; here Haunted {up:.0%} of the fight"}], up
 
 
+# --- Goldshaper's Molten Gold (OLD1, U604; both ways: nothing read it) ------------------------------------------------------
+# "Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past 10 seconds" (unique_goldshaper_apply_molten_gold_on_hit_
+# if_heavy_stunned_an_enemy_in_past_10_seconds; poe2db Goldshaper). KeywordPopups MoltenGold (27643583): "a Debuff which lasts 8 seconds.
+# Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits as Fire Damage". A weapon's own line: the Hits of an
+# Attack put it on. After a Heavy Stun of the boss it is there for the 10 s, and 8 s more from the last Hit in them; so 18 s from each,
+# the Heavy Stuns the build's own (models.heavy_stun_rate; none: 0). What it does to a Hit is the bridge's (takenAsFire): a gain where
+# his Fire Resistance, after your Exposure and penetration, cuts less than his Armour or other resistance, else a loss. Your penetration
+# is taken to count for the part taken as Fire (MEDIUM). Your Minions' Hits are left out (an UNDERCOUNT or an OVERCOUNT as above).
+MOLTEN_GOLD = re.compile(r"^Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past (\d+(?:\.\d+)?) seconds$", re.I)
+MOLTEN_GOLD_ENTRY = "model-old1-molten-gold"
+MOLTEN_SECONDS, MOLTEN_SHARE = 8.0, 50.0  # (KeywordPopups MoltenGold)
+
+
+def molten_gold_mods(texts, main, stuns: tuple[float, str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of Goldshaper's line: `stuns` the build's Heavy Stuns of the boss a second, and how."""
+    from builder.search import models
+
+    past = max((float(m.group(1)) for t in texts or () if (m := MOLTEN_GOLD.match(str(t or "").strip()))), default=0.0)
+    if past <= 0 or main is None:
+        return [], []
+    note = {"label": "Goldshaper's Molten Gold: Hits taken as Fire*", "entry": MOLTEN_GOLD_ENTRY, "confidence": "MEDIUM"}
+    rate, how = max(models.number(stuns[0]), 0.0), stuns[1]
+    if not main.attack or rate <= 0:
+        why = f"{main.name} isn't an Attack, so it doesn't Hit with the weapon" if not main.attack else f"no Heavy Stun of the boss ({how})"
+        return [], [{**note, "value": 0, "basis": f"{why}: 0", "play": "Heavy Stun the boss and keep hitting him with the weapon to put it on"}]
+    up = min(1.0, rate * (past + MOLTEN_SECONDS))
+    return [models.raw_mod("LedgerHitTakenAsFire", "BASE", MOLTEN_SHARE * up, main.name, tag=MOLTEN_GOLD_ENTRY)], [{
+        **note, "value": f"{MOLTEN_SHARE:g}% of each Physical, Cold and Lightning Hit, {up:.0%} of the fight",
+        "basis": (f"a Heavy Stun of the boss lets your Hits put it on for {past:g} s, and it lasts {MOLTEN_SECONDS:g} s more: {rate:.3f} "
+                  f"Heavy Stuns a second ({how}), so {up:.0%} of the fight. That part meets his Fire Resistance instead of his Armour or "
+                  "other resistance; your Minions' Hits not counted"),
+        "play": "Lower his Fire Resistance (Exposure, a Curse, penetration): then Molten Gold pays, else it costs you damage"}]
+
+
 # --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread
 # row 1763, an UNDERCOUNT for Pin builds against an armoured boss) ---------------------------------------------------------
 # 1.0 tree notable (hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies; its only carrier, checked:
