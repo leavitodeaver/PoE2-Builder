@@ -19194,6 +19194,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
         if added > 0:
             mods.append(added_input(cloud_input, added))
         note["poison_pool"] = (f"Added{cloud_input}", one, added / one if one > 0 else 0.0)  # (MECH115)
+        note["cloud_scored"] = scored == no_hit  # (U504: own_cloud)
         if cloud_only or main.name in GAS_CLOUD_10:  # (R10 MODEL20: DETONATED_SETS' note on the three 1.0 clouds)
             note["basis"] += (". 1.0 gas cloud (MODEL20): " + ("no plain hit, the cloud's Poison and the Detonated "
                               "Explosion only; " if cloud_only else "")
@@ -20129,6 +20130,9 @@ def cloud_poison_scale(cloud_set: dict, poisons: float) -> float:
 # the same as regular Poison", the cloud only holds it from expiring; UNVERIFIED; the row: ending at once, `after=0`).
 # The magnitude is PoB's per-Poison one (the cloud's fake hit).
 NECROTIC_CLOUD_CAP_10 = 1.0
+NECROTIC_CLOUD_SAID = (", one Necrotic Poison held while the boss is inside and running on for its own duration after "
+                       "(1.0.0.md 553; the running on MEDIUM-LOW, R101-2), one at a time over all gas clouds, outside "
+                       "your Poison limit")  # (U504)
 
 
 def necrotic_cloud_poisons(inside: float, poison_seconds: float, born: float = 1.0, after: float = 1.0) -> float:
@@ -20715,6 +20719,7 @@ def gas_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], sh
         "confidence": "MEDIUM", "entry": GAS_ARROW_ENTRY,
         # (MECH115, R68-7: the cloud's Poisons on the boss, for poison_pool_model's shared limit)
         "poison_pool": ("AddedGasArrowCloud", cloud_one, cloud_poison / cloud_one if cloud_one > 0 else 0.0),
+        "cloud_scored": scored == "Poison Cloud",  # (U504: own_cloud)
         "poison_limit": number(cloud_set.get("PoisonStacksMax")),  # (MECH116: the build's limit where the Arrow can't Poison)
         "set_damage": set_damage(mods, main.name),  # (GEM42: strongest_ailment_model divides it out)
         "set_shares": {GAS_ARROW_SETS[0]: 1.0, GAS_ARROW_SETS[2]: share},  # (GEM22: strongest_ailment_model)
@@ -26001,6 +26006,10 @@ def sniper_cloud_poison(cloud: dict, alive: float, every: float, reading: str | 
     seconds = number(cloud.get("PoisonDuration")) or 2.0
     if every <= 0 or one <= 0:
         return 0.0, 0.0, one
+    if reading is None and NECROTIC_CLOUDS and rules10.on():  # (U504: 1.0's one Necrotic Poison a cloud, held while the boss is inside it and
+        # running on for its own duration after, one at a time over all clouds: necrotic_cloud_poisons, the player's)
+        held = min(necrotic_cloud_poisons(alive, seconds) * seconds / every, NECROTIC_CLOUD_CAP_10)
+        return one * held, held, one
 
     def held_by(interval: float) -> float:
         n, covered = cloud_poison_cover(alive, seconds, interval)
@@ -26018,7 +26027,7 @@ def sniper_cloud_poison(cloud: dict, alive: float, every: float, reading: str | 
 def cloud_reading_row(cloud: dict, alive: float, every: float) -> str:
     """(MECHB70, R67-1) The note's words for the two re-application readings where the Poison's duration isn't 2 s."""
     seconds = number(cloud.get("PoisonDuration")) or 2.0
-    if abs(seconds - 2.0) < 0.05:
+    if abs(seconds - 2.0) < 0.05 or (NECROTIC_CLOUDS and rules10.on()):  # (U504: 1.0's cloud never re-Poisons)
         return ""
     fixed = sniper_cloud_poison(cloud, alive, every, "fixed")
     by_duration = sniper_cloud_poison(cloud, alive, every, "duration")
@@ -26083,7 +26092,7 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
         row = (f"; without Persistent Ground's protection {open_share:.0%} of clouds would explode ({explode_how}): "
                f"{other:,.1f} DPS")
     shared_how = ""
-    if own_poison > 0 and poison > 0:
+    if own_poison > 0 and poison > 0 and not (NECROTIC_CLOUDS and rules10.on()):  # (U504: 1.0's is outside your limit)
         # (MECHB71; RESEARCH68 R68-7 / R68-10 and the manager's ruling, 26 Nov 20:22: a minion's Poisons follow its own
         # limit (MEDIUM), but whether yours and the Sniper's both deal damage on the boss or share one slot is UNVERIFIED;
         # the unsettled pair's LOWER reading is the headline: SHARED, the stronger one per slot, so the cloud adds only
@@ -26105,10 +26114,11 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
              f"{one:,.1f} DPS, PoB's; {held:.2f} held on average: a cloud lives {life:.1f} s"
              + (f" (its {number(cloud.get('Duration')) or SNIPER_CLOUD_SECONDS:.1f} s + {duration_inc:g}% of 8 s from "
                 "Persistent Ground, which PoB's duration doesn't hold)" if duration_inc > 0 else "")
-             + f", re-Poisoning on landing and every {CLOUD_REPOISON:g} s while the boss stands in it, no Poison past "
-             f"the last application's own (RESEARCH67 R67-1: THE USER's clip, HIGH for the player's cloud; MEDIUM for the "
-             f"minion's, which carries the same display_fake_attack_hit_poison), up to the Sniper's Poison limit "
-             f"{number(cloud.get('PoisonStacksMax')) or 1:g}: overlapping clouds hold one Poison at the default"
+             + (NECROTIC_CLOUD_SAID if NECROTIC_CLOUDS and rules10.on() else
+                f", re-Poisoning on landing and every {CLOUD_REPOISON:g} s while the boss stands in it, no Poison past "
+                f"the last application's own (RESEARCH67 R67-1: THE USER's clip, HIGH for the player's cloud; MEDIUM for the "
+                f"minion's, which carries the same display_fake_attack_hit_poison), up to the Sniper's Poison limit "
+                f"{number(cloud.get('PoisonStacksMax')) or 1:g}: overlapping clouds hold one Poison at the default")
              + cloud_reading_row(cloud, life * (1.0 - share / 2), every) + "); "
              + ("no cloud explodes (its group's Persistent Ground: ground_effects_cannot_trigger, MEDIUM-HIGH)"
                 if no_trigger else f"{share:.0%} of clouds explode ({explode_how}): +{boom:,.1f} DPS")
@@ -26198,8 +26208,10 @@ def decompose_model(cloud: dict, blast: dict, entry_dps: float, explode: float, 
                   f"though dealing Chaos damage equal to 10% of Corpse's maximum Life\" (no hit): {poison:,.1f} Poison DPS "
                   f"({held:.2f} of your Poisons held on average: {uses:.2f} clouds a second, each {life:.1f} s"
                   + (f" with Persistent Ground's {duration_inc:g}% of the 4 s base" if duration_inc > 0 else "")
-                  + f", re-Poisoning every 2 s while the boss stands in it: MEDIUM-LOW; your Poison limit "
-                  f"{number(cloud.get('PoisonStacksMax')) or 1:g}); the Explosion ({blast_dps:,.1f} DPS were every cloud set off) only "
+                  + (NECROTIC_CLOUD_SAID if NECROTIC_CLOUDS and rules10.on() else
+                     f", re-Poisoning every 2 s while the boss stands in it: MEDIUM-LOW; your Poison limit "
+                     f"{number(cloud.get('PoisonStacksMax')) or 1:g}")
+                  + f"); the Explosion ({blast_dps:,.1f} DPS were every cloud set off) only "
                   "when \"Burning effects or Detonator skills\" set a cloud off: "
                   + ("none (its group's Persistent Ground: ground_effects_cannot_trigger, MEDIUM-HIGH)" if no_trigger
                      else f"{share:.0%} ({explode_how})")
@@ -28845,7 +28857,16 @@ def build_poison_limit(main_limit: float, notes: list[dict]) -> tuple[float, str
 # Bearer (line 311: a triggered skill, no tool model yet: not counted, said), Poison Trap / Pestilent Volley (NEWS1's
 # skills: their clouds are gas clouds, NECROTIC_POOLS names the tool's cloud pools). A "no other source" claim is
 # UNVERIFIED until the 11 Dec export (Stats "necrotic").
-NECROTIC_POOLS = {"AddedGasArrowCloud", "AddedSniperGasArrow"}
+# (U504) The other clouds' pools were left out (Gas Grenade's, and the "gas cloud" of Poison Trap / Release Toxins /
+# Pestilent Volley: NO_HIT_PLAIN), and the Skeletal Sniper's cloud was still cut by your own Poison in its own model
+# (MECHB71's shared slot, a 0.5 reading). And "A target can only be affected by a single Necrotic Poison from gas clouds
+# at a time" (KeywordPopups NecroticPoison, game 27643583; 1.0.0.md 553 "A target cannot be affected by multiple poisons
+# from Gas Clouds at once") names the TARGET, so a minion's cloud and yours share that one: cloud_shares, strongest first
+# (which one stays when a stronger comes is in neither text: UNVERIFIED, "strongest" as every other debuff here).
+# POE2_NECROTIC_CLOUDS=0: as before.
+NECROTIC_CLOUDS = os.environ.get("POE2_NECROTIC_CLOUDS", "1") != "0"
+NECROTIC_POOLS = {"AddedGasArrowCloud", "AddedSniperGasArrow"} | (
+    {"AddedGasGrenadeCloud", "AddedGasCloud10"} if NECROTIC_CLOUDS else set())
 NECROTIC_ALL = re.compile(r"^(?:Any number of Poisons from this Weapon can affect a target at the same time|(?:Causes? )?"
                           r"Poisons? (?:that )?you inflict (?:is |are |to be |becomes? )?Necrotic(?: Poisons?)?|"
                           r"Poisons? inflicted with this weapon (?:is|are) Necrotic)\.?$", re.I)
@@ -28916,12 +28937,103 @@ def necrotic_poison_dps(rate: float, hit: float, chaos_resist: float = 0.0) -> t
                  f"(1 - {chaos_resist:g}% Chaos resistance), each its own Necrotic Poison (outside the limit)")
 
 
+def cloud_shares(clouds: dict[str, tuple[float, float]]) -> dict[str, float]:
+    """(U504) {source: the Poisons of it that act on average} when only one gas cloud's Poison acts at a time: `clouds`
+    {source: (one Poison's DPS, Poisons held on average)}, the strongest first, a weaker one while no stronger one is
+    there (each there on its own time: a cloud held 60% of the time leaves the next 40% of its own)."""
+    free, out = 1.0, {}
+    for name, (_, held) in sorted(clouds.items(), key=lambda x: -number(x[1][0])):
+        there = min(max(number(held), 0.0), 1.0)
+        out[name], free = there * free, free * (1.0 - there)
+    return out
+
+
+def cut_added(mods: list[dict], cut: dict[str, float]) -> list[dict]:
+    """`mods` with `cut` {added mod's name: DPS} taken off those added sources (never below 0)."""
+    out = []
+    for m in mods:
+        if number(cut.get(m.get("name"))) > 0 and m.get("kind") == "Derived":
+            value = max(number(m.get("value")) / 100 - cut[m["name"]], 0.0)
+            args = dict(m.get("args") or {})
+            if "fixed" in args:
+                args["fixed"] = value
+            m = {**m, "value": int(round(value * 100)), "args": args}
+        out.append(m)
+    return out
+
+
+CLOUD_MAIN = "the headline's own"
+
+
+def one_cloud_model(mods: list[dict], notes: list[dict], base: tuple[float, float, str]
+                    ) -> tuple[list[dict], list[dict]]:
+    """(U504) (mods, notes): the added gas clouds' Poison cut to one at a time on the boss (cloud_shares). `base`: the
+    headline's own Poison, itself a gas cloud's where a note says so ("cloud_scored": the cloud is the set PoB scores)."""
+    values = {m["name"]: number(m.get("value")) / 100 for m in mods
+              if m.get("kind") == "Derived" and m.get("name") in NECROTIC_POOLS and number(m.get("value")) > 0}
+    clouds: dict[str, tuple[float, float]] = {}
+    for note in notes:
+        pool = note.get("poison_pool")
+        if pool and pool[0] in values and number(pool[1]) > 0 and number(pool[2]) > 0:
+            clouds[pool[0]] = (number(pool[1]), number(pool[2]))
+    if own_cloud(notes, base):
+        clouds[CLOUD_MAIN] = (number(base[0]), number(base[1]))
+    if len(clouds) < 2:
+        return mods, []
+    acts = cloud_shares(clouds)
+    # (the headline's own Poison is PoB's and stays whole: what a stronger cloud takes from it comes off that cloud)
+    pushed = (clouds[CLOUD_MAIN][0] * (min(clouds[CLOUD_MAIN][1], 1.0) - acts[CLOUD_MAIN]) if CLOUD_MAIN in clouds else 0.0)
+    cut, above = {}, [n for n in clouds if n != CLOUD_MAIN and CLOUD_MAIN in clouds and clouds[n][0] > clouds[CLOUD_MAIN][0]]
+    strong = sum(clouds[n][0] * acts[n] for n in above)
+    for name, (one, held) in clouds.items():
+        if name == CLOUD_MAIN:
+            continue
+        keeps = one * acts[name]
+        if name in above and strong > 0:
+            keeps -= pushed * keeps / strong
+        cut[name] = max(min(values[name], one * held) - max(keeps, 0.0), 0.0)
+    off = sum(cut.values())
+    if off <= 0.05:
+        return mods, []
+    said = "; ".join(f"{poison_pool_label(n) or CLOUD_MAIN} {held:.2f} held of {one:,.1f} DPS each, {acts[n]:.2f} acting"
+                     for n, (one, held) in clouds.items())
+    return cut_added(mods, cut), [{
+        "label": "Gas clouds: one Poison on the boss at a time, whatever cloud it comes from*",
+        "value": f"-{off:,.1f} DPS", "confidence": "MEDIUM", "entry": POISON_POOL_ENTRY,
+        "basis": ("the game's Necrotic Poison: 'A target can only be affected by a single Necrotic Poison from gas clouds "
+                  "at a time' (1.0.0.md 553 the same), and no word of whose cloud, so your minions' and yours share that "
+                  f"one: {said}. The strongest first (which one stays is UNVERIFIED), a weaker one while no stronger one "
+                  f"is there. Row: every cloud's Poison whole +{off:,.1f}"),
+        "play": "Two kinds of gas cloud on one boss Poison it once: a second kind adds its hits and explosions, "
+                "and its Poison only while the first is gone."}]
+
+
+def own_cloud(notes: list[dict], base: tuple[float, float, str]) -> bool:
+    """(U504) The headline's own Poison (`base`: poison_base's) is a gas cloud's: the main skill's scored set is its cloud
+    (a note's "cloud_scored") and `base` is read from the main skill."""
+    return (NECROTIC_CLOUDS and rules10.on() and number(base[0]) > 0 and number(base[1]) > 0
+            and ("main skill's own" in str(base[2]) or "its own one-Poison" in str(base[2]))
+            and any(n.get("cloud_scored") for n in notes))
+
+
 def poison_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, float, str], limit: float,
                       forbidden: set[str] = frozenset(),
                       limit_how: str = "PoB's PoisonStacksMax") -> tuple[list[dict], list[dict]]:
     """(mods, notes): `mods` with the added Poison sources cut to what the shared Poison limit leaves them (see above).
     `notes`: the models' notes (their "poison_pool": (added mod name, one Poison's DPS, held)); `base`: the headline's
     own Poison (one Poison's DPS, held, how); `limit`: your Poison limit (PoB's PoisonStacksMax)."""
+    if NECROTIC_CLOUDS and rules10.on() and POISON_POOL_ENTRY not in forbidden:  # (U504)
+        mods, single = one_cloud_model(mods, notes, base)
+        if own_cloud(notes, base):  # (its Poison is Necrotic: it takes no place under your limit)
+            base = (0.0, 0.0, "none under the limit: the headline's Poison is its gas cloud's, Necrotic")
+        out, rows = limit_pool_model(mods, notes, base, limit, limit_how)
+        return out, single + rows
+    return limit_pool_model(mods, notes, base, limit, limit_how) if POISON_POOL_ENTRY not in forbidden else (mods, [])
+
+
+def limit_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, float, str], limit: float,
+                     limit_how: str = "PoB's PoisonStacksMax") -> tuple[list[dict], list[dict]]:
+    """poison_pool_model's limit (its arguments): every source that isn't Necrotic, filled strongest first."""
     values = {m["name"]: number(m.get("value")) / 100 for m in mods
               if m.get("kind") == "Derived" and poison_pool_label(m.get("name")) and number(m.get("value")) > 0}
     pools: dict[str, tuple[float, float]] = {}
@@ -28931,7 +29043,7 @@ def poison_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, fl
         if (pool and pool[0] in values and number(pool[1]) > 0 and number(pool[2]) > 0
                 and pool[0] not in necrotic):
             pools[pool[0]] = (number(pool[1]), number(pool[2]))
-    if POISON_POOL_ENTRY in forbidden or not pools:
+    if not pools:
         return mods, []
     one, held, how = base
     own = max(number(one), 0.0) * max(number(held), 0.0)
@@ -28956,16 +29068,7 @@ def poison_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, fl
     above = {n: kept[n] for n in pools if pools[n][0] > one}
     lift = {n: kept[n] - (pushed * kept[n] / sum(above.values()) if n in above and sum(above.values()) > 0 else 0.0)
             for n in pools}
-    cut = {n: max(portion[n] - lift[n], 0.0) for n in pools}
-    out = []
-    for m in mods:
-        if m.get("name") in cut and m.get("kind") == "Derived":
-            value = max(values[m["name"]] - cut[m["name"]], 0.0)
-            args = dict(m.get("args") or {})
-            if "fixed" in args:
-                args["fixed"] = value
-            m = {**m, "value": int(round(value * 100)), "args": args}
-        out.append(m)
+    out = cut_added(mods, {n: max(portion[n] - lift[n], 0.0) for n in pools})
     names = "; ".join(f"{poison_pool_label(n)} {portion[n]:,.1f} ({pools[n][1]:.2f} of {pools[n][0]:,.1f} each)"
                       for n in pools)
     minion = any(n in POISON_POOL_MINIONS for n in pools)

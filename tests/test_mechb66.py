@@ -50,9 +50,10 @@ def test_the_snipers_gas_arrow_adds_its_hit_and_one_held_poison_a_command_at_its
     assert lost == 0.0 and not mods and "not pressed" in notes[0]["basis"]
 
 
-def test_the_snipers_cloud_poison_follows_its_limit_and_the_press_rate():
+def test_the_snipers_cloud_poison_follows_its_limit_and_the_press_rate(monkeypatch):
     """With limit 1, held = the cloud's Poison cover / the press period, at most 1; a higher limit holds more.
     (MECHB70, R67-1: a 2 s cloud makes one application, 2 s of Poison, not life + duration.)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (U504: 0.5's re-Poisoning cloud; 1.0's one Necrotic Poison: test_fix3_necrotic_clouds)
     poison, held, one = models.sniper_cloud_poison(CLOUD, 2.0, 10.0)
     assert held == pytest.approx(0.2) and poison == pytest.approx(one * 0.2)
     poison, held, _ = models.sniper_cloud_poison({**CLOUD, "PoisonStacksMax": 3, "PoisonStackPotential": 0.3}, 8.0, 2.0)
