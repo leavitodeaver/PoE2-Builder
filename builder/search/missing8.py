@@ -1609,7 +1609,7 @@ def reapers_touch(build: Any, main: Any, entries: list[dict], main_types: set[st
             "monsters only; his adds die at the boss preset's pace here whatever kills them")}]
     fields = [p + f for p in ("", "Minion.") for f in (*packs.KILL_FIELDS, *objective.CLEAR_PARTS)]
     stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", packs.USE_SHARE, "LedgerUnarmedMelee"]),
-             **(build.boss_stats or {})}
+             **packs.own_chains(build), **(build.boss_stats or {})}
     cycle = packs.clear_cycle(stats)
     if not cycle:
         return [{**note, "basis": "the build's clear couldn't be read (no damage yet)"}]

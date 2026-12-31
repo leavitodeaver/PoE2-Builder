@@ -584,6 +584,7 @@ def shared_fate(build: Any, main: Any, forbidden=frozenset()) -> list[dict]:
     cries, why, _ = conditions.skill_use_rate(rate, models.press_choices(build)) if rate else (0.0, "no rate read", True)
     stats = build.call("stats", fields=[*dict.fromkeys((*packs.KILL_FIELDS, *objective.CLEAR_PARTS, *models.VOLATILITY_STATS, *models.TYPED_FIELDS,
                                                         "TotalDPS", "EffectiveMovementSpeedMod", packs.USE_SHARE))])
+    stats = {**stats, **packs.own_chains(build)}
     damage, chaos = objective.main_dps(stats), chaos_dps(stats)
     note = {"label": "Whispers of the Damned: a pack shares its Chaos damage*", "confidence": "LOW", "entry": FATE_ENTRY}
     if damage <= 0 or chaos <= 0 or cries <= 0:
@@ -899,6 +900,7 @@ def pack_fight(build: Any) -> float:
 
     stats = build.call("stats", fields=[*dict.fromkeys((*packs.KILL_FIELDS, *objective.CLEAR_PARTS, "EffectiveMovementSpeedMod",
                                                         packs.USE_SHARE))])
+    stats = {**stats, **packs.own_chains(build)}
     damage = objective.main_dps(stats)
     if damage <= 0:
         return 0.0
@@ -1389,7 +1391,7 @@ def herald_blasts(build: Any, main: Any, hits: float, level: int, inflicted: flo
     note = {"label": "Herald of Chayula: its explosions at your Killing Blows*", "confidence": "LOW", "entry": BLAST_ENTRY}
     parts, cleared = [f"on the boss {added:,.1f} DPS ({near:.3f} adds a second die within its reach: {how})"], 0.0
     if missing6.clears(build):
-        got = objective.clear_estimate(stats, damage)
+        got = objective.clear_estimate({**stats, **packs.own_chains(build)}, damage)
         caught = living_near(objective.PACK_SIZE, got["targets"], objective.PACK_RADIUS / 10, BLAST_METRES)
         cleared = min(decay * worth, damage) * by_hit * caught
         note[objective.CLEAR_ADDED_NOTE] = cleared

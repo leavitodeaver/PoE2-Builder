@@ -402,7 +402,7 @@ def taken_view(build, seen: dict) -> dict:
         extra = build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE, COST_SHARE])  # (MECHR45)
     except Exception:  # (a test double without a bridge)
         extra = {}
-    read = with_map_packs({**extra, **seen, **build.boss_stats})
+    read = with_map_packs({**extra, **own_chains(build), **seen, **build.boss_stats})
     return read if read.get(APPLIED) else seen
 
 
@@ -808,6 +808,17 @@ def is_mapping_build(build) -> bool:
     return active(getattr(build, "boss_stats", None) or {})
 
 
+def own_chains(build) -> dict:
+    """(FIX2, U346) The Chains of the main skill that PoB doesn't count, as objective.clear_estimate reads them: those it has
+    against Bleeding enemies and those its conditions pay for (below 0 where PoB counts too many), as the last pass found
+    them. The build's score had them (state.added_stats); a reader with stats of its own cleared a pack without them, so
+    the same build killed fewer monsters a second for its Onslaught and its "Recently" lines than in its own score."""
+    from builder.search import models
+
+    bleed, cond = _num(getattr(build, "bleed_chains", 0.0)), _num(getattr(build, "cond_chains", 0.0))
+    return {**({models.BLEED_CHAIN_FIELD: bleed} if bleed > 0 else {}), **({models.COND_CHAIN_FIELD: cond} if cond else {})}
+
+
 def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
     """bosses.kill_stats for `build`'s request: the boss preset's (add kills, Culls, add Life), or for a mapping request
     (is_mapping_build) the map packs at the build's own clear: KILLS_STAT = CULLS_STAT = the kills a second (whether the
@@ -825,7 +836,8 @@ def kill_stats(build, boss: str | None = None, fresh: bool = False) -> dict:
         return {**base, **cached}
     fields = [p + f for p in ("", "Minion.") for f in (*KILL_FIELDS, *objective.CLEAR_PARTS)]
     try:
-        stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE]), **build.boss_stats}
+        stats = {**build.call("stats", fields=[*fields, "EffectiveMovementSpeedMod", USE_SHARE]), **own_chains(build),
+                 **build.boss_stats}
         for key, name in ((objective.PACK_PLACE, "pack_place"), (objective.PACK_EVERY, "pack_every")):
             if _num(getattr(build, name, 0.0)) > 0:  # (MISSING6, O9)
                 stats[key] = _num(getattr(build, name))

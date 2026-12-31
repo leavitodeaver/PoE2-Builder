@@ -4967,7 +4967,7 @@ def ignite_spread_model(build, main, stats: dict) -> tuple[list[dict], list[dict
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": IGNITE_SPREAD_ENTRY,
                      "basis": "the main is a minion skill: its Ignites are the minions', not yours (0)"}], 0.0
     ignite = number(stats.get("TotalIgniteDPS")) or number(stats.get("IgniteDPS"))
-    targets = objective.clear_estimate(stats, 1.0)["targets"]
+    targets = objective.clear_estimate({**stats, **packs.own_chains(build)}, 1.0)["targets"]
     chance = (min(max(number(stats.get("IgniteChancePerHit")), 0.0), 100.0) / 100.0
               * (min(max(number(stats.get("HitChance")), 0.0), 100.0) / 100.0 if "HitChance" in stats else 1.0))
     caught = ignite_spread_caught(radius, targets, objective.PACK_SIZE, objective.PACK_RADIUS, chance)
