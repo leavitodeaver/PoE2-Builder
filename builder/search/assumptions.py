@@ -912,6 +912,12 @@ HIT_WITH_TAKEN_AS = os.environ.get("POE2_HIT_WITH_TAKEN_AS", "1") != "0"
 PRESS_FIT_AFTER_DRAIN = os.environ.get("POE2_PRESS_FIT_AFTER_DRAIN", "1") != "0"
 PRESS_RATE_FLOOR = 1e-3  # (ROLES3: Assumptions.press_rate_fit's floor, so a held rate's full spend stays readable)
 MOM_BEFORE_PRESSES = os.environ.get("POE2_MOM_BEFORE_PRESSES", "1") != "0"  # (ROLES3, A67-376: mana_cap's note)
+# (U503, AUD1's find; an UNDERCOUNT, all of the damage) A hit takes only the Mana in the pool, so what the casts lose to the boss's hits is
+# bounded by the cost of one use (recovery.mom_cost_drain). A held skill that pays by the second has no cost a use (PoB's ManaCost 0,
+# ManaPerSecondCost its whole pay), and with no cost read the whole drain came off: a Stormhunt with 72 Mana a second back, 37 a second to
+# pay and a hit each 3.6 s got none. One second of it counts as its use now. The game takes it in smaller steps (UNVERIFIED how small), and
+# smaller steps lose less, so this is the cautious side. Life the same (LifePerSecondCost). POE2_HELD_COST=0: before.
+HELD_COST = os.environ.get("POE2_HELD_COST", "1") != "0"
 TOTEM_TIME_NOW = os.environ.get("POE2_TOTEM_TIME_NOW", "1") != "0"  # (ROLES3, A67-358 point 3: mana_cap's note)
 # (ROLES4, ROLES3's handover, an OVERCOUNT) the other groups' LIFE costs were charged (press_life) only when the main
 # itself paid Life (mana_cap's life_spend > 0): a Mana main's side press costing Life (a Spell under "#% of Spell Mana Cost
@@ -30268,6 +30274,7 @@ class Assumptions:
                 # (BLOCK178: recovery.mom_cost_drain's note) a hit takes only the Mana in the pool: at most one use's
                 # cost a landed hit, never more than comes in
                 mom_cost = Assumptions.one_cost(self, stats, "ManaCost")  # (none read: the whole drain)
+                mom_held = " (a held skill: one second's, LOW)" if mom_cost > 0 >= number(stats.get("ManaCost", 1)) else ""  # (U503)
                 mom_hits = mom_uses if mom_hits_how else objective.boss_taken(stats)[1]
                 mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(mom_read)  # (pass 3, A67-185: DoT in full)
                 # (R10 MODEL21; the manager 10:32 (1): the DoT's source and uptime) the boss's Ignites on you are the DoT
@@ -30309,7 +30316,7 @@ class Assumptions:
                     mom_spent_start = True
                     how += (f"; the casts lose {charged:,.1f}/s of it (a hit takes only the Mana in the pool, the rest "
                             f"goes to Life; the boss's {mom_hits:.2f} landed hits/s taken as random in time, the pool "
-                            f"refilled from 0 to one cost, {mom_cost:,.1f}, between them: recovery.mom_cast_mana, "
+                            f"refilled from 0 to one cost{mom_held}, {mom_cost:,.1f}, between them: recovery.mom_cast_mana, "
                             f"LOW-MEDIUM; hits like a clock would leave the casts nothing where a hit interval brings in "
                             f"under one cost; its damage over time, {mom_steady:,.1f}/s, in full)")
                 if mom_hits_how:  # (R10 MODEL22: the boss's hits read, and the defence cadence's row)
@@ -30343,6 +30350,7 @@ class Assumptions:
                         how += f", less {side_life:,.1f}/s the other skills' Life costs ({side_life_how})"
                 self.build.pays_life = True
                 life_cost = Assumptions.one_cost(self, stats, "LifeCost")
+                life_held = " (a held skill: one second's, LOW)" if life_cost > 0 >= number(stats.get("LifeCost", 1)) else ""  # (U503)
                 if life_fit and life_cost <= 0 and side_life > 0 and sum(life_each) > 0:
                     # (ROLES4) no Life cost of the main's: the presses' mean Life a use is the cost the pool
                     # refills to between hits (recovery.mom_cast_mana's bound)
@@ -30380,7 +30388,7 @@ class Assumptions:
                         *(life_burst or (0.0, 0.0)))
                     how += (f", less {life_charged:,.1f}/s the boss's damage takes from that Life (its hits "
                             f"{life_hit:,.1f}/s at {life_hits_n:.2f} landed a second, random in time, the Life refilling "
-                            f"between them to one {life_cost:,.1f} cost: recovery.mom_cast_mana, LOW-MEDIUM; damage over "
+                            f"between them to one {life_cost:,.1f} cost{life_held}: recovery.mom_cast_mana, LOW-MEDIUM; damage over "
                             f"time {life_steady:,.1f}/s"
                             + (f" ({life_burst[0]:,.1f}/s of it the boss's Ignites on you, burning only the "
                                f"{life_burst[1]:.0%} of the fight you're Ignited, at {life_burst[0] / life_burst[1]:,.1f}/s "
@@ -31105,13 +31113,16 @@ class Assumptions:
         return cut if pace is None else cut * min(max(1 + number(pace.get("value")) / 100, 0.0), 1.0)
 
     def one_cost(self, stats: dict, field: str) -> float:
-        """What one use of the main skill costs (`field`: ManaCost, LifeCost), from `stats` or this PoB state; 0 where none is read."""
-        if field in stats:
-            return number(stats.get(field))
+        """What one use of the main skill costs (`field`: ManaCost, LifeCost), from `stats` or this PoB state; 0 where none is read. A held
+        skill that pays by the second alone (U503): one second of it."""
+        second = field.replace("Cost", "PerSecondCost") if HELD_COST else field
+        if field in stats and (second in stats or number(stats.get(field)) > 0):
+            return number(stats.get(field)) or number(stats.get(second))
         try:
-            return number(self.build.call("stats", fields=[field]).get(field))
+            read = self.build.call("stats", fields=[field, second])
         except Exception:  # (a stand-in build with no PoB)
-            return 0.0
+            return number(stats.get(field))
+        return number(read.get(field)) or number(read.get(second))
 
     @staticmethod
     def cap_stats(build) -> dict:

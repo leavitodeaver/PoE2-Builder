@@ -196,3 +196,37 @@ def test_the_search_reads_the_raw_choices():
     from builder.search import inner
     me = _rate_self(0.45, {"Glacial Cascade": 0.5})
     assert inner.press_choices(me.build) == {"Glacial Cascade": 0.45}
+
+
+# ---- U503 (FIX3): a held skill that pays by the second
+def _held_cost_drain(monkeypatch, on, **costs):
+    """(the Mana a second the casts lose, the row's words) with 72 Mana a second back and a hit each 3.6 s that asks for 516 a second."""
+    monkeypatch.setattr(a, "HELD_COST", on)
+    monkeypatch.setattr(a.Assumptions, "press_mana", lambda self, main, found=None, skip=None: (0.0, ""))
+    monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (516.0, "Mind over Matter 516.0/s"))
+    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats, preset=None: (stats, 1 / 3.6, 0.0, "", None))
+    monkeypatch.setattr(_rec, "mom_drain_parts", lambda stats: (516.0, 0.0))
+    monkeypatch.setattr(_obj, "boss_taken", lambda stats, every=None: ({t: 0.0 for t in _obj.RECOVERY_DAMAGE_TYPES}, 1 / 3.6, 1.0))
+    seen = {}
+    monkeypatch.setattr(_m, "mana_cap_row", lambda pools, *args, **kw: (seen.update({k: v for k, v in pools.items()}), (1.0, None))[1])
+    build = SimpleNamespace(stats={"ManaRegenRecovery": 72.0, "Mana": 783.0, **costs}, call=lambda method, **kw: {"lines": []},
+                            objective=SimpleNamespace(press_scales={}, busy=lambda: 0.0))
+    a.Assumptions.mana_cap(SimpleNamespace(build=build, mods=[]), _m.Skill("Stormhunt", group=1, attack=True), {})
+    return build.cost_cap_drain["Mana"], str(seen)
+
+
+def test_a_held_skill_gets_the_mana_that_comes_back_between_the_hits(monkeypatch):
+    held = {"ManaCost": 0.0, "ManaPerSecondCost": 37.0}
+    before, _ = _held_cost_drain(monkeypatch, False, **held)
+    after, words = _held_cost_drain(monkeypatch, True, **held)
+    assert before == pytest.approx(516.0)  # (more than all that comes back: nothing for the skill, its damage 0)
+    paid = _rec.mom_cast_mana(72.0, 37.0, 1 / 3.6, 516.0 * 3.6)
+    assert after == pytest.approx(72.0 - paid) and paid > 37.0  # (enough for all of it)
+    assert "a held skill: one second's, LOW" in words
+
+
+def test_a_cost_a_use_reads_as_before(monkeypatch):
+    use = {"ManaCost": 20.0, "ManaPerSecondCost": 40.0}
+    assert _held_cost_drain(monkeypatch, True, **use) == _held_cost_drain(monkeypatch, False, **use)
+    free = {"ManaCost": 0.0, "ManaPerSecondCost": 0.0}
+    assert _held_cost_drain(monkeypatch, True, **free)[0] == pytest.approx(516.0)
