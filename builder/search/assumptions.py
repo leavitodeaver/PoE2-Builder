@@ -58,6 +58,7 @@ from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import packs as packs_mod  # (R10 MAP1: mapping requests' map packs)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
+from builder.search import traced
 from builder.search.traced import number_cache
 from builder.search import parse11_lines as p11_lines  # (PARSE11: the unread 1.0 unique downsides)
 from builder.search import parse12_lines as p12_lines  # (PARSE12: Stone of Lazhwar's Block / Mana pair)
@@ -1825,6 +1826,7 @@ def _infusion_simulated(supply: float, uses: float, keep: float, cap: int, secon
     return share
 
 
+@number_cache(maxsize=4096)  # (math.exp of a traced number is a plain one, and the terms after it aren't: followed step by step, the slope had the wrong sign)
 def infusion_found(supply: float, uses: float, keep: float = 0.0, cap: int = INFUSION_CAP,
                    seconds: float = INFUSION_SECONDS) -> float:
     """(MECHC45) The share of uses that find an Infusion: `supply` Infusions a second arriving at random, `uses` evenly
@@ -3706,11 +3708,14 @@ def minion_regens(build: Build, found: list[models.Skill], rows: dict | None, li
 
 
 _BOSS_KILLS: dict[str, tuple[float, str]] = {}  # (MECHB90: boss_kills' answers; a worst-case call takes ~10 ms)
+SLOPE_SIGNS = os.environ.get("POE2_SLOPE_SIGNS", "1") != "0"  # (U398's second half; its first, number_cache on three shares, has no switch)
 
 
 def boss_kills(*args, **kwargs) -> tuple[float, str]:
-    """models.minion_boss_kills, each answer kept by its arguments."""
-    key = repr((id(models.minion_boss_kills), args, sorted(kwargs.items(), key=lambda kv: kv[0])))
+    """models.minion_boss_kills, each answer kept by its arguments. (U398) An answer remembers whose readings it was made from, for the
+    search's what-ifs (traced.Traced), so those are in the key too: the same numbers out of another skill's readings are asked anew."""
+    named = sorted(kwargs.items(), key=lambda kv: kv[0])
+    key = repr((id(models.minion_boss_kills), args, named, traced.sources((args, named)) if SLOPE_SIGNS else ()))
     if key not in _BOSS_KILLS:
         if len(_BOSS_KILLS) >= 2048:
             _BOSS_KILLS.clear()

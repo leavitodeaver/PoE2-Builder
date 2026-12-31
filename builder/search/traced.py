@@ -231,6 +231,15 @@ def _asked_with(value: Any) -> list[Traced]:
     return [x for y in value for x in _asked_with(y)] if isinstance(value, tuple) else []
 
 
+def sources(value: Any) -> tuple:
+    """(U398) What the traced numbers in `value` (tuples, lists and dictionaries of them too) were made from, for a kept answer's key; ()
+    without any."""
+    if value.__class__ is Traced:
+        return (tuple(sorted(terms_of(value), key=repr)),)
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, (tuple, list)) else ()
+    return tuple(x for y in items for x in sources(y))
+
+
 def _bare(value: Any, moved: Any = None, by: float = 1.0) -> Any:
     """The arguments with plain numbers, the one that is `moved` times `by`."""
     if value.__class__ is Traced:

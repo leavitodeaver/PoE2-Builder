@@ -25,6 +25,8 @@ import os
 import math
 import re
 
+from builder.search.traced import number_cache
+
 
 
 def number(value: object) -> float:
@@ -621,6 +623,7 @@ AVATAR_DOUBLE = re.compile(r"^double adaptation effect$", re.I)
 ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance")
 
 
+@number_cache(maxsize=4096)  # (math.exp of a traced number is a plain one, and the terms after it aren't: followed step by step, the slope had the wrong sign)
 def poisson_held(mean: float, cap: int) -> float:
     """E[min(N, cap)] for N ~ Poisson(mean)."""
     if mean <= 0:

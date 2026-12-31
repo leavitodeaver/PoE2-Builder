@@ -14843,6 +14843,12 @@ def flammability_reach(sources: list[tuple[str, float, float]], window: float = 
     need = math.ceil(NO_HIT_IGNITE_AT / (total / mean) - 1e-9)
     if need > POISSON_TAIL:
         return 0.0
+    return poisson_at_least(mean, need)
+
+
+@number_cache(maxsize=4096)  # (E6, for speed alone: up to 400 terms, asked 800 times in one scoring, chance build 1020)
+def poisson_at_least(mean: float, need: int) -> float:
+    """P(N >= need) of a Poisson count with this mean."""
     term, below = math.exp(-mean), 0.0  # P(N < need) = sum of the first `need` Poisson terms
     if term == 0.0:  # (a mean past ~745: underflow; the count sits near its mean)
         return 1.0 if mean >= need else 0.0
