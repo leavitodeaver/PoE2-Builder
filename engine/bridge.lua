@@ -7608,6 +7608,42 @@ local function ledgerShareMods(list, share)
 	return tagged
 end
 
+-- (OLD1, U277; E3's finding 17, an UNDERCOUNT) A share line's value stands at 1/100, and PoB's ScaleAddMod (a Quiver's or an
+-- Amulet's effect, a rune's, the Wand beside a Bow at half) keeps one decimal of a value that isn't whole: 13% increased
+-- Attack Speed while missing Runic Ward, kept as 0.13 per percent of the time, gave floor(0.13 x 0.25 x 10) / 10 = 0 for a
+-- quarter more. So a share line is scaled at its whole value, with PoB's own rounding for it, and set back to 1/100 after.
+-- PoB's ModList and ModDB hold copies of ModStore's method (Common.newClass), so all three are wrapped. POE2_SHARE_SCALE=0: as before.
+function bridge.installShareScale()
+	if bridge_env("POE2_SHARE_SCALE") == "0" then
+		return
+	end
+	local function value(mod, by)
+		local at = type(mod.value) == "table" and type(mod.value.mod) == "table" and mod.value.mod or mod
+		if type(at.value) == "number" then
+			at.value = round(at.value * by, 6)
+		end
+	end
+	for _, name in ipairs({ "ModStore", "ModList", "ModDB" }) do
+		local class = common and common.classes and common.classes[name]
+		local scale = class and rawget(class, "ScaleAddMod")
+		if scale and not rawget(class, "ledgerShareScale") then
+			class.ledgerShareScale = true
+			class.ScaleAddMod = function(self, mod, by, ...)
+				local tag = mod[1]
+				if by == 1 or not tag or tag.type ~= "Multiplier" or type(tag.var) ~= "string" or tag.var:sub(1, 11) ~= "LedgerShare" then
+					return scale(self, mod, by, ...)
+				end
+				local whole = copyTable(mod)
+				value(whole, 100)
+				scale({ AddMod = function(_, scaled)
+					value(scaled, 1 / 100)
+					self:AddMod(scaled)
+				end }, whole, by, ...)
+			end
+		end
+	end
+end
+
 -- The ledger's stand-ins for a socketed rune's / Idol's Bonded line PoB can't parse (COV13; builder/ledger/items.py):
 -- the item text carries each as "LedgerBonded:<augment type> <line>", which PoB can't parse; before PoB builds the
 -- item's modifiers, a copy of it goes in the item's rune lines as a Bonded line of that augment type, so PoB's own
@@ -10470,6 +10506,7 @@ local function installDerived()
 	bridge.installFoxIdolOwnBonded()  -- (COV75, R10: 1.0.0 line 1427)
 	bridge.installOnslaughtHitFlagDrop()  -- (POBA3: chance-on-hit Onslaught left to onslaught_uptime)
 	installLedgerShare()
+	bridge.installShareScale()  -- (OLD1, U277: a share line on an item whose bonuses are scaled)
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
