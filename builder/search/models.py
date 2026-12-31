@@ -14931,7 +14931,7 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
 # MEDIUM-LOW). Which hits it covers isn't spelled out: the
 # headline is the lower reading, the main skill's own Bear-form hits only, and not the meteors or other skills; the wider
 # reading (the meteors too) is a row. A BASE gain of gain x uptime is exactly the time-weighted hit (linear in the gain).
-# Off outside Bear form: a main skill without the game's Bear type gets nothing.
+# Off outside Bear form: a main skill without the game's Bear type gets nothing, but for the forms a talisman's line adds (U602).
 WALKING_CALAMITY = "Walking Calamity"
 WALKING_CALAMITY_ENTRY = "model-gem38-walking-calamity-fire-buff"
 WALKING_CALAMITY_STAT = "walking_calamity_non_skill_base_all_damage_%_to_gain_as_fire"
@@ -14943,12 +14943,13 @@ WALKING_CALAMITY_BEAR_NAMES = ("Maul", "Molten Crash")
 
 
 def walking_calamity_buff_model(main: Skill | None, main_types: set[str], gain: float, uptime: float, how: str,
-                                forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """Walking Calamity's Buff of damage gained as Fire (see above): `gain` the gem's %, `uptime` its share of the fight."""
+                                forbidden: set[str] = frozenset(), forms: set[str] = frozenset({"Bear"})) -> tuple[list[dict], list[dict]]:
+    """Walking Calamity's Buff of damage gained as Fire (see above): `gain` the gem's %, `uptime` its share of the fight; `forms` the
+    forms it stays up in (U602: form_buffs.forms, a talisman's line)."""
     if main is None or WALKING_CALAMITY_ENTRY in forbidden:
         return [], []
     meteors = main.name in WALKING_CALAMITY_OWN
-    if not meteors and "Bear" not in main_types and main.name not in WALKING_CALAMITY_BEAR_NAMES:
+    if not meteors and not (forms & main_types) and main.name not in WALKING_CALAMITY_BEAR_NAMES:
         return [], []
     gain = number(gain) or WALKING_CALAMITY_GAIN
     up = min(1.0, max(0.0, number(uptime)))
@@ -14965,7 +14966,8 @@ def walking_calamity_buff_model(main: Skill | None, main_types: set[str], gain: 
                      "meteors and other skills are the wider reading, not counted")
                   + ("; no Glory source counted in this build (its own, Rage gained at maximum Rage, included), so 0"
                      if up <= 0 else "")),
-        "play": (f"Stay in Bear form while {WALKING_CALAMITY} is up: {gain:g}% of damage gained as Fire. This build: up "
+        "play": (f"Stay in {'Bear form' if 'Bear' in main_types or not (forms & main_types) else 'the form of ' + main.name} "
+                 f"while {WALKING_CALAMITY} is up: {gain:g}% of damage gained as Fire. This build: up "
                  f"{up:.0%} of the fight; without it: no gain.")}]
 
 

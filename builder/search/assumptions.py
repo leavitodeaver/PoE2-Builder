@@ -53,6 +53,7 @@ from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothin
 from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
 from builder.search import block_main  # (U419: a blow only a Block releases, as the main skill)
 from builder.search import rain_lands  # (U424: Rain of Arrows over its circle)
+from builder.search import form_buffs  # (U602: Buffs that one animal form carries)
 from builder.search import near_death  # (U362: skills that only hurt a target under the Cull threshold)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -16594,8 +16595,13 @@ class Assumptions:
         wc = next((s for s in found if s.name == models.WALKING_CALAMITY and s.group is not None), None)
         if main is not None and wc is not None:  # (GEM38, AUDIT37 W1: its Buff of damage gained as Fire)
             wc_gain, wc_up, wc_how = self.walking_calamity_buff(wc)
-            wc_mods, wc_notes = models.walking_calamity_buff_model(main, main_types, wc_gain, wc_up, wc_how, forbidden)
+            wc_mods, wc_notes = models.walking_calamity_buff_model(
+                main, main_types, wc_gain, wc_up, wc_how, forbidden,
+                form_buffs.forms(form_buffs.CALAMITY, [e["text"] for e in source_lines]))
             hand_mods, hand_notes = hand_mods + wc_mods, hand_notes + wc_notes
+        for form_buff in form_buffs.HOME:  # (U602: suppressed in the main skill's form, or kept up by the talisman's line)
+            if main is not None and any(s.name == form_buff and s.group is not None for s in found):
+                hand_notes = hand_notes + form_buffs.note(form_buff, main.name, main_types, [e["text"] for e in source_lines])
         side_meteors, side_meteor_notes = self.side_meteors(skills, group, forbidden)  # (MECHB47: a side group's too)
         hand_notes = hand_notes + side_meteor_notes
         hand_notes = hand_notes + self.side_sparks(skills, main, forbidden)  # (MECHB49: R36-5's cap on a side Spark)
@@ -21458,6 +21464,8 @@ class Assumptions:
         held = models.glory_instance("Walking Calamity", {"_glory_instances": self.glory_instances()})  # (MECHC83)
         # (MECHR59, A67-517: at the presses the build makes, press_share)
         calm_share, calm_why = self.press_share("Walking Calamity", calamity[0]) if calamity else (1.0, "")
+        if calamity and not self.buff_in_form("Walking Calamity", texts)[0]:
+            calm_share, calm_why = 0.0, "; " + self.buff_in_form("Walking Calamity", texts)[1]  # (U602: no Rage outside Bear form)
         build.calamity_up = ((min(1.0, calamity[0] * calm_share * held),
                               f"{calamity[0] * calm_share:.3f} uses/s x its {held:.2f} s, from its Glory{calm_why}")
                              if calamity else None)
@@ -32969,6 +32977,13 @@ class Assumptions:
                               f"presses): the children of {', '.join(partial)}" if partial else "")
                            + ". Other entries of the same name (another group's) keep their damage")}]
 
+    def buff_in_form(self, buff: str, texts: list[str] | None = None) -> tuple[bool, str]:
+        """(U602) form_buffs.stays for the build's main skill and its lines."""
+        name = self.main_skill()
+        if texts is None:
+            texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
+        return form_buffs.stays(buff, name, skill_types_of(self.build.ctx, name) if name else (), texts)
+
     def side_meteors(self, skills: list[dict], main_group: dict | None,
                      forbidden: set[str]) -> tuple[float, list[dict]]:
         """(MECHB47; MECHB46's lead from GEM26's sweep POE2T3595) Starfall / Walking Calamity's Meteors in a Full DPS group
@@ -33010,6 +33025,9 @@ class Assumptions:
                 held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
+                in_form, why_not = self.buff_in_form(buff)  # (U602: suppressed outside Bear form)
+                if not in_form:
+                    up, up_how = 0.0, why_not
             from builder.search import bosses as meteor_bosses
 
             got, got_notes = models.meteor_rate_model(skill, sets, up, up_how, forbidden,

@@ -721,6 +721,38 @@ function bridge.lastBoltBleed(activeSkill, ailment, chance)
 	return chance + (100 - chance) * used / math.max(list:Sum("BASE", cfg, "CrossbowBoltCount"), 1)
 end
 
+-- (OLD1, U602; an OVERCOUNT in Bear and Wyvern form) Lunar Blessing's damage gained as Cold (the ledger's gem-lunar-blessing-cold)
+-- counted for every skill used while Shapeshifted. It is a Werewolf's: a talisman's Bloodforged suffix sells "Lunar Blessing remains
+-- active in Bear and Wyvern Forms" (builder/search/form_buffs.py has the game's words). PoB knows the three forms by the main skill
+-- (CalcPerform: BearForm, WolfForm, WyvernForm) but has no line that asks for one. POE2_FORM_BUFFS=0: any form, as before.
+bridge.FORM_BUFFS = {
+	{ "^gain ([%d%.]+)%% of damage as extra cold damage while in werewolf form$", function(n)
+		local tag = bridge_env("POE2_FORM_BUFFS") == "0" and { type = "Condition", var = "Shapeshifted" }
+			or { type = "Condition", varList = { "WolfForm", "LunarBlessingKept" } }
+		return { modLib.createMod("DamageGainAsCold", "BASE", tonumber(n), "Lunar Blessing", tag) }
+	end },
+	{ "^lunar blessing remains active in bear and wyvern forms$", function()
+		return { modLib.createMod("Condition:LunarBlessingKept", "FLAG", true, "Lunar Blessing kept",
+			{ type = "Condition", varList = { "BearForm", "WyvernForm" } }) }
+	end },
+}
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local plain = line:lower():gsub("^%s+", ""):gsub("%s+$", "")
+			for _, row in ipairs(bridge.FORM_BUFFS) do
+				local found = plain:match(row[1])
+				if found then
+					return row[2](found), nil
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes read "+50/80/110/140 to Stun and Ailment Threshold" (the overlay's
 -- ModRunes; 1.0.0 line 1419). PoB's parser has "stun threshold" and "ailment threshold" (ModParser 452 / 459) but not the
 -- joined form, so the line counted nothing over the overlay (over 0.5 data the bridge's rune override splits it in two).
