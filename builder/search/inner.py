@@ -8213,11 +8213,19 @@ class Search:
             own = own_damage(build.call("stats", fields=["SkillDPS"]).get("SkillDPS"))
             used = set(getattr(build, gems_module.USED_ITEM_SKILLS, None) or ())
             taps = getattr(build.objective, "raised_taps", None)
-            build.set_group(index=group["index"], fullDPS=True)
-            self.assumptions.rate_presses()
-            self.press_sync()
-            self.press_round(float("inf"))
-            self._rescore()
+            whole = build.snapshot()
+            try:
+                build.set_group(index=group["index"], fullDPS=True)
+                self.assumptions.rate_presses()
+                self.press_sync()
+                self.press_round(float("inf"))
+                self._rescore()
+            except OutOfTime:
+                # (31 Dec 2026, an UNDERCOUNT) a stop in the middle of the trial left the skill in and its presses half chosen: the
+                # score read as before, but a press that fills the flasks (Uhtred's Rite) was gone, so the next read of their charges
+                # found the main skill's cost unpaid and the finished build at 0 damage
+                build.restore(whole)
+                raise
             joined = next((g["fullDPS"] for g in build.groups() if g["index"] == group["index"]), False)
             # (SEARCH27, POE2T4260: its own damage must rise, not only PoB's "Best Poison / Ignite DPS" pick. The Acrid
             # Wand's Decompose joined 2b75b's build for +8.7% (Best Poison DPS 2,144) while models' corpse note counted it
@@ -8237,9 +8245,13 @@ class Search:
             setattr(build, gems_module.USED_ITEM_SKILLS, used)
             if taps is not None:
                 build.objective.raised_taps = taps
-            self.assumptions.rate_presses()
-            self.press_sync()
-            self._rescore()
+            try:
+                self.assumptions.rate_presses()
+                self.press_sync()
+                self._rescore()
+            except OutOfTime:  # (the way back cut in the middle)
+                build.restore(whole)
+                raise
             failed[tried] = (state, score)  # (put back: the build the trial started from)
         return kept
 
@@ -9882,11 +9894,43 @@ CARRY_PLAY = os.environ.get("POE2_SEARCH_CARRY_PLAY", "1") != "0"
 ARM_SETTLES = max(1, int(os.environ.get("POE2_SEARCH_ARM_SETTLES", "2")))  # (SEARCHB45: Search.settle_arm; 1: as before mid-search)
 
 
-def apply_press_choices(search: "Search", press: dict, play: dict | None = None) -> list[str]:
+# (31 Dec 2026; the manager: "before a result is shown, the delivered code is read afresh once, always") The fresh score below
+# makes every choice of the play again, 26 to 181 s, so past the run's time limit it was left out and the number shown stood
+# unchecked (31 of 37 saved searches of SEEDS1). One of them showed 249,245 where its code reads 0. Now the time limit takes the
+# choices alone: the code is loaded, the delivered play put on, the build settled and its flasks' charges read (fresh_score's
+# `short`), at most FRESH_SHORT_SECONDS. What each part-time effect is worth comes from the finish's own weighing
+# (weighed_readings), how long it is up is read afresh; a reading more than REAPPLY_TOLERANCE off is weighed for itself. It counts
+# like the long one: the lowest reading is the one shown (run.unsettled_headline) and the one finished builds are compared by
+# (run.shown_dps), so a build that doesn't hold gives way to one that does. POE2_SEARCH_FRESH_SHORT=0: left out (as before)
+FRESH_SHORT = os.environ.get("POE2_SEARCH_FRESH_SHORT", "1") != "0"
+FRESH_SHORT_SECONDS = 90.0  # (a time budget, not a game number: a code that takes longer stays unchecked, and the result says so)
+WEIGHED_FIELDS = ("uptime_cache", "uptime_floor", "uptime_groups")
+
+
+def weighed_readings(search: "Search") -> dict:
+    """(FRESH_SHORT) The DPS and what the last weighing read of each part-time effect (Search.weigh_uptimes, weigh_life)."""
+    objective = search.build.objective
+    return {"dps": objective.dps(search.build.stats), "life_factor": getattr(objective, "life_factor", 1.0),
+            **{k: copy.deepcopy(getattr(search, k, None) or {}) for k in WEIGHED_FIELDS}}
+
+
+def read_afresh(search: "Search", score: Callable[[dict | None], float] | None, late: bool,
+                out: dict | None = None) -> tuple[dict, bool]:
+    """(FRESH_SHORT) reapply_drift with the code's fresh score: `score(None)` the long one, `score(weighed_readings)` the short
+    one when it is `late` (past the run's time limit); None: no fresh score. Returns (the drift, True where the time limit left
+    the number unchecked against its code)."""
+    readings = weighed_readings(search) if score is not None and late and FRESH_SHORT else None  # (before the check moves the build)
+    fresh = None if score is None or (late and readings is None) else (lambda: score(readings))
+    drift = reapply_drift(search, fresh, out)
+    return drift, score is not None and late and drift.get("fresh") is None
+
+
+def apply_press_choices(search: "Search", press: dict, play: dict | None = None, weigh: bool = True) -> list[str]:
     """(FINALIZE5) Put the delivered press choices `press` on `search`'s objective (Search.press_sync keeps those whose
     skill has a press row here) and settle the build on them (to rest, DISTANCE_SETTLES at most), then the Life and
     uptime weighting, as finalize's last steps run. Returns the names it couldn't keep (no press row in this build).
-    (SEARCHB44) `play`: the rest of the delivered play (play_state.of_xml), the boss distance first, put on with them."""
+    (SEARCHB44) `play`: the rest of the delivered play (play_state.of_xml), the boss distance first, put on with them.
+    `weigh` False: settled alone."""
     build = search.build
     if play:
         play_state.put(search, {**play, "press": dict(press)})
@@ -9897,10 +9941,11 @@ def apply_press_choices(search: "Search", press: dict, play: dict | None = None)
     for _ in range(DISTANCE_SETTLES):
         if not search.settle():
             break
-    search.weigh_life()
-    search.weigh_uptimes()
-    if search.gems.refresh_infused():
+    if weigh:
+        search.weigh_life()
         search.weigh_uptimes()
+        if search.gems.refresh_infused():
+            search.weigh_uptimes()
     return dropped
 
 
@@ -9942,15 +9987,38 @@ def final_charges(search: Any) -> int:
     return moved
 
 
+def short_score(fresh: "Search", short: dict, xml: str, press: dict | None, out: dict | None = None) -> float:
+    """(FRESH_SHORT) fresh_score's end on the code `xml` just loaded: the delivered play put on and settled, the flasks' charges read; what
+    each part-time effect is worth from `short` (weighed_readings of the finished build), or weighed here where the build moved."""
+    build, play = fresh.build, play_state.of_xml(xml)
+    build.stop_at = clock.now() + FRESH_SHORT_SECONDS
+    for k in WEIGHED_FIELDS:
+        setattr(fresh, k, copy.deepcopy(short[k]))
+    build.objective.life_factor = short["life_factor"]
+    fresh.press_dropped = apply_press_choices(fresh, press if press is not None else (play or {}).get("press") or {}, play or None,
+                                              weigh=False)
+    if out is not None:
+        out["press_dropped"] = list(fresh.press_dropped)
+    final_charges(fresh)
+    if abs(build.objective.dps(build.stats) - short["dps"]) > REAPPLY_TOLERANCE * short["dps"]:
+        fresh.weigh_life()
+        fresh.weigh_uptimes()
+        if fresh.gems.refresh_infused():
+            fresh.weigh_uptimes()
+    return build.objective.dps(build.stats)
+
+
 def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
                 virtual: dict | None = None, press: dict | None = None, out: dict | None = None,
-                keep: dict | None = None) -> float:
+                keep: dict | None = None, short: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
     `report`: where its progress goes (inside a pool task, heartbeat(...): the pool's silence limit). (FINALIZE8; AUDIT86
     pass 382's NIT) `out`: given, its "press_dropped" gets the delivered press choices the fresh build couldn't keep.
-    `keep`: a dict given the side Search as keep["search"] (SEARCHB32's rescore_task reads its press_dropped)."""
+    `keep`: a dict given the side Search as keep["search"] (SEARCHB32's rescore_task reads its press_dropped).
+    `short` (FRESH_SHORT; weighed_readings of the finished build): the delivered play put on straight away, nothing chosen again;
+    OutOfTime past FRESH_SHORT_SECONDS."""
     fresh = Search(engine, report, payload, skeleton, 0, full=True)
     if keep is not None:
         keep["search"] = fresh
@@ -9966,6 +10034,8 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     build.boss_stats = boss_stats(fresh.ctx.request)
     build.refresh()
     adopt_code_items(fresh)  # (SEARCH41: the flasks as the search scores them)
+    if short is not None:
+        return short_score(fresh, short, xml, press, out)
     for _ in range(4):
         if not fresh.settle():
             break
@@ -12640,26 +12710,29 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 1.0 virtual ascendancy back as this check does; the PoB code holds only the host class)
     result["virtual"] = virtual
     fresh = None if os.environ.get(TEST_SKIP_FRESH_SWITCH, "0") == "1" or not reapply_fresh_on() else (
-        lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
-                            press=delivered_press, out=fresh_out))  # (FINALIZE5: FRESH_PRESS; FINALIZE8: out)
+        lambda short: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual,
+                                  press=delivered_press, out=fresh_out, short=short))  # (FINALIZE5: FRESH_PRESS; FINALIZE8: out)
     # (FINALIZE7; POE2T20739: the fresh score took 32.8 s from 10.4 s before the hard end, 22 s past it) with
     # TAIL_LOOKAHEAD cut when its measured cost (tail_costs' "reapply fresh", the slowest recent) won't end by the hard end
     fresh_ahead = float(light.get("reapply fresh", 0.0) or 0.0) if TAIL_LOOKAHEAD else 0.0
     fresh_ahead += owed(light, "export")  # (FINALIZE7: the re-settle runs first, required; FINALIZE8: one reading of it)
-    if fresh is not None and hard.past(fresh_ahead):  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; said, never silent)
-        fresh = None
+    late = fresh is not None and hard.past(fresh_ahead)  # (FINALIZE3, F41: 156-261 s in POE2T20708 / 20709; FRESH_SHORT)
+    fresh_started = clock.now()
+    delivered_state = build.snapshot() if halves is not None else None  # (MISSING6, U104: before the checks move it)
+    result["reapply_drift"], unchecked = read_afresh(search, fresh, late, fresh_out)
+    result["reapply_fresh_short"] = late and not unchecked
+    if unchecked:  # (said, never silent)
         result["reapply_fresh_skipped"] = "the run's time limit"
         hard.cut(build, "reapply check", "the run's time limit came before the exported code was scored afresh, so the "
                  "delivered number is UNVERIFIED against a fresh load of its code (the same state settled again was "
                  "still checked)", trace)
         result["unfinished"] = unfinished.rows(build)
-    fresh_started = clock.now()
-    delivered_state = build.snapshot() if halves is not None else None  # (MISSING6, U104: before the checks move it)
-    result["reapply_drift"] = reapply_drift(search, fresh, fresh_out)
     settled = number((result["reapply_drift"] or {}).get("settle_seconds")) if isinstance(result["reapply_drift"], dict) else 0.0
     if isinstance(result.get("tail_costs"), dict) and "settle_seconds" in (result["reapply_drift"] or {}):
         result["tail_costs"]["re-settle"] = settled  # (FINALIZE7: the required plain re-settle comparison)
-        if fresh is not None:  # (FINALIZE7: the fresh load's own cost, when it ran)
+        if late:  # (FRESH_SHORT: always run, so its time is kept free with the re-settle's)
+            result["tail_costs"]["re-settle"] = round(max(settled, clock.now() - fresh_started), 2)
+        elif fresh is not None:  # (FINALIZE7: the fresh load's own cost, when it ran)
             result["tail_costs"]["reapply fresh"] = round(max(0.0, clock.now() - fresh_started - settled), 2)
     if settle_note(build, result["reapply_drift"]):  # (FINALIZE4: a delivered build that moves on one re-settle, said)
         result["unfinished"] = unfinished.rows(build)

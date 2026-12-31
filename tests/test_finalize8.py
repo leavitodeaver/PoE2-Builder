@@ -107,7 +107,7 @@ def test_the_fresh_scores_dropped_press_choices_are_read_and_said(monkeypatch):
     assert inner.press_dropped_note(object(), drift) and "Gone Skill" in notes[0][1]
     assert not inner.press_dropped_note(object(), {"press_dropped": []})
     src = inspect.getsource(inner.finalize_task)
-    assert "out=fresh_out" in src and "reapply_drift(search, fresh, fresh_out)" in src
+    assert "out=fresh_out" in src and "read_afresh(search, fresh, late, fresh_out)" in src
     assert "press_dropped_note(build, result[\"reapply_drift\"])" in src
     assert 'out["press_dropped"] = list(fresh.press_dropped)' in inspect.getsource(inner.fresh_score)
 
