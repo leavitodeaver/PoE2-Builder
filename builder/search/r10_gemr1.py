@@ -1691,6 +1691,14 @@ FANGS_SWINGS = 2
 FANGS_WALL_ANGLE = 45.0  # (degrees off the facing: LOW, see above)
 FANGS_STANDOFF = 1.6  # (m: the player's distance to the boss's edge, a Two Hand Sword's base Range 16 read as 1.6 m: LOW)
 FANGS_SECONDARY_M = 2.0  # (active_skill_base_secondary_area_of_effect_radius 20 on the Crystal set; undescribed)
+# (FIX3, U417; AUD1, 31 Dec: LIKELY an OVERCOUNT of x1.3 to x1.4) The explosion's size: the Crystal set (GrantedEffectStatSets
+# FangsOfAgnarCrystalPlayer, 27643583) has ONE radius of its own, the secondary 20 = 2 m; the 5 m Path of Building and the tooltip give it is
+# the Slam's active_skill_base_area_of_effect_radius 50, handed down because the set doesn't drop it. The other skill whose second set is an
+# Ice Crystal's explosion, the infused Frost Wall (FrostWallInfusedPlayer: secondary 28, the first radius handed down), says "Explosion radius"
+# of its SECONDARY radius (frost_wall_new/statset_1.csd), and a plain Frost Wall's crystals explode at 2 m too. For 5 m speaks the
+# tooltip: fangs_of_agnar/statset_1.csd prints "Explosion radius" of the first radius (poe2db the same). UNVERIFIED either way without a
+# look in game, and the search runs after the higher one: the 2 m is the headline, the 5 m a row. POE2_FANGS_CRYSTAL=0: 5 m, as before.
+FANGS_OWN_RADIUS = os.environ.get("POE2_FANGS_CRYSTAL", "1") != "0"
 
 
 def fangs_crystals(per_wall: float, slam_r: float, reach: float, centre: float, angle: float = FANGS_WALL_ANGLE,
@@ -1725,8 +1733,10 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
     boss_r = max(number(boss_r), 0.0)
     per = FANGS_WALL_M * max(0.0, 1.0 + number(wall_pct) / 100.0) / models.CRYSTAL_SPACING
     centre = FANGS_STANDOFF + boss_r
-    n = FANGS_WALLS * fangs_crystals(per, slam_r, blast_r + boss_r, centre)
-    low = FANGS_WALLS * fangs_crystals(per, slam_r, FANGS_SECONDARY_M + boss_r, centre)
+    small_r = FANGS_SECONDARY_M * blast_r / 5.0  # (your area modifiers in, as they are in PoB's 5 m)
+    whole = FANGS_WALLS * fangs_crystals(per, slam_r, blast_r + boss_r, centre)
+    low = FANGS_WALLS * fangs_crystals(per, slam_r, small_r + boss_r, centre)
+    n = low if FANGS_OWN_RADIUS else whole
     high = FANGS_WALLS * int(per + 1e-9)
     total = lambda swings, crystals: dps["Slam"] + swings * dps["Swing"] + crystals * dps["Crystal"]
     more = total(FANGS_SWINGS, n) / dps[scored]
@@ -1741,10 +1751,12 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
                   f"{FANGS_SWINGS} Swings ({dps['Swing']:,.0f} each) and destroys the crystals of its {FANGS_WALLS} "
                   f"walls of ~{per:.1f} (8 m x wall length {number(wall_pct):+g}%, one each "
                   f"{models.CRYSTAL_SPACING:g} m) inside its {slam_r:.1f} m Slam, each exploding "
-                  f"({dps['Crystal']:,.0f} each, {blast_r:.1f} m + the boss's {boss_r:g} m): {n} on the boss, the walls "
+                  f"({dps['Crystal']:,.0f} each, {small_r if FANGS_OWN_RADIUS else blast_r:.1f} m + the boss's {boss_r:g} m): "
+                  f"{n} on the boss, the walls "
                   f"taken at {FANGS_WALL_ANGLE:g} degrees off your facing with the boss {centre:.1f} m ahead (LOW: the "
-                  f"game data doesn't place them; RE-CHECK at 1.0). Rows: the 2 m secondary radius as the explosion "
-                  f"({low} crystals) {row(FANGS_SWINGS, low)}; every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
+                  f"game data doesn't place them; RE-CHECK at 1.0). Rows: the explosion {small_r:.1f} m, the crystals' own radius in the "
+                  f"game's data ({low} crystals) {row(FANGS_SWINGS, low)}, or {blast_r:.1f} m, the tooltip's, which is the Slam's handed down "
+                  f"({whole}) {row(FANGS_SWINGS, whole)} (UNVERIFIED which); every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
                   f"Swing on the boss {row(1, n)}"),
         "play": f"Fight {main} at melee range: both Swings, then the Slam on the boss to shatter the walls beside him"}]
 
