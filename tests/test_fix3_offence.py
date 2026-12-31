@@ -444,6 +444,24 @@ def test_a_minion_knows_how_many_kinds_of_persistent_minions_you_have():
     assert _run(KINDS).split(";") == ["3 nil nil", "3 2 2"]
 
 
+RAGE = """
+local function regen(text, held)
+    local db = newList({ { name = "RageRegenPercent", type = "BASE", value = 6 }, { name = "RageRegenPercent", type = "BASE", value = 0 } })
+    function db:NewMod(name, kind, value) self.added = (self.added or 0) + value assert(name == "RageRegen" and kind == "BASE") end
+    local output = { }
+    assert(loadstring("local modDB, output, stacks, maxStacks = ... " .. lineOf(text, "output.MaximumRage = maxStacks")))(db, output, held, 43)
+    assert(output.MaximumRage == 43)
+    return string.format("%.2f", (db.added or 0) + held * 6 / 100)  -- (PoB's own part comes from the Rage held)
+end
+return regen(perform, 3) .. " " .. regen(perform, 43), regen(performed, 3) .. " " .. regen(performed, 43) .. " " .. regen(performed, 0)
+"""
+
+
+def test_rage_regenerated_is_a_share_of_the_maximum():
+    """U431: Furious Wellspring's 6 % of 43 Rage, however much of it is held."""
+    assert _run(RAGE).split(";") == ["0.18 2.58", "2.58 2.58 2.58"]
+
+
 BROKEN = """
 local function has(yes) return { GetCondition = function(_, name) return yes and name == "CanArmourBreakBelowZero" end } end
 local function below(text, hitters, yours)

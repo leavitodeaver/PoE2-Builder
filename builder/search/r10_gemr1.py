@@ -4356,7 +4356,7 @@ def pact_life_flow(build, stats: dict) -> tuple[float, float, str]:
         got["LifeSacrificed"] = got.get("LifeSacrificed", 0.0) + own
     lost = 0.0
     if number(seen.get("enemySkillTime")) > 0:
-        got["recoup and Block"] = objective.hit_recovery_rates(seen)["Life"]
+        got["recoup and Block"] = objective.hit_recovery_rates(seen, defence=True)["Life"]  # (the hits that take it, below)
         lost = objective.life_hit_loss(seen, objective.boss_taken(seen)[0])
     got["Life costs"] = -objective.cost_paid(seen, "Life")
     return sum(got.values()), max(lost, 0.0), ", ".join(f"{k} {v:,.1f}" for k, v in got.items() if abs(v) >= 0.05) or "no Life recovery"

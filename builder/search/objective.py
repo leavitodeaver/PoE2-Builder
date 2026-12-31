@@ -394,14 +394,49 @@ def on_block(stats: dict, pool: str, every: float | None = None) -> float:
     return per * boss_hits.block_share(stats) / every
 
 
-def hit_recovery_rates(stats: dict) -> dict[str, float]:
+# (FIX3, U423; AUD1, an OVERCOUNT of x1.3 to x2.4 where Mana recoup pays for the casts) "Recover ... a percentage of the damage you took
+# over 8 seconds" (KeywordPopups Recoup): no hit, no Mana. What it brings FOR COSTS was read at the defence cadence, every strike of
+# the fastest boss at the worst sizes of all of them (enemySkillTime 0.51 s), all fight long: 689 Mana a second on a build (real-search
+# 0099) with 4,300 Life and Energy Shield that would be dead within two seconds of it. It is a gain "when hit", so it follows
+# their two rules: ONE real boss, the one that gives the least (boss_hits.gain_floor; on a map the packs' own hits), and no more
+# hits than the build lives through over the fight (lived_hits, U272: the player who pays that way stands in as many as that, none
+# of them dodged). The damage taken for survival and what it recoups there stay at the defence cadence (boss_recovery). With Mind over
+# Matter, and for Life costs, the hits take from the pool too: there one boss's hits are read whole, what they take and what they
+# give back (Assumptions.mana_cap, recovery.mom_hit_reading). POE2_RECOUP_LIVED=0: the defence cadence, as before.
+RECOUP_LIVED = os.environ.get("POE2_RECOUP_LIVED", "1") != "0"
+
+
+def cost_recoup(stats: dict, pool: str) -> tuple[float, str]:
+    """(what `pool` recoups a second for the costs, whose hits; "" where they are the defence cadence's) (the note above)."""
+    from builder.search import lived_hits, recovery
+
+    if not any(number(stats.get(f"{t}{pool}Recoup")) for t in ("", *RECOVERY_DAMAGE_TYPES)):
+        return 0.0, ""
+    every_hit = recoup(stats, boss_taken(stats)[0], pool)
+    if not RECOUP_LIVED or every_hit <= 0:
+        return every_hit, ""
+    if recovery.MOM_MAPPING_PROFILE and number(stats.get(recovery.MAPPING_KEY)) > 0:  # (a map: its packs' hits)
+        read, _, _, how = recovery.mapping_hit_reading(stats)
+        return (recoup(read, boss_taken(read)[0], pool), "the map's own hits") if how else (every_hit, "")
+    rate, how = every_hit, ""
+    if boss_hits._worst() is not None and boss_hits.boss_name(stats) == boss_hits._worst():  # (as gain_floor: one real boss)
+        rate, name = min((recoup(read, boss_taken(read)[0], pool), name) for name, read in boss_hits.real_readings(stats))
+        how = f"every attack of {name}, the real boss that gives the least"
+    if stats.get(lived_hits.FIELD) is not None:
+        most = recoup(stats, boss_taken(stats, lived_hits.capped(number(stats.get("enemySkillTime")) or 0.7, stats))[0], pool)
+        if most < rate:
+            rate, how = most, "the hits you live through over the fight"
+    return (rate, how) if rate < every_hit * (1 - 1e-9) else (every_hit, "")
+
+
+def hit_recovery_rates(stats: dict, defence: bool = False) -> dict[str, float]:
     """Life and Mana recovered per second from the boss's hits: what the sustain share counts beside regeneration, leech,
-    on-hit recovery and flasks. Recoup takes back a share of the damage taken, so it reads the same hits as that damage
-    (enemySkillTime, the defence pace; AUDIT25 A25-60: at the slower benefit pace it recovered less than its line
-    promises, an UNDERCOUNT); gains on Block are a "when hit" benefit, at the benefit pace."""
-    taken, _, _ = boss_taken(stats)
+    on-hit recovery and flasks. Recoup takes back a share of the damage of the hits you stand in (cost_recoup; `defence`: of every
+    hit of the defence cadence, for a reader that sets the same hits' damage against it, AUDIT25 A25-60); gains on Block are a
+    "when hit" benefit, at the benefit pace."""
     every = benefit_every(stats)
-    return {pool: recoup(stats, taken, pool) + on_block(stats, pool, every) for pool in SUSTAIN_POOLS}
+    back = {pool: recoup(stats, boss_taken(stats)[0], pool) if defence else cost_recoup(stats, pool)[0] for pool in SUSTAIN_POOLS}
+    return {pool: back[pool] + on_block(stats, pool, every) for pool in SUSTAIN_POOLS}
 
 
 # The build's own damage on itself (SEARCH15; AUDIT28 A28-2, an OVERCOUNT): "Further loss of Energy Shield resets this
