@@ -13409,6 +13409,37 @@ end
 
 -- Installed before every bridge call: PoB defines calcs.initEnv again whenever it loads its
 -- calculation modules (a new build's CalcsTab)
+-- (OLD1, U293; MISSING13's find POE2T39433, an OVERCOUNT) A lasting skill (Persistent: an aura, a minion that stays) of the weapon
+-- set you don't hold is off: 0.5.5 "Fixed a bug which would allow Auras and Support Gems from an inactive Weapon Set to still
+-- apply to the player", KeywordPopups Spirit "Persistent Skills that are active in specific Weapon Sets" (RESEARCH88 R88-3,
+-- HIGH). PoB calculates such a group in its own set and then lets it work on the main skill of the other: a Chronal Sceptre
+-- beside a bow gave its Transience, 4% Skill Speed. It reserves nothing there (CalcDefence activeInWeaponSet), so only its
+-- effect was left to take away. Off: a Persistent skill of a group that isn't switched on in the set this calculation holds
+-- (an item's own group knows its weapon's set, SkillsTab ProcessSocketGroup; a gem's own boxes say it). Not a skill that must
+-- be on in both (reservesInAllWeaponSets: Blink, Sacrifice, Eternal Rage), nor what you press: the game swaps for that.
+-- Both ways round, so PoB's calculation of the other set (weaponSetEnvs) loses this one's. POE2_IDLE_SET=0: as before.
+function bridge.dropIdleLasting(env)
+	if bridge_env("POE2_IDLE_SET") == "0" then
+		return
+	end
+	local function drop(held)
+		local player = held and held.player
+		local off = held and (held.weaponSet == 2 and "set2" or "set1")
+		for i = #(player and player.activeSkillList or { }), 1, -1 do
+			local skill = player.activeSkillList[i]
+			local group = skill.socketGroup
+			if group and group[off] == false and skill ~= player.mainSkill and skill.skillTypes and skill.skillTypes[SkillType.Persistent]
+					and not (skill.skillData and skill.skillData.reservesInAllWeaponSets) then
+				table.remove(player.activeSkillList, i)
+			end
+		end
+	end
+	drop(env)
+	for _, other in pairs(env.weaponSetEnvs or { }) do
+		drop(other)
+	end
+end
+
 local wrappedInitEnv
 installRadiusModel = function()
 	bridge.installTimeless()  -- (TIMELESS1: conquered notables take the known or expected outcome)
@@ -13567,6 +13598,7 @@ installRadiusModel = function()
 						end
 					end
 				end
+				bridge.dropIdleLasting(env)  -- (OLD1, U293: an aura of the weapon set you don't hold)
 				-- (R10 GEMR15, r10_gemr1.FROZEN_VORTEX's note; an OVERCOUNT, POE2T31288 / 31290) Frozen Vortex's granted
 				-- vortex (TriggeredFrozenVortexPlayer) is typed ChillingArea, and CalcPerform's chill loop marks the enemy
 				-- Chilled for any such active skill: Ice Nova's "more vs Chilled" fired from the support alone (its hit
