@@ -70,3 +70,30 @@ def test_the_two_steps_of_gain_stand_in_pobs_own_offence(engine):
     said = got[0] if isinstance(got, (list, tuple)) else got
     assert (said.decode() if isinstance(said, bytes) else str(said)).split() == ["true", "true"]
 
+
+def test_the_amulets_version_raises_the_maximum_cold_resistance(engine):
+    """(U339) a version Path of Building doesn't list, written by base_variants: its own line counts, the others' don't."""
+    from builder.data import GameData, data_dir
+    from builder.search import base_variants
+
+    data = GameData(data_dir())
+    unique = next(u for u in data.uniques if u["name"] == "Eventide Petals")
+    copies = base_variants.offered_copies(unique, {b["name"] for b in data.bases})
+    assert len(copies) == 3
+    most, ward = [], []
+    for raw in [unique["raw"]] + [c["raw"] for c in copies]:
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        got = engine.call("equip", slot="Amulet", raw=raw)
+        got = engine.call("stats", fields=["ColdResistMax", "Ward"])
+        most.append(got["ColdResistMax"]); ward.append(got["Ward"])
+    assert most[1] - most[0] in (2, 3) and most[2] == most[3] == most[0], (most, ward)
+    assert ward[1] > 0 and ward[2] > 0, (most, ward)
+
+
+def test_the_squire_with_an_empty_gem_counts_one_skill(engine):
+    """(U339) his weapon's own attack is "a different Skill" by itself: one 20% more, and the rotation leaves it as it is."""
+    fresh(engine, MACE, "Summon Squire 20/0 1")
+    index = next(g["index"] for g in engine.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Summon Squire")
+    told = engine.call("companionSkills", index=index)
+    assert [r["name"] for r in told["skills"]] == ["Mace Strike"] and told["more"] == 20
