@@ -35,6 +35,8 @@ The dat-schema names a few columns wrongly; `tables/*.json` keep its names, so r
 
 - What the Vaal Cultivation Orb can do (`builder/data/cultivated_10.json`): `python tools/build_cultivated.py current --fetch`, then look
   at the diff. It writes nothing where poe2db's page, the game's tables and the patch notes it knows of no longer fit together.
+- What the Verisium Anvil can make of a unique (`builder/data/runeforging_10.json`): `python tools/refetch_poe2db_tables.py recipes10
+  --dl <a new folder> --fetch`, then look at the diff. An upgraded version that Path of Building doesn't list is offered from it.
 
 ## Liveness rules
 
