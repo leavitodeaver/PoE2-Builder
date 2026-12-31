@@ -545,10 +545,13 @@ def _recipes(names_10: bool) -> tuple[dict, dict]:
     unique: dict = {}
     from builder.search.items10 import UNIQUE_NAMES_10
 
+    # (ITEMS5) an item renamed in 1.0 is found under both names: 0.5's list and Path of Building's builds have the old one (Horns of
+    # Bynden, The Dancing Mirage), 1.0's list the new one (Horns of Brynden, Vow of Naoma)
+    other = {**UNIQUE_NAMES_10, **{new: old for old, new in UNIQUE_NAMES_10.items()}}
     for r in doc["unique_recipes"]:
         unique.setdefault((ascii_name(r["unique"]), r["to"]), []).append(r)
-        if r["unique"] in UNIQUE_NAMES_10:  # (ITEMS5) the same item under its 1.0 name (Horns of Brynden, Vow of Naoma)
-            unique.setdefault((ascii_name(UNIQUE_NAMES_10[r["unique"]]), r["to"]), []).append(r)
+        if r["unique"] in other:
+            unique.setdefault((ascii_name(other[r["unique"]]), r["to"]), []).append(r)
     base: dict = {}
     for r in doc["base_recipes"]:
         base.setdefault(r["to"], []).append(r)
