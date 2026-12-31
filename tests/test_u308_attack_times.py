@@ -20,6 +20,14 @@ FIVE = {"Metadata/Monsters/LeagueAncestral/StandaloneNgamahu/BlackbarkDemolisher
         "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/RiptideStandalone": 1333,
         "Metadata/Monsters/LeagueAncestral/StandaloneTasalio/SpearfisherStandalone": 3266,
         SPIDER: 1333}
+# (MON1, U325) of the monsters 1.0 added, those the game's table gives no attack time either; one's files give no length: the stand-in
+SINCE_1_0 = {"Metadata/Monsters/AsalasDevotedElite": 1266, "Metadata/Monsters/AsalasSpiderServant": 1333,
+             "Metadata/Monsters/BrinerotShifters/Oriath/OriathPirateGhoulSpear_": 1500,
+             "Metadata/Monsters/BrinerotShifters/Oriath/OriathPirateGhoulSword_": 1316,
+             "Metadata/Monsters/RamGiant/Oriath/OriathPirateBehemoth_": 1500,
+             "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpiderBeast": 1466,
+             "Metadata/Monsters/TumourMonsters/Spiders/TumourSpiderBeast": 1333}
+STAND_IN = {"Metadata/Monsters/BrinerotHumanCrossbow/Oriath/OriathPirateGhoulCrossbow": 1500}
 BOAR = "Metadata/Monsters/GoreCharger/GoreCharger"  # (the Diretusk Boar)
 X = "Metadata/Monsters/X/X"
 BASIC = "MeleeAtAnimationSpeed"
@@ -85,9 +93,9 @@ def test_no_attack_goes_faster_than_the_monsters_shortest_animation(tmp_path):
 
 def test_the_committed_tables_time_the_five_and_the_weighted_boar():
     data = models.anim_lengths()
-    assert {mid: row["ms"] for mid, row in data["attack_times"].items()} == FIVE
+    assert {mid: row["ms"] for mid, row in data["attack_times"].items()} == {**FIVE, **SINCE_1_0, **STAND_IN}
     small = json.loads((ROOT / "builder/data/attack_times.json").read_text(encoding="utf-8"))
-    assert small["ms"] == FIVE and small["stand_in_ms"] == data["stand_in_ms"] == 1500 and small["snapshot"] == data["snapshot"]
+    assert small["ms"] == {**FIVE, **SINCE_1_0} and small["stand_in_ms"] == data["stand_in_ms"] == 1500 and small["snapshot"] == data["snapshot"]
     boar = data["monsters"][BOAR][BASIC]
     assert (boar["ms"], boar["table_ms"]) == (746, 1065)
     assert not [why for skills in data["missing"].values() for why in skills.values() if ":weight=" in why or "no use time" in why]
@@ -100,7 +108,7 @@ def test_no_monster_of_the_data_in_use_is_left_without_a_time():
         pytest.skip("no 1.0 data")
     text = (base / (base / "current.txt").read_text(encoding="utf-8").strip() / "Data" / "Spectres.lua").read_text(encoding="utf-8")
     monsters = re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M)
-    assert len(monsters) > 500 and {key for key, body in monsters if re.search(r"\battackTime = 0,", body)} <= {*FIVE}
+    assert len(monsters) > 500 and {key for key, body in monsters if re.search(r"\battackTime = 0,", body)} <= {*FIVE, *SINCE_1_0, *STAND_IN}
 
 
 def test_the_bridge_gives_each_monster_a_time():
