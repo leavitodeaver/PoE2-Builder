@@ -13,7 +13,8 @@ function copyTable(t, flat)
     for k, v in pairs(t) do out[k] = not flat and type(v) == "table" and copyTable(v) or v end
     return out
 end
-SkillType = { CreatesCompanion = 7, Triggered = 8, Spell = 9, CrossbowSkill = 10, Grenade = 11, Wolf = 12, Hazard = 13 }
+SkillType = { CreatesCompanion = 7, Triggered = 8, Spell = 9, CrossbowSkill = 10, Grenade = 11, Wolf = 12, Hazard = 13,
+    Attack = 14, Hit = 15, Buff = 16 }
 ModFlag = { Attack = 1, Spell = 2, Thorns = 4, Melee = 8 }
 function band(a, b) return bit.band(a, b) end
 function bor(...) return bit.bor(...) end
@@ -87,8 +88,10 @@ def _run(code: str) -> str:
     words = bridge.index("bridge.WORDS_10 = {")
     start = bridge.index("bridge.OFFENCE_MENDS = {")
     own = bridge.index("function bridge.fixedAttackTime(activeSkill)")
+    hits = bridge.index("local IMPALE_NO_EXTRACT")
     block = (READER + bridge[words:bridge.index("-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes", words)]
              + bridge[own:bridge.index("function bridge.installFixedAttackTime()", own)]
+             + bridge[hits:bridge.index("local function setImpale(env)", hits)]
              + bridge[start:bridge.index("-- (as installCharmCap does with calcs.perform", start)])
     lua = LuaState(runtime)
     try:
@@ -276,3 +279,19 @@ def test_a_skill_with_its_own_attack_time_keeps_it_with_the_main_hand():
     said = _run(TIMES).split(";")
     assert said[:5] == ["1.2500", "0.3751", "1.2500", "1.2500", "1.2500"]
     assert said[5:] == ["500", "nil", "nil", "1500"]
+
+
+HITS = """
+local function asks(flagged, types, ...)
+    local sets = { }
+    for i, marked in ipairs({ ... }) do sets[i] = { stats = marked and { "display_statset_no_hit_damage" } or { } } end
+    return bridge.attackHits({ skillTypes = types, activeEffect = { grantedEffect = { statSets = sets } } }, { attack = flagged }) and "hits" or "none"
+end
+return asks(true, { [16] = true }, false), asks(true, { [14] = true, [15] = true }, false), asks(true, { [14] = true }, true),
+    asks(true, { [14] = true, [15] = true }, true, false), asks(true, { [9] = true, [15] = true }, false), asks(nil, { [9] = true, [15] = true }, false)
+"""
+
+
+def test_a_buff_that_is_marked_as_an_attack_makes_no_attack_hits():
+    """U366: Ritual Sacrifice (a Buff) and Dreamer's Wrath (no part of it Hits) take no Impale out; an Attack with one part that Hits does."""
+    assert _run(HITS).split(";") == ["none", "hits", "none", "hits", "hits", "none"]

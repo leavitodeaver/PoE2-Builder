@@ -6390,6 +6390,31 @@ local function effectCarries(granted, stat, only)
 	return false
 end
 
+-- (FIX3, U366; an OVERCOUNT of the main skill's Impales) Whether a skill makes Attack Hits, by the game's own types. Ritual Sacrifice is a
+-- Buff (ActiveSkills ritual_sacrifice, 27643583: Buff, Duration, TargetsDestructibleRareCorpses; poe2db Ritual_Sacrifice, 28 Dec 2026,
+-- the same), Charged Staff's Buff and Void Illusion's Shade too, but PoB's hand-written export flags them as attacks, so each use of
+-- one took an Impale out of the boss. (checked, 31 Dec: every player skill flagged attack without the type Attack: these three and two
+-- Totems that carry another skill.) Nor Dreamer's Wrath, whose one part the game marks display_statset_no_hit_damage (the one Attack
+-- marked so on every part). A trap's throw stays: it stands for the trap's own Hit where the group is set to it.
+-- POE2_BUFF_NO_ATTACK=0: as before.
+function bridge.attackHits(skill, flags)
+	local types = skill.skillTypes
+	if not types or bridge_env("POE2_BUFF_NO_ATTACK") == "0" then
+		return flags.attack or types and types[SkillType.Attack]
+	end
+	if not types[SkillType.Attack] then
+		return flags.attack and (types[SkillType.Hit or 0] or types[SkillType.Damage or 0]) or nil
+	end
+	local effect = skill.activeEffect and skill.activeEffect.grantedEffect
+	local sets = effect and effect.statSets or { }
+	for _, set in ipairs(sets) do
+		if not effectCarries(effect, "display_statset_no_hit_damage", set) then
+			return true
+		end
+	end
+	return #sets == 0 or nil
+end
+
 local function setImpale(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -6406,7 +6431,7 @@ local function setImpale(env)
 	-- (MECHR54 row 1) current PoB keeps the flags on the stat set (CalcActiveSkill 170-177); skill.skillFlags is v0.23's
 	-- and nil there, so bothWeaponAttack read nil and a dual wielder's weapon-local Impale lines read the main hand's only
 	local flags = skill.skillFlags or ((skill.activeEffect or { }).statSet or { }).skillFlags or { }
-	local attack = flags.attack or (skill.skillTypes and skill.skillTypes[SkillType.Attack])
+	local attack = bridge.attackHits(skill, flags)
 	-- (R10 MODEL23: the item lines' Impale counts, the parse hook's note at the top of this file) "Impale N times" means
 	-- the hit always Impales, N times: a weapon's own line read through the main hand's cfg (PoB's MainHandAttack; the
 	-- off hand's is not read, the lower reading)
