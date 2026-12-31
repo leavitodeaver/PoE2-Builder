@@ -341,7 +341,8 @@ def test_a_hidden_half_as_the_main_skill_goes_at_the_rate_it_is_given(engine):
     at a rate of 0 nothing is left."""
     from builder.search import follow_ups
 
-    fresh(engine, MACE, "Arcane Parry 20/0 1", lines=("Adds 200 to 400 Fire Damage to Spells",))
+    fresh(engine, MACE, "Arcane Parry 20/0 1", lines=("Adds 200 to 400 Fire Damage to Attacks",))
+    engine.call("equip", slot="Weapon 2", raw="Rarity: Rare\nProbe Buckler\nIron Buckler\nImplicits: 0\n")  # (a Shield Skill)
     group = next(g for g in engine.call("groups")["groups"] if "Arcane Wave" in str(g["skills"]))
     at = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == "Arcane Wave")
     engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=at)
@@ -357,7 +358,7 @@ def test_a_hidden_half_as_the_main_skill_goes_at_the_rate_it_is_given(engine):
     half = under(follow_ups.at_share("Arcane Wave", 0.5, group["index"]))
     under([])
     print("FIX3 half", group["skills"], plain, some, none, half, flush=True)
-    assert plain["TotalDPS"] > 0 and some["Speed"] == pytest.approx(0.2, abs=0.001)
+    assert plain.get("TotalDPS", 0) > 0 and some["Speed"] == pytest.approx(0.2, abs=0.001)
     assert some["TotalDPS"] / plain["TotalDPS"] == pytest.approx(0.2 / plain["Speed"], rel=0.01)
     assert (none["CombinedDPS"] or 0) < 0.001 * plain["CombinedDPS"]
     assert half["TotalDPS"] == pytest.approx(plain["TotalDPS"] / 2, rel=0.01)
