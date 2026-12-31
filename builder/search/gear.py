@@ -3981,10 +3981,15 @@ class Gear:
     # Anoints ---------------------------------------------------------------------------------
 
     def anoint_recipes(self) -> dict[str, tuple[int, tuple[str, str, str]]]:
-        """Anointable notable name -> (node id, its three emotions)."""
+        """Anointable notable name -> (node id, its three emotions). (OLD1, U278 (5)) Two names stand for two notables each in
+        the 1.0 tree (Devastation, Strike True): the one with the higher id, which bridge.sharedNotable grants."""
         by_id = anoints.recipes(str(self.ctx.data.tree.get("treeVersion", "")))
-        return {self.ctx.nodes[i]["name"]: (i, r) for i, r in by_id.items()
-                if i in self.ctx.nodes and self.ctx.nodes[i]["name"] not in anoints.LEFT_OUT}
+        out: dict[str, tuple[int, tuple[str, str, str]]] = {}
+        for i, r in by_id.items():
+            name = self.ctx.nodes[i]["name"] if i in self.ctx.nodes else None
+            if name is not None and name not in anoints.LEFT_OUT and (name not in out or i > out[name][0]):
+                out[name] = (i, r)
+        return out
 
     def anoint_cost(self, name: str) -> float:
         """A notable's three emotions in divines (0 when unpriced: SSF, or no price data)."""

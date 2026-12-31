@@ -10639,6 +10639,11 @@ local function installDerived()
 		if resolve and not class.ledgerTrimmedNames then
 			class.ledgerTrimmedNames = true
 			class.ResolveGrantedPassiveNodes = function(self, passive)
+				-- (OLD1, U278 (5)) a name that two notables share: always the same one, the one whose emotions the tool prices
+				local shared = type(passive) == "string" and bridge.sharedNotable(self.tree, passive)
+				if shared then
+					return { self.nodes[shared.id] or shared }
+				end
 				local out = resolve(self, passive)
 				if #out == 0 and type(passive) == "string" then
 					local want = passive:lower():gsub("^%s+", ""):gsub("%s+$", "")
@@ -13438,6 +13443,35 @@ function bridge.dropIdleLasting(env)
 	for _, other in pairs(env.weaponSetEnvs or { }) do
 		drop(other)
 	end
+end
+
+-- (OLD1, U278 (5); E3's finding 5) Two pairs of notables outside the ascendancies share a name in the 1.0 tree, and have an
+-- emotion recipe each: Devastation (48006: 15% increased Attack Area Damage, 12% Area of Effect for Attacks; 1155: 30%
+-- Surpassing Chance to create an additional Fissure) and Strike True (45177: 20% Accuracy, +10 Dexterity; 19183: 10% Area of
+-- Effect for Attacks, 25% Magnitude of Bleeding) (checked: every notable's name in the live tree.json). "Allocates Devastation"
+-- says no more than the name, and PoB's notableMap keeps whichever its unordered walk over the nodes meets last, so the
+-- passive granted and the one that gear.anoint_recipes screened and priced could be two different ones. Both now take the
+-- one with the higher id: the two that the trade site's list held under these names before 1.0 (TradeSiteStats.lua:
+-- enchant.stat_2954116742|48006 and |45177). nil for a name that one notable has.
+function bridge.sharedNotable(tree, passive)
+	if not tree or not tree.nodes then
+		return nil
+	end
+	if not tree.ledgerShared then
+		local first, shared = { }, { }
+		for _, node in pairs(tree.nodes) do
+			if node.type == "Notable" and not node.ascendancyName and node.g and node.dn then
+				local name = node.dn:lower():gsub("^%s+", ""):gsub("%s+$", "")
+				local other = shared[name] or first[name]
+				if other and other ~= node then
+					shared[name] = other.id > node.id and other or node
+				end
+				first[name] = first[name] or node
+			end
+		end
+		tree.ledgerShared = shared
+	end
+	return tree.ledgerShared[(passive:lower():gsub("^%s+", ""):gsub("%s+$", ""))]
 end
 
 local wrappedInitEnv
