@@ -4881,6 +4881,50 @@ function bridge.installAttackTimes()
 	bridge.giveAttackTimes(data.minions, times)
 end
 
+-- (FIX3, U366's second half; an OVERCOUNT, one an UNDERCOUNT to 0) A monster's skill is an Attack or a Spell as the game's table says
+-- (GrantedEffects -> ActiveSkills.ActiveSkillTypes, 27643583; poe2db's monster pages, 31 Dec 2026, print the same types). PoB's
+-- hand-written export says otherwise for these:
+-- * flagged attack, but Spells in the game: the Spearfisher's Spear Throw (its own 104 to 155 base damage at level 84, where PoB
+--   put the monster's weapon damage, 375 x 1.04: about 3 times too much), the Mantis Rat's Leap and the Parasites' two leaps (Movement,
+--   without Hit or Damage among their types and without any damage of their own: PoB let each hit as hard as the basic attack), and
+--   the Devourer's Dive (deals no damage either way);
+-- * flagged spell, but Attacks without a spell's damage: the Vaal Skeletal Archer's Burning Arrow (0 in PoB; poe2db prints the
+--   monster's own 164 to 304), the Vaal cannon's shot (deals no damage), the Devourer's goop.
+-- (checked, 31 Dec: every skill of spectre.lua and minion.lua, 311 in all, flags against types. Left alone: five beams typed both
+-- Attack and Spell that carry a spell's damage; the Skeletal Arsonist's command, which bridge.minionSkillHit reads itself.)
+-- Monsters of the game's list only ("Metadata/Monsters/"). POE2_MONSTER_SKILL_KINDS=0: as before.
+function bridge.giveSkillKinds(skills, minions, Type)
+	local given = 0
+	if bridge_env("POE2_MONSTER_SKILL_KINDS") == "0" then
+		return given
+	end
+	local function spellDamage(set)
+		for _, stat in ipairs(set.stats or { }) do
+			if type(stat) == "string" and stat:match("^spell_minimum_base_") then
+				return true
+			end
+		end
+	end
+	local seen = { }
+	for id, minion in pairs(minions) do
+		for _, name in ipairs(type(id) == "string" and id:match("^Metadata/Monsters/") and minion.skillList or { }) do
+			local skill = not seen[name] and skills[name]
+			seen[name] = true
+			local types = skill and skill.skillTypes
+			for _, set in ipairs(types and skill.statSets or { }) do
+				local flags = set.baseFlags
+				if flags and flags.attack and types[Type.Spell] and not types[Type.Attack] then
+					flags.attack, flags.spell, given = nil, true, given + 1
+				elseif flags and flags.spell and not flags.attack and types[Type.Attack] and not types[Type.Spell]
+						and not spellDamage(set) then
+					flags.attack, flags.spell, given = true, nil, given + 1
+				end
+			end
+		end
+	end
+	return given
+end
+
 -- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
 -- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
 -- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
@@ -10497,6 +10541,9 @@ local function installDerived()
 	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
 	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	bridge.installAttackTimes()  -- (U308: no monster without an attack time; after every monster of our own)
+	if data and data.skills and data.minions then
+		bridge.giveSkillKinds(data.skills, data.minions, SkillType)  -- (FIX3, U366: a monster's Spells are no Attacks)
+	end
 	installCannotChill()
 	bridge.installCullName()  -- (TRAIN194, A67-627)
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
