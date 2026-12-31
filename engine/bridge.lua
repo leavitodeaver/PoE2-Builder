@@ -2364,6 +2364,10 @@ end
 
 -- The same for PoB's calcs.perform, put in by BRIDGE_R10.installCharmCap with its own two.
 bridge.PERFORM_MENDS = {
+	-- (U399; an OVERCOUNT) one support's debuff on the boss counts once (bridge.supportsDebuffsOnce)
+	{ name = "a support's debuff counts once", env = "POE2_SUPPORT_DEBUFF_ONCE",
+		find = "for _, modList in pairs(debuffs) do",
+		put = "for _, modList in pairs(bridge.supportsDebuffsOnce(debuffs)) do" },
 	-- (U396; an UNDERCOUNT) What a Buff of yours adds to a flask that stays on (bridge.flaskBuffsToCome)
 	{ name = "Buffs that fill a flask that stays on", env = "POE2_FLASK_BUFFS",
 		find = 'local flaskRecInc = modDB:Sum("INC", nil, "Flask"..type.."Recovery")',
@@ -2408,6 +2412,49 @@ bridge.PERFORM_MENDS = {
 		find = "output.MaximumRage = maxStacks",
 		put = "output.MaximumRage = maxStacks bridge.rageOfMaximum(modDB, stacks, maxStacks)" },
 }
+
+-- (U399) PoB keeps the debuffs on the boss apart by the name of the skill that lays them, so what a support gives its skill counted
+-- once for each skill that has it: Blinding Potency on Raise Zombie by the summoning skill and by the Zombie's own ("Blind inflicted
+-- with Supported Skills has 40% increased Effect", poe2db Blinding_Potency, 30 Dec 2026; SupportBlindPlayerTwo 27643583, one stat):
+-- a Blinded boss had 36 % less Accuracy for 28 %. There is one Blind on him, and the greatest of one support's lines holds.
+function bridge.supportsDebuffsOnce(debuffs)
+	local best = { }
+	local names = { }
+	for name in pairs(debuffs) do
+		names[#names + 1] = name
+	end
+	table.sort(names)
+	for _, name in ipairs(names) do
+		local list = debuffs[name]
+		for i = #list, 1, -1 do
+			local mod = list[i]
+			if tostring(mod.source or ""):match("^Skill:Support") and type(mod.value) == "number" then
+				local held
+				for _, other in ipairs(best) do
+					if other.mod.source == mod.source and modLib.compareModParams(other.mod, mod) then
+						held = other
+					end
+				end
+				if not held then
+					best[#best + 1] = { mod = mod, list = list }
+				elseif held.list ~= list then
+					local loser, from = mod, list
+					if math.abs(mod.value) > math.abs(held.mod.value) then
+						loser, from = held.mod, held.list
+						held.mod, held.list = mod, list
+					end
+					for at = #from, 1, -1 do
+						if from[at] == loser then
+							table.remove(from, at)
+							break
+						end
+					end
+				end
+			end
+		end
+	end
+	return debuffs
+end
 
 -- (U396) PoB works out a flask that stays on ("Life Flask Effects are not removed when Unreserved Life is Filled", Enduring Elixirs)
 -- before it lays the Buffs on you, so a Buff that says how much flasks recover came too late for it: Herbalism, "Supports Persistent

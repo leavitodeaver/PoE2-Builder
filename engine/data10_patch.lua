@@ -141,6 +141,19 @@ function M.skills(file, skills)
 		local granted = skills[id]
 		if want.file == file and granted and granted.statSets and #granted.statSets == want.have then
 			local base = granted.statSets[1]
+			-- (U399, FIX3 31 Dec 2026) What the game's row leaves out of an added set (`ignored`). Acidic Concoction's cloud and Explosion
+			-- had the flask's radius, 1.8 m: the game names 1.5 m for the cloud (its "secondary" radius; poe2db Acidic_Concoction, 30 Dec
+			-- 2026, "Cloud radius is 1.5 metres") and none for the Explosion, which is of that cloud: 1.5 m for both, the Explosion's
+			-- UNVERIFIED. It moves the clear rating alone. The two others it leaves out stay as they were: the flask charges of a throw
+			-- (a reader asks the part that is counted, and the throw is paid either way) and "Poisons you inflict can stack infinitely".
+			-- POE2_PART_IGNORES=0: as before.
+			local RADIUS, cloud = "active_skill_base_area_of_effect_radius", nil
+			for _, add in ipairs(want.add) do
+				for _, pair in ipairs(add.constantStats) do
+					cloud = pair[1] == "active_skill_base_secondary_area_of_effect_radius" and pair[2] or cloud
+				end
+			end
+			local ignores = (bridge_env or os.getenv)("POE2_PART_IGNORES") ~= "0"
 			for _, add in ipairs(want.add) do
 				local set = copy(base)
 				set.label = add.label
@@ -149,6 +162,13 @@ function M.skills(file, skills)
 				set.baseFlags = copy(add.baseFlags)
 				set.statMap = nil
 				set.constantStats = set.constantStats or { }
+				for _, name in ipairs(ignores and add.ignored or { }) do
+					for _, have in ipairs(set.constantStats) do
+						if have[1] == name and name == RADIUS and cloud then
+							have[2] = cloud
+						end
+					end
+				end
 				for _, pair in ipairs(add.constantStats) do
 					local found = false
 					for _, have in ipairs(set.constantStats) do

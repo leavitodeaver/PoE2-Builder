@@ -227,3 +227,49 @@ return added(), added("0")
     table = (ENGINE_DIR / "data10_parry.lua").read_text(encoding="utf-8")
     code = "PARRY = (function() " + table + " end)()\n" + code
     assert run(code) == ["ParryDaggerPlayer ParrySwordPlayer ParrySwordTwoHandPlayer", "ParrySwordPlayer"]
+
+
+def test_one_supports_debuff_counts_once():
+    """U399, Blinding Potency on Raise Zombie: by the summoning skill and by the Zombie's own. The greatest holds, whichever comes first;
+    another support's, a line with other words and what isn't a support's stay."""
+    code = """
+modLib = { compareModParams = function(a, b) return a.name == b.name and a.type == b.type end }
+""" + cut(bridge_text(), "function bridge.supportsDebuffsOnce(debuffs)", "\nend\n") + """
+local function blind(value, source, name) return { name = name or "BlindEffect", type = "INC", value = value, source = source or "Skill:SupportBlindPlayerTwo" } end
+local function sum(debuffs)
+    local all, rows = 0, 0
+    for _, list in pairs(bridge.supportsDebuffsOnce(debuffs)) do
+        for _, mod in ipairs(list) do all, rows = all + mod.value, rows + 1 end
+    end
+    return all .. "/" .. rows
+end
+return sum({ ["Raise Zombie"] = { blind(40) }, ["Zombie Slam"] = { blind(40) } }) .. " " .. sum({ A = { blind(40) }, B = { blind(60) } })
+    .. " " .. sum({ A = { blind(60) }, B = { blind(40), blind(5, "Skill:SupportOther") } }) .. " " .. sum({ A = { blind(40) }, B = { blind(40, nil, "Other") } })
+    .. " " .. sum({ A = { blind(40, "Skill:Smoke") }, B = { blind(40, "Skill:Smoke") } }) .. " " .. sum({ A = { blind(20), blind(20) } })
+"""
+    assert run(code) == ["40/1 60/1 65/2 80/2 80/2 40/2"]
+
+
+def test_a_part_leaves_out_what_the_game_leaves_out():
+    """U399, Acidic Concoction: the flask 1.8 m, its cloud and the cloud's Explosion 1.5 m."""
+    from builder import ENGINE_DIR
+
+    text = (ENGINE_DIR / "data10_patch.lua").read_text(encoding="utf-8")
+    piece = cut(text, "	for id, want in pairs(extraSets().skills) do", "M.applied.sets = M.applied.sets + 1") + "\n end end end"
+    code = "SETS = (function() " + (ENGINE_DIR / "data10_sets.lua").read_text(encoding="utf-8") + " end)()\n" + """
+local function radii(off)
+    switched.POE2_PART_IGNORES = off
+    local M, file = { applied = { sets = 0 } }, "other"
+    local function copy(t) if type(t) ~= "table" then return t end local o = { } for k, v in pairs(t) do o[k] = copy(v) end return o end
+    local function extraSets() return SETS end
+    local skills = { AcidicConcoctionPlayer = { statSets = { { constantStats = { { "active_skill_base_area_of_effect_radius", 18 }, { "flask_throw_base_charges_used", 5 } }, levels = { } } } } }
+""" + piece + """
+    local out = { }
+    for _, set in ipairs(skills.AcidicConcoctionPlayer.statSets) do
+        for _, row in ipairs(set.constantStats) do if row[1] == "active_skill_base_area_of_effect_radius" or row[1]:find("charges_used") then out[#out + 1] = row[2] end end
+    end
+    return table.concat(out, " ")
+end
+return radii(), radii("0")
+"""
+    assert run(code) == ["18 5 15 5 15 5", "18 5 18 5 18 5"]

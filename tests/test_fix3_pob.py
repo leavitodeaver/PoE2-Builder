@@ -389,3 +389,79 @@ def test_a_totem_attacks_on_in_the_time_that_you_lose(engine):
     assert totem and before[mine] == pytest.approx(0.7 * plain[mine]) == pytest.approx(after[mine])
     assert any(before[k] == pytest.approx(0.7 * plain[k], rel=0.02) for k in totem)
     assert all(after[k] == pytest.approx(plain[k]) for k in totem)
+
+
+def test_the_demon_magus_has_energy_shield(engine):
+    """U391: EnergyShieldFromLife 50 in the game's table: half of his Life."""
+    fresh(engine, None, "Demon Magus 20/0 1", "Fireball 5/0 1")
+    got = told(engine, "Minion.Life", "Minion.EnergyShield")
+    print("U391", got)
+    assert got["Minion.EnergyShield"] > 0.3 * got["Minion.Life"] > 0
+
+
+def test_a_shields_own_hit_chills(engine, monkeypatch):
+    """U392: Magma Spray strikes with the off hand alone; Cold damage added to Attacks can Chill."""
+    fresh(engine, MACE, "Magma Barrier 20/0 1", lines=["Adds 40 to 60 Cold Damage to Attacks"])
+    engine.call("equip", slot="Weapon 2", raw="Rarity: Rare\nProbe Shield\nSplintered Tower Shield\nImplicits: 0\n")
+    group = next(g for g in engine.call("groups")["groups"] if any(s["name"] == "Magma Spray" for s in g["skills"]))
+    engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=[s["name"] for s in group["skills"]].index("Magma Spray") + 1)
+    got = told(engine, "ChillHitDamage", "OffHand.ColdHitAverage", "MainHand.ColdHitAverage")
+    monkeypatch.setenv("POE2_OFFHAND_CHILL", "0")
+    engine.call("setAssumptions", mods=[], fields=[])
+    before = told(engine, "ChillHitDamage")
+    print("U392", got, before)
+    assert got["ChillHitDamage"] == pytest.approx(got["OffHand.ColdHitAverage"]) and got["ChillHitDamage"] > 0
+    assert not before.get("ChillHitDamage")
+
+
+def test_a_two_handed_swords_parry_rises_with_your_levels(engine):
+    """U393: 50 % of the weapon's damage at level 1, 76 % at level 6."""
+    fresh(engine, "Rarity: Rare\nProbe Blade\nFlourished Longsword\nImplicits: 1\nGrants Skill: Parry\n", "Boneshatter 20/0 1")
+    group = next(g for g in engine.call("groups")["groups"] if any(s["name"] == "Parry" for s in g["skills"]))
+    engine.call("setGroup", index=group["index"], main=True)
+    low = told(engine, "MainHand.PhysicalHitAverage")["MainHand.PhysicalHitAverage"]
+    wear(engine, "+5 to Level of all Melee Skills")
+    high = told(engine, "MainHand.PhysicalHitAverage")["MainHand.PhysicalHitAverage"]
+    row = [r for r in engine.call("activeSkills")["skills"] if r.get("skillId") == "ParrySwordTwoHandPlayer"]
+    print("U393", low, high, row)
+    assert high / low == pytest.approx(0.76 / 0.5, rel=0.01)
+
+
+def test_a_skill_that_passes_its_cooldown_poisons_as_often_as_it_hits(engine):
+    """U395: the Poisons that stand go by the hits' own rate once the cooldown doesn't hold the skill back."""
+    from builder.search import models
+
+    fresh(engine, SWORD, "Perfect Draw 20/0 1", lines=["Attacks have 100% chance to Poison on Hit"])
+    fields = ("PoisonStackPotential", "PoisonDuration", "Speed", "HitSpeed", "Cooldown", "PoisonChance", "HitChance")
+    held = told(engine, *fields)
+    engine.call("setAssumptions", mods=[models.raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, "Perfect Draw")], fields=[])
+    free = told(engine, *fields)
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("U395", held, free)
+    rate = lambda got: got.get("HitSpeed") or got["Speed"]
+    assert rate(free) > 2 * rate(held) > 0
+    assert free["PoisonStackPotential"] / held["PoisonStackPotential"] == pytest.approx(rate(free) / rate(held), rel=0.05)
+
+
+def test_herbalism_fills_a_flask_that_stays_on(engine):
+    """U396: 30 % more from the flask itself, with nothing else that raises it."""
+    def filled(*gems):
+        fresh(engine, MACE, *gems, lines=["Life Flask Effects are not removed when Unreserved Life is Filled"])
+        engine.call("equip", slot="Flask 1", raw="Rarity: Normal\nUltimate Life Flask", active=True, fields=[])
+        return told(engine, "LifeRecovery")["LifeRecovery"]
+
+    plain, more = filled("Berserk 20/0 1"), filled("Berserk 20/0 1", "Herbalism I 1/0 1")
+    engine.call("equip", slot="Flask 1", raw=None, active=False, fields=[])
+    print("U396", plain, more)
+    assert plain > 0 and more == pytest.approx(1.3 * plain, rel=0.01)
+
+
+def test_the_greatest_need_of_an_attribute_stays(engine):
+    """U397: the helmet's 115 Intelligence, not the gem's smaller need, though the gem asks more than your highest Attribute."""
+    line = "Attribute Requirements of Gems can be satisfied by your highest Attribute"
+    fresh(engine, None, "Fireball 10/0 1", lines=[line])
+    gem = told(engine, "ReqInt")["ReqInt"]
+    engine.call("equip", slot="Helmet", raw="Rarity: Rare\nProbe Tiara\nRuneforged Ancestral Tiara\nImplicits: 0\n")
+    both = told(engine, "ReqInt", "Str", "Dex", "Int")
+    print("U397", gem, both)
+    assert 0 < gem < 115 and both["ReqInt"] == 115
