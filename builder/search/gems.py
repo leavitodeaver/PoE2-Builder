@@ -4964,6 +4964,7 @@ class Gems:
         stats["_boss_power"] = models.boss_power(
             texts, stats, models.number(build.call("getConfig")["input"].get("enemyDistance")) or None, bool(main.attack))
         stats["_dodge_roll"] = models.dodge_roll(texts, stats)
+        stats[models.IGNITE_STANDING] = getattr(build, "ignite_standing", None)  # (FIX2, U339)
         left, usage = self.budget_left(), self.usage_stats()
         metas = []
         for name in self.meta_candidates():

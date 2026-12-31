@@ -1801,7 +1801,9 @@ def glory_rows(build, main) -> list[dict]:
         return []
     skip = getattr(main, "name", None)
     attacks = {s.name for s in found if s.attack and s.name != skip}
-    out = [{**_glory_use(r), "attack": r.get("name") in attacks} for r in rows
+    live = (getattr(build, "ignite_standing", None) or (0.0, 0.0, 1.0))[1]  # (FIX2, U339: each hit's, before the use's)
+    lit = lambda r: {**r, "ignite": min(1.0, number(r["ignite"]) + live)} if live > 0 and number(r.get("ignite")) > 0 else r
+    out = [{**_glory_use(lit(r)), "attack": r.get("name") in attacks} for r in rows
            if number(r.get("hits")) > 0 and r.get("name") != skip]
     out = _glory_lingering(build, found, out)  # (MECHR63: the Archon tornadoes' and the Sandblast disk's hits)
     if feed and feed[0] in attacks:  # (MECHC55: the Combo builder's Strikes replace its own row)
@@ -1879,7 +1881,7 @@ def glory_feed(build, main, stats: dict) -> dict:
     off = glory_off(build)  # (MECHC78: models.GLORY_OFF's note)
     if getattr(build, "side_rows", None) is None and not getattr(build, "combo_feed", None):
         return {models.GLORY_OFF: off} if off else {}  # (no resolve has run: a stand-in build)
-    out: dict = {models.GLORY_ROWS: glory_rows(build, main)}
+    out: dict = {models.GLORY_ROWS: glory_rows(build, main), models.IGNITE_STANDING: getattr(build, "ignite_standing", None)}
     if off:
         out[models.GLORY_OFF] = off
     if "_buildup_others" not in stats and getattr(build, "buildup_others", None):
@@ -11020,6 +11022,35 @@ def main_ignite_chance(stats: dict) -> float:
     if stats.get("_main_skill") == INCINERATE:
         return min(max(number(stats.get("IgniteChancePerHit")), 0.0) / 100.0, 1.0)
     return ailment_hits(stats if models.hits_raise(stats) <= 1.0 else {**stats, "_hits_per_use": None}, "Ignite").chance
+
+
+def ignite_standing(stats: dict) -> tuple[float, float, float]:
+    """(FIX2, U339) (a landing main hit's chance (0-1) to Ignite with the Flammability that stands on the boss, that Flammability
+    (0-1, for the other skills' hits), what one of the main skill's Ignites deals over PoB's IgniteDPS x IgniteDuration), for the
+    readers of build.ignite_standing: models.IGNITE_STANDING's note. PoB's IgniteDPS is one Ignite times the share of the fight
+    one is up (activeAilments, CalcOffence: min(stacks, max)), and the tool's own lift is in it (flammability_ignite_scale);
+    both are taken out, and the Ignites the standing Flammability adds, mostly plain hits', make the mean Ignite smaller."""
+    chance = min(max(number(stats.get("IgniteChancePerHit")), 0.0) / 100.0, 1.0)
+    if chance <= 0 or stats.get("_main_skill") == INCINERATE:
+        return chance, 0.0, 1.0
+    at = models.at_main_share(stats)
+    hits = number(at.get("Speed")) * models.spread_hits(at) * (number(at.get("HitChance")) or 100.0) / 100.0
+    potential = number(stats.get("IgniteStackPotential"))
+    one = 1.0 / min(1.0, potential) if potential > 0 else 1.0
+    if hits <= 0 or "Ignite" in (stats.get("_consumes") or {}) or "Ignite" in (stats.get("_side_consumes") or {}):
+        return chance, 0.0, one
+    live = stacked_ignite_chance(chance, hits, sum(o[1] * o[2] for o in (stats.get("_ailment_others") or {}).get("Ignite") or ()
+                                                   if o[1] > 0 and o[2] > 0))[1]
+    k = min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100.0
+    on_hit, on_crit = (min(max(number(stats.get(f"IgniteChanceOn{w}")), 0.0), 100.0) / 100.0 for w in ("Hit", "Crit"))
+    typed = models.typed_averages(stats).values()
+    hit, crit = sum(h for h, _ in typed), sum(c or h for h, c in typed)
+    if k > 0 and hit > 0 and crit > 0 and on_hit * (1 - k) + on_crit * k > 0:
+        def mean(more: float) -> float:  # (an Ignite's mean size over a plain hit's, `more` chance on every hit)
+            plain, big = min(1.0, on_hit + more) * (1 - k), min(1.0, on_crit + more) * k
+            return (plain + big * crit / hit) / (plain + big)
+        one *= mean(live) / mean(0.0)
+    return main_ignite_chance(stats), min(live, 1.0), one / (flammability_ignite_scale(stats)[0] or 1.0)
 
 
 # (MECHR65, AUDIT109 A67-555, a small OVERCOUNT) A main Sandblast's hits come while its Sand Disk is up (models.SPREAD_LIFE's
@@ -22935,6 +22966,7 @@ class Conditions:
         self.build.stormfire = stats.get("_stormfire") or (0.0, "")  # (MECH81: Stormfire, models.stormfire_mods)
         self.build.flammability_scale = stats.get("_flammability_scale") or (1.0, "")  # (MECH81)
         self.build.flammability_parts = dict(stats.get("_flammability_parts") or {})  # (MAINRULE4: who makes it)
+        self.build.ignite_standing = ignite_standing({**stats, "_main_skill": self.main_skill})  # (FIX2, U339)
         self.build.flammability_main = self.main_skill  # (MAINRULE4: whose Ignite the scale lifts; the Build has no name)
         self.build.oil_ignite = list(stats.get("_oil_ignite") or [])  # (MECH82: lit Oil Ground, models.oil_ignite_model)
         self.build.ground_life_ignite = list(stats.get("_ground_life_ignite") or [])  # (MECH83: ground_life_ignite_model)

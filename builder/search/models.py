@@ -7350,6 +7350,7 @@ def energy_damage_words(premit: bool, share: float, post: float) -> str:
 def ignite_energy_share(stats: dict) -> tuple[float, str]:
     """(the share of the boss's Power an Ignite gives, how)."""
     total = number(stats.get("IgniteDPS")) * number(stats.get("IgniteDuration"))
+    total *= number((stats.get(IGNITE_STANDING) or (0, 0, 1.0))[2])  # (FIX2, U339: one Ignite, not its share of the time)
     threshold = number(stats.get("EnemyAilmentThreshold"))
     if threshold <= 0:
         return 1.0, "the boss's Ailment Threshold wasn't read: the whole Power (labelled)"
@@ -7359,6 +7360,45 @@ def ignite_energy_share(stats: dict) -> tuple[float, str]:
     return share, (f"Power x {share:.0%}: an Ignite dealing {total:,.0f} against the boss's {threshold:,.0f} Ailment "
                    "Threshold, the game's 'modified by the percentage of the enemy's Ailment Threshold the Ignite will "
                    f"deal'; {share_words()}{row}{pattoman_ignite_row(stats, share)}")
+
+
+# (FIX2, U339, an UNDERCOUNT; FIX1's open point) WHAT COUNTS "WHEN YOU IGNITE". A hit's chance to Ignite is all the Flammability on
+# the boss (KeywordPopups Flammability; conditions.stacked_ignite_chance), 8 s of every hit's own, which the boss's Ignited share
+# and FIX1's U324 readers hold already. The Energy of Cast on Elemental Ailment and Elemental Invocation, the Glory of an Ignite
+# (Ancestral Cry, Spear of Solaris), Siphon Elements' Fire Remnants and Fireflower's burn read the hit's own chance alone. And the
+# Energy priced an Ignite at IgniteDPS x IgniteDuration, though PoB's IgniteDPS holds the share of the fight one is up: with an
+# Ignite up 10% of the time each gave a tenth of its Energy, on top of its rarity. Both come from the resolver's
+# build.ignite_standing now (conditions.ignite_standing), as stats[IGNITE_STANDING] for the main skill and row[ROW_FLAMMABILITY]
+# for the others. Where a skill of the build consumes the Ignite the Flammability goes with it (patch 0.3.0): the hit's own
+# chance, as before. Caveats checked: the main skill's share of the fight and the other groups' Ignites (in it), the damage roll
+# (main_ignite_chance), Incinerate, which doesn't Hit (as before); not modelled: the first 8 s of a fight, before it has built up.
+IGNITE_STANDING, ROW_FLAMMABILITY = "_ignite_standing", "_flammability_live"
+
+
+def with_standing(build, row: dict) -> dict:
+    """(U339) A useRates row of another skill, with the Flammability that stands on the boss (Glory's: conditions.glory_rows)."""
+    live = (getattr(build, "ignite_standing", None) or (0.0, 0.0, 1.0))[1]
+    return {**row, ROW_FLAMMABILITY: live} if live > 0 else row
+
+
+def main_ignites(stats: dict) -> float:
+    """(U339) A main hit's chance (0-1) to Ignite: its own over its crits, or the resolver's with the standing Flammability."""
+    crit = min(number(stats.get("CritChance")), 100.0) / 100
+    own = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
+    standing = stats.get(IGNITE_STANDING)
+    return min(max(own, number(standing[0])) if standing and own > 0 else max(own, 0.0), 1.0)
+
+
+def row_ignites(row: dict) -> float:
+    """(U339) The same for another skill's useRates row."""
+    own = min(max(number(row.get("IgniteChancePerHit")), 0.0), 100.0) / 100.0
+    return min(own + number(row.get(ROW_FLAMMABILITY)), 1.0) if own > 0 else 0.0
+
+
+def row_ignite_damage(row: dict) -> float:
+    """(U339) What one Ignite of another skill deals: its IgniteDPS without the share of the time one is up."""
+    potential = number((row.get("stackPotential") or {}).get("Ignite"))
+    return number(row.get("IgniteDPS")) * number(row.get("IgniteDuration")) / (min(1.0, potential) if potential > 0 else 1.0)
 
 
 IGNITE_PER_SECOND = 0.2  # (PoB Data.lua 274: IgniteHitDamagePercentPerMinute 1200 / 60 / 100; game constants)
@@ -7551,7 +7591,7 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
                              f"{energy_damage_words(premit, share, threshold_share(post_hit, threshold))}"
                              f"{'; ' + threshold_how if threshold_how else ''}; {k_how})" + row)
     shock = (hand_chance(stats, "ShockChanceOnHit") * (1 - crit) + hand_chance(stats, "ShockChanceOnCrit") * crit) / 100
-    ignite = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
+    ignite = main_ignites(stats)  # (FIX2, U339)
     hits = hits_per_second(stats)
     share, share_how = ignite_energy_share(stats)
     shocks, ignites = hits * min(shock, 1.0), hits * min(ignite, 1.0)
@@ -7840,7 +7880,7 @@ def hit_events(kind: str, stats: dict, summed: bool = False) -> float:
     if kind == "ailment":
         crit = number(stats.get("CritChance")) / 100
         shock = (hand_chance(stats, "ShockChanceOnHit") * (1 - crit) + hand_chance(stats, "ShockChanceOnCrit") * crit) / 100
-        ignite = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
+        ignite = main_ignites(stats)  # (FIX2, U339)
         if summed:
             return hits_per_second(stats) * ailment_any(shock, ignite) + buildup_rate(stats, "Freeze")
         return hits_per_second(stats) * (min(shock, 1.0) + min(ignite, 1.0)) + buildup_rate(stats, "Freeze")
@@ -7866,11 +7906,9 @@ def feed_events(kind: str, f: dict, summed: bool = False) -> float:
         elif kind == "melee hit":
             total += hit if f.get("melee") else 0.0
         elif kind == "ailment" and summed:
-            total += hit * ailment_any(number(row.get("ShockChancePerHit")) / 100.0,
-                                       number(row.get("IgniteChancePerHit")) / 100.0)
+            total += hit * ailment_any(number(row.get("ShockChancePerHit")) / 100.0, row_ignites(row))  # (FIX2, U339)
         elif kind == "ailment":
-            total += hit * (min(number(row.get("ShockChancePerHit")), 100.0) + min(number(row.get("IgniteChancePerHit")),
-                                                                                      100.0)) / 100.0
+            total += hit * (min(number(row.get("ShockChancePerHit")), 100.0) / 100.0 + row_ignites(row))
     if kind == "dodge" and META_ENERGY_EVENT_LIMIT:  # (MECHB107: one roll a use of the at-will roll feeder)
         total = 1.0
     return total
@@ -8291,8 +8329,7 @@ def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> t
         share = threshold_share(crit_hit, threshold)  # (MECHB103, R90-1)
         return hit * crit * power * share * scale, hit * crit
     shock = min(number(row.get("ShockChancePerHit")), 100.0) / 100.0
-    ignite = min(number(row.get("IgniteChancePerHit")), 100.0) / 100.0
-    burn = number(row.get("IgniteDPS")) * number(row.get("IgniteDuration"))
+    ignite, burn = row_ignites(row), row_ignite_damage(row)  # (FIX2, U339)
     share = threshold_share(burn, threshold)  # (MECHB103, R90-1)
     return hit * (shock + ignite * share) * power * scale, hit * crit
 
@@ -39101,7 +39138,7 @@ def glory_events(stats: dict, main: Skill | None) -> dict[str, float]:
         "chaos hit": hits if hit["Chaos"] else hits * poison,
         "heavy stun": heavy_stun_rate(stats)[0],
         "freeze": buildup_rate(stats, "Freeze"),
-        "ignite": hits * min(chance("Ignite"), 1.0),
+        "ignite": hits * main_ignites(stats),  # (FIX2, U339)
         "shock": hits * min(chance("Shock"), 1.0),
         "chill": hits * _chill_chance(stats),  # (MECHC56: Starborn Onslaught, GLORY_STATED)
     }
@@ -49481,15 +49518,14 @@ def ignite_self_damage(texts: list[str], stats: dict) -> tuple[float, float, lis
     per = sum(float(m.group(1)) for t in texts if (m := FIREFLOWER.match(t.strip())))
     if per <= 0:
         return 0.0, 0.0, []
-    crit = min(number(stats.get("CritChance")), 100.0) / 100
-    chance = (hand_chance(stats, "IgniteChanceOnHit") * (1 - crit) + hand_chance(stats, "IgniteChanceOnCrit") * crit) / 100
-    ignites = hits_per_second(stats) * min(max(chance, 0.0), 1.0)
+    chance = main_ignites(stats)  # (FIX2, U339)
+    ignites = hits_per_second(stats) * chance
     taken = per * ignites
     return taken, ignites, [{
         "label": "Fireflower: Fire damage taken when you Ignite",
         "value": f"{taken:,.0f} Fire damage per second",
         "basis": (f"{per:g} per Ignite x {ignites:.3f} Ignites per second (the main skill's hits x its {chance:.1%} "
-                  "Ignite chance, crits weighted; each new Ignite counted, MEDIUM; other skills' Ignites not counted, "
+                  "Ignite chance with the Flammability on the boss, crits weighted; each new Ignite counted, MEDIUM; other skills' Ignites not counted, "
                   "an undercount); in PoB as Fire damage taken per second, so recovery sees it (how resistances apply to "
                   "this one Hit per Ignite is UNVERIFIED)"),
         "confidence": "MEDIUM",

@@ -739,7 +739,11 @@ def siphon_rates(build) -> tuple[float, str, dict[str, float]]:
     level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[SIPHON])["skills"]
                   if r.get("name") == SIPHON and r.get("levelStats")), {})
     chances = {e: number(level[stat]) / 100 for e, (stat, _f, _d) in SIPHON_NON_AILED.items() if stat in level}
-    return siphon_freezes(models.at_paid(build, build.call("stats", fields=list(SIPHON_FIELDS))), chances)  # (MODEL18)
+    stats = models.at_paid(build, build.call("stats", fields=list(SIPHON_FIELDS)))  # (MODEL18)
+    standing = getattr(build, "ignite_standing", None)
+    if standing and number(stats.get("IgniteChancePerHit")) > 0:  # (FIX2, U339: models.IGNITE_STANDING's note)
+        stats = {**stats, "IgniteChancePerHit": 100.0 * max(number(standing[0]), number(stats["IgniteChancePerHit"]) / 100.0)}
+    return siphon_freezes(stats, chances)
 
 
 def duplicate_pickups(texts: list[str]) -> float:
@@ -11142,6 +11146,7 @@ class Assumptions:
         from builder.search import lived_hits  # (MISSING13, U272: how many of the boss's attacks the build lives through)
         build.lived_uses = (lived_hits.read(build, Assumptions.cap_stats(build)) or {}).get("uses")
         stats = build.call("stats", fields=models.MODEL_FIELDS)
+        stats[models.IGNITE_STANDING] = getattr(build, "ignite_standing", None)  # (FIX2, U339: a round behind)
         stats.update(models.dazed_stats(build))  # (MECH70: a Dazed boss's Stun Buildup, heavy_stun_rate)
         # (R10 MODEL18: COST_CUT_READERS) the cut for the pure models that read the main's uses off this Speed
         # (models.MAIN_PAID_KEY: _skill_rate's main branch, own_uses / minion_deaths' Sacrifice and Minion Pact)
@@ -30812,7 +30817,7 @@ class Assumptions:
             row = rows.get(s.group)
             if not row or not str(row.get("name") or "").startswith(s.name) or row.get("triggered"):
                 continue  # (a group's row is its selected active skill)
-            hits_on_use = hitter[s.name]
+            hits_on_use, row = hitter[s.name], models.with_standing(build, row)  # (FIX2, U339)
             if str(row.get("name") or "").startswith((models.ORB_OF_STORMS, models.GALVANIC_FIELD)):
                 if "cast" not in meta_kind.values():
                     continue  # (their casts aren't their hits: side_hit_rows' rule; not counted here, a lower reading)
@@ -30863,7 +30868,7 @@ class Assumptions:
             side_row = side_rows.get(s.group)
             if not side_row or not str(side_row.get("name") or "").startswith(s.name) or side_row.get("triggered"):
                 continue  # (as energy_feeders: a group's row is its rated active skill)
-            side_hits = side_hitter[s.name]
+            side_hits, side_row = side_hitter[s.name], models.with_standing(build, side_row)  # (FIX2, U339)
             if str(side_row.get("name") or "").startswith((models.ORB_OF_STORMS, models.GALVANIC_FIELD)):
                 if "cast" not in side_kind.values():
                     continue  # (Orb / Field casts aren't hits)
@@ -30896,6 +30901,7 @@ class Assumptions:
         if not k:
             return {}
         rows = list(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]], statSets=[k])["rates"])[:1]
+        rows = [models.with_standing(self.build, r) for r in rows]  # (FIX2, U339)
         moved = models.MULTI_SET_MOVED.get(s.name)
         moves = sorted({m for x in sets if moved for m in moved(x)})
         return {"beside_off": (" / ".join(moves), rows)} if moves and rows else {"beside": rows}
