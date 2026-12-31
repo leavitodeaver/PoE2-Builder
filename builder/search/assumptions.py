@@ -30093,8 +30093,12 @@ class Assumptions:
             # resistance), so a capped build read more income than it has.
             got = {f: number(stats.get(f)) for f in fields if number(stats.get(f)) != 0}
             extra = number(back.get(pool))
-            how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
-                                                                        else "")
+            hits_of = objective.cost_recoup(stats, pool)[1] if extra > 0 else ""  # (FIX3, U423: whose hits)
+            how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (
+                f", recoup / on block {extra:,.1f}" + (
+                    f" (recouped from {hits_of}; at every hit of the defence cadence "
+                    f"{number(objective.hit_recovery_rates(stats, defence=True).get(pool)):,.1f}: U423)" if hits_of else "")
+                if extra > 0 else "")
             # (MECHBB7: the presses no PoB cost field holds, a fixed spend off the income: press_mana's note)
             # (MECHD33: the groups feeding the main's meta gem are charged by mana_cap_row's feeders: not again)
             fed_groups = {(f.get("row") or {}).get("index") for group in (feeders or {}).values() for f in group
@@ -30130,7 +30134,7 @@ class Assumptions:
                     mom_drain, mom_how = recovery_mod.mom_mana_drain(mom_read)
                     # (the Mana recouped from those hits reads the same hits: AUDIT25 A25-60)
                     extra += (objective.recoup(mom_read, objective.boss_taken(mom_read)[0], "Mana")
-                              - objective.recoup(stats, objective.boss_taken(stats)[0], "Mana"))
+                              - objective.cost_recoup(stats, "Mana")[0])
             if mom_drain > 0:
                 # (BLOCK178: recovery.mom_cost_drain's note) a hit takes only the Mana in the pool: at most one use's
                 # cost a landed hit, never more than comes in
@@ -30222,7 +30226,7 @@ class Assumptions:
                         life_read = {**life_read, objective.BOSS_IGNITE_PER_SECOND: ignite_h[0],
                                      objective.BOSS_IGNITED_SHARE: ignite_h[1]}
                     extra += (objective.recoup(life_read, objective.boss_taken(life_read)[0], "Life")
-                              - objective.recoup(stats, objective.boss_taken(stats)[0], "Life"))
+                              - objective.cost_recoup(stats, "Life")[0])
                 life_hit, life_steady = recovery_mod.life_drain_parts(life_read)
                 if life_hit + life_steady > 0:
                     life_hits_n = life_uses if life_hits_how else objective.boss_taken(life_read)[1]

@@ -2312,7 +2312,7 @@ def worst_boss(stats: dict, ignites: dict, pool: str, income: float, cost: float
     if len(names) < 2:
         return None
     parts, best = mom_drain_parts if pool == "Mana" else life_drain_parts, None
-    usual = objective.recoup(stats, objective.boss_taken(stats)[0], pool)
+    usual = objective.cost_recoup(stats, pool)[0]  # (what `income` holds of it: U423)
     for name in names:
         read, uses, _, how, _ = mom_hit_reading(stats, name)
         if not how:
