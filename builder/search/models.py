@@ -11170,8 +11170,9 @@ def gem_stat_life_loss(skills: list[Skill], stats: dict, main: Skill | None, gro
 # is_resummoning_minion stat, on 23 PoB skills: skeletons, companions, spectres, djinns, Infernal Hound and others), read
 # by the bridge per skill (summon.reviveSpeed set only with the flag). Whether the game counts each Skeletal gem as its
 # own kind is read from the text ("different kinds"): one per skill, as PoB counts.
-# Set only while a skill has Muster socketed (its stat in the skill's supports): "At your Command" alone keeps PoB's count
-# (its tree line is COV-A's; an overcount left there, labelled).
+# Set only while a skill has Muster socketed (its stat in the skill's supports). (U374, 31 Dec 2026) "At your Command" and "Friend to
+# Many" say "each different type of Persistent Minion" in 1.0's data and on poe2db, so they don't follow this override: their line asks
+# the minion's own list, which bridge.minionKinds fills with the Persistent minion skills that make a minion (it counted none before).
 MUSTER_MULTIPLIER = "Multiplier:PersistentMinionTypes"
 MUSTER_STAT = "support_varied_troops_damage_+%_final_per_different_persistent_ominion"
 MUSTER_ENTRY = "model-gem10-muster-reviving-kinds"
@@ -11187,7 +11188,7 @@ def muster_kinds_model(skills: list[Skill], forbidden: set[str] = frozenset()) -
         return _muster_undead(skills)
     kinds = sorted({s.name for s in skills if s.summon and s.summon.get("reviveSpeed") is not None})
     return [raw_mod(MUSTER_MULTIPLIER, "OVERRIDE", len(kinds))], [{
-        "label": "Different kinds of Reviving minions (Muster, At your Command)", "value": str(len(kinds)),
+        "label": "Different kinds of Reviving minions (Muster)", "value": str(len(kinds)),
         "basis": (f"{', '.join(kinds) if kinds else 'none'}: the build's minion skills whose minions Revive (PoB's "
                   "RevivingMinion flag); PoB's own count takes every Persistent minion skill, which the game stopped "
                   "doing in 0.3.0 Hotfix 13, so it's set to this"),
@@ -11200,8 +11201,7 @@ def muster_kinds_model(skills: list[Skill], forbidden: set[str] = frozenset()) -
 # (1.0.0 line 873's list). The count is set as before (PoB's PersistentMinionTypes OVERRIDE, now the Undead Reviving
 # kinds); a Muster-supported minion skill that isn't Undead gets its Muster more taken back off by a less line on it
 # (1 - 1 / (1 + per kind x kinds)), as PoB applies Muster's more by that multiplier. GAPs (labelled): a Soul Crystal's
-# Bound Undead isn't counted as a kind (the call has no groups; it shares the Tamed Companion's name); "At your Command"
-# reads the same multiplier while Muster is socketed (its own 1.0 wording not checked here: TREE1 / MECHBC1's rows).
+# Bound Undead isn't counted as a kind (the call has no groups; it shares the Tamed Companion's name).
 def _muster_undead(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
     kinds = sorted({s.name for s in skills if s.summon and s.summon.get("reviveSpeed") is not None
                     and undead_minion(s)})

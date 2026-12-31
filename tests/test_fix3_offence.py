@@ -14,7 +14,7 @@ function copyTable(t, flat)
     return out
 end
 SkillType = { CreatesCompanion = 7, Triggered = 8, Spell = 9, CrossbowSkill = 10, Grenade = 11, Wolf = 12, Hazard = 13,
-    Attack = 14, Hit = 15, Buff = 16 }
+    Attack = 14, Hit = 15, Buff = 16, Minion = 17, Persistent = 18, CreatesMinion = 19 }
 ModFlag = { Attack = 1, Spell = 2, Thorns = 4, Melee = 8 }
 function band(a, b) return bit.band(a, b) end
 function bor(...) return bit.bor(...) end
@@ -62,6 +62,11 @@ function cut(text, first, last)  -- (the piece from `first` up to and with `last
     local _, to = text:find(last, from, true)
     return text:sub(from, assert(to, last))
 end
+function lineOf(text, words)  -- (the whole line that holds `words`)
+    local at = assert(text:find(words, 1, true), words)
+    while text:sub(at - 1, at - 1) ~= "\\n" do at = at - 1 end
+    return text:sub(at, text:find("\\n", at, true)), at
+end
 source = source:gsub("\\r\\n", "\\n")
 mended = bridge.mendOffenceSource(source)
 perform = perform:gsub("\\r\\n", "\\n")
@@ -93,10 +98,14 @@ def _run(code: str) -> str:
     own = bridge.index("function bridge.fixedAttackTime(activeSkill)")
     hits = bridge.index("local IMPALE_NO_EXTRACT")
     part = bridge.index("function bridge.dropPart(effect, at, label)")
+    traps, crits, lines = (bridge.index(f"function bridge.{name}(") for name in ("trapsOwnCopy", "critOfEveryLevel", "multiplierLines"))
     block = (READER + bridge[words:bridge.index("-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes", words)]
              + bridge[own:bridge.index("function bridge.installFixedAttackTime()", own)]
              + bridge[hits:bridge.index("local function setImpale(env)", hits)]
              + bridge[part:bridge.index("if BRIDGE_DATA10 and", part)]
+             + bridge[traps:bridge.index("\ndo\n", traps)] + "\n"
+             + bridge[crits:bridge.index("if BRIDGE_DATA10 and", crits)]
+             + bridge[lines:bridge.index("\nend\n", lines) + 5]
              + bridge[start:bridge.index("-- (as installCharmCap does with calcs.perform", start)])
     lua = LuaState(runtime)
     try:
@@ -355,3 +364,185 @@ return done, count .. " " .. #two.statSets, two.statSets[2].label, tostring(two.
 def test_a_part_that_the_game_does_not_have_goes():
     """U367: Exsanguinate's old damage over time; a saved build that was set to it reads the first part."""
     assert _run(PART).split(";") == ["true false false false", "1 1", "Tendrils", "nil", "2"]
+
+
+HANDS = """
+local function hands(text, source)
+    local list = newList({ { name = "CritMultiplier", type = "MORE", value = 50, source = "Skill:X" }, { name = "Damage", type = "MORE", value = 9, source = source } })
+    local out = { }
+    for _, roll in ipairs({ -40, -10 }) do
+        assert(loadstring("local skillModList = ... " .. lineOf(text, "local inevitableCrits = false")))(list)
+        list:NewMod("CritMultiplier", "MORE", roll, source)
+        out[#out + 1] = string.format("%.3f", list:More(nil, "CritMultiplier"))
+    end
+    return table.concat(out, " ") .. " " .. list:More(nil, "Damage")
+end
+return hands(source, "Tree:55135"), hands(mended, "Tree:55135"), hands(source, "Bifurcated Crit Damage Bonus"), hands(mended, "Bifurcated Crit Damage Bonus")
+"""
+
+
+def test_each_hand_loses_and_gains_by_its_own_rolls():
+    """U372: 40 % less for the main hand's rolls, 10 % less for the off hand's: the off hand had both. The skill's other lines stay."""
+    assert _run(HANDS).split(";") == ["0.900 0.810 1.09", "0.900 1.350 1.09"] * 2
+
+
+CONVERTED = """
+local function converted(text, backwards)
+    local list = newList({ { name = "SkillPhysicalDamageConvertToFire", type = "BASE", value = 40 }, { name = "SkillPhysicalDamageConvertToLightning", type = "BASE", value = 40 },
+        { name = "DamageConvertToFire", type = "BASE", value = 75 } })
+    local skill = { }
+    local piece = "local skillModList, skillCfg, activeSkill, pairs = ... local m_max, m_min, tempTable1 = math.max, math.min, { } "
+        .. "local dmgTypeList, isElemental = { 'Physical', 'Lightning', 'Cold', 'Fire', 'Chaos' }, { Lightning = true, Cold = true, Fire = true } "
+        .. "local function round(v) return math.floor(v + 0.5) end local function wipeTable(t) for k in next, t or { } do t[k] = nil end return t or { } end "
+        .. cut(text, "local function processDamageConversion(", "\\nend\\n") .. " activeSkill.gainTable = { } "
+        .. cut(text, "activeSkill.conversionTable = wipeTable(activeSkill.conversionTable)", "activeSkill.conversionTable[damageType].mult = 1 - m_min(convertedTotal / 100, 1)\\n\\n\\tend\\n")
+    assert(loadstring(piece))(list, { }, skill, function(t)  -- (the kinds in one order, then in the other: Lua's own order is no rule)
+        local names, at = { }, 0
+        for name in next, t do names[#names + 1] = name end
+        table.sort(names, function(a, b) if backwards then return tostring(a) > tostring(b) end return tostring(a) < tostring(b) end)
+        return function() at = at + 1 if names[at] ~= nil then return names[at], t[names[at]] end end
+    end)
+    local row = skill.conversionTable.Physical
+    return string.format("%.2f %.2f %.2f", row.Fire, row.Lightning, row.mult)
+end
+return converted(source), converted(source, true), converted(mended), converted(mended, true)
+"""
+
+
+def test_converted_damage_arrives_whole():
+    """U373: 40 % of Physical becomes Fire and 40 % Lightning by the skill, then 75 % of all of it Fire: 40 + 30 + 15 = 85 %, 10 % Lightning,
+    5 % Physical, in whatever order the kinds come."""
+    before, turned, after, after_turned = _run(CONVERTED).split(";")
+    assert after == after_turned == "0.85 0.10 0.05"
+    assert before != turned  # (one build, two numbers)
+
+
+KINDS = """
+local function kinds(text)
+    local function skill(id, minion, ...)
+        local types = { }
+        for _, t in ipairs({ ... }) do types[SkillType[t]] = true end
+        return { activeEffect = { grantedEffect = { id = id } }, skillTypes = types, minion = minion and { modDB = { multipliers = { } } } }
+    end
+    local list = { skill("Raven", true, "Minion", "Persistent", "CreatesMinion"), skill("Djinn", true, "Minion", "Persistent", "CreatesMinion"),
+        skill("Djinn", true, "Minion", "Persistent", "CreatesMinion"), skill("Sacrifice", false, "Minion", "Persistent"),
+        skill("Wolf", true, "Minion", "CreatesMinion"), skill("Spark", false, "Spell") }
+    local env = { player = { activeSkillList = list }, modDB = { multipliers = { } } }
+    for _, one in ipairs(list) do
+        assert(loadstring("local env, activeSkill, minionTypeCount = ... " .. lineOf(text, 'env.modDB.multipliers["PersistentMinionTypes"]')))(env, one, 3)
+    end
+    return env.modDB.multipliers.PersistentMinionTypes .. " " .. tostring(list[1].minion.modDB.multipliers.PersistentMinionTypes)
+        .. " " .. tostring(list[5].minion.modDB.multipliers.PersistentMinionTypes)
+end
+return kinds(perform), kinds(performed)
+"""
+
+
+def test_a_minion_knows_how_many_kinds_of_persistent_minions_you_have():
+    """U374: two kinds (two Djinns are one, Sacrifice makes no minion of its own, a Wolf that isn't Persistent is none), on each minion's
+    list; your own count, which Muster asks, stays."""
+    assert _run(KINDS).split(";") == ["3 nil nil", "3 2 2"]
+
+
+BROKEN = """
+local function has(yes) return { GetCondition = function(_, name) return yes and name == "CanArmourBreakBelowZero" end } end
+local function below(text, hitters, yours)
+    return assert(loadstring("local modDB, env, cfg = ... " .. lineOf(text, 'GetCondition("CanArmourBreakBelowZero"') .. " return 'below' end return 'plain'"))(
+        has(hitters), { player = { modDB = has(yours) } })
+end
+local function taken(text, broken)
+    local you, minion, boss = { }, { }, newList({ broken and { name = "Condition:ArmourFullyBroken", type = "FLAG", value = true } or nil })
+    local _, at = lineOf(text, 'enemyDB:Flag(nil, "Condition:ArmourFullyBroken")')
+    local piece = text:sub(at, select(2, text:find("\\n\\t\\tend\\n", at, true)))
+    for _, actor in ipairs({ you, minion }) do
+        assert(loadstring("local actor, env, modDB, enemyDB = ... " .. piece))(actor, { player = you, minion = minion }, newList({ }), boss)
+    end
+    return boss:Sum("INC", { flags = 1 }, "PhysicalDamageTaken")
+end
+ModFlag.Hit = 1
+return below(source, false, true) .. " " .. below(mended, false, true), below(mended, true, true) .. " " .. below(mended, false, false),
+    taken(perform, true) .. " " .. taken(performed, true) .. " " .. taken(performed, false)
+"""
+
+
+def test_the_boss_has_one_armour_whoever_hits():
+    """U375: Armour that you can break below 0 is below 0 for a minion's hit too. U376: Fully Broken Armour counts once, not again for the minion."""
+    assert _run(BROKEN).split(";") == ["plain below", "below plain", "40 20 0"]
+
+
+FIXED = """
+local function timed(text)
+    local output = { }
+    assert(loadstring("local skillData, activeSkill, output = ... if false then " .. cut(text, "elseif skillData.fixedCastTime then", "elseif skillData.triggerTime")
+        :gsub("elseif skillData.triggerTime$", "end")))({ fixedCastTime = true }, { activeEffect = { grantedEffect = { castTime = 0.5 } } }, output)
+    return output.Speed .. " " .. tostring(output.CastRate)
+end
+return timed(source), timed(mended)
+"""
+
+
+def test_a_skill_with_a_fixed_time_has_a_rate_before_its_cooldown():
+    """U378: 0.5 s a use is 2 a second, which its cooldown then holds as any other's."""
+    assert _run(FIXED).split(";") == ["2 nil", "2 2"]
+
+
+TRAPS = """
+local dark = { id = "Dark", levels = { { baseMultiplier = 0.5 } } }
+local own = { id = "Own", levels = { { } } }
+local trap, blade = { grantedEffect = { id = "Throw" }, additionalGrantedEffects = { own, dark } }, { grantedEffect = { id = "Blade" }, additionalGrantedEffects = { dark } }
+local gems = { trap = trap, again = trap, blade = blade }
+local first, second = bridge.trapsOwnCopy(gems, trap, 1), bridge.trapsOwnCopy(gems, trap, 2)
+second.levels[1].cooldown = 5
+local rune, none = { levels = { { critChance = 7 }, { cooldown = 8 }, { critChance = 9 } } }, { levels = { { }, { } } }
+bridge.critOfEveryLevel(rune) bridge.critOfEveryLevel(none) bridge.critOfEveryLevel(nil)
+return tostring(first == own) .. " " .. tostring(trap.additionalGrantedEffects[2] == second) .. " " .. second.id .. " " .. second.levels[1].baseMultiplier,
+    tostring(blade.additionalGrantedEffects[1] == dark) .. " " .. tostring(dark.levels[1].cooldown),
+    rune.levels[1].critChance .. " " .. rune.levels[2].critChance .. " " .. rune.levels[3].critChance .. " " .. tostring(none.levels[2].critChance)
+"""
+
+
+def test_a_trap_does_not_hand_its_cooldown_to_other_gems():
+    """U377: the engulfing that Null Trap shares with Blade of Night: the trap gets a copy for its cooldown. U380: a level that says no
+    chance of its own crits as the first one does."""
+    assert _run(TRAPS).split(";") == ["true true Dark 0.5", "true nil", "7 7 9 nil"]
+
+
+COUNTS = """
+jsonNumber = function(v) return v end
+local function per(name, value, var) return { name = name, type = "MORE", value = value, source = "Skill:W", { type = "Multiplier", var = var } } end
+local yours = { mods = { Damage = { per("Damage", 3, "Ravens") } }, GetMultiplier = function() return 29.85 end }
+local own = { per("Damage", 5, "Ravens"), per("AreaOfEffect", 5, "Ravens"), per("Damage", 1, "Else"), parent = yours }
+local laid = { per("Speed", 2, "Ravens"), parent = own }
+build = { calcsTab = { mainEnv = { player = { modDB = yours, activeSkillList = { { activeEffect = { grantedEffect = { name = "Winged Entropy" } }, skillModList = laid } } } } } }
+local function told()
+    local out = { }
+    for _, line in ipairs(bridge.multiplierLines({ vars = { "Ravens" } }).lines) do out[#out + 1] = line.name .. " " .. line.value .. " " .. tostring(line.skill) end
+    table.sort(out)
+    return table.concat(out, ", ")
+end
+local after = told()
+bridge_env = function() return "0" end
+return after, told()
+"""
+
+
+def test_a_skills_own_counting_lines_are_found():
+    """U379: the skill's own lines and its supports' stand below the list that calcs.perform lays on them; yours are told once."""
+    after, before = _run(COUNTS).split(";")
+    assert after == "AreaOfEffect 5 Winged Entropy, Damage 3 nil, Damage 5 Winged Entropy, Speed 2 Winged Entropy"
+    assert before == "Damage 3 nil"
+
+
+def test_arctic_armour_is_never_cast_so_it_costs_no_mana():
+    """U361: with a line that gives every Spell a cost (Archmage), a Spell that is always on pays nothing; one that you cast at its
+    cooldown (Dancing Mirages) does."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    groups = [{"index": i, "gems": [{"name": name, "support": False}]} for i, name in enumerate(("Spark", "Arctic Armour", "Dancing Mirages"), 1)]
+    rows = [{"index": 2, "name": "Arctic Armour", "manaCost": 72.0, "cooldown": 0.25},
+            {"index": 3, "name": "Dancing Mirages", "manaCost": 72.0, "cooldown": 6.0}]
+    build = SimpleNamespace(main_group=lambda: groups[0], groups=lambda: groups, call=lambda name, **kw: {"rates": rows})
+    total, how = assumptions.side_mana_spend(build)
+    assert total == pytest.approx(72.0 / 6.0) and "Arctic Armour" not in how

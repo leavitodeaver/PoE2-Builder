@@ -1886,6 +1886,19 @@ do
 	end
 end
 
+-- (U380; an UNDERCOUNT of up to 0.6 %) Ruzhan's Gambit (FireRuneFireDjinn) crits at 7 % at every level: the game writes the chance in its
+-- first stat set's one row (GrantedEffectStatSetsPerLevel, SpellCritChance 700, 27643583; poe2db Ruzhan's_Gambit, 28 Dec 2026: 7%), and
+-- PoB's export finds no such row for the second level and leaves it out. (E6C, 28 Dec: the one minion skill with such a level)
+function bridge.critOfEveryLevel(effect)
+	local first = effect and effect.levels and effect.levels[1]
+	for _, row in pairs(first and effect.levels or { }) do
+		row.critChance = row.critChance or first.critChance
+	end
+end
+if BRIDGE_DATA10 and data and data.skills and bridge_env("POE2_FIRE_RUNE_CRITS") ~= "0" then
+	bridge.critOfEveryLevel(data.skills.FireRuneFireDjinn)
+end
+
 -- (FIX3, U367; both ways) Exsanguinate has ONE part in the game (GrantedEffects ExsanguinatePlayer, 27643583: its stat set and no
 -- further one; poe2db Exsanguinate, 30 Dec 2026: since 1.0.0 it deals Physical Damage and "Inflicts Corrupted Blood on Hit equal to
 -- 200% of Damage Dealt"). PoB's export still adds the old damage over time of 1 s as a second one ("Damage over Time",
@@ -1946,13 +1959,34 @@ end
 -- one volley a throw; RE-CHECK at 1.0 in game). Checked (27335028 overlay, Data/Gems.lua): 9 ThrowsTrap gems; 8 with
 -- a cooldown (Shrapnel 3 s / 4 uses, Poison 3 / 3, Fire 6 / 2, Concussive 6 / 3, Freezing 6 / 2, Electrocution 5 / 2,
 -- Null 5 / 1, Cluster 8 / 1); Weaver Trap's throw has none and grants a support, so it is untouched.
+-- (U377; an UNDERCOUNT of 3 to 7 % on Blade of Night) Null Trap's engulfing, Grasp of Darkness (EngulfedInDarknessPlayer), is the very
+-- effect that Blade of Night and Duplicity grant too, so theirs had the trap's cooldown of 5 s as well. The game's row of it has no
+-- cooldown and no stored uses (GrantedEffectsPerLevel, 27643583); poe2db (30 Dec 2026) has the 5 s on Null_Trap, none on
+-- Blade_of_Night. A trap that shares an effect with another gem gets a copy of its own to write its throw on.
+function bridge.trapsOwnCopy(gems, gem, at)
+	local effect = gem.additionalGrantedEffects[at]
+	for _, other in pairs(gems) do
+		if type(other) == "table" and other.grantedEffect ~= gem.grantedEffect then
+			for _, theirs in ipairs(other.additionalGrantedEffects or { }) do
+				if theirs == effect then
+					effect = copyTable(effect, true)
+					effect.levels = copyTable(effect.levels)
+					gem.additionalGrantedEffects[at] = effect
+					return effect
+				end
+			end
+		end
+	end
+	return effect
+end
+
 do
 	if BRIDGE_DATA10 and data and data.gems then
 		local patched = { }
 		for _, gem in pairs(data.gems) do
 			local throw = type(gem) == "table" and gem.grantedEffect
 			if throw and throw.skillTypes and throw.skillTypes[SkillType.ThrowsTrap] and throw.levels then
-				for _, effect in ipairs(gem.additionalGrantedEffects or { }) do
+				for at, effect in ipairs(gem.additionalGrantedEffects or { }) do
 					local types = effect.skillTypes or { }
 					local own = false
 					for _, lvl in pairs(effect.levels or { }) do
@@ -1960,6 +1994,9 @@ do
 					end
 					if not effect.support and not own and not patched[effect]
 							and (types[SkillType.TriggeredByTrap] or types[SkillType.InbuiltTrigger]) then
+						if bridge_env("POE2_TRAP_OWN_COPY") ~= "0" then
+							effect = bridge.trapsOwnCopy(data.gems, gem, at)
+						end
 						for k, lvl in pairs(effect.levels or { }) do
 							local src = throw.levels[k]
 							if src and src.cooldown then
@@ -2144,6 +2181,35 @@ bridge.OFFENCE_MENDS = {
 	{ name = "Thorns Damage lent to a hit", env = "POE2_THORNS_LENT_ONCE",
 		find = 'ipairs(skillModList:Tabulate("INC", { flags = ModFlag.Thorns }, "Damage"))',
 		put = 'ipairs(bridge.naming(skillModList:Tabulate("INC", { flags = ModFlag.Thorns }, "Damage"), ModFlag.Thorns))' },
+	-- (U372; both ways) What Inevitable Critical Hits take from the Critical Damage Bonus ("50% less ... for each time Critical Hit
+	-- chance was re-rolled") and what Bifurcated ones add to it ("the Critical Damage Bonus will apply twice to that Hit") are what
+	-- ONE hit loses or gains by its own rolls (KeywordPopups InevitableCriticalHits, ForksCrit, 27643583; poe2db
+	-- Inevitable_Critical_Hits, Bifurcated_Critical_Hits, 29 Dec 2026, the same words). PoB writes both into the skill's list inside
+	-- the loop over the hands, so with two weapons the off hand's hits had the main hand's as well as their own (bridge.ownRolls).
+	{ name = "each hand's own rolls for a Critical Hit", env = "POE2_ROLLS_PER_HAND",
+		find = "local inevitableCrits = false",
+		put = "local inevitableCrits = false bridge.ownRolls(skillModList)" },
+	-- (U373; an UNDERCOUNT, and another number from run to run) "Conversion is a two step process ..." (KeywordPopups
+	-- DamageConversion, 27643583; poe2db Damage_Conversion, Avatar_of_Fire, 29 Dec 2026): what is converted becomes the other kind,
+	-- none of it goes away. PoB walks through the kinds in no fixed order and WRITES what stays of a kind over what the kinds before
+	-- it had added there: with Avatar of Fire on a skill that itself makes 40% Fire and 40% Lightning, Physical became Fire at 40 to
+	-- 85%, by the order of that run. What stays is written first now, then all that arrives is added.
+	{ name = "converted damage arrives whole", env = "POE2_CONVERSION_WHOLE",
+		find = "activeSkill.conversionTable[damageType][fromType] = data.base\n\t\t\tend\n\t\t\tfor toType, amount in pairs(data.conv) do",
+		put = "activeSkill.conversionTable[damageType][fromType] = data.base\n\t\t\tend\n\t\tend\n\t\tfor _, data in pairs(tempConversions) do\n\t\t\tfor toType, amount in pairs(data.conv) do" },
+	-- (U375; an UNDERCOUNT for minions) "Enemies with Armour Broken below 0 have negative Armour" (KeywordPopups ArmourOverbreak,
+	-- 27643583): the enemy's Armour, whoever hits; Imploding Impacts, "You can Break Enemy Armour to below 0" (poe2db, 28 Dec 2026),
+	-- says nothing of whose hits. PoB asks the hitter's own list, so a minion's hit met the boss's whole Armour as if nothing were
+	-- broken: ConfigOptions 1690 takes the plain 0 away because YOU can break it lower.
+	{ name = "Armour broken below 0 for a minion's hits", env = "POE2_BELOW_ZERO_FOR_ALL",
+		find = 'if modDB:GetCondition("CanArmourBreakBelowZero", cfg, nil) then',
+		put = 'if modDB:GetCondition("CanArmourBreakBelowZero", cfg, nil) or env.player.modDB:GetCondition("CanArmourBreakBelowZero", cfg, nil) then' },
+	-- (U378; an OVERCOUNT) a skill with a fixed time (Black Powder Blitz 0.7 s, Temporal Rift 0.1 s: poe2db, 27 and 30 Dec 2026) got no
+	-- rate before its cooldown (CastRate), so 1.0's "put on cooldown when their effect begins" (models.cooldown_at_effect_1_0) passed
+	-- it over, and as the main skill it was counted once each use time, past its cooldown.
+	{ name = "a skill with a fixed time has a rate", env = "POE2_FIXED_TIME_RATE",
+		find = "output.Time = activeSkill.activeEffect.grantedEffect.castTime\n\t\t\toutput.Speed = 1 / output.Time",
+		put = "output.Time = activeSkill.activeEffect.grantedEffect.castTime\n\t\t\toutput.Speed = 1 / output.Time\n\t\t\toutput.CastRate = output.Speed" },
 	-- (U365) a skill's own attack time, with the main hand too (bridge.ownAttackTime)
 	{ name = "the main hand's own attack time", env = "POE2_OWN_ATTACK_TIME",
 		find = 'label = "Main Hand",',
@@ -2260,7 +2326,56 @@ bridge.PERFORM_MENDS = {
 	{ name = "a Mark is no Curse", env = "POE2_MARK_NO_CURSE",
 		find = 'enemyDB.conditions["Cursed"] = true',
 		put = 'enemyDB.conditions["Cursed"] = enemyDB.conditions["Cursed"] or not slot.isMark or nil' },
+	-- (U376; an OVERCOUNT of 1.45 / 1.25 on a minion's Physical hits) "Non-player targets with Fully Broken Armour take 25% increased
+	-- Physical damage from Hits" (KeywordPopups ArmourBreak, 27643583; poe2db Armour_Break, 27 Dec 2026): one state of the target. PoB
+	-- writes it in doActorMisc, which runs for you and once more for the minion of the skill that is worked out, each time onto the
+	-- same boss. Yours stays (your lines about its effect are in it). (checked: the boss's other lines written there, Withered,
+	-- Incision, Covered in Ash, Covered in Frost: no line of the ModCache gives one of their stats to a minion)
+	{ name = "Fully Broken Armour counts once", env = "POE2_BROKEN_ARMOUR_ONCE",
+		find = 'if enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then',
+		put = 'if actor ~= env.minion and enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then' },
+	-- (U374) the kinds of Persistent minions, on each minion's own list too (bridge.minionKinds)
+	{ name = "a minion knows your kinds of Persistent minions", env = "POE2_MINION_KINDS",
+		find = 'env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount',
+		put = 'env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount bridge.minionKinds(env, activeSkill)' },
 }
+
+-- (U372) What the hand before wrote about its own rolls goes before the next hand's are worked out. The skill's list holds these two
+-- lines in itself; a passive's own line with the same source stands in yours and stays.
+function bridge.ownRolls(list)
+	for i = #list, 1, -1 do
+		local mod = list[i]
+		if mod.name == "CritMultiplier" and mod.type == "MORE"
+				and (mod.source == "Tree:55135" or mod.source == "Bifurcated Crit Damage Bonus") then
+			table.remove(list, i)
+		end
+	end
+end
+
+-- (U374; an UNDERCOUNT of 6 to 10 % on a Command) "Minions deal 10% increased Damage with Command Skills for each different type of
+-- Persistent Minion in your Presence" (At your Command, Friend to Many: StatDescriptions 27643583; poe2db and poe2wiki, 27 Dec 2026, the
+-- same words): PoB counts the kinds on YOUR list and the line asks the minion's own, so it counted none. Each minion's list gets the
+-- count: different skills typed Minion and Persistent that make a minion (the type CreatesMinion; without it, checked over the 1.0
+-- overlay's skills: Sacrifice, Cast on Minion Death and Grim Feast, which your own count takes in). Muster asks yours, as before. That
+-- they all stand in your Presence, and that a skill is a kind (two Spectre gems one), are PoB's readings (LOW).
+function bridge.minionKinds(env, activeSkill)
+	local list = env.player.activeSkillList
+	if activeSkill ~= list[#list] then
+		return
+	end
+	local kinds, seen = 0, { }
+	for _, skill in ipairs(list) do
+		local id, types = skill.activeEffect.grantedEffect.id, skill.skillTypes or { }
+		if types[SkillType.Minion] and types[SkillType.Persistent] and types[SkillType.CreatesMinion] and not seen[id] then
+			kinds, seen[id] = kinds + 1, true
+		end
+	end
+	for _, skill in ipairs(list) do
+		if skill.minion and skill.minion.modDB then
+			skill.minion.modDB.multipliers["PersistentMinionTypes"] = kinds
+		end
+	end
+end
 
 function bridge.mendOffenceSource(source, off, mends)
 	source = source:gsub("\r\n", "\n")
@@ -10962,8 +11077,25 @@ function bridge.multiplierLines(args)
 		want[var] = true
 	end
 	local out = { found = true, lines = { }, counts = { } }
+	-- (U379; an UNDERCOUNT, 4 % on one recorded build) a skill's list is a ModList: its lines stand in itself, and the skill's own and
+	-- its supports' in the list below it (calcs.perform lays an empty one on baseSkillModList), so `.mods` found none of them and no
+	-- skill's own line ever got its fraction back (Winged Entropy, "5% more Damage over time per Raven": real PoB POE2T39691o)
+	local function linesOf(db)
+		if db.mods or bridge_env("POE2_SKILL_COUNTS") == "0" then
+			return db.mods or { }
+		end
+		local named = { }
+		while db and not db.mods do
+			for _, mod in ipairs(db) do
+				named[mod.name] = named[mod.name] or { }
+				table.insert(named[mod.name], mod)
+			end
+			db = db.parent
+		end
+		return named
+	end
 	local function scan(db, owner, skillName, minion, group)
-		for name, list in pairs(db.mods or { }) do
+		for name, list in pairs(linesOf(db)) do
 			for _, mod in ipairs(list) do
 				local source = tostring(mod.source or "")
 				if type(mod.value) == "number" and source ~= "Assumption:FlooredFraction" then
@@ -15685,7 +15817,10 @@ function bridge.useRates(args)
 						and jsonNumber(1 / output.WarcryCastTime) or jsonNumber(data.misc.ServerTickRate)))
 					or (type(output.CastRate) == "number" and output.CastRate > 0 and jsonNumber(output.CastRate))
 					or (output.MainHand and type(output.MainHand.CastRate) == "number" and output.MainHand.CastRate > 0
-						and jsonNumber(output.MainHand.CastRate)) or nil,
+						and jsonNumber(output.MainHand.CastRate))
+					-- (U378) an Attack of the off hand alone (Nightfall's Soaring Midnight, 1 s: poe2db, 30 Dec 2026)
+					or (output.OffHand and type(output.OffHand.CastRate) == "number" and output.OffHand.CastRate > 0
+						and jsonNumber(output.OffHand.CastRate)) or nil,
 				-- each ailment's stacks at that speed over the most that count (PoB: chance x duration x rate / max)
 				stackPotential = setmetatable({ Ignite = output.IgniteStackPotential and jsonNumber(output.IgniteStackPotential),
 					Bleed = output.BleedStackPotential and jsonNumber(output.BleedStackPotential),
