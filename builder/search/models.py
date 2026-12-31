@@ -8907,6 +8907,14 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 
 # (U413, r10_gemr1.pact_for) in build.recovery_sources: the main skill's own part of LifeSacrificed, and the Life it keeps you short of
 MAIN_SACRIFICED, MAIN_LIFE_MISSING = "LifeSacrificedMain", "LifeMissingMain"
+WARD_MISSING = "WardMissing"  # (U412, recovery.ward_missing: the Runic Ward your skills have spent, on average)
+
+
+def pool_missing(stats: dict) -> float:
+    """What PoB's hit pools hold and the build doesn't have: the Life Cat O' Nine Tails' cap (LowLifeRecoveryCap, the bridge's) or a Dark
+    Pact on your own Life (U413) keeps empty, and the Runic Ward its skills have spent (U412)."""
+    lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
+    return max(lost, number(stats.get(MAIN_LIFE_MISSING))) + max(number(stats.get(WARD_MISSING)), 0.0)
 
 
 def with_darkness(stats: dict) -> dict:
@@ -8917,8 +8925,7 @@ def with_darkness(stats: dict) -> dict:
     so the build meets the boss's hits at Low Life once its first hits land (LOW_LIFE_SHARE of maximum Life; LOW for
     how much of the fight a Life flask holds it higher, said in its note)."""
     darkness = number(stats.get("Darkness"))
-    lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
-    lost = max(lost, number(stats.get(MAIN_LIFE_MISSING)))  # (U413: a Dark Pact on your own Life holds you lower)
+    lost = pool_missing(stats)
     if darkness <= 0 and lost <= 0:
         return stats
     for kind in DAMAGE_TYPES:

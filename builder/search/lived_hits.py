@@ -13,7 +13,8 @@ THE RULE. The build stands in the most attacks a second, u, at which its net los
   Mind over Matter takes: THE USER, 12 Nov, "regen is not the only source of recovery"), and fewer hits taken mean less Recoup and more
   Recharge. Runic Ward's income (build.ward_sustain, or PoB's regeneration) and Darkness, which comes back after 5 s, are added here.
 - The pool is PoB's own {Type}TotalHitPool, weighed by the damage each type deals: Life, Energy Shield less what bypasses it, Mana
-  under Mind over Matter, Runic Ward, Guard; with Darkness, less what Cat O' Nine Tails' cap keeps empty. It is lost once a fight.
+  under Mind over Matter, Runic Ward, Guard; with Darkness, less what Cat O' Nine Tails' cap, a Dark Pact on your own Life or your
+  Ward-cost skills keep empty (models.pool_missing). It is lost once a fight.
 - The fight's length: the boss's Life and Energy Shield / the build's own DPS (objective.dps), so it moves with the build.
 - One attack that costs the whole pool: 0, the build can take none.
 - A build whose recovery pays for every hit (the recovery floor at 100%) is not capped: no field, no change.
@@ -61,8 +62,7 @@ def pool(stats: dict) -> float:
     plain = _number(stats.get("Life")) + _number(stats.get("EnergyShield"))
     if total <= 0:
         return plain
-    lost = models.cat_life_lost(stats) if _number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
-    extra = _number(stats.get("Darkness")) - lost
+    extra = _number(stats.get("Darkness")) - models.pool_missing(stats)
     return sum(value * max((_number(stats.get(f"{kind}TotalHitPool")) or plain) + extra, 0.0) for kind, value in taken.items()) / total
 
 
@@ -121,6 +121,10 @@ def ward_income(build: Any) -> float:
     """Runic Ward a second after what the build spends of it: its ward ledger's income, else PoB's regeneration."""
     held = getattr(build, "ward_sustain", None) or {}
     if "WardRecoveryPerSecond" in held:
+        from builder.search import recovery
+
+        if recovery.ward_emptied(1.0, held):  # (U412: Wardbound Minions spend what is left as well)
+            return 0.0
         spent = sum(_number(v[1]) * _number(v[2]) for k, v in held.items()
                     if not k.startswith("_") and isinstance(v, (tuple, list)) and len(v) == 3)
         return max(_number(held["WardRecoveryPerSecond"]) - spent, 0.0)

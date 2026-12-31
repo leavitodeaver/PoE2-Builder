@@ -5152,6 +5152,35 @@ def ward_end_spend(sustain: dict, rate: float, lost_pct: float, pool: float) -> 
     return out
 
 
+# (FIX3, U412; AUD1, 31 Dec: an OVERCOUNT of survival, 16 to 18% of what builds 0125 and 0149 can lose) Runic Ward that skills spend protected
+# you in full: PoB's {Type}TotalHitPool and {Type}MaximumHitTaken hold the maximum, and nothing asked how much of it is there. Now the
+# survival numbers read the Ward there is on average (ward_current; models.pool_missing takes the rest off), and Wardbound Minions, "Spend all
+# your Runic Ward to summon Temporary Wardbound Casters", empty it at each use: it comes back at the income the other skills leave, so at p
+# uses a second it is income / (2 p) on average, none of it is left as recovery against the boss (lived_hits.ward_income: the damage
+# side gives every bit of it to extra minions, models.wardbound_extra), and it counts as Low Runic Ward while it refills
+# (assumptions.ward_low_shares). Runic Ward no skill spends: as before. POE2_WARD_SPENT=0: the full Ward, as before.
+WARD_SPENT = os.environ.get("POE2_WARD_SPENT", "1") != "0"
+
+
+def ward_emptied(pool: float, sustain: dict) -> tuple[float, float] | None:
+    """(uses a second, Runic Ward a second it refills at) of a skill that spends ALL your Runic Ward (Wardbound Minions); None without
+    one in use, or where the Ward-cost skills outrun the Ward anyway."""
+    from builder.search import models
+
+    row = (sustain or {}).get(models.WARDBOUND)
+    if not WARD_SPENT or pool <= 0 or not isinstance(row, (tuple, list)) or len(row) != 3 or _num(row[1]) <= 0:
+        return None
+    others = sum(_num(v[1]) * _num(v[2]) for k, v in sustain.items() if k != models.WARDBOUND and not k.startswith("_")
+                 and isinstance(v, (tuple, list)) and len(v) == 3)
+    left = _num(sustain.get("WardRecoveryPerSecond")) - others
+    return (_num(row[1]), left) if left > 0 else None
+
+
+def ward_missing(pool: float, sustain: dict) -> float:
+    """(U412) The Runic Ward the build doesn't have on average, of its maximum `pool`."""
+    return max(pool - ward_current(pool, sustain or {})[0], 0.0) if WARD_SPENT and pool > 0 else 0.0
+
+
 def ward_current(pool: float, sustain: dict) -> tuple[float, str]:
     """(the average current Runic Ward, how): the maximum less each spend's average deficit while it refills (a spend c
     at p a second refilled at the build's Ward recovery R leaves p x c^2 / (2 R) missing on average; spends taken one at
@@ -5162,6 +5191,12 @@ def ward_current(pool: float, sustain: dict) -> tuple[float, str]:
     spent = sum(p * c for p, c in uses)
     if pool <= 0:
         return 0.0, "no Runic Ward"
+    if emptied := ward_emptied(pool, sustain):  # (U412)
+        rate, left = emptied
+        back = left / rate
+        now = back / 2 if back <= pool else pool - rate * pool ** 2 / (2 * left)
+        return now, (f"Wardbound Minions spend all of it, {rate:.2f} times a second, and {left:,.1f} a second comes back: {min(back, pool):,.0f} of "
+                     f"{pool:,.0f} by the next use, {now:,.0f} on average")
     if spent <= 0:
         return pool, f"nothing spends it: full, {pool:,.0f}"
     if income <= spent:

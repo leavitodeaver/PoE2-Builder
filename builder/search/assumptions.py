@@ -2844,6 +2844,10 @@ def ward_low_shares(sustain: dict, pool: float, overflow: float = 1.0) -> tuple[
     # (MECHC97, recovery.start_overflow's note) with Overflow the Ward sits at `overflow` x the maximum between spends,
     # so the headroom above the maximum takes each spend first
     top = max(number(overflow), 1.0)
+    if emptied := recovery_mod.ward_emptied(pool, sustain):  # (U412: Wardbound Minions spend all of it at each use)
+        rate, left = emptied
+        return (min(1.0, rate * LOW_WARD * pool / left), min(1.0, rate * pool / left),
+                f"Wardbound Minions spend all of it {rate:.2f} times a second and {left:,.1f} a second comes back, {pool:,.0f} maximum")
     missing = min(1.0, sum(paid * max(cost - (top - 1) * pool, 0.0) / income for paid, cost in uses))
     low = min(1.0, sum(paid * max(cost - (top - LOW_WARD) * pool, 0.0) / income for paid, cost in uses))
     return low, missing, (f"spends {spent:,.1f} Ward/s against {income:,.1f} recovered, {pool:,.0f} maximum: below full "
@@ -24674,6 +24678,17 @@ class Assumptions:
         if (pact_main := number(getattr(build, "sacrifice_main", 0.0))) > 0:  # (U413: r10_gemr1.pact_life_flow puts it back)
             build.recovery_sources[models.MAIN_SACRIFICED] = pact_main
             build.recovery_sources[models.MAIN_LIFE_MISSING] = max(build.pact_life[3] - build.pact_life[0], 0.0)
+        # (U412: recovery.WARD_SPENT's note) the Runic Ward the build's skills have spent, on average; PoB leaves the Ward out of its pools
+        # itself with "All damage taken bypasses Runic Ward" (ModParser's WardBypass)
+        if ((getattr(build, "ward_sustain", None) or {}).keys() - {"WardRecoveryPerSecond", "_share"}
+                and not any("bypasses runic ward" in t.lower() for t in texts)):
+            ward_pool = number(build.call("stats", fields=["Ward"]).get("Ward"))
+            if (ward_gone := recovery.ward_missing(ward_pool, build.ward_sustain)) > 0:
+                build.recovery_sources[models.WARD_MISSING] = ward_gone
+                guard_rows.append({
+                    "label": "Runic Ward your skills have spent protects you no more*", "value": f"-{ward_gone:,.0f} of {ward_pool:,.0f}",
+                    "confidence": "MEDIUM", "basis": (f"{recovery.ward_current(ward_pool, build.ward_sustain)[1]}. Off the biggest hit you survive "
+                                                      "and off what you can lose in a fight; full Ward, right before a use: the rest back")})
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
 
