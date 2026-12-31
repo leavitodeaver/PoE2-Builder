@@ -199,7 +199,14 @@ def test_stone_ward_is_used_each_time_it_is_full(export, monkeypatch):
     read = {"PhysicalEnemyDamage": 5000, "PhysicalDamageReduction": 60}
     hook.build = SimpleNamespace(call=lambda name, **kw: read if name == "stats" else {"skills": []}, groups=lambda: [],
                                  equipped={})
-    ((guard, up, row),) = hook.event_guards([], {"Life": 3000.0, "enemySkillTime": 1.0}, "Boneshatter", {"Stone Ward": {}}, None)
+    stats = {"Life": 3000.0, "enemySkillTime": 1.0}
+    ((guard, up, row),) = hook.event_guards([], stats, "Boneshatter", {"Stone Ward": {}}, None)
+    # (U438) each real boss's own hit (Armour does more against a smaller one) at its own pace: the least of them
+    rows = boss_hits.gain_rows({**stats, **read}, "Physical")
+    prevented = min(5000 * r * 1.5 / (1.5 + r) * 0.4 * landed for _, r, share, landed in rows)
+    assert len(rows) > 5 and guard == 1158 and up == pytest.approx(6 / (1158 / (0.3 * prevented) + 6))
+    monkeypatch.setattr(boss_hits, "GAIN_HIT_SIZES", False)
+    ((guard, up, row),) = hook.event_guards([], stats, "Boneshatter", {"Stone Ward": {}}, None)
     fill = 1158 / (0.3 * 5000 * 0.6 * 0.4 * 0.5)
     assert guard == 1158 and up == pytest.approx(6 / (fill + 6))
 

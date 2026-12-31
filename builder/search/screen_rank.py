@@ -34,9 +34,9 @@ MAIN_FREE: dict[str, str] = {
                      "resistance) / its 2.5 s Cooldown x bosses.still_there; not scaled by the player's modifiers (weak "
                      "link: still_there's held share counts the build's Stun / Freeze stops, the main's among them)"),
     "GuidedTempest": ("models.guided_tempest_freezing_model (~32952): shrine_hit(effectiveness, level) x (1 - the boss's "
-                      "Lightning resistance) x a fixed rate on the boss"),
+                      "Lightning resistance) x a rate on the boss by your distance from it"),
     "GuidedFreezing": ("models.guided_tempest_freezing_model (~32971): shrine_hit(effectiveness, level) x (1 - the "
-                       "boss's Cold resistance) x a fixed rate on the boss"),
+                       "boss's Cold resistance) x a rate on the boss by your distance from it"),
     "MeleeReflect": ("models.melee_reflect_model (~40317): the items' reflect %, PoB's PhysicalTakenHit, the boss's "
                      "landed hits, its Melee share and Armour"),
     "GaleForce": ("assumptions.gale_force (~5052): its OWN group's useRates row (TotalDPS / speed, cooldown), Wind "

@@ -44,12 +44,13 @@ def test_same_named_companions_each_hold_their_own_rage_in_their_own_group():
     assert len(mods) == 1 and "group" not in mods[0]
 
 
-def test_lord_of_the_squall_lines_stay_with_their_own_group_when_pob_names_two_minions_alike():
+def test_lord_of_the_squall_lines_stay_with_their_own_group_when_pob_names_two_minions_alike(monkeypatch):
     """(MECHB93's sweep) PoB names every Spectre / Tamed Companion of a gem alike (CalcDefence 205-216 writes the monster
     into the gem's SHARED grantedEffect.name): an Elemental caster and an attacker under one name must not take each
     other's Archon lines."""
     from dataclasses import replace
     from builder.search import models as M
+    monkeypatch.setattr(M, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     text = ["Grant Elemental Archon to your Minions for 5 seconds when they Revive"]
     shared = "Spectre: Powered Zealot"
     caster = M.Skill(shared, group=8, summon={"limit": 1, "duration": 0, "persistent": True,

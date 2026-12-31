@@ -13,6 +13,7 @@ from builder import rules10
 from builder.search import mana_curve
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search.models import entry_count, number
+from builder.search.traced import steps as whole_steps
 
 # Quench (1.0 support; the overlay game-27404403 sup_dex.lua SupportQuenchPlayer, gemFamily Quench): "Supports both
 # Buried Blade and skills which Trigger it, causing the Triggering Skill to consume a Frenzy Charge if possible to Gain
@@ -6548,7 +6549,7 @@ def arcane_wave_rate(parries: float, recovery: float = 1.0) -> tuple[float, floa
     if number(parries) <= 0:
         return 0.0, imbue
     gap = 1.0 / number(parries)
-    return 1.0 / (math.ceil(imbue / gap - 1e-9) * gap), imbue
+    return 1.0 / (whole_steps(imbue / gap) * gap), imbue
 
 
 def arcane_wave_model(parries: float, recovery: float, pob_rate: float, entry: float, leech_pct: float,

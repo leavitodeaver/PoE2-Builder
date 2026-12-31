@@ -36,7 +36,7 @@ from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.sea
 from builder.search.context import gem_named, gem_of, has_type, skill_types_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
-from builder.search.traced import number_cache
+from builder.search.traced import number_cache, steps as whole_steps
 
 AILMENT_WINDOW = 4.0  # seconds "recently" looks back for a crit
 UPTIME = 0.9  # chance that at least one hit applied it within the window
@@ -3758,7 +3758,7 @@ def rage_max_charges(lines: list[str], stats: dict, kinds: list[str]) -> list[tu
                if not any(RAGE_RESET_AT_MAX.search(t) for t in lines) else "the build doesn't reach its maximum Rage, 0")
         return [(text, kinds[0], (0.0, why))] if kinds else []
     climb = 1 / reaches[0]
-    every = climb * max(1, math.ceil(cooldown / climb - 1e-9))
+    every = climb * whole_steps(cooldown / climb)
     return [(text, k, (1 / every / 3, f"{reaches[1]}; {RAGE_MAX_CHARGE_HOW} {every:.1f} s (the {cooldown:g} s cooldown), "
                                       f"a third of them {k} (the pick assumed even)")) for k in kinds]
 
@@ -7886,9 +7886,13 @@ def repulsion_waves(build: Build, stats: dict, use: models.CurseUse) -> tuple[fl
     minions, minion_how = repulsion_minion_hits(build, stats)
     own = models.hits_per_second(models.at_main_share(stats))
     hits = own + number(minions)
-    return max(use.share, 0.0) * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of "
-                                        f"the fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
-                                        + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+    waves, how = max(use.share, 0.0) * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of "
+                                              f"the fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
+                                              + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+    paid = getattr(build, "repulsion_paid", None)  # (U432: assumptions.repulsion_wave's, a round behind)
+    if paid is not None and paid < waves:
+        return paid, f"{how}, held to the {paid:.3f} waves a second its Runic Ward pays for (1.0.0 line 1050)"
+    return waves, how
 
 
 def repulsion_minion_hits(build: Build, stats: dict) -> tuple[float, str]:
@@ -8609,13 +8613,13 @@ def consume_ready(casts: float, immune: float | None = None) -> tuple[float, str
     immune = models.CONSUME_IMMUNE if immune is None else immune
     if casts <= 0 or immune <= 0:
         return 1.0, ""
-    every = max(1, math.ceil(casts * immune - 1e-9))
+    every = whole_steps(casts * immune)
     rough = min(1.0, 1.0 / (casts * immune))
     if every == 1:
         return 1.0, (f"{casts:.2f} casts/s: each finds the boss past the {immune:g} s consume immunity (KeywordPopups "
                      "Consume)")
     return 1.0 / every, (f"{casts:.2f} casts/s against the {immune:g} s immunity a consume leaves (KeywordPopups "
-                         f"Consume): 1 cast in {every} finds the debuff (evenly spaced, MEDIUM; RESEARCH58's "
+                         f"Consume): 1 cast in {every:g} finds the debuff (evenly spaced, MEDIUM; RESEARCH58's "
                          f"min(1, gap / 1 s): {rough:.0%})")
 
 
@@ -14859,6 +14863,12 @@ def flammability_reach(sources: list[tuple[str, float, float]], window: float = 
     need = math.ceil(NO_HIT_IGNITE_AT / (total / mean) - 1e-9)
     if need > POISSON_TAIL:
         return 0.0
+    return poisson_at_least(mean, need)
+
+
+@number_cache(maxsize=4096)  # (E6, for speed alone: up to 400 terms, asked 800 times in one scoring, chance build 1020)
+def poisson_at_least(mean: float, need: int) -> float:
+    """P(N >= need) of a Poisson count with this mean."""
     term, below = math.exp(-mean), 0.0  # P(N < need) = sum of the first `need` Poisson terms
     if term == 0.0:  # (a mean past ~745: underflow; the count sits near its mean)
         return 1.0 if mean >= need else 0.0
@@ -16214,7 +16224,7 @@ def quake_patch_share(uses: float, fuse: float, overlap: bool = False) -> float:
         return 0.0
     if overlap:
         return min(1.0, fuse * uses)
-    return min(1.0, fuse * uses / max(1, math.ceil(fuse * uses - 1e-9)))
+    return min(1.0, fuse * uses / whole_steps(fuse * uses))
 
 
 def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], stats: dict, endurance_gains: float = 0.0,

@@ -4597,7 +4597,8 @@ def test_forsaken_bangles_chaos_recoup_reads_the_prevented_chaos_and_the_charms_
     stats = build.call("stats", fields=["Life", "Speed"])
     rates = Assumptions(build).hit_rates("Spark", stats)
     from builder.search import flasks
-    assert "chaos_recoup" in rates and rates["chaos_recoup"][0][0] == 50.0 and rates["chaos_prevented"] > 0
+    assert "chaos_recoup" in rates and rates["chaos_recoup"][0][0] == 50.0
+    assert rates["chaos_prevented"] == 0.0 and "Arbiter of Ash" in rates["chaos_how"]  # (U438: the same boss, his hits hold no Chaos)
     # (the worst case: a gain reads the lowest real boss, Arbiter of Ash, who deals no Chaos, A29-1's rule, so the
     # charm's trigger never fires and it is never up)
     assert flasks.trigger_rate(raw.lower(), flasks.Charges.of(build))[0] == 0.0 and rates["chaos_recoup"][0][1] == 0.0
