@@ -31,7 +31,8 @@ local function newList(rows, flags, more)
 end
 local function let(kind, share, pen, boss, resist, eff, flags)
     return string.format("%.4f", bridge.takenAsFire(eff, kind, newList({ ["BASE LedgerHitTakenAsFire"] = share, ["BASE FirePenetration"] = pen }, flags),
-        newList(boss), { }, { projectile = true, attack = true }, function(what) return what == "Fire" and resist or 99 end, function() return true end))
+        newList(boss), { }, { projectile = true, attack = true }, function(what, cfg) return what == "Fire" and type(cfg) == "table" and resist or 99 end,
+        function(cfg, what) return type(cfg) == "table" and what == "Fire" end))
 end
 return let("Physical", 50, 0, { }, 50, 0.7), let("Physical", 50, 40, { }, 50, 0.7), let("Physical", 0, 0, { }, 50, 0.7), let("Fire", 50, 0, { }, 50, 0.7),
     let("Chaos", 50, 0, { }, 50, 0.7), let("Cold", 100, 0, { ["INC FireDamageTaken"] = 20 }, -10, 0.5), let("Physical", 100, 80, { }, 50, 0.7),
@@ -54,5 +55,8 @@ def test_the_part_taken_as_fire_meets_his_fire_resistance():
 def test_path_of_buildings_module_asks_for_it_once():
     from tests.test_fix3_offence import _run
 
+    # (its two readers of a resistance take their arguments the other way round: takenAsFire asks each as it is written)
+    assert _run('return tostring(source:find("function calcResistForType(damageType, cfg)", 1, true) ~= nil), '
+                'tostring(source:find("useThisResist = function(cfg, damageType)", 1, true) ~= nil)') == "true;true"
     before, after = _run('return tostring(source:find("bridge.takenAsFire", 1, true)), (select(2, mended:gsub("bridge%.takenAsFire", "")))').split(";")
     assert before == "nil" and after == "1"
