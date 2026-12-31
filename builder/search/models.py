@@ -8905,6 +8905,10 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 # Darkness before being taken from Life or Energy Shield", and the reservation lasts 5 seconds.
 # PoB calculates the pool (base 100, +10 per level, increased maximum) but not what it does.
 
+# (U413, r10_gemr1.pact_for) in build.recovery_sources: the main skill's own part of LifeSacrificed, and the Life it keeps you short of
+MAIN_SACRIFICED, MAIN_LIFE_MISSING = "LifeSacrificedMain", "LifeMissingMain"
+
+
 def with_darkness(stats: dict) -> dict:
     """Maximum hit taken with Darkness: the biggest hit comes out of Darkness before Life and
     Energy Shield, so Darkness adds to every pool. PoB's own value is kept as PoB<Type>Maximum-
@@ -8914,6 +8918,7 @@ def with_darkness(stats: dict) -> dict:
     how much of the fight a Life flask holds it higher, said in its note)."""
     darkness = number(stats.get("Darkness"))
     lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
+    lost = max(lost, number(stats.get(MAIN_LIFE_MISSING)))  # (U413: a Dark Pact on your own Life holds you lower)
     if darkness <= 0 and lost <= 0:
         return stats
     for kind in DAMAGE_TYPES:
@@ -13078,14 +13083,16 @@ SACRIFICE_STAT = "sacrifice_%_life_on_skill_use"
 SACRIFICE_ENTRY = "model-gem30-life-sacrificed-on-use"
 
 
-def sacrifice_life_model(rows: list[tuple[str, float, float, str]], life: float) -> tuple[float, list[dict]]:
-    """(Life Sacrificed a second, notes) from `rows` = (skill, uses a second, % of Life a use, how its uses are known)."""
+def sacrifice_life_model(rows: list[tuple], life: float) -> tuple[float, list[dict]]:
+    """(Life Sacrificed a second, notes) from `rows` = (skill, uses a second, % of Life a use, how its uses are known[, the Life you
+    stand at while using it, where that isn't the maximum: U413])."""
     rows = [r for r in rows if r[2] > 0]
     if not rows:
         return 0.0, []
-    per_second = sum(uses * pct / 100 * life for _, uses, pct, _ in rows)
-    parts = [f"{name} {pct:g}% of {life:,.0f} Life x {uses:.2f} uses/s ({how}) = {uses * pct / 100 * life:,.1f}/s"
-             for name, uses, pct, how in rows]
+    rows = [(*r[:4], r[4] if len(r) > 4 else life) for r in rows]
+    per_second = sum(uses * pct / 100 * at for _, uses, pct, _, at in rows)
+    parts = [f"{name} {pct:g}% of {at:,.0f} Life x {uses:.2f} uses/s ({how}) = {uses * pct / 100 * at:,.1f}/s"
+             for name, uses, pct, how, at in rows]
     return per_second, [{
         "label": "Life Sacrificed on use (Extraction, Offerings)*", "value": f"{per_second:,.1f} Life a second",
         "confidence": "MEDIUM", "entry": SACRIFICE_ENTRY,

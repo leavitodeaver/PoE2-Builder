@@ -10511,7 +10511,12 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     cooldown, duration or the search's press choice; a triggered one at its own rate). Sets build.sacrifice_life."""
     carriers = [s for s in found if number(s.support_stats.get(models.SACRIFICE_STAT)) > 0]
     build.sacrifice_life = (0.0, "")
-    if not carriers:
+    build.sacrifice_main = 0.0  # (U413: the main skill's own part)
+    from builder.search import r10_gemr1
+
+    # (U413, an OVERCOUNT of the recovery) a Dark Pact on your own Life: (the Life you stand at, the share of it a cast takes, casts/s)
+    pact = getattr(build, "pact_life", None) if main is not None and main.name in r10_gemr1.PACTS else None
+    if not carriers and not pact:
         return 0.0, []
     choices = models.press_choices(build)
     side = sorted({s.group for s in carriers if s.group is not None and (main is None or s is not main)})
@@ -10520,7 +10525,9 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     for skill in carriers:
         pct = number(skill.support_stats.get(models.SACRIFICE_STAT))
         if main is not None and skill is main:
-            rows.append((skill.name, number(stats.get("Speed")), pct, "PoB's use rate as the main skill"))
+            rows.append((skill.name, number(stats.get("Speed")), pct, "PoB's use rate as the main skill") if not pact else
+                        (skill.name, pact[2], pct, "its casts, the supports' part, at the Life you stand at", pact[0]))
+            build.sacrifice_main += rows[-1][1] * pct / 100 * pact[0] if pact else 0.0
             continue
         rate = rates.get(skill.group) or {}
         if rate.get("triggered"):
@@ -10528,6 +10535,9 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
         else:
             uses, why, _ = conditions_mod.skill_use_rate(rate, choices) if rate else (0.0, "no use rate", True)
         rows.append((skill.name, uses, pct, why))
+    if pact and pact[1] > 0:
+        rows.append((main.name, pact[2], pact[1] * 100, "its casts on your own Life, at the Life you stand at", pact[0]))
+        build.sacrifice_main += pact[2] * pact[1] * pact[0]
     life, notes = models.sacrifice_life_model(rows, number(build.call("stats", fields=["Life"]).get("Life")))
     build.sacrifice_life = (life, notes[0]["basis"] if notes else "")
     return life, notes
@@ -24639,6 +24649,9 @@ class Assumptions:
         build.recovery_sources = {**income.rates, **income.leech, flasks.ES_STARTS_FIELD: starts,  # (leech: U356)
                                   flasks.ES_UNBROKEN_FIELD: flasks.es_unbroken_window(texts),  # (COVU2: Prayers for Rain)
                                   flasks.ES_PERIODIC_START_FIELD: clock_every, flasks.ES_RANDOM_START_FIELD: clock_rate}
+        if (pact_main := number(getattr(build, "sacrifice_main", 0.0))) > 0:  # (U413: r10_gemr1.pact_life_flow puts it back)
+            build.recovery_sources[models.MAIN_SACRIFICED] = pact_main
+            build.recovery_sources[models.MAIN_LIFE_MISSING] = max(build.pact_life[3] - build.pact_life[0], 0.0)
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
 
