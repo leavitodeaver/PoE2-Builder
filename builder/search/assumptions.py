@@ -10487,6 +10487,16 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     return life, notes
 
 
+def asked_boss(build: Build) -> dict:
+    """(OLD1) The stats that tell bosses' readers (still_there, stay_share, conditions.ground_stay) WHOSE moves count: the
+    request's boss and the share of the fight this build holds him in place. PoB's own stats carry neither, and without
+    them the readers take the default boss."""
+    from builder.search import bosses
+
+    return {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+
+
 def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRISLY_PYRE_SOURCE,
                 share: float = models.GRISLY_PYRE_SHARE, pillar: str = models.GRISLY_PYRE_SKILL,
                 group: int | None = None) -> tuple[float, list[dict]]:
@@ -10510,6 +10520,7 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
         return 0.0, []
     fields = list(dict.fromkeys([*models.MODEL_FIELDS, "IgniteDPS", "IgniteDuration", "IgniteChancePerHit"]))
     stats = build.call("stats", fields=fields)
+    boss = asked_boss(build)  # (U405: the pillars explode late, models.PILLAR_LANDING)
     own = not is_main and models.number(stats.get("IgniteDPS")) > 0 and models.number(stats.get("IgniteChancePerHit")) > 0
     # (each group rated as the main skill: His Winnowing Flame's for its uses, the others only where the main skill
     # doesn't Ignite, for their Ignite)
@@ -10542,7 +10553,7 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
         dps, how = models.grisly_pyre_model(uses, ignited, models.number(stats.get("IgniteDPS")),
                                             models.number(stats.get("IgniteDuration")), applications, share=share,
                                             source=skill, pillar=pillar, aggravated=aggravated, extra=extra,
-                                            aggravated_how=aggravated_how)
+                                            aggravated_how=aggravated_how, boss=boss)
     else:
         # (MECH74) the strongest other group's Ignite, scored as PoB scores it as the main skill, at its own use rate
         best = (0.0, None)
@@ -10563,7 +10574,7 @@ def grisly_pyre(build: Build, main: models.Skill | None, skill: str = models.GRI
             ignited, share_how = models.grisly_pyre_other_ignite(uses, hits, chance, duration, source=skill)
             dps, how = models.grisly_pyre_model(uses, ignited, models.number(row.get("IgniteDPS")), duration,
                                                 hits * chance, share=share, source=skill, pillar=pillar,
-                                                extra=extra, aggravated_how=aggravated_how)
+                                                extra=extra, aggravated_how=aggravated_how, boss=boss)
             how = (f"{name}'s Ignite ({why}; PoB's {models.number(row.get('IgniteDPS')):,.0f} Ignite DPS for it as the "
                    f"main skill): {share_how}; {how}; the time split between the two skills not taken off*")
     shown = skill if group is None or is_main else models.press_label(models.press_group_key(skill, group))

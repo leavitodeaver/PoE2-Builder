@@ -55,11 +55,27 @@ def test_grisly_pyre_wiring_reads_the_skills_group_rate_and_the_ignited_share():
     uses = assumptions.conditions_mod.skill_use_rate({"index": 2, "speed": 1.0, "cooldown": 2.0}, {})[0]
     applications = models.hits_per_second({"Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0}) * 0.5
     remaining = 4.0 - min(1 / applications, 4.0) / 2
-    assert uses > 0 and dps == pytest.approx(uses * 0.5 * 0.30 * 1000.0 * remaining)
+    late = models.bosses.still_there({}, *models.PILLAR_LANDING["Grisly Pyre"])[0]  # (U405: it explodes 0.75 s later)
+    assert uses > 0 and 0.85 < late < 1 and dps == pytest.approx(uses * 0.5 * 0.30 * 1000.0 * remaining * late)
     assert notes and notes[0]["label"].startswith("Grisly Pyre")
     # no His Winnowing Flame in the build: nothing, no note
     build.groups = lambda: [{"index": 1, "enabled": True, "skills": [{"name": "Fireball"}]}]
     assert assumptions.grisly_pyre(build, models.Skill.of({"name": "Fireball"})) == (0.0, [])
+
+
+def test_a_pillar_explodes_late_where_the_boss_was():
+    """(OLD1, U405) flame_pillar_explosion_delay_ms: 0.75 s and 2 m for the scythe's, 1.5 s and 1.5 m for the support's."""
+    from builder.search import bosses
+
+    still = models.grisly_pyre_model(1.0, 0.8, 1000.0, 4.0, 2.0)[0]
+    for pillar, landing in (("Grisly Pyre", (2.0, 0.75)), ("Flame Pillar", (1.5, 1.5))):
+        for name in (bosses.DEFAULT, "Zarokh, the Temporal"):
+            boss = {"_boss": name}
+            dps, how = models.grisly_pyre_model(1.0, 0.8, 1000.0, 4.0, 2.0, pillar=pillar, boss=boss)
+            assert dps == pytest.approx(still * bosses.still_there(boss, *landing)[0]) and dps < still
+            assert f"standing still {still:,.0f}" in how
+    assert models.grisly_pyre_model(1.0, 0.8, 1000.0, 4.0, 2.0, pillar="Flame Pillar",
+                                    boss={"_boss": "Zarokh, the Temporal"})[0] < 0.7 * still
 
 
 def test_other_ignite_share_is_cut_by_the_consumption():
@@ -117,7 +133,7 @@ def test_grisly_pyre_main_case_reads_another_groups_ignite():
     dps, notes = assumptions.grisly_pyre(build, models.Skill.of({"name": "His Winnowing Flame"}))
     hits, chance = 2.0, 0.5  # 1 / 0.5 s cooldown
     share = models.grisly_pyre_other_ignite(1.5, hits, chance, 4.0)[0]
-    expected = models.grisly_pyre_model(1.5, share, 2000.0, 4.0, hits * chance)[0]
+    expected = models.grisly_pyre_model(1.5, share, 2000.0, 4.0, hits * chance, boss={})[0]  # (U405: exploding late)
     assert dps > 0 and dps == pytest.approx(expected)
     assert "Fireball's Ignite" in notes[0]["basis"]
     # no other skill Ignites: 0, with its note

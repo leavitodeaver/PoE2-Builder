@@ -27988,17 +27988,24 @@ def map_keys(build) -> dict:
 GRISLY_PYRE_SHARE = 0.30
 GRISLY_PYRE_AGGRAVATED_EXTRA = 3  # (unique_pillar_of_flame_X_additional_pillars_on_consuming_aggravated_ignite)
 GRISLY_PYRE_SKILL, GRISLY_PYRE_SOURCE = "Grisly Pyre", "His Winnowing Flame"
+# (OLD1, U405, AUD1's find: an OVERCOUNT, small) The pillars explode LATE: flame_pillar_explosion_delay_ms 750 on
+# TriggeredHisWinnowingFlamePillarPlayer (radius 2 m) and 1500 on TriggeredFlamePillarPlayer (1.5 m) (27643583, act_int.lua and
+# sup_str.lua; both the game's tables), where the boss WAS; so each counts with the chance that he is still in it
+# (bosses.still_there, the rule of every late landing: LOW). {pillar: (metres, seconds)}. POE2_PILLAR_DELAY=0: as before
+PILLAR_LANDING = ({"Grisly Pyre": (2.0, 0.75), "Flame Pillar": (1.5, 1.5)}
+                  if os.environ.get("POE2_PILLAR_DELAY", "1") != "0" else {})
 
 
 def grisly_pyre_model(uses: float, ignited: float, ignite_dps: float, duration: float,
                       applications: float, *, share: float = GRISLY_PYRE_SHARE, source: str = GRISLY_PYRE_SOURCE,
                       pillar: str = GRISLY_PYRE_SKILL, aggravated: float = 0.0, extra: int = 0,
-                      aggravated_how: str = "") -> tuple[float, str]:
+                      aggravated_how: str = "", boss: dict | None = None) -> tuple[float, str]:
     """(added DPS, how) of His Winnowing Flame's Grisly Pyres on the boss (see the note above): uses of the skill per
     second, the share of the fight the boss is Ignited, PoB's IgniteDPS and IgniteDuration, Ignites applied per second.
     (GEM46) `share` / `source` / `pillar`: the Flame Pillar support's 25% pillars from a skill it supports (FLAME_PILLAR).
     (MECH118) `aggravated`: the share of the consumed Ignite's life it is Aggravated; `extra`: the skill's additional
-    pillars on an Aggravated Ignite (pillars per use 1 + extra x aggravated)."""
+    pillars on an Aggravated Ignite (pillars per use 1 + extra x aggravated). (U405) `boss`: the stats that name the
+    boss, for the pillars' late explosion (PILLAR_LANDING); None: every pillar lands."""
     if uses <= 0:
         return 0.0, f"{source} isn't used (no use rate): no {pillar}s"
     if ignite_dps <= 0 or duration <= 0 or applications <= 0 or ignited <= 0:
@@ -28010,6 +28017,15 @@ def grisly_pyre_model(uses: float, ignited: float, ignite_dps: float, duration: 
     a = min(max(aggravated, 0.0), 1.0) if extra > 0 else 0.0
     count = 1 + extra * a
     dps = uses * min(1.0, ignited) * pyre * count
+    late = ""
+    if boss is not None and pillar in PILLAR_LANDING:
+        from builder.search import bosses
+
+        there, there_how = bosses.still_there(boss, *PILLAR_LANDING[pillar])
+        fixed = bosses.still_there(boss, *PILLAR_LANDING[pillar], moves="fixed")[0]
+        late = (f"; x{there:.3f}: each explodes {PILLAR_LANDING[pillar][1]:g} s after it was made ({there_how}). Rows: the boss "
+                f"standing still {dps:,.0f}; every move its mean length {dps * fixed:,.0f}")
+        dps *= there
     more = (f"; x{count:.2f} pillars a use: {extra} more on an Aggravated Ignite, Aggravated {a:.0%} of its life "
             f"({aggravated_how})" if a > 0 else
             f"; Aggravated Ignite's {extra} more pillars: {aggravated_how or 'no Aggravated Ignite in the build'}"
@@ -28017,7 +28033,7 @@ def grisly_pyre_model(uses: float, ignited: float, ignite_dps: float, duration: 
     return dps, (f"{uses:.2f} uses/s x {min(1.0, ignited):.0%} finding the boss Ignited x {count:.3g} {pillar}"
                  f"{'' if count == 1 else 's'} of {share:.0%} of "
                  f"the Ignite's remaining damage ({ignite_dps:,.0f}/s x {remaining:.2f} s left of {duration:.2f} s, an "
-                 f"Ignite every {every:.2f} s: {pyre:,.0f} each){more}")
+                 f"Ignite every {every:.2f} s: {pyre:,.0f} each){more}{late}")
 
 
 # The Flame Pillar support (GEM46; GEM44's unread list, an UNDERCOUNT: PoB holds no damage for its pillar, and nothing

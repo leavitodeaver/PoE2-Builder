@@ -188,7 +188,8 @@ def test_a_side_copys_pillars_read_its_own_press_and_the_mains_ignite():
                                          models.FLAME_PILLAR_SHARE, models.FLAME_PILLAR, group=4)
     applications = models.hits_per_second({"Speed": 0.5, "HitChance": 100.0, "CritChance": 0.0}) * 0.5
     remaining = 4.0 - min(1 / applications, 4.0) / 2
-    assert dps == pytest.approx(0.2 * 0.5 * 0.25 * 1000.0 * remaining)  # (its 0.2 presses, not the main's 0.5 Speed)
+    late = models.bosses.still_there({}, *models.PILLAR_LANDING["Flame Pillar"])[0]  # (U405: it explodes 1.5 s later)
+    assert dps == pytest.approx(0.2 * 0.5 * 0.25 * 1000.0 * remaining * late)  # (its 0.2 presses, not the main's 0.5 Speed)
     assert notes[0]["label"] == "Flame Pillar (Fireball (skill group 4))*"
     unpressed, _ = assumptions.grisly_pyre(_pillar_build({}), main, "Fireball", models.FLAME_PILLAR_SHARE,
                                            models.FLAME_PILLAR, group=4)
