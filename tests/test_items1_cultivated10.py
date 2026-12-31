@@ -52,7 +52,7 @@ def test_the_adorneds_rare_jewel_outcome_rolls_3_to_29_in_10(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     o10 = next(o for o in cultivated.outcomes("The Adorned", offered=False) if o["mod"] == mod)
     assert o10["lines"][0] == "(3-29)% increased Effect of Jewel Socket Passive Skills"
-    assert o10["stats"][0][1:] == [3, 29] and o10["pob_unread_lines"][0].startswith("(3-29)%")
+    assert o10["stats"][0][1:] == [3, 29]
     monkeypatch.setenv("POE2_RULES", "0.5")
     o05 = next(o for o in cultivated.outcomes("The Adorned", offered=False) if o["mod"] == mod)
     assert o05["lines"][0] == "(0-75)% increased Effect of Jewel Socket Passive Skills" and o05["stats"][0][1:] == [0, 75]

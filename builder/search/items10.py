@@ -92,7 +92,7 @@ DROP_AT_EXPORT_10 = (
     "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)",
     "items10.MORE_SPELL_SHARE_10 (an assumption row, until the 1.0 values)", "items10.CASTER_LEVEL_CAPS",
     "items10.BASE_OVERRIDES_10", "items10.UNIQUE_TEXT_10", "items10.BASE_MOVES_10", "alloys.REMOVED_10 / REPLACED_10",
-    "cultivated.OUTCOMES_REMOVED_10 / OUTCOMES_ADDED_10 / OUTCOME_RANGES_10 / LINES_KEPT_10 / ONE_MODIFIER_10",
+    "builder/data/cultivated_10.json (tools/build_cultivated.py current)",
     # (AUDIT67 A67-29) the affix tables SCALE / retext 0.5 rows: on 1.0 data they'd apply twice (A67-22's problem)
     "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
     "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",

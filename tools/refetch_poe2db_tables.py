@@ -35,15 +35,16 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) poe2-build-tool-refetch"
 TAG = re.compile(r"<[^>]+>")
 
 
-def fetch(folder: Path, pause: float = 5.0) -> None:
+def fetch(folder: Path, pause: float = 5.0, pages: dict[str, str] | None = None, expect: str | None = None) -> None:
+    """`pages` ({file name: address}) with the words each must hold (`expect`): build_cultivated.py's page, instead of PAGES."""
     folder.mkdir(parents=True, exist_ok=True)
-    for i, (name, url) in enumerate(PAGES.items()):
+    for i, (name, url) in enumerate((pages or PAGES).items()):
         if i:
             time.sleep(pause)
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=60) as response:
             body = response.read().decode("utf-8", errors="replace")
-        if "Runeforging" not in body and "Fists of Stone" not in body:
+        if not any(word in body for word in ([expect] if expect else ["Runeforging", "Fists of Stone"])):
             raise SystemExit(f"{url}: the page doesn't look like poe2db's (a bot check?): stopped, nothing written")
         (folder / name).write_text(body, encoding="utf-8")
         print(f"{url} -> {folder / name} ({len(body):,} chars)")

@@ -4,7 +4,7 @@ The orb "Replaces up to 2 modifiers on a [Corrupted] [UniqueCulture|Vaal Unique]
 'Mutate Unique' row). Its outcomes are the game's 'UniqueMutatedVaal*' mods. builder/data/cultivated.json (built by
 tools/build_cultivated.py, sources in its "_about") lists the 48 uniques poe2db names, each one's explicit lines (and
 whether each matches a line the game lets the orb replace) and its outcomes with the game's ranges, PoB's text, and
-whether PoB parses the outcome whole (data/pob-*/coverage.json).
+whether PoB parses the outcome whole (data/pob-*/coverage.json). The current game's list is cultivated_10.json (load_10).
 
 What the data cannot say (UNVERIFIED, from the game client and poe2db both): outcome weights, the odds of one line
 replaced against two, and which line goes (random). Pricing and offering (CULT, next) must label that.
@@ -22,7 +22,8 @@ from pathlib import Path
 
 from builder import clock
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "cultivated.json"
+DATA = Path(__file__).resolve().parents[1] / "data" / "cultivated.json"  # (0.5's)
+DATA_10 = DATA.with_name("cultivated_10.json")  # (the current game's: tools/build_cultivated.py current)
 ODDS = Path(__file__).resolve().parents[1] / "data" / "cultivated_odds.json"
 ORB = "Vaal Cultivation Orb"
 VAAL_ORB = "Vaal Orb"  # corrupts the plain copy the orb needs
@@ -74,6 +75,11 @@ def load() -> dict:
 
 
 @lru_cache(maxsize=1)
+def load_10() -> dict:
+    return json.loads(DATA_10.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
 def odds() -> dict:
     """The orb's odds as data (builder/data/cultivated_odds.json): the model the price uses and the comparison models
     the price note shows beside it. No game file gives them (LOW / UNVERIFIED, sources in the file)."""
@@ -86,78 +92,17 @@ def uniques() -> dict[str, dict]:
     return _uniques_10() if rules10.on() else load()["uniques"]
 
 
-# 1.0's Vaal Cultivation Orb changes (ITEMS1), over the 0.5 data (cultivated.json) until tools/build_cultivated.py is
-# re-run on the 11 Dec game files (then these tables go):
-# - 1.0.0 line 375 (Atziri's Acuity): "Can no longer have the Chance to Bleed on Hit Mutated Modifier, this has been
-#   replaced with a Mutated Modifier that provides 30-50% increased Magnitude of Bleeding you inflict" (PoB reads that
-#   text: ModCache "N% increased Magnitude of Bleeding you inflict", AilmentMagnitude with the Bleed keyword).
-# - line 403 (Doryani's Prototype): "Can no longer gain the cultivated modifier that grants lightning resistance".
-# - line 476 (Redflare Conduit): "A Vaal Cultivation Orb can no longer remove the modifier that causes you to lose all
-#   power charges on reaching maximum power charges" (the line is no longer one the orb replaces).
-# - Rathpith Globe, line 486: the two "per 100 maximum Mana" outcomes leave the pool; line 485: two "Lose 4% of maximum
-#   Life per second" hybrids join it (counted among the outcomes, so each other outcome's chance is right, but NOT
-#   offered: a line of each has no PoB reader and no ledger stand-in). (ITEMS28, 18 Dec) Their game ids and exact lines
-#   are in the 1.0 data now (overlay ModItemExclusive UniqueMutatedVaalDamageOverTimeAndDecayPerLife1 /
-#   UniqueMutatedVaalMinionDamageAndCritPerLife1, lines equal to the notes'); real PoB 1.0 (POE2T33051 Essence Drain,
-#   POE2T33052 Skeletal Warrior; scratch/items28/screen.py): it reads "Lose 4% ..." and "7% increased Damage over Time per
-#   100 maximum Life" (FullDPS 341 -> 652), NOT "3% increased Decay inflicted per 100 maximum Life" nor either Minion line
-#   (supported false, nothing moved), and builder.ledger.translate has no stand-in for those three: an UNDERCOUNT for
-#   the ledger / MECH lane (a Decay and a per-Life minion reader), not offered meanwhile. Line 487: its three
-#   Life-cost lines "now count as one modifier", so the orb replaces the three together: explicit_lines merges the
-#   matched lines into one entry (one_modifier_10; PoB's text has variant lines between them, so not by adjacency).
-OUTCOMES_REMOVED_10 = {("Atziri's Acuity", "UniqueMutatedVaalChanceToBleed"),
-                       ("Doryani's Prototype", "UniqueMutatedVaalLightningResistance"),
-                       ("Rathpith Globe", "UniqueMutatedVaalSpellCriticalChancePerMana"),
-                       ("Rathpith Globe", "UniqueMutatedVaalSpellDamagePerMana")}
-OUTCOMES_ADDED_10 = {
-    "Atziri's Acuity": [{"mod": "UniqueMutatedVaalBleedMagnitude:10", "lines": ["(30-50)% increased Magnitude of Bleeding you inflict"],
-                         "stats": [], "pob_reads": True, "pob_unread_lines": []}],
-    "Rathpith Globe": [
-        {"mod": "UniqueMutatedVaalDamageOverTimeAndDecayPerLife1", "lines": [
-            "Lose 4% of maximum Life per second", "7% increased Damage over Time per 100 maximum Life",
-            "3% increased Decay inflicted per 100 maximum Life"], "stats": [], "pob_reads": False,
-         "pob_unread_lines": ["3% increased Decay inflicted per 100 maximum Life"],
-         "not_offered": "1.0 (1.0.0 line 485): PoB 1.0 doesn't read its Decay line and the ledger has no stand-in "
-                        "(POE2T33051)"},
-        {"mod": "UniqueMutatedVaalMinionDamageAndCritPerLife1", "lines": [
-            "Lose 4% of maximum Life per second", "Minions have 2% increased Critical Hit Chance per 100 of your maximum Life",
-            "Minions deal 7% increased Damage per 100 of your maximum Life"], "stats": [], "pob_reads": False,
-         "pob_unread_lines": ["Minions have 2% increased Critical Hit Chance per 100 of your maximum Life",
-                              "Minions deal 7% increased Damage per 100 of your maximum Life"],
-         "not_offered": "1.0 (1.0.0 line 485): PoB 1.0 doesn't read its two Minion lines and the ledger has no stand-in "
-                        "(POE2T33052)"}],
-}
-LINES_KEPT_10 = {("Redflare Conduit", "Lose all Power Charges on reaching maximum Power Charges")}
-ONE_MODIFIER_10 = {"Rathpith Globe": ("Non-Channelling Spells cost", "per 100 maximum Life")}
-# - The Adorned, line 504: "Now has 3-29% Increased Effect of Jewel Socket Passive Skills Containing Corrupted Rare Jewels
-#   (previously 0-75%)": the range is this Cultivation outcome's (UniqueMutatedVaalCorruptedRareJewelModEffect, 0-75 in
-#   0.5's data); the outcome stays, at 3-29. (The base line, 13-127% for Magic jewels, line 503: TREE1's jewels.adorned_rolls.
-#   AUDIT67 A67-10: jewels.ADORNED_RANGE matches any "(a-b)% increased Effect of Jewel Socket Passive Skills", so it would
-#   write The Adorned's roll into this line too on an item that carries both: FOR TREE1, anchored to "Magic".)
-OUTCOME_RANGES_10 = {("The Adorned", "UniqueMutatedVaalCorruptedRareJewelModEffect"): ((0, 75), (3, 29))}
+# THE CURRENT GAME'S LIST (FIX2, U347; both ways) is a file of its own, builder/data/cultivated_10.json, made by
+# tools/build_cultivated.py (`current`) from the game's tables, the data dump and poe2db's page; what 1.0.0's patch notes say against
+# that page stands there (NOTES_SAY). Before, 0.5's list was used with 1.0's changes laid over it by hand (ITEMS1, ITEMS28), so what
+# nobody had laid over it was missing: the four uniques the orb works on since 1.0 (Viper's Pledge, Zalatl's Ire, Collapsing Horizon,
+# Spiteful Floret), an outcome of Atziri's Acuity, and nine of 1.0's own lines that it may take (Coward's Legacy's "You count as on
+# Low Life" ...). It still took Redflare Conduit's "Lose all Power Charges ...", which 1.0.0 forbids: the game's list has that mod
+# still, so "kept" in the file goes before it. Rathpith Globe's three Life-cost lines are one mod in the game's list now: "together".
 
 
-def _ranged_10(name: str, o: dict) -> dict:
-    """An outcome with its 1.0 range (OUTCOME_RANGES_10), lines and stats both; others as they are."""
-    if (name, o["mod"]) not in OUTCOME_RANGES_10:
-        return o
-    (a, b), (c, d) = OUTCOME_RANGES_10[(name, o["mod"])]
-    old, new = f"({a}-{b})", f"({c}-{d})"
-    swap = [line.replace(old, new) for line in o["lines"]]
-    return {**o, "lines": swap,
-            "stats": [[sid, c, d] if [lo, hi] == [a, b] else [sid, lo, hi] for sid, lo, hi in o["stats"]],
-            **({"pob_unread_lines": [line.replace(old, new) for line in o["pob_unread_lines"]]}
-               if "pob_unread_lines" in o else {})}
-
-
-# (ITEMS28, the manager 18 Dec: 0.5 numbers where 1.0 changed the mod, an OVERCOUNT) cultivated.json is built from 0.5's
-# data, so under the 1.0 rules each outcome whose mod the data in use carries with the SAME wording and other numbers
-# takes the data's numbers (lines, stats, unread lines). Checked over the 1.0 overlay dump (pob-bb52d6b368-d10-797a4061,
-# scratch/items28/cult_diff.py): 180 of 186 outcomes equal the data; The Flesh Poppet's UniqueMutatedVaalLocalPhysicalDamage
-# reads "Adds (41-47) to (53-61) Physical Damage" in 1.0 where cultivated.json has 0.5's (65-73) to (83-91) (offered at x1.5
-# too much); The Adorned's (3-29) equals OUTCOME_RANGES_10. A REWORDED outcome is left as it is (PoB's reading of the new
-# text isn't screened here: Quecholli's "Surpassing chance ... an Aftershock", Zerphi's "Remove Bleeding on you", same
-# meaning at these numbers), as are Flesh Crucible's index (keystone_table) and Rathpith's added rows (OUTCOMES_ADDED_10).
+# (ITEMS28, the manager 18 Dec) Between a new data dump and the maker's next run: an outcome whose mod the dump in use carries with
+# the SAME wording and other numbers takes the dump's numbers (lines, stats, unread lines). A reworded one waits for the maker.
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 _SPAN = re.compile(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(-?\d+(?:\.\d+)?)")
 
@@ -211,12 +156,8 @@ def _uniques_10() -> dict[str, dict]:
 def _uniques_10_over(directory: str) -> dict[str, dict]:
     out = {}
     data = _data_lines_10(directory)
-    for name, unique in load()["uniques"].items():
-        lines = [{**line, "replaceable": False} if (name, line["text"]) in LINES_KEPT_10 else line
-                 for line in unique["lines"]]
-        found = [_data_numbers_10(_ranged_10(name, o), data) for o in unique["outcomes"]
-                 if (name, o["mod"]) not in OUTCOMES_REMOVED_10]
-        out[name] = {**unique, "lines": lines, "outcomes": found + OUTCOMES_ADDED_10.get(name, [])}
+    for name, unique in load_10()["uniques"].items():
+        out[name] = {**unique, "outcomes": [_data_numbers_10(o, data) for o in unique["outcomes"]]}
     return out
 
 
@@ -428,7 +369,11 @@ def explicit_lines(name: str, raw: str, original: str | None = None,
     line PoB ignores (`ignored`, the ledger's gaps) is never offered either: losing it would look free."""
     # poe2db's lines for this unique, and any of the unique's own lines whose text is one of the game's OriginalMods (the
     # game files list The Vertex's attribute-requirement lines there, and 0.4.0b fixed the orb not modifying them: A34-10)
-    wanted = {_key(t) for t in replaceable_lines(name)} | {_key(t) for t in load()["_about"].get("original_lines", [])}
+    from builder import rules10
+
+    about = (load_10() if rules10.on() else load())["_about"]
+    wanted = {_key(t) for t in replaceable_lines(name)} | {_key(t) for t in about.get("original_lines", [])}
+    wanted -= {_key(t) for t in uniques().get(name, {}).get("kept", ())}  # (U347: 1.0.0's "can no longer remove")
     if any(t.startswith("Random 1 Keystone") for t in replaceable_lines(name)):  # Flesh Crucible: its keystone line is
         wanted |= {_key(k) for k in keystone_table()}  # the game's UniqueRandomKeystoneFromTable1, in OriginalMods (CULT5)
     own = Counter(text for _, text in _explicit(original if original is not None else raw))
@@ -453,22 +398,11 @@ def explicit_lines(name: str, raw: str, original: str | None = None,
             continue
         if not any(t in ignored for _, t in parts):
             found.append((tuple(j for j, _ in parts), " ".join(t for _, t in parts)))
-    return one_modifier_10(name, found)
-
-
-def one_modifier_10(name: str, found: list[tuple[tuple[int, ...], str]]) -> list[tuple[tuple[int, ...], str]]:
-    """(1.0.0 line 487) a unique whose lines 1.0 counts as ONE modifier (ONE_MODIFIER_10): its matched lines merged into
-    one entry (all go together, one line lost to the orb); 0.5: as found."""
-    from builder import rules10
-
-    if not rules10.on() or name not in ONE_MODIFIER_10:
-        return found
-    first, words = ONE_MODIFIER_10[name]
-    group = [e for e in found if e[1].startswith(first) or words in e[1]]
-    if len(group) < 2:
-        return found
-    merged = (tuple(i for at, _ in group for i in at), " ".join(text for _, text in group))
-    return [e for e in found if e not in group] + [merged]
+    for group in uniques().get(name, {}).get("together", ()):  # (U347: lines that go together, wherever they stand)
+        at = [(i, t) for i, t in lines if t in group]
+        if len(at) == len(group) and not any(t in ignored for t in group):
+            found.append((tuple(i for i, _ in at), " ".join(t for _, t in at)))
+    return found
 
 
 def edited(raw: str, drop: list[int], add: list[dict]) -> str:

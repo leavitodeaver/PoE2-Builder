@@ -149,23 +149,17 @@ DNT_RESEARCHED = {
 # the user chose to offer them, 14 Nov). No PoB-PoE2 unique carries them in its text, so the leftover pass below would
 # call them "a PoE1 leftover or PoE2 content PoB lacks": they're live and labelled as Cultivated outcomes instead.
 CULTIVATED = re.compile(r"^UniqueMutatedVaal")
-# Of those, the 28 that sit on none of the 48 Cultivated uniques poe2db's orb page lists (CULT1's data,
-# cultivated.json _about.outcome_mods_on_no_listed_unique): outcomes the 0.5.0 notes removed (Shackles' reflected
-# ailments, The Vertex's +2-4 skill levels), duplicates and the two HiddenNonStat dummies. "No current carrier" rests on
-# poe2db alone, which keeps old entries unmarked: UNVERIFIED, so they stay counted (status untouched), only labelled.
-CULTIVATED_NO_CARRIER = frozenset({
-    "UniqueMutatedVaalBaseSpirit", "UniqueMutatedVaalCriticalStrikeChanceIfNoCriticalStrikeDealtRecently",
-    "UniqueMutatedVaalDamageLifeRecoup", "UniqueMutatedVaalDamageRemovedFromManaBeforeLifeWhileNotLowMana",
-    "UniqueMutatedVaalDeflectDamageTaken", "UniqueMutatedVaalElementalExposureEffectOnHitWithMagnitude",
-    "UniqueMutatedVaalGlobalFireGemLevel1", "UniqueMutatedVaalGlobalSkillGemLevel", "UniqueMutatedVaalGlobalSkillGemQuality",
-    "UniqueMutatedVaalGoldFoundIncrease", "UniqueMutatedVaalHiddenNonStat", "UniqueMutatedVaalHiddenNonStat1",
-    "UniqueMutatedVaalIgniteEffect", "UniqueMutatedVaalIncreasedAttackSpeed1", "UniqueMutatedVaalIncreasedLifePercent",
-    "UniqueMutatedVaalLifeLeechAmount", "UniqueMutatedVaalLifeLeechAmount1", "UniqueMutatedVaalLocalCriticalStrikeChance",
-    "UniqueMutatedVaalLocalEvasionRating1", "UniqueMutatedVaalLocalEvasionRating2", "UniqueMutatedVaalManaCostEfficiency1",
-    "UniqueMutatedVaalMaximumLifeConvertedToEnergyShield1", "UniqueMutatedVaalMaximumLifeConvertedToEnergyShield2",
-    "UniqueMutatedVaalMaximumLifeIncreasePercent1", "UniqueMutatedVaalMaximumLifeIncreasePercent2",
-    "UniqueMutatedVaalPercentOfLeechIsInstant", "UniqueMutatedVaalPowerFrenzyOrEnduranceChargeOnKill",
-    "UniqueMutatedVaalReflectElementalAilmentsToSelf"})
+# Of those, the ones that sit on none of the Cultivated uniques poe2db's orb page lists: the list's own words
+# (outcome_mods_on_no_listed_unique in builder/data/cultivated_10.json, 0.5's in cultivated.json; FIX2, U347: before, 0.5's 28 written
+# out here, one of which Atziri's Acuity has by now). Outcomes the patch notes removed (Shackles' reflected ailments), duplicates and
+# the two HiddenNonStat dummies. "No current carrier" rests on poe2db alone: UNVERIFIED, so they stay counted, only labelled.
+def cultivated_no_carrier() -> frozenset[str]:
+    from builder import rules10
+    from builder.search import cultivated
+
+    return frozenset((cultivated.load_10() if rules10.on() else cultivated.load())["_about"]["outcome_mods_on_no_listed_unique"])
+
+
 # The 28 "HandWrapsUniqueMutatedVaal*" mods (GenerationType 1 / 2, spawn weight 0; PoB ModItemExclusive): a different set
 # from the 28 above (COV27: no id in common). None of their distinctive texts is among poe2db's cultivation outcomes and
 # no PoE2 base is named "Hand Wraps" (AUDIT32 A32-10): no carrier found, UNVERIFIED (one source), so counted and labelled.
@@ -174,7 +168,7 @@ HANDWRAPS_MUTATED = re.compile(r"^HandWraps\w*MutatedVaal")
 
 def cultivated_label(mod_id: str) -> str | None:
     """The audit's note for a Cultivated (Mutated Vaal) mod, or None for any other mod (A32-10, COV27)."""
-    if mod_id in CULTIVATED_NO_CARRIER or HANDWRAPS_MUTATED.match(mod_id):
+    if mod_id in cultivated_no_carrier() or HANDWRAPS_MUTATED.match(mod_id):
         return ("no current carrier (UNVERIFIED): a Mutated Vaal mod on none of the Cultivated uniques poe2db lists "
                 "(one source; kept counted, not dropped)")
     if CULTIVATED.match(mod_id):

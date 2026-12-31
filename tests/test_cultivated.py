@@ -11,7 +11,8 @@ MODS = ROOT / "data" / "game-26476662" / "tables" / "Mods.json"
 POB_UNIQUES = ROOT / "data" / "pob-bb52d6b368" / "uniques.json"
 
 
-def test_the_48_uniques_poe2db_lists_are_all_in_pobs_unique_list():
+def test_the_48_uniques_poe2db_lists_are_all_in_pobs_unique_list(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (1.0's 52: test_fix2_cultivated)
     names = {u["name"] for u in json.loads(POB_UNIQUES.read_text(encoding="utf-8"))["uniques"]}
     found = cultivated.uniques()
     assert len(found) == 48
@@ -151,7 +152,8 @@ def test_outcomes_pob_doesnt_read_go_through_the_ledger_and_are_offered_once_it_
     assert "{mutated}{range:0.5}stand-in for (30-50)% chance to inflict Exposure on Hit" in text
 
 
-def test_the_lines_lost_are_the_uniques_own_in_its_selected_variant_and_two_line_mods_go_whole():
+def test_the_lines_lost_are_the_uniques_own_in_its_selected_variant_and_two_line_mods_go_whole(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's item texts; 1.0's lines: test_fix2_cultivated)
     acuity = pob_raw("Atziri's Acuity")
     found = cultivated.explicit_lines("Atziri's Acuity", acuity)
     # poe2db's three, and Vaal Pact: its text is one of the game's OriginalMods (the 0.5.0 rework's line)

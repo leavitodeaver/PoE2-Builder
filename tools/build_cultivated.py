@@ -1,6 +1,16 @@
-"""Build builder/data/cultivated.json: which uniques the Vaal Cultivation Orb works on and each one's outcomes (CULT1).
+"""Build which uniques the Vaal Cultivation Orb works on and each one's outcomes: builder/data/cultivated_10.json for the current
+game (main_10), and builder/data/cultivated.json, 0.5's, as it was built in November (main; CULT1).
 
-Sources, in the project's order:
+THE CURRENT GAME (FIX2, U347), after every new game build or data dump:
+    python tools/build_cultivated.py current [--fetch | --page <saved page>] [--game data/game-<build>] [--data <dump folder>]
+The outcomes, their numbers and the lines the orb may take come from the game export (the newest one), their words and what PoB
+reads of them from the data dump the tool uses (builder.data.data_dir()), and which unique has which outcome from poe2db's page of
+the orb, since the game's files don't say it (checked: Mods, Incursion2Crafting and Incursion2MutatedUniqueModsClient of 27643583).
+--fetch asks poe2db once and keeps the page in scratch/poe2db_refetch/<date>/; without it the newest page kept there is read. What
+the patch notes say against the page stands in NOTES_SAY. It writes nothing when an outcome of the page is no mod of the game's, or
+a note in NOTES_SAY no longer fits: look, mend, run again. Then look at the diff, and at the outcomes that belong to no unique.
+
+0.5's file. Sources, in the project's order:
 - The game files (build 26476662): Mods.json's 204 'UniqueMutatedVaal*' rows with GenerationType 3 are the outcome mods
   (their stats and ranges); Incursion2MutatedUniqueModsClient's one row ('OriginalMods', 242 mods) lists the unique mods
   an orb may replace; Incursion2Crafting's 'Mutate Unique' row is the orb ("Replaces up to 2 modifiers on a [Corrupted]
@@ -259,7 +269,178 @@ def main(vco_html: str, export_dir: str, game: str | None = None, pob_dir: str |
           f"{len(used)} distinct mods -> {OUT}")
 
 
+# The current game (FIX2, U347) -------------------------------------------------------------------------------------------
+
+OUT_10 = ROOT / "builder" / "data" / "cultivated_10.json"
+PAGES = ROOT / "scratch" / "poe2db_refetch"
+PAGE, URL = "vaal_cultivation_orb.html", "https://poe2db.tw/us/Vaal_Cultivation_Orb"
+# Where 1.0.0's patch notes say more than poe2db's page, which keeps entries that are gone (checked: its page of 31 Dec 2026 still
+# shows all four "gone").
+NOTES_SAY = {
+    # {unique: [outcome mods the orb can no longer give]}
+    "gone": {"Atziri's Acuity": ["UniqueMutatedVaalChanceToBleed"],  # "Can no longer have the Chance to Bleed on Hit Mutated Modifier"
+             "Doryani's Prototype": ["UniqueMutatedVaalLightningResistance"],  # "Can no longer gain ... lightning resistance"
+             # "removed from the Vaal Cultivation Orb Pool": both "per 100 maximum Mana" outcomes
+             "Rathpith Globe": ["UniqueMutatedVaalSpellCriticalChancePerMana", "UniqueMutatedVaalSpellDamagePerMana"]},
+    # {unique: [outcome mods that poe2db's page doesn't show on it]}
+    "new": {"Atziri's Acuity": ["UniqueMutatedVaalBleedMagnitude"]},  # "replaced with ... 30-50% increased Magnitude of Bleeding"
+    # {unique: [lines the orb can't take, though the game's list has their mod]}
+    "kept": {"Redflare Conduit": ["Lose all Power Charges on reaching maximum Power Charges"]},  # "can no longer remove the modifier"
+    # {unique: [lines that are one modifier]}: "now count as one modifier", and one mod in the game's list
+    # (UniqueNonChannellingSpellLifeCostCritAndDamagePerLife1), whose words the unique's own text in PoB doesn't have yet
+    "together": {"Rathpith Globe": ["Non-Channelling Spells cost an additional 6% of your maximum Life",
+                                    "Non-Channelling Spells have 1% increased Critical Hit Chance per 100 maximum Life",
+                                    "Non-Channelling Spells deal 7% increased Damage per 100 maximum Life"]},
+    # (the Ligurium Talisman is "now a Vaal Unique item"; its outcomes are neither on the page nor in a table we hold: UNVERIFIED)
+}
+# The random keystone is offered as one outcome a keystone (cultivated._keystones), never as its "(1-38)" line
+NOT_OFFERED_10 = {"UniqueMutatedVaalRandomKeystoneFromTable": "names a keystone by its number: offered as one outcome a keystone "
+                  "(builder/search/cultivated.py KEYSTONE_TABLE_10)"}
+
+
+def plain(s: str) -> str:
+    """poe2db's words and the game's compared: numbers as they are, but a range's ends in either order ("(40--40)% reduced" for
+    "(-40-40)% reduced"); no spaces (its page drops some, and those between a mod's lines), no sign before a range, no markers."""
+    s = re.sub(r"\[\d+,\d+\]", "", s.replace("—", "-"))
+    s = re.sub(r"[+-]?\((-?[\d.]+)-(-?[\d.]+)\)", lambda m: "(%g:%g)" % tuple(sorted(map(float, m.groups()))), s)
+    return re.sub(r"\s+", "", s).lower()
+
+
+def saved_page(fetch: bool, page: str | None) -> Path:
+    if page:
+        return Path(page)
+    if fetch:
+        import datetime
+
+        sys.path.insert(0, str(ROOT / "tools"))
+        import refetch_poe2db_tables as refetch
+
+        folder = PAGES / datetime.date.today().isoformat()
+        refetch.fetch(folder, pages={PAGE: URL}, expect="Cultivated Uniques")
+        return folder / PAGE
+    kept = sorted(PAGES.glob(f"*/{PAGE}"))
+    if not kept:
+        raise SystemExit("no saved page of the orb: run again with --fetch, or --page <file>")
+    return kept[-1]
+
+
+def tables_10(tables: Path) -> tuple[dict[str, list], set[str]]:
+    """({outcome mod: [[stat, low, high], ...]}, the mods of the lines the orb may take), by the game's own tables."""
+    mods, stats, client = (json.loads((tables / f"{n}.json").read_text(encoding="utf-8"))
+                           for n in ("Mods", "Stats", "Incursion2MutatedUniqueModsClient"))
+    outcomes = {r["Id"]: [[stats[r[f"Stat{i}"]]["Id"], *r[f"Stat{i}Value"]] for i in range(1, 9)
+                          if r.get(f"Stat{i}") is not None and r.get(f"Stat{i}Value")]
+                for r in mods if "Mutated" in r["Id"] and r["GenerationType"] == 3}
+    return outcomes, {mods[i]["Id"] for row in client if row["Id"] == "OriginalMods" for i in row["Mods"]}
+
+
+def matched(name: str, said: str, words: dict[str, str], stats: dict[str, list]) -> tuple[str | None, list[str]]:
+    """(the outcome mod of poe2db's text `said`, every mod with those words). Several with the same stats: the game's first."""
+    found = [m for m, w in words.items() if w == plain(said)]
+    hand = next((v for (u, start), v in OUTCOME_BY_HAND.items() if u == name and said.startswith(start)), None)
+    if hand is not None:
+        return hand, found
+    return (found[0] if found and len({json.dumps(stats[m]) for m in found}) == 1 else None), found
+
+
+def made_10(cards: dict, stats: dict[str, list], takes: set[str], lines: dict[str, list[str]], read: dict[str, list],
+            uniques: dict[str, str]) -> tuple[dict, list]:
+    """({unique: {"lines", "outcomes"}}, problems). `lines`: {mod: its text}; `read`: {mod: [(line, whether PoB reads it)]};
+    `uniques`: {name: its item text}."""
+    from builder.search import cultivated
+
+    words = {m: plain("".join(lines[m])) for m in stats if m in lines}
+    taken = {cultivated._key("".join(lines[m])) for m in takes if m in lines}
+    out, problems = {}, []
+    for name, card in cards.items():
+        gone, found = NOTES_SAY["gone"].get(name, []), []
+        for said in card["outcomes"]:
+            mod, others = matched(name, said, words, stats)
+            if mod is None or mod not in stats or mod not in lines:
+                problems.append((name, said, mod or others))
+            elif mod not in found:
+                found.append(mod)
+        for mod in gone:  # (a note that takes nothing away has done its work, or hides a slip: look)
+            if mod not in found:
+                problems.append((name, "NOTES_SAY gone, but not on the page", mod))
+        found = [m for m in found if m not in gone]
+        for mod in NOTES_SAY["new"].get(name, []):
+            if mod in found or mod not in stats or mod not in lines:
+                problems.append((name, "NOTES_SAY new, but on the page already or no mod of the game's", mod))
+            else:
+                found.append(mod)
+        if name not in uniques:
+            problems.append((name, "not among the tool's uniques", None))
+            continue
+        own = list(dict.fromkeys(t for _, t in cultivated._explicit(uniques[name])))
+        kept, together = NOTES_SAY["kept"].get(name, []), NOTES_SAY["together"].get(name, [])
+        if missing := [t for t in kept + together if t not in own]:
+            problems.append((name, "NOTES_SAY kept / together, but no line of its", missing))
+        if any(cultivated._key(t) in taken for t in together):
+            problems.append((name, "NOTES_SAY together, but one goes alone in the game's list", together))
+        rows = []
+        for mod in found:
+            covered, by_item = read.get(mod, []), READ_BY_ITEM.get(mod)
+            rows.append({"mod": mod, "lines": lines[mod], "stats": stats[mod],
+                         "pob_reads": by_item is not None or (bool(covered) and all(ok for _, ok in covered)),
+                         "pob_unread_lines": [] if by_item else [line for line, ok in covered if not ok],
+                         **({"pob_reads_how": by_item} if by_item else {}),
+                         **({"not_offered": NOT_OFFERED_10[mod]} if mod in NOT_OFFERED_10 else {})})
+        keystone = [{"text": "Random 1 Keystone Passive Skill", "replaceable": True}] if name == "Flesh Crucible" else []
+        out[name] = {"lines": keystone + [{"text": t, "replaceable": cultivated._key(t) in taken and t not in kept} for t in own],
+                     **({"kept": kept} if kept else {}), **({"together": [together]} if together else {}), "outcomes": rows}
+    for kind, rows in NOTES_SAY.items():
+        problems += [(name, f"NOTES_SAY {kind}: not on the page", None) for name in rows if name not in cards]
+    return out, problems
+
+
+def main_10(fetch: bool = False, page: str | None = None, game: str | None = None, data: str | None = None,
+            out: str | None = None) -> dict:
+    sys.path.insert(0, str(ROOT))
+    from builder.data import GameData, data_dir
+    from builder.search.rares import mod_lines
+
+    folder, tables, saved = Path(data) if data else data_dir(), game_tables(game), saved_page(fetch, page)
+    known = GameData(folder)
+    lines = {m["id"]: mod_lines(m) for mods in known.mods.values() for m in mods}
+    read: dict[str, list] = {}
+    for row in json.loads((folder / "coverage.json").read_text(encoding="utf-8"))["affixes"]:
+        if (pair := (row["line"], row["supported"])) not in read.setdefault(row["id"], []):
+            read[row["id"]].append(pair)
+    stats, takes = tables_10(tables)
+    cards = poe2db_cards(saved.read_text(encoding="utf-8", errors="replace"))
+    uniques, problems = made_10(cards, stats, takes, lines, read, {u["name"]: u["raw"] for u in known.uniques})
+    if problems or not uniques:
+        raise SystemExit("nothing written. Look at these:\n  " + "\n  ".join(map(str, problems or ["no unique on the page"])))
+    used = {o["mod"] for u in uniques.values() for o in u["outcomes"]}
+    doc = {
+        "_about": {
+            "what": "What the Vaal Cultivation Orb can put on each unique, in the current game. Made by tools/build_cultivated.py "
+                    "(`current`): run that again after a new game build or data dump; never edit this file by hand.",
+            "game": tables.parent.name, "data": folder.name, "page": URL,
+            "sources": "outcomes, numbers and the lines the orb may take: the game's Mods and Incursion2MutatedUniqueModsClient; words, "
+                       "and what PoB reads: the data dump; which unique has which outcome: poe2db; NOTES_SAY: 1.0.0's patch notes",
+            "weights": "UNVERIFIED: the odds are in no table of the game's that we hold, nor on poe2db's page",
+            "original_lines": sorted({" ".join(lines[m]) for m in takes if m in lines}),
+            "outcome_mods_on_no_listed_unique": sorted(set(stats) - used),
+        },
+        "uniques": uniques,
+    }
+    Path(out or OUT_10).write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"{len(uniques)} uniques, {sum(len(u['outcomes']) for u in uniques.values())} outcomes ({len(used)} mods) of "
+          f"{tables.parent.name} -> {out or OUT_10}")
+    said = {json.dumps(stats[m]) for m in used}
+    alone = sorted(m for m in set(stats) - used if json.dumps(stats[m]) not in said)
+    print(f"on no unique of the page: {len(set(stats) - used)}, {len(alone)} of them unlike any that is:")
+    for mod in alone:
+        print("  ", mod, stats[mod])
+    return doc
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     game_arg, pob_arg = take_flag(args, "--game"), take_flag(args, "--pob")
+    if args[:1] == ["current"]:
+        main_10("--fetch" in args, take_flag(args, "--page"), game_arg, take_flag(args, "--data"), take_flag(args, "--out"))
+        raise SystemExit(0)
     main(*args[:2], game=game_arg, pob_dir=pob_arg)

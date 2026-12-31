@@ -31,6 +31,11 @@ The dat-schema names a few columns wrongly; `tables/*.json` keep its names, so r
 | GrantedEffectsPerLevel | `Reservation` | `SpiritReservation`: the skill's own flat Spirit | PoB's spec.lua grantedeffectsperlevel block (RESEARCH46 R46-2) |
 | GrantedEffectsPerLevel | `EffectOnPlayer` | `ReservationMultiplier` (100 = 100%) | the same block; Purity of Fire / Ice / Lightning and Impurity hold 0 at all 40 levels (RESEARCH46 R46-1 / R46-2) |
 
+## Made anew from a new game build
+
+- What the Vaal Cultivation Orb can do (`builder/data/cultivated_10.json`): `python tools/build_cultivated.py current --fetch`, then look
+  at the diff. It writes nothing where poe2db's page, the game's tables and the patch notes it knows of no longer fit together.
+
 ## Liveness rules
 
 The files keep removed content, and they also hold content that isn't released yet. The rules, with the tables they

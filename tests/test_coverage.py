@@ -492,8 +492,8 @@ def test_cultivated_outcomes_are_live_and_the_no_carrier_ones_labelled_not_dropp
     assert coverage.cultivated_label("UniqueMutatedVaalReflectElementalAilmentsToSelf").startswith("no current carrier")
     assert coverage.cultivated_label("HandWrapsUniqueMutatedVaalChanceToBleed").startswith("no current carrier")
     assert coverage.cultivated_label("UniqueSomethingElse1") is None
-    assert len(coverage.CULTIVATED_NO_CARRIER) == 28
-    assert not any(coverage.HANDWRAPS_MUTATED.match(m) for m in coverage.CULTIVATED_NO_CARRIER)
+    assert "live" in coverage.cultivated_label("UniqueMutatedVaalLifeLeechAmount")  # (FIX2, U347: on Atziri's Acuity in 1.0)
+    assert not any(coverage.HANDWRAPS_MUTATED.match(m) for m in coverage.cultivated_no_carrier())
 
 
 
