@@ -26,8 +26,19 @@ its own attack or cast rate. Found by ticking every 1.0 gem that brings a hidden
   4.5 s at level 1 and 3.5 s at 20 (blitz_rate): PoB's rate here is its 0.7 s cast, 1.43 a second, which capped nothing.
   (MECHR66, an OVERCOUNT where it is ticked: 62.3 DPS, MECHR65's named gap) Its Ignite is PoB's Best Ignite at that nonstop rate;
   now it burns only from a blast to its end (blitz_ignite), else the build's next best Ignite.
+  (U381) As the MAIN skill you roll for it on purpose: from beside the boss (conditions.natural_distance), one each cooldown, which
+  is what the main skill's own number counts. The note said 0 at 5 m beside that number (known build 1517, POE2T40305).
 
 POE2_FOLLOW_UPS=0: none of it.
+
+(U305, an OVERCOUNT of about x2.3 on a finished build: 123,868 DPS where the strike's whole time makes 53,740) Freezing Explosion
+(ShatteringPalmExplosionPlayer), the second part of Shattering Palm. PoB rates it as an attack you use nonstop, and the search
+could make it the calculated skill: triggered, so it cost no Mana and none of your time, and models.shattering_palm_model then
+counted every strike's damage and explosions beside a Quarterstaff Strike pressed 1.68 times a second (POE2T39646 / POE2T39647).
+A coat comes from a strike and shatters by damage (GEM49 / MECHD27), so the explosions need the strikes. Now: the strike is the
+calculated skill, never the explosion (Gems.never_sets); the main's explosions are in the strike's own number (GEM49's note), its
+own Full DPS entry 0; a side group's come at the strikes made x the share that shatters a coat (palm_share).
+POE2_PALM_STRIKE=0: the old reading.
 """
 
 from __future__ import annotations
@@ -40,7 +51,8 @@ from builder.search.models import entry_count, number
 FOLLOW_UPS = os.environ.get("POE2_FOLLOW_UPS", "1") != "0"
 
 EMBRACE, SOARING = "Embrace The Fall", "Soaring Midnight"
-FOLLOWS = {EMBRACE: SOARING}  # ({hidden second part: the skill that opens it}; Gems.never_sets: never the calculated skill)
+PALM_STRIKE = os.environ.get("POE2_PALM_STRIKE", "1") != "0"  # (U305: the note above)
+FOLLOWS = {EMBRACE: SOARING, **({models.SHATTERING_PALM_EXPLOSION: models.SHATTERING_PALM} if PALM_STRIKE else {})}  # ({hidden second part: the skill that opens it}; Gems.never_sets: never the calculated skill)
 
 FLAME_ID, FLAME = "SpiritOfNgamahuSpell", "Ancestral Flame"
 FLAME_ENTRY = "model-mechr64-ngamahu-flame"
@@ -48,6 +60,103 @@ BLITZ_ID, BLITZ = "BlackPowderBlitzPlayer", "Black Powder Blitz"
 BLITZ_RADIUS = 2.4  # (m: active_skill_base_area_of_effect_radius 24, 1.0 overlay act_str.lua BlackPowderBlitzPlayer)
 BLITZ_ENTRY = "model-mechr64-black-powder-blitz"
 SIEGE_PLANS = "siege_side_plans"  # (the build attribute: {group: siege_side's plan}, set by mark_rows each pass)
+
+
+# (U407; AUD1, real-search build 0108: 26,191 DPS, all of it Arcane Wave) A gem whose damage is a hidden skill of its own, set off by
+# something else you do (a parry, a Fire Spell, a Slam), can have that hidden skill as the build's scored one. Its rule cut PoB's flat rate
+# with cut_entries(side=True), which never reaches the main skill's own entry: the whole cut was lost, PoB's 1.55 waves a second stayed.
+# Now PoB scores such a main skill at its own rate (at_rate; its Ignites and what else its Hits do follow), or, where only a share of PoB's
+# rate is known, at that share (at_share). POE2_MAIN_HALF=0: as before.
+MAIN_HALF = os.environ.get("POE2_MAIN_HALF", "1") != "0"
+
+
+def scored(build, *ids: str) -> bool:
+    """(U407) Whether the build's scored (main) skill is one of `ids` (the skills' data ids): its rule's cut is then the main's own."""
+    if not MAIN_HALF:
+        return False
+    main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    skills = (main or {}).get("skills") or []
+    at = max(int(number((main or {}).get("mainActiveSkill")) or 1), 1)
+    return at <= len(skills) and skills[at - 1].get("id") in ids
+
+
+def at_rate(name: str, rate: float, group: int | None = None) -> list[dict]:
+    """(U407) Mods: the main skill `name` (of socket group `group`) is set off `rate` times a second; 0: no damage at all (glory_main's
+    rule: a rate of 0 alone leaves PoB's ailments of one use)."""
+    rate = max(number(rate), 0.0)
+    mods = models.trigger_rate(name, rate)
+    if rate <= 0:
+        mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", -100, name), 0.0))
+    return models.in_group(mods, group, {name})
+
+
+def at_share(name: str, share: float, group: int | None = None) -> list[dict]:
+    """(U407) Mods: the main skill `name` acts for `share` of PoB's uses (0 to 1); [] at 1."""
+    share = min(max(number(share), 0.0), 1.0)
+    if share >= 1.0:
+        return []
+    return models.in_group([models.with_hit_cut(models.raw_mod("DPS", "MORE", round((share - 1) * 100, 4), name), share)], group, {name})
+
+
+def beside(build, ids) -> tuple[list[dict], list[str]]:
+    """(U406 / U409; build 6.5: the throw's own 38 DPS beside 6,890 of its Ice Burst, an OVERCOUNT) (mods, names): PoB's own Full DPS entry of
+    every skill of `ids` that is NOT the scored one goes to 0. PoB counts each skill of a ticked group, these at its nonstop rate; the
+    caller's own row counts what really comes of them."""
+    if not MAIN_HALF or not callable(getattr(build, "groups", None)):
+        return [], []
+    main = (build.main_group() if callable(getattr(build, "main_group", None)) else None) or {}
+    at, skills = max(int(number(main.get("mainActiveSkill")) or 1), 1), main.get("skills") or []
+    own = (main.get("index"), skills[at - 1].get("name")) if at <= len(skills) else None  # (the scored one's name in its group: left)
+    mods, names = [], []
+    for g in build.groups():
+        for s in g.get("skills") or []:
+            if (s.get("id") in ids and (g["index"], s["name"]) != own and g.get("fullDPS") and g.get("enabled") is not False
+                    and not s.get("disabled")):
+                mods += at_rate(s["name"], 0.0, g["index"])
+                names.append(s["name"])
+    return mods, names
+
+
+def beside_note(names: list[str], asterisk: str = "*") -> list[dict]:
+    """The row of `beside`'s names; [] without one."""
+    if not names:
+        return []
+    said = ", ".join(dict.fromkeys(names))
+    return [{"label": f"{said}: Path of Building's own count{asterisk}", "value": "taken out", "confidence": "MEDIUM",
+             "basis": (f"{said} comes only when something else sets it off, and Path of Building counts it as an attack you use all the "
+                       f"time; what comes of it here has its own row{asterisk}")}]
+
+
+def fed_by(build, main, takes) -> tuple[float, float, str, str]:
+    """(U410, U411) (uses a second, those that Hit, how, the best one's name) of the build's other skills that set the main skill `main`
+    off: `takes(skill)` says which (a bridge group's skill entry). What the build presses anyway (Full DPS) at its pressed rate, and the
+    best of the rest used in the time that is left (you play for the main skill, so you use it for that)."""
+    from builder.search import assumptions
+
+    group = build.main_group() or {}
+    at = max(int(number(group.get("mainActiveSkill")) or 1), 1)
+    spots = [(g, n, s["name"]) for g in build.groups() if g.get("enabled") is not False for n, s in enumerate(g.get("skills") or [], start=1)
+             if not (g["index"] == group.get("index") and n == at) and not s.get("disabled") and takes(s)]
+    rows = (build.call("useRates", indices=[g["index"] for g, _, _ in spots], actives=[n for _, n, _ in spots])["rates"] or []) if spots else []
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    ctx = getattr(build, "ctx", None)
+    counted, spare = [], []
+    for row, (g, _, name) in zip(rows, spots):
+        speed = number(row.get("speed"))
+        if row.get("triggered") or speed <= 0:
+            continue
+        if g["index"] != group.get("index") and assumptions.pressed_group(g, getattr(ctx, "gems", None) or {}, getattr(ctx, "all_gems", None)):
+            uses = speed * number(scales.get(name, 1.0))
+            counted.append((uses, uses * models.hit_fraction(row), f"{name} {uses:.2f}/s as you use it", name))
+        else:
+            spare.append((speed, speed * models.hit_fraction(row), name))
+    if spare:
+        free = assumptions.main_time_share(build, main, hits=False)
+        uses, hits, name = max(spare, key=lambda f: (f[1], f[0]))
+        counted.append((uses * free, hits * free, f"{name} {uses * free:.2f}/s in the {free:.0%} of the fight that is left", name))
+    if not counted:
+        return 0.0, 0.0, "nothing else in the build does", ""
+    return sum(c[0] for c in counted), sum(c[1] for c in counted), ", ".join(c[2] for c in counted), max(counted)[3]
 
 
 def second_part(name: str) -> bool:
@@ -209,9 +318,50 @@ def side_slams(build) -> list[tuple[str, float, float]]:
     return out
 
 
-def child_keep(build, group: dict, child: str, press: float, main: bool) -> tuple[float, str] | None:
+OWN_SECOND = os.environ.get("POE2_OWN_SECOND", "1") != "0"
+NOT_A_BLOW = frozenset({"Buff", "Persistent", "HasReservation", "Meta", "Warcry", "SummonsTotem", "Triggered"})
+
+
+def own_seconds(build, index: int | None) -> dict[str, str]:
+    """(U305) {a skill of group `index` that the gem's own pressed Attack or Spell sets off: that skill}, by the skills' data: PoB's
+    Triggered type with InbuiltTrigger, not a support's (Gems.pressed_options has those), an item line's or a minion. Left as they
+    were: either of the two with a cooldown (a trap, Forge of the Molten One: its share of the time isn't its share of PoB's rate), and
+    what a Buff, Warcry, Meta or reserved gem sets off (it follows your other skills). (checked: the 65 gems of the 1.0 overlay
+    game-27643583 with a triggered skill beside one of their own, and PoB v0.23.1's 25; the rule picks Arohongui's Bloodmoon, Blade
+    Plunge, Blade of Night, Duplicity, Earthrend, Escape Shot, Fragments of the Past, His Winnowing Flame, Rain of Steel, Shard of
+    Winter, Shattering Palm, Shred, Viper Strike and Voltaic Barrier.) {} on a stand-in build. POE2_OWN_SECOND=0: {}."""
+    from builder.search.context import skill_types_of
+
+    if not OWN_SECOND or index is None:
+        return {}
+    try:
+        rows = [r for r in build.call("activeSkills")["skills"] if r.get("group") == index and not r.get("disabled")]
+        maker = next((r["name"] for r in rows if not r.get("triggered") and not r.get("byTotem") and number(r.get("cooldown")) <= 0
+                      and (kinds := set(skill_types_of(build.ctx, r["name"]))) & {"Attack", "Spell"} and not kinds & NOT_A_BLOW), None)
+    except (AttributeError, KeyError, TypeError):  # (a stand-in build)
+        return {}
+    if maker is None:
+        return {}
+    return {r["name"]: maker for r in rows if r.get("triggered") and r.get("inbuiltTrigger") and not r.get("grantedBySupport")
+            and not r.get("itemTriggered") and not r.get("summon") and not r.get("minion") and number(r.get("cooldown")) <= 0
+            and r["name"] != maker}
+
+
+def palm_share(build, index: int, hit: float) -> tuple[float, str]:
+    """(U305) (The share of group `index`'s Shattering Palm strikes that shatter a coat, how): one coating strike, then those that deal
+    the coat's threshold, at least one (models.shattering_palm_model's rule and its unknowns)."""
+    level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[models.SHATTERING_PALM])["skills"]
+                  if s.get("name") == models.SHATTERING_PALM and s.get("group") == index), {})
+    threshold = number(level.get(models.SHATTERING_PALM_THRESHOLD))
+    share = models.palm_shatters(hit, threshold)
+    return share, (f"{share:.1%} of the strikes shatter a coat ({hit:,.0f} a strike against its {threshold:,.0f} threshold)"
+                   if threshold > 0 else "the coat's threshold not read: every other strike taken to shatter one")
+
+
+def child_keep(build, group: dict, child: str, press: float, main: bool, counted: bool = True) -> tuple[float, str] | None:
     """(The share of PoB's own entry of a group's second part `child` that the maker's uses make, how), or None where
-    `child` isn't one. `press`: the maker's press scale (1 for the main skill). A main Siege's Sand Dash is siege_for's."""
+    `child` isn't one. `press`: the maker's press scale (1 for the main skill). A main Siege's Sand Dash is siege_for's.
+    `counted` (U305): a main Shattering Palm's explosions are in its own number already (GEM49's note; False: you ruled that out)."""
     from builder.search import r10_gemr1 as g1
 
     if not FOLLOW_UPS:
@@ -223,6 +373,10 @@ def child_keep(build, group: dict, child: str, press: float, main: bool) -> tupl
             return None
         uses, each, nonstop = number(rows[0].get("speed")) * press, 1.0, number(rows[1].get("speed"))
         what = f"one {child} a {maker}"
+        if child == models.SHATTERING_PALM_EXPLOSION:
+            if main and counted:
+                return 0.0, f"counted in {maker}'s own number"
+            each, what = palm_share(build, group["index"], _hit(rows[0]))
     elif child == g1.SIEGE_DASH and not main:
         plan = (getattr(build, SIEGE_PLANS, None) or {}).get(group["index"])
         if plan is None:
@@ -246,6 +400,9 @@ def ngamahu_held(assumptions, main, stats: dict, texts: list[str]) -> tuple[floa
     from builder.search.context import skill_types_of
 
     build = assumptions.build
+    if scored(build, FLAME_ID):  # (U407: the main's uses are the Spirits' own, not Fire Spells you cast)
+        return 0.0, (f"{FLAME} is the Spirits' own Spell, and no Fire Spell of yours is the main skill: no Boosted Hit read (another "
+                     "skill's aren't: an UNDERCOUNT where one is Boosted)")
     speed = number(stats.get("Speed"))
     boosted = 1.0
     for share, _how in (r10_models10.boost_support_shares(build, main.name, speed) if main is not None else []):
@@ -269,28 +426,32 @@ def ngamahu_ash(assumptions, main, stats: dict, texts: list[str]) -> tuple[list[
     return missing8.ash_cover(*ngamahu_held(assumptions, main, stats, texts), parse8_lines.NGAMAHU_SPIRIT_SECONDS)
 
 
-def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict]:
-    """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up."""
+def ngamahu_flame(assumptions, main, stats: dict, texts: list[str], mods: list[dict] | None = None) -> list[dict]:
+    """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up (U407: as the main
+    skill by `mods`, added to)."""
     build = assumptions.build
     if not FOLLOW_UPS or not any(
             g.get("enabled") is not False and g.get("fullDPS")
             and any(s.get("id") == FLAME_ID for s in g.get("skills") or []) for g in build.groups()):
         return []
-    entry = _entry(build, FLAME)
-    if entry <= 0:
+    entry, own = _entry(build, FLAME), scored(build, FLAME_ID)
+    if entry <= 0 and not own:
         return []
     held, how = ngamahu_held(assumptions, main, stats, texts)
     kept = min(held, 1.0)
-    if kept < 1.0:
+    if own and mods is not None:
+        mods += at_share(FLAME, kept, build.main_group().get("index"))
+    elif kept < 1.0:
         assumptions.cut_entries({FLAME: entry * (1 - kept)}, side=True)
     notes = [{
         "label": "Spirits of Ngamahu: Ancestral Flame at the Spirits your Boosted Fire Spells make*",
-        "value": f"{entry * kept:,.1f} DPS (PoB's {entry:,.1f} for one Spirit x {kept:.2f})",
+        "value": (f"x{kept:.2f} of PoB's one Spirit, always up" if own else
+                  f"{entry * kept:,.1f} DPS (PoB's {entry:,.1f} for one Spirit x {kept:.2f})"),
         "confidence": "MEDIUM-LOW", "entry": FLAME_ENTRY,
         "basis": (how + ". Counted at most PoB's one Spirit casting (the cautious reading: how often a Spirit casts isn't "
                   "published, UNVERIFIED). PoB counts one Spirit always up. Meta Minions' Boosted Hits not read"),
         "play": ("Hit the boss with Ancestrally Boosted Fire Spells: each makes a Spirit for 12 s. Without them: 0; as "
-                 f"built: {entry * kept:,.1f} DPS")}]
+                 + (f"built: x{kept:.2f} of one Spirit always up" if own else f"built: {entry * kept:,.1f} DPS"))}]
     if held > 1:
         notes.append({"label": "Spirits of Ngamahu if every Spirit up casts throughout (not counted)",
                       "value": f"{entry * held:,.1f} DPS", "confidence": "LOW", "entry": FLAME_ENTRY,
@@ -358,6 +519,16 @@ def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[
     near = packs.is_mapping_build(build) or metres <= BLITZ_RADIUS + edge
     want = hit * rate if near else 0.0
     ticked = bool(group.get("fullDPS"))
+    if group.get("main") and not packs.is_mapping_build(build):  # (U381: the note above)
+        each = max(cooldown, 1 / speed if speed > 0 else 0.0)
+        return [], [{
+            "label": "Black Powder Blitz: its blast at your dodge rolls*", "value": f"{hit / each if each > 0 else 0.0:,.1f} DPS",
+            "confidence": "MEDIUM-LOW", "entry": BLITZ_ENTRY,
+            "basis": (f"your main skill, so you roll for it on purpose: from beside the boss, one each {each:.2f} s x {hit:,.0f} a blast. The "
+                      f"main skill's number counts that. The blast reaches {BLITZ_RADIUS:g} m round where you rolled from; from "
+                      f"{BLITZ_RADIUS + edge:.1f} m or more away: 0"),
+            "rows": [f"only at the boss's attacks, {rate:.3f} a second ({rolls.get('how', '')}): {hit * rate:,.1f} DPS"],
+            "play": "Stand beside the boss and roll away as soon as Black Powder Blitz is ready; walk back in"}]
     mods: list[dict] = []
     burn = ""
     if ticked:

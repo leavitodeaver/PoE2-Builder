@@ -2283,6 +2283,52 @@ def mom_ignite_presets(stats: dict) -> list[str]:
     return [n for n in names if n in bosses.HIT_EVERY]
 
 
+# (FIX3, U287; the manager's ruling of 26 Dec 2026, "ONE BOSS AT A TIME": each real boss is worked out whole, its hits AND its
+# Ignites on you, and the worst of them counts) On the worst-case pinnacle the costs' reading took the boss whose HITS drain the most
+# (for Life costs without Mind over Matter: the one that hits most often, whatever its hits do), and for Life its Ignites were the
+# worst case's own, a mix no real boss has: they were read boss by boss only for a build with Mind over Matter. Now each pool that
+# pays costs takes the real boss that leaves its casts the least, with that boss's own Ignites. The lowest pace over the pools is
+# then the pace against the worst boss (the least over bosses of the least over pools is the least over both), so no pool mixes two
+# bosses. POE2_ONE_BOSS=0: as before.
+ONE_BOSS = os.environ.get("POE2_ONE_BOSS", "1") != "0"
+
+
+def with_ignites(read: dict, ignites: dict, preset: str | None) -> dict:
+    """`read` with the Ignites on you of `preset` ({preset: (Fire a second, Ignited share)}, build.boss_ignite_headline), where given."""
+    from builder.search import objective
+
+    own = (ignites or {}).get(preset)
+    if own is None or objective.BOSS_IGNITE_PER_SECOND not in read:
+        return read
+    return {**read, objective.BOSS_IGNITE_PER_SECOND: own[0], objective.BOSS_IGNITED_SHARE: own[1]}
+
+
+def worst_boss(stats: dict, ignites: dict, pool: str, income: float, cost: float) -> str | None:
+    """(U287, the note above) the real boss that leaves the casts the least of `pool` ("Mana", "Life"): `income` a second before the
+    boss's damage, `cost` one use's; None where one boss is asked for anyway (or the switch is off)."""
+    from builder.search import objective
+
+    names = mom_ignite_presets(stats) if ONE_BOSS else []
+    if len(names) < 2:
+        return None
+    parts, best = mom_drain_parts if pool == "Mana" else life_drain_parts, None
+    usual = objective.cost_recoup(stats, pool)[0]  # (what `income` holds of it: U423)
+    for name in names:
+        read, uses, _, how, _ = mom_hit_reading(stats, name)
+        if not how:
+            continue
+        read = with_ignites(read, ignites, name)
+        hit, steady = parts(read)
+        back = income + objective.recoup(read, objective.boss_taken(read)[0], pool) - usual
+        ignite, share = objective.boss_ignite_taken(read), min(max(_num(read.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+        burst = ((steady * ignite / (ignite + objective.own_nonhit_loss(read)), share) if steady > 0 and ignite > 0 and 0 < share < 1
+                 else None)
+        left = back - mom_cost_drain(hit, back, cost, uses, steady, burst=burst)[0]
+        if best is None or (left, -hit - steady, -uses) < best[0]:
+            best = ((left, -hit - steady, -uses), name)
+    return best[1] if best else None
+
+
 # (R10 MODEL22; the manager 12 Dec 11:14 (a) / 11:56 (1): a mapping request's drain reads ITS OWN fight, never the
 # pinnacle boss's) The MAPPING damage profile, for the cost cap's Mind over Matter drain on a request whose objective is
 # "mapping" and that names no boss (MAPPING_KEY in the stats; Assumptions.cap_stats). No mapping profile existed (bosses.py,
@@ -5106,6 +5152,35 @@ def ward_end_spend(sustain: dict, rate: float, lost_pct: float, pool: float) -> 
     return out
 
 
+# (FIX3, U412; AUD1, 31 Dec: an OVERCOUNT of survival, 16 to 18% of what builds 0125 and 0149 can lose) Runic Ward that skills spend protected
+# you in full: PoB's {Type}TotalHitPool and {Type}MaximumHitTaken hold the maximum, and nothing asked how much of it is there. Now the
+# survival numbers read the Ward there is on average (ward_current; models.pool_missing takes the rest off), and Wardbound Minions, "Spend all
+# your Runic Ward to summon Temporary Wardbound Casters", empty it at each use: it comes back at the income the other skills leave, so at p
+# uses a second it is income / (2 p) on average, none of it is left as recovery against the boss (lived_hits.ward_income: the damage
+# side gives every bit of it to extra minions, models.wardbound_extra), and it counts as Low Runic Ward while it refills
+# (assumptions.ward_low_shares). Runic Ward no skill spends: as before. POE2_WARD_SPENT=0: the full Ward, as before.
+WARD_SPENT = os.environ.get("POE2_WARD_SPENT", "1") != "0"
+
+
+def ward_emptied(pool: float, sustain: dict) -> tuple[float, float] | None:
+    """(uses a second, Runic Ward a second it refills at) of a skill that spends ALL your Runic Ward (Wardbound Minions); None without
+    one in use, or where the Ward-cost skills outrun the Ward anyway."""
+    from builder.search import models
+
+    row = (sustain or {}).get(models.WARDBOUND)
+    if not WARD_SPENT or pool <= 0 or not isinstance(row, (tuple, list)) or len(row) != 3 or _num(row[1]) <= 0:
+        return None
+    others = sum(_num(v[1]) * _num(v[2]) for k, v in sustain.items() if k != models.WARDBOUND and not k.startswith("_")
+                 and isinstance(v, (tuple, list)) and len(v) == 3)
+    left = _num(sustain.get("WardRecoveryPerSecond")) - others
+    return (_num(row[1]), left) if left > 0 else None
+
+
+def ward_missing(pool: float, sustain: dict) -> float:
+    """(U412) The Runic Ward the build doesn't have on average, of its maximum `pool`."""
+    return max(pool - ward_current(pool, sustain or {})[0], 0.0) if WARD_SPENT and pool > 0 else 0.0
+
+
 def ward_current(pool: float, sustain: dict) -> tuple[float, str]:
     """(the average current Runic Ward, how): the maximum less each spend's average deficit while it refills (a spend c
     at p a second refilled at the build's Ward recovery R leaves p x c^2 / (2 R) missing on average; spends taken one at
@@ -5116,6 +5191,12 @@ def ward_current(pool: float, sustain: dict) -> tuple[float, str]:
     spent = sum(p * c for p, c in uses)
     if pool <= 0:
         return 0.0, "no Runic Ward"
+    if emptied := ward_emptied(pool, sustain):  # (U412)
+        rate, left = emptied
+        back = left / rate
+        now = back / 2 if back <= pool else pool - rate * pool ** 2 / (2 * left)
+        return now, (f"Wardbound Minions spend all of it, {rate:.2f} times a second, and {left:,.1f} a second comes back: {min(back, pool):,.0f} of "
+                     f"{pool:,.0f} by the next use, {now:,.0f} on average")
     if spent <= 0:
         return pool, f"nothing spends it: full, {pool:,.0f}"
     if income <= spent:

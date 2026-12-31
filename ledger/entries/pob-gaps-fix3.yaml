@@ -1,0 +1,45 @@
+# FIX3 (31 Dec 2026): two Bloodforged suffixes of a ring that counted nothing (MISSING_LIST U370). The shares: builder/search/in_storm.py.
+
+- id: OwnStorm
+  title: You stand in a Storm of your own
+  kind: condition
+  own_storm: you
+  confidence: reported
+  notes: >-
+    A share, not on / off: the share of the fight you stand in the Storm Skills you use yourself, from each one's uses, Duration and
+    radius, the boss's moves and your distance to him (in_storm.read).
+  sources: ["KeywordPopups Storm, ActiveSkills (game 27643583)"]
+  status: proposed
+
+- id: BossInOwnStorm
+  title: The boss stands in a Storm of yours
+  kind: condition
+  own_storm: boss
+  confidence: reported
+  notes: "As OwnStorm, for the boss: Triggered Storms and a Totem's count here too (in_storm.read)."
+  sources: ["KeywordPopups Storm, ActiveSkills (game 27643583)"]
+  status: proposed
+
+- id: skill-speed-in-own-storm
+  title: Skill Speed while in Storm Skills you use yourself
+  kind: pob_gap
+  match: '^(\d+)% increased Skill Speed while in Storm Skills you use yourself$'
+  replace: ['share:OwnStorm {1}% increased Skill Speed']
+  confidence: datamined
+  notes: >-
+    Mods ConquerorsMarakethRingSkillSpeedInStorm1, stat skill_speed_+%_while_in_storm_skills_you_use_yourself (10 to 12). Counted at
+    the share of the fight you stand in your own Storm.
+  sources: ["Mods, Stats (game 27643583)"]
+  status: proposed
+
+- id: enemies-in-your-storms-resistance
+  title: Elemental Resistances of enemies in your Storms
+  kind: pob_gap
+  match: '^(?:Enemies|Targets) in your Storms have -(\d+)% to all Elemental Resistances$'
+  replace: ['share:BossInOwnStorm Nearby Enemies have -{1}% to all Elemental Resistances']
+  confidence: datamined
+  notes: >-
+    Mods ConquerorsMarakethRingEnemyStormElementalResistance1, stat enemies_in_your_storms_have_resist_all_elements_% (-25 to -15).
+    Counted at the share of the fight the boss stands in a Storm of yours, on his own Elemental Resistances.
+  sources: ["Mods, Stats (game 27643583)"]
+  status: proposed

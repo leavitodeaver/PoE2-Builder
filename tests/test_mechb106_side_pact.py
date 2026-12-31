@@ -20,7 +20,8 @@ def _stats(uses=0.5, pact=100.0, life=100.0):
             models.SIDE_PACT_STAT: [("Orb of Storms", 2, uses, pact, "pressed x0.250 of its 2.00/s")]}
 
 
-def test_a_side_minion_pact_kills_at_its_own_uses():
+def test_a_side_minion_pact_kills_at_its_own_uses(monkeypatch):
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     skills, main = _skills()
     rate, how = models.minion_deaths(skills, main, _stats(uses=0.5))
     # 1,000 Life removed a use, a 100-Life Zombie: one Kill a use, 0.5 a second, before the revival cap
@@ -41,7 +42,8 @@ def test_no_presses_no_kills_and_the_stat_absent_is_as_before():
     assert models.minion_deaths(skills, main, plain)[0] == 0
 
 
-def test_its_own_regeneration_between_its_own_uses():
+def test_its_own_regeneration_between_its_own_uses(monkeypatch):
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     skills, main = _skills()
     stats = _stats(uses=0.5, life=1500.0)  # 1,000 removed a use: two uses a Kill with no regeneration
     slow = models.minion_deaths(skills, main, stats)[0]

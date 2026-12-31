@@ -68,6 +68,16 @@ def test_the_assumptions_tell_the_build_what_is_installed():
     assert c.rage_wait_held(build) == 1.0
 
 
+def test_a_throwaway_assumptions_doesnt_take_the_installed_lines_over():
+    """(FIX3) Sample 1499 again: conditions asks Assumptions(build).press_caps(...) and the like of new, empty ones."""
+    build = SimpleNamespace(rage_paid={"cost_share": 0.05, "asked": 5.52})
+    own = Assumptions(build)
+    own.mods = own.rage_cost_wait()[0]
+    assert Assumptions(build).mods == [] and c.rage_wait_held(build) == pytest.approx(0.05)
+    own.mods = []
+    assert c.rage_wait_held(build) == 1.0
+
+
 def test_what_a_totem_uses_is_asked_at_the_main_skills_speed():
     """The gem's group: the totem (the main skill) and the part it uses. PoB's Speed is the part's uses; asked once."""
     effigy, part = "Dark Effigy", "Vile Effusion"

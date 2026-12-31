@@ -95,7 +95,7 @@ def _mom_fit(monkeypatch, on):
     monkeypatch.setattr(a, "MOM_BEFORE_PRESSES", on)
     monkeypatch.setattr(a.Assumptions, "press_mana", lambda self, main, found=None, skip=None: (31.5, "p"))
     monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (6.0, "Mind over Matter 6.0/s"))
-    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats: (stats, 0.0, 0.0, "", None))
+    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats, preset=None: (stats, 0.0, 0.0, "", None))
     monkeypatch.setattr(_rec, "mom_drain_parts", lambda stats: (6.0, 0.0))
     monkeypatch.setattr(_obj, "boss_taken", lambda stats, every=None: ({t: 0.0 for t in _obj.RECOVERY_DAMAGE_TYPES}, 1.0, 1.0))
     objective = SimpleNamespace(press_scales={}, busy=lambda: 0.0)

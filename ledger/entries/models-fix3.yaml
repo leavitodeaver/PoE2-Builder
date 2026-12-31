@@ -1,0 +1,20 @@
+# FIX3 (31 Dec 2026): models of the fix-3 branch that a request can ban by id.
+
+- id: model-fix3-snap-sets
+  title: "Snap: each cast needs a Freeze, Shock or Ignite on the boss to Consume, and deals that ailment's blast (PoB scored the chosen set at every cast)"
+  kind: model
+  model: ailment_set
+  skill: [Snap]
+  confidence: MEDIUM
+  notes: >-
+    builder/search/snap_sets.py (U418, AUD1's find; an OVERCOUNT of about x5 to x10 as the main skill), hooked in
+    Assumptions after the ailment-set hook. Game: ActiveSkills snap "Consume the elemental energy from a Frozen, Shocked
+    or Ignited enemy, creating an elemental blast"; never_freeze / never_shock / never_ignite on its own hits; its sets
+    Cold, Lightning, Fire are the three blasts. DPS = the sum over the sets of (the share of casts that find that ailment
+    on the boss) x (that set's DPS), from the build's own appliers and grounds, a Consumed Shock or Ignite back after 1 s
+    and its next application, a Unique boss's Freeze good for 3 Consumes; casts left over go on the build's Frostbolts.
+    Which ailment a cast takes when he has two is UNVERIFIED (shared out). None: 1% of PoB's set.
+  sources: ["builder/search/snap_sets.py", "data/game-27643583/tables/ActiveSkills.json (snap)",
+            "data/pob-data-1_0/game-27643583/Data/Skills/act_int.lua (SnapPlayer)", "https://poe2db.tw/us/Snap"]
+  test_in_game: "Optional: Snap on a boss with only a Shock on it: a Lightning blast, then nothing for a second."
+  status: proposed

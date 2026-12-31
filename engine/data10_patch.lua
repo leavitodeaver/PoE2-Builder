@@ -141,6 +141,19 @@ function M.skills(file, skills)
 		local granted = skills[id]
 		if want.file == file and granted and granted.statSets and #granted.statSets == want.have then
 			local base = granted.statSets[1]
+			-- (U399, FIX3 31 Dec 2026) What the game's row leaves out of an added set (`ignored`). Acidic Concoction's cloud and Explosion
+			-- had the flask's radius, 1.8 m: the game names 1.5 m for the cloud (its "secondary" radius; poe2db Acidic_Concoction, 30 Dec
+			-- 2026, "Cloud radius is 1.5 metres") and none for the Explosion, which is of that cloud: 1.5 m for both, the Explosion's
+			-- UNVERIFIED. It moves the clear rating alone. The two others it leaves out stay as they were: the flask charges of a throw
+			-- (a reader asks the part that is counted, and the throw is paid either way) and "Poisons you inflict can stack infinitely".
+			-- POE2_PART_IGNORES=0: as before.
+			local RADIUS, cloud = "active_skill_base_area_of_effect_radius", nil
+			for _, add in ipairs(want.add) do
+				for _, pair in ipairs(add.constantStats) do
+					cloud = pair[1] == "active_skill_base_secondary_area_of_effect_radius" and pair[2] or cloud
+				end
+			end
+			local ignores = (bridge_env or os.getenv)("POE2_PART_IGNORES") ~= "0"
 			for _, add in ipairs(want.add) do
 				local set = copy(base)
 				set.label = add.label
@@ -149,6 +162,13 @@ function M.skills(file, skills)
 				set.baseFlags = copy(add.baseFlags)
 				set.statMap = nil
 				set.constantStats = set.constantStats or { }
+				for _, name in ipairs(ignores and add.ignored or { }) do
+					for _, have in ipairs(set.constantStats) do
+						if have[1] == name and name == RADIUS and cloud then
+							have[2] = cloud
+						end
+					end
+				end
 				for _, pair in ipairs(add.constantStats) do
 					local found = false
 					for _, have in ipairs(set.constantStats) do
@@ -373,6 +393,11 @@ end
 --    PoB's own buckler Parry gem (its tags / type) under the game's id, variant and name, only while Gems.lua lacks it
 --    and the skill was added (section 4). Its name is "Parry" as in the game: engine/bridge.lua keeps the buckler's
 --    gem first for the name (gemForBaseName) and leaves this one out of the gem dump (weaponParry10Gem).
+--    (U393, FIX3 31 Dec 2026; an UNDERCOUNT) The same for the two that an item grants (the two-handed sword's and the off-hand
+--    dagger's: weaponPairs 0; the game has a gem for each, SkillGems 1012 and 1013, 27643583). PoB gives "+N to Level of all Melee
+--    Skills" to a granted skill through its gem alone (CalcSetup, applyGemMods), so without one the sword's Parry stayed at level 1:
+--    50 % of the weapon's damage for the 76 % of level 6. The buckler's Parry and Raise Shield have theirs, and all 40 levels, in the
+--    1.0 data (checked: other.lua and Gems.lua of game-27643583; PoB's own 0.5 data has one level). POE2_PARRY_GEMS=0: as before.
 M.applied.weaponParryGems = 0
 
 function M.gems(gems)
@@ -385,7 +410,8 @@ function M.gems(gems)
 	end
 	for id, want in pairs(data.skills or { }) do
 		local spec = want.gem
-		if spec and buckler and M.addedParry and M.addedParry[id] and gems[spec.id] == nil then
+		local wanted = spec and ((spec.weaponPairs or 0) > 0 or (bridge_env or os.getenv)("POE2_PARRY_GEMS") ~= "0")
+		if wanted and buckler and M.addedParry and M.addedParry[id] and gems[spec.id] == nil then
 			local gem = copy(buckler)
 			gem.name, gem.baseTypeName = spec.name, spec.name
 			gem.gameId, gem.variantId, gem.grantedEffectId = spec.gameId, spec.variantId, id

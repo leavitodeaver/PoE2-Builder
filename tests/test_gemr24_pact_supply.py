@@ -65,7 +65,9 @@ def _run(minions, name="Dark Pact", pct=13.0, speed=1.4, life=5000.0):
     build = _Build(life, pct, name)
     main = SimpleNamespace(name=name, group=1)
     group = {"index": 1, "gems": [{"name": name, "level": 20}]}
-    return g.pact_for(SimpleNamespace(build=build), main, group, {"Life": life, "Speed": speed}, minions=minions)
+    # (U413: the Life you cast at is what your recovery holds; 100,000 a second holds all of it)
+    return g.pact_for(SimpleNamespace(build=build), main, group, {"Life": life, "Speed": speed, "LifeRegenRecovery": 1e5},
+                      minions=minions)
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")
@@ -85,13 +87,13 @@ def test_dark_pact_one_minion_is_bounded_and_the_rest_is_self():
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")
-def test_abyssal_pact_rest_is_base_only():
+def test_abyssal_pact_casts_without_a_minion_deal_nothing():
     mods, notes = _run([("Raise Zombie", 8000.0, 1.0, 7.5, 0.0, 0.0)], name="Abyssal Pact", pct=20.0)
     by = {(m["name"], m["type"]): m["value"] for m in mods if m.get("kind") != "Derived"}
     k = models.pact_casts_per_kill(0.2, 8000.0, 0.0, 1.4)
     f = k / ((k - 1) / 1.4 + 7.5) / 1.4
     assert by[("PhysicalMin", "BASE")] == pytest.approx(f * 1600.0, abs=0.01)
-    assert ("Damage", "MORE") not in by
+    assert by[("Damage", "MORE")] == pytest.approx(-6.3778, abs=1e-3)  # (U420: the damage comes around the minion; base only before)
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")
@@ -128,7 +130,7 @@ def test_temporary_minions_take_the_lower_branch(zombie_life, on_zombie):
     zombie = SimpleNamespace(name="Raise Zombie", group=2, summon={"persistent": False, "duration": 20, "limit": 10})
     main = SimpleNamespace(name="Dark Pact", group=1)
     group = {"index": 1, "gems": [{"name": "Dark Pact", "level": 20}]}
-    mods, notes = g.pact_for(SimpleNamespace(build=build), main, group, {"Life": 5000.0, "Speed": 1.0},
+    mods, notes = g.pact_for(SimpleNamespace(build=build), main, group, {"Life": 5000.0, "Speed": 1.0, "LifeRegenRecovery": 1e5},
                              found=[zombie], rows={})
     by = {(m["name"], m["type"]): m["value"] for m in mods}
     if on_zombie:

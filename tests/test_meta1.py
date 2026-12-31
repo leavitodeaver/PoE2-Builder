@@ -111,6 +111,21 @@ def test_storm_caster_tornado_rate_from_its_interval_and_duration():
     assert notes[0]["value"] == pytest.approx(5.0)
 
 
+def test_storm_caster_chases_for_one_second_then_is_a_storm_left_behind():
+    """(U702) archon_of_chayula_chase_enemies_for_ms 1000 of the tornado's 6 s."""
+    from builder.search import bosses
+
+    main = models.Skill(name="Fireball", group=1, spell=True)
+    stay = models.storm_stay({"_boss": bosses.DEFAULT}, 2.5, 5.0)
+    assert 0 < stay[0] < 1
+    _, notes, groups = models.storm_caster_model(storm_caster(), main, 6.0, 58.0, stay)
+    assert groups == {4} and notes[0]["value"] == pytest.approx(5.0 * (1 + 5 * stay[0]) / 6, abs=1e-3)
+    assert "follows all the way 5.00 a second" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
+    # a tornado that lives no longer than its chase loses nothing
+    _, notes, _ = models.storm_caster_model(storm_caster(), main, 0.8, 58.0, stay)
+    assert notes[0]["value"] == pytest.approx(0.8 / 6 / 0.2, abs=1e-3)
+
+
 def test_storm_caster_needs_its_group_and_is_not_the_main():
     assert models.storm_caster_model([models.Skill(name="Fireball", group=1, spell=True)], None, 6.0) == ([], [], set())
     main = models.Skill(name="Storm Caster", group=4, spell=True)

@@ -629,8 +629,23 @@ def test_gemr4_fangs_crystals_geometry():
     assert g.fangs_crystals(0, 5.0, 5.0, 1.6) == 0
 
 
-def test_gemr4_fangs_of_agnar_model():
+def test_fix3_fangs_crystals_explode_at_their_own_radius(monkeypatch):
+    """U417: the Crystal set's own radius is 2 m; the 5 m is the Slam's, handed down (the row)."""
+    from builder.search import r10_gemr1 as g
+    mods, notes = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), boss_r=0.3)
+    n = 2 * g.fangs_crystals(10, 5.0, 2.3, 1.9)
+    assert 0 < n < 16 and f"({n} crystal explosions" in notes[0]["value"] and "or 5.0 m, the tooltip's" in notes[0]["basis"]
+    assert abs(mods[0]["value"] - 100 * ((600 + 460 + n * 100) / 600 - 1)) < 0.05
+    # your area modifiers widen it as they widen PoB's 5 m
+    wide, _ = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(blast_r=100), boss_r=0.3)
+    assert wide[0]["value"] > mods[0]["value"]
+    monkeypatch.setattr(g, "FANGS_OWN_RADIUS", False)
+    assert "(16 crystal explosions" in g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets(), boss_r=0.3)[1][0]["value"]
+
+
+def test_gemr4_fangs_of_agnar_model(monkeypatch):
     from builder.search import models, r10_gemr1 as g
+    monkeypatch.setattr(g, "FANGS_OWN_RADIUS", False)  # (the 5 m reading; since U417 the crystals' own 2 m is the headline)
     mods, notes = g.fangs_of_agnar_model("Fangs of Agnar", "Slam", _fangs_sets())
     assert len(mods) == 1 and mods[0]["tag"] == g.FANGS_ENTRY
     # 16 crystals (8 a wall): (600 + 2 x 230 + 16 x 100) / 600

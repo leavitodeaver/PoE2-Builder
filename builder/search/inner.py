@@ -31,7 +31,7 @@ from builder.request.schema import WeaponSwap, weapon_set_points
 from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
-    moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach,
+    moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach, around_places,
     sprint_stance,
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
@@ -2911,7 +2911,7 @@ class Search:
     # (BEAST5, on loan; AUDIT53 A53-22 (2) / A53-3: the tamed beasts' grounds / breaks and the Companion limit's dropped
     # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
     # settle read the trial's beasts)
-    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "minion_life_slope", "beast_grounds", "beast_breaks", "companion_dropped",
+    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_dead", "repulsion_paid", "minion_boss_kills", "minion_life_slope", "beast_grounds", "beast_breaks", "companion_dropped",
                     "main_totem_place", "ledger_pin",  # (TIME5: main_totem_place; SEARCH73: ledger_pin)
                     "ledger_first",  # (SEARCHB48: REQUIRED_PRESS)
                     # (R10 MODEL16, the manager 17:58) the cost shares Assumptions.mana_cap leaves on the Build and
@@ -2919,6 +2919,7 @@ class Search:
                     # inputs): carried with the state, so a restore after a rejected trial never scores with the trial's
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
+                    "mana_curve",  # (FIX3, U286: your Mana over the fight, read by the Low Mana state a round behind)
                     "null_trap_mana_pay", "null_trap_throws",  # (MECHR65: duplicity.MANA_PAY, THROWS, a round behind)
                     "cost_cap_drain",  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, the cap's drains on the paying pools)
                     "cost_cap_drain_flow",  # (MISSING11, U205: objective.DRAIN_FLOW, what each of them was made from)
@@ -6635,6 +6636,13 @@ class Search:
                              nova_reach(self.build, scored_boss(self.build))[0])
             if (edge := nova_stand(far, slash)) < far:
                 candidates = list(dict.fromkeys([edge, far, *candidates[1:]]))
+        # (U416: conditions.around_places) what goes off around you beside the main skill: also tried within its reach
+        stands = candidates[0] if candidates else nova_stand(
+            natural_distance(conditions.main_types, getattr(conditions, "main_skill", "")),
+            nova_reach(self.build, scored_boss(self.build))[0] if "Nova" in conditions.main_types else None)
+        around = around_places(self.build, stands)
+        if around:
+            candidates = list(dict.fromkeys([stands, *candidates[1:], *around]))
         before = conditions.distance
         if not candidates:
             conditions.distance = None
@@ -6652,7 +6660,9 @@ class Search:
             scores[metres], keys[metres] = ahead[metres] if metres in ahead else Search.distance_arm(self, metres, natural)
         best = max(candidates, key=lambda m: (keys[m], m == natural))
         tried = ", ".join(f"{m:g} m {scores[m]:,.0f}" for m in candidates)
-        if best <= MELEE_DISTANCE:
+        if best != natural and best in around:
+            why = around[best]
+        elif best <= MELEE_DISTANCE:
             why = "close range: the build leans into Presence, close-range or support lines"
         elif slash is not None and best > slash:
             why = "standing back: worth more here than Deadly Resolve's slashes, which don't reach this far"
@@ -7372,7 +7382,7 @@ class Search:
                           f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
                 "confidence": "theory"}
             return best != before
-        shown = models_module.DODGE_EVERY if best is None else best
+        shown = float(f"{assumptions_module.roll_pace(self.build):.3g}")  # (U415: no faster than the Stags' Attacks can use)
         self.play_notes[attr] = {
             "label": f"Dodge roll on purpose every {shown:g} s",
             "value": f"{best_dps:,.0f} DPS",
