@@ -1205,6 +1205,15 @@ def anoint_node_deltas(gear, keys: list[tuple[str, int]], over: dict) -> tuple[l
                 return [], keys
 
 
+def without_line(raw: str, line: str) -> str | None:
+    """(WIN1) An item's text without one of its lines; None when the line isn't in it word for word."""
+    lines = raw.splitlines()
+    for at, own in enumerate(lines):
+        if re.sub(r"^(?:\{[^}]*\})+", "", own).strip() == line:
+            return "\n".join(lines[:at] + lines[at + 1:])
+    return None
+
+
 class Gear:
     money = 0.0  # (ITEMS30: the money's weight when no floor is short; 0 = no budget)
 
@@ -5591,6 +5600,23 @@ class Gear:
             row["reason"] = reason
             rows[slot] = row
         return rows
+
+    def line_worths(self, until: float) -> dict[str, dict[str, float]]:
+        """(WIN1) What each line of the bought rares and jewels is worth to the build: the score with the item less the score
+        without that line. {slot: {line: worth}}; a slot not reached before `until` is missing. The price check asks sellers for
+        the lines that matter (market/check.py). Path of Building's own what-ifs, without the models' real trials: MEDIUM, a
+        line that works through a model alone may read 0."""
+        found: dict[str, dict[str, float]] = {}
+        for slot, option in sorted(self.build.equipped.items()):
+            if clock.now() > until:
+                break
+            if option is None or option.unique or not option.raw or not option.affixes or option.confidence == "owned":
+                continue
+            lines = [(line, less) for line in dict.fromkeys(option.affixes) if (less := without_line(option.raw, line)) is not None]
+            if lines:
+                scored = self.build._deltas("itemDeltas", [{"slot": slot, "raw": raw} for raw in (option.raw, *(less for _, less in lines))])
+                found[slot] = {line: round(scored[0][0] - score, 6) for (line, _), (score, _) in zip(lines, scored[1:])}
+        return found
 
     def assumption_trials(self, deadline: float) -> bool:
         """A unique (or a rare on a base whose implicit grants it: source_bases) granting a skill an assumption counts (Assumptions.relevant: a Remnant source while Explosive

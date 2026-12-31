@@ -6,6 +6,7 @@ requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.161.1",
     "pillow>=13.0.0",
+    "pywebview>=6.2.1; sys_platform == 'win32'",  # the tool's own window (builder/window); Linux uses the system's WebKitGTK
     "pyyaml>=6.0.3",
     "uvicorn>=0.54.0",
     "zstandard>=0.25.0",

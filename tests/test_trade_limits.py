@@ -89,10 +89,10 @@ def test_a_burst_like_28_nov_is_paced_at_half_the_five_minute_rule(tmp_path):
 def test_two_processes_share_one_budget(tmp_path):
     """A second process (its own limiter, the same file) sees the first one's hits before it asks the site."""
     clock = Clock()
-    a = client(tmp_path, clock, FakeSite([{"id": "q1", "total": 1, "result": []},
-                                          {"id": "q2", "total": 1, "result": []}]))
+    a = client(tmp_path, clock, FakeSite([{"id": f"q{n}", "total": 1, "result": []} for n in (1, 2, 4)]))
     a.search("L", {"query": {"type": "One"}})
-    a.search("L", {"query": {"type": "Two"}})  # (2 of 5 per 10 s: the half used up)
+    a.search("L", {"query": {"type": "Two"}})
+    a.search("L", {"query": {"type": "Four"}})  # (WIN1: three clicks' lookups in 10 s, PACE)
     other = FakeSite([{"id": "q3", "total": 1, "result": []}])
     b = TradeClient(tmp_path / "b", RateLimiter(tmp_path / "limits.json", clock=clock), opener=other,
                     sleep=lambda s: None)
@@ -100,7 +100,7 @@ def test_two_processes_share_one_budget(tmp_path):
         b.search("L", {"query": {"type": "Three"}}, max_wait=1)
     assert other.requests == []  # (refused without asking the site)
     saved = json.loads((tmp_path / "limits.json").read_text())
-    assert len(saved["history"][SEARCH]) == 2
+    assert len(saved["history"][SEARCH]) == 3
 
 
 def test_a_429_on_fetches_stops_searches_too_and_every_process(tmp_path):
@@ -233,15 +233,16 @@ def test_one_batch_an_hour_across_processes(tmp_path):
 
 
 def test_clicks_count_toward_the_hours_25(tmp_path):
+    """(WIN1; the manager, 30 Dec 2026) Clicks have 60 searches an hour of their own; the jobs keep their 25 lookups, clicks
+    counted in."""
     clock = Clock()
     site = AlwaysSite()
     c = client(tmp_path, clock, site)
     for i in range(trade.HOUR_MAX):
         c.search("L", {"query": {"type": f"click{i}"}})
-    with pytest.raises(trade.TradeStopped) as stopped:
-        c.search("L", {"query": {"type": "one more"}})
-    assert "this hour's 25 requests are used" in str(stopped.value) and len(site.requests) == 25
-    assert run_batch(c, 1) is not None  # (a batch can't start on a spent hour either)
+    assert "this hour's 25 requests are used" in str(run_batch(c, 1))  # (a batch can't start on a spent hour)
+    c.search("L", {"query": {"type": "one more"}})
+    assert len(site.requests) == 26
 
 
 def test_a_429_is_a_full_stop_for_the_session_and_never_waited_out(tmp_path):
@@ -252,9 +253,9 @@ def test_a_429_is_a_full_stop_for_the_session_and_never_waited_out(tmp_path):
                     sleep=lambda s: (slept.append(s), setattr(clock, "now", clock.now + s)))
     stop = run_batch(c, 10)
     assert stop is not None and trade.STOP_MESSAGE in str(stop) and len(site.requests) == 3
-    clock.now += 700  # (past Retry-After: this session still sends nothing)
+    clock.now += 700  # (past Retry-After: this session's jobs still send nothing)
     with pytest.raises(trade.TradeStopped) as again:
-        c.search("L", {"query": {"type": "after"}})
+        c.search("L", {"query": {"type": "after"}}, even=True)
     assert str(again.value) == trade.STOP_MESSAGE and len(site.requests) == 3
     assert all(s <= 60 for s in slept)  # (pacing waits only; the 600 s block was never slept through)
     # A new process inside the block is refused at once, not made to wait; after it, no batch for the hour

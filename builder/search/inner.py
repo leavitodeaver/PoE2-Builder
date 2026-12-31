@@ -10120,6 +10120,9 @@ def uptime_drift(search: Any) -> dict:
     return out
 
 
+LINE_WORTH_SECONDS = 2.0  # (WIN1) the most the lines' worth may take, and what must be left before the hard end
+
+
 def why_items_safe(gear: Any) -> tuple[dict, str | None]:
     """(hotfix 23 Nov) The per-slot "why this item" table and any error making it: an explanation never costs the run
     its build (SPEED2's POE2T7828: a KeyError here delivered 0 DPS and no code)."""
@@ -12531,6 +12534,16 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         why_items, why_items_error = why_items_safe(search.gear)
         trace.append(["why items", round(build.score, 4)])  # (FINALIZE3: its cost in the trace)
     timeless_seeds = seed_lists(search, hard, owed(light, "export"), assumptions, trace)  # (SEEDS1 part D)
+    line_worth: dict = {}  # (WIN1: what each line of a rare is worth here, for the price check; LINE_WORTH_SECONDS at most)
+    if not hard.past(LINE_WORTH_SECONDS + owed(light, "export")):
+        try:
+            line_worth = search.gear.line_worths(clock.now() + LINE_WORTH_SECONDS)
+        except Cancelled:
+            raise
+        except Exception as error:  # (an extra: it never costs the build)
+            trace.append([f"line worths ({type(error).__name__})", round(build.score, 4)])
+        else:
+            trace.append([f"line worths ({len(line_worth)} items)", round(build.score, 4)])
     spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
     coarse_lines: list[str] = []
     if whole and coarse_fill.on():  # (SEARCHB34: each coarse pick the fine pass never judged, and the safety net if it fired)
@@ -12589,6 +12602,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "coins": [{"lines": c["lines"], "note": c["note"]} for c in getattr(build, "coins", None) or []],  # (ITEMS24)
         "timeless_seeds": timeless_seeds,  # (SEEDS1 part D; run.py adds the links to the trade site)
         "why_items": why_items, "why_items_error": why_items_error,  # (SEARCHC1: what each item does for the build)
+        "line_worth": line_worth,  # (WIN1: {slot: {line: its worth in score}})
         "assumptions": assumptions, "flasks": search.gear.flask_report(),
         "verified": not mismatched, "verify_mismatch": mismatched,
         "verify_values": reload_values(facts, reloaded),  # (FINALIZE9: both values of each field that differs)

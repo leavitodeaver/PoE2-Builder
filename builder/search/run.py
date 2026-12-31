@@ -2813,6 +2813,7 @@ class Run:
             "virtual": final.get("virtual") or {},  # (SEARCHB32, UI13: the 1.0 virtual ascendancy, for rescore_saved)
             "open_sockets": final.get("open_sockets") or [],  # (SEARCH34: Gems.open_sockets)
             "why_items": final.get("why_items") or {},  # (SEARCHC1: Gear.why_items, the per-slot "why this item")
+            "line_worth": final.get("line_worth") or {},  # (WIN1: Gear.line_worths, for the price check)
             "corpse_pairs": final.get("corpse_pairs") or [],  # (SEARCH72: Sacrifice + undead minion trials)
             # (SEARCHB30: code version, rules, tree, game data, PoB data, so a reload can say "made by an older version")
             "made_with": final.get("made_with") or made_with_now(),

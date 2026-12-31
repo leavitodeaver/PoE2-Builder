@@ -13,6 +13,9 @@ uv sync
 uv run python scripts/fetch_pob.py
 ```
 
+Its own window comes from one small package, pywebview, which shows the page in the browser part
+Windows already has (Microsoft Edge WebView2). Without it the page opens in your browser.
+
 ### Run it on Linux
 
 Tested on Ubuntu 24.04 (x86-64); Ubuntu 22.04, Debian and other apt-based systems use the same
@@ -22,18 +25,21 @@ steps. Once, in the project folder:
 ./setup-linux.sh
 ```
 
-It installs what is missing (a C compiler, make, git, curl, zlib: through apt, asking for your
-password; uv and Python 3.14 in your home folder), checks out the pinned Path of Building, and
+It installs what is missing (a C compiler, make, git, curl, zlib, and for the window the system's web
+view WebKitGTK with its Python part: through apt, asking for your password; uv and Python 3.14 in
+your home folder), puts PoE2 Builder into your applications menu, checks out the pinned Path of Building, and
 builds Path of Building's own LuaJIT for Linux into `vendor/luajit-linux/` (the same LuaJIT
 commit PoB's Windows DLL is built from). On a system without apt, install those packages
-yourself and run it again. Then, each time:
+yourself and run it again. Then, each time, take it from the applications menu or run:
 
 ```
 ./start.sh
 ```
 
-It starts the local server and opens the page in your browser (keep the terminal open; Ctrl+C
-stops it). `./start.sh --no-browser --port 8770` passes options to the server.
+It opens in its own window; closing the window stops it. `./start.sh --browser` opens the page in
+your browser instead (keep the terminal open; Ctrl+C stops it), and `./start.sh --no-browser --port
+8770` opens nothing. Should the window stay white or black (some graphics drivers and WebKitGTK
+don't get along), start it with `WEBKIT_DISABLE_DMABUF_RENDERER=1 ./start.sh`, or in your browser.
 
 Game data: copy the `data/` folder of a Windows install of PoE2 Builder into this folder (its
 `game-*`, `game-art-*`, `tree-art-*`, `prices` and `trade` folders; the `pob-*` folder can be
@@ -47,9 +53,9 @@ node in or out of a jewel's radius.
 
 ## Use
 
-Double-click **`PoE2 Builder.bat`** in the project folder: it starts the local server and opens
-the page in your browser (keep its window open while you use it; close it to stop). From a
-terminal:
+Double-click **`PoE2 Builder.bat`** in the project folder: PoE2 Builder opens in its own window, and
+closing the window stops it (it asks first while a search runs). Settings shows its log and opens the
+page in your browser instead; `"PoE2 Builder.bat" --browser` starts it there. From a terminal:
 
 ```
 uv run python -m builder.data dump     # export game data from the pinned PoB (after setup or a pin change)
@@ -67,8 +73,18 @@ skills, a test-in-game checklist for every number marked * or not modeled, the c
 sustains and its campaign reward choices. Each shopping-list line has a **Trade** button that makes
 an official trade-site search for it when clicked (never automatically) and opens it. For a unique
 whose version the optimizer chose (Megalomaniac's notables, From Nothing's keystone, a ring size),
-that click also prices the exact version, which poe.ninja can't, and the list keeps that price. Results are
-also saved under `data/results/`. The page
+that click also prices the exact version, which poe.ninja can't, and the list keeps that price.
+
+In its own window, **Check price** on an item asks the trade site what sellers want for one like it:
+one search and one or two reads, sent by the trade site's own page in a second view of the window. The
+lines count by what each is worth to this build. The answer is a range with how many sellers and how
+old their offers are, what was asked for, and the same search on the site. When the site shows its
+check for people, that view comes to the front: pass the check yourself, then click again. PoE2 Builder
+never answers it, and never reads or keeps your cookies, password or account name. All its lookups
+together stay under 3 in 10 seconds, 9 a minute, 15 in 5 minutes and 60 searches an hour, and stop
+when the site says so.
+
+Results are also saved under `data/results/`. The page
 also checks any PoB code or poe.ninja / pobb.in share link against the current request. Optional:
 set `POE2_BUILDER_CONTACT` to add a contact to the User-Agent sent to poe.ninja and the trade
 site, as their API docs ask.

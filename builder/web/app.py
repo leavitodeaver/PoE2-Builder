@@ -26,6 +26,7 @@ from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.rules import OFF_HAND_ITEMS
 from builder.data.trade import RateLimited, TradeClient, TradeError
+from builder.market.check import Checks
 from builder.pob import codes
 from builder.request import schema
 from builder import preview
@@ -34,13 +35,13 @@ from builder.request.constraints import ENDGAME_LEVEL, FACT_FIELDS, compile_requ
 from builder.report.calibrate import Calibration
 from builder.report.checklist import checklist
 from builder.report.display import for_display  # (ROLES11: the one display filter, its note)
-from builder.report.shopping import shopping_list, trade_link
+from builder.report.shopping import ready_link, shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
 from builder.search.context import SUPPORT_SLOTS, make_payload, market_prices
 from builder.web.runs import RESULTS_DIR, EditRefused, RunManager, edited
 from builder.web.store import RequestStore, StaleVersion
-from builder.web import gameart, switched_off, treeart
+from builder.web import gameart, switched_off, treeart, windowed
 from builder.web.guard import LocalOnly
 from builder.web.identity import identity
 from builder.web.lore import Lore
@@ -136,6 +137,7 @@ prices = PriceFeed()
 engine = Engine()
 runs = RunManager(prices, summarize=lambda xml: synopsis_of(engine.facts_of(xml)))
 trade = TradeClient()
+checks = Checks(trade)  # (WIN1: the price check)
 calibration = Calibration(trade, prices, data)
 version_pricing = VersionPricing(trade, prices, data)
 lore = Lore(data)
@@ -1234,12 +1236,18 @@ def version_pricing_status(league: str | None = None) -> dict:
             "priced": unique_versions.summary(unique_versions.load(league))}
 
 
+# The window of its own (builder/window), and the price check through it --------------------------
+
+app.include_router(windowed.routes(checks, prices))
+
+
 # Trade links (one search per click, a few at most; never automatic) ----------------------------
 
 class TradeLinkBody(BaseModel):
     item: dict
     part: str = "item"  # "item", "base" (a jewel to craft from), or "rune:<name>" for something in its sockets
     league: str | None = None
+    ready: bool = False  # (WIN1) only the address that opens the search: the site isn't asked
 
 
 @app.post("/api/trade/link")
@@ -1247,6 +1255,11 @@ def make_trade_link(body: TradeLinkBody) -> dict:
     league = body.league or prices.default_league()
     if body.part not in ("item", "base") and not body.part.startswith("rune:"):
         raise HTTPException(422, "part must be 'item', 'base' or 'rune:<name>'")
+    if body.ready:
+        try:
+            return {"league": league, **ready_link(trade, league, body.item, body.part)}
+        except (KeyError, TypeError) as error:
+            raise HTTPException(422, f"not a shopping-list item ({error})")
     try:
         rates = prices.table(league, refresh=False).currency
     except Exception:
