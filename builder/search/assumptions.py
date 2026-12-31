@@ -11013,6 +11013,8 @@ class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
         self.mods: list[dict] = []
+        if build is not None:  # (FIX2, sample 1499: the lines PoB holds now, whoever put them back: conditions.rage_wait_held)
+            build.installed_lines = lambda: self.mods
         self.count_held = 1.0  # (MECHD30: mana_cap's cut through a totem main's kept totems, Search.ASSUMPTION_FIELDS)
         self.active: list[dict] = []  # what the result shows
         self.cooldown_fallback: set[str] = set()  # triggered main skills PoB gave no rate
@@ -25037,7 +25039,7 @@ class Assumptions:
         if scale is None or number(scale) >= 1.0:
             return [], []
         scale = max(number(scale), 0.0)
-        return [models.raw_mod("Speed", "MORE", (scale - 1.0) * 100.0, tag="RageCostWait")], [{
+        return [models.raw_mod("Speed", "MORE", (scale - 1.0) * 100.0, tag=models.RAGE_WAIT_TAG)], [{
             "label": "Rage costs: uses waiting for Rage*", "value": f"x{scale:.3f} use rate",
             "basis": (f"the skills' Rage costs ask {number(paid.get('asked')):.2f} Rage/s of the spenders' total, more "
                       "than the build gains; a skill can't be used with less Rage than its cost and pays it in full "

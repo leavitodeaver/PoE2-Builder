@@ -5041,10 +5041,12 @@ RAGE_COST_KEY = " (Rage cost)"
 # Assumptions.rage_cost_wait as Speed MORE (f - 1). Then the costs take all the Rage, so the optional per-use spenders
 # (Rageforged's "consume 10 Rage") find none: their paid share 0 (MEDIUM). Where the gains cover the costs (example build
 # 8: 3.84 gained, 1.49 asked) nothing changes.
-# (FIX2, sample 1499: x0.06 and x0.91 of the same build, by the round it stopped at) Only the main skill's cost, read from
-# PoB's Speed, shrinks with that Speed MORE. A skill at its own rate (a totem placed as the last one ends, a cooldown, the
-# search's presses) asks the same at any f, so f x gained / asked climbed or sank a step a round and never settled. So
-# f_next = gained / (the paced costs / f + the others): stats["_rage_cost_paced"] names the paced ones.
+# (FIX2, sample 1499: x0.05 and x0.92 of the same build, by the round it stopped at) Two faults of that step. (1) f was the
+# share last worked out (build.rage_paid), not the one in PoB's Speed: after a round without Rage costs, or a trial put
+# back, the asked uses of a build held at x0.05 read as its full pace, and it ran at x0.92. Now f is the line PoB holds
+# (rage_wait_held), as the Mana cut's is (MECHD30). (2) Only the main skill's cost, read from PoB's Speed, shrinks with
+# that line. A skill at its own rate (a cooldown, the search's presses) asks the same at any f, so f x gained / asked
+# climbed or sank a step a round. So f_next = gained / (the paced costs / f + the others): stats["_rage_cost_paced"].
 RAGE_COST_FREE = os.environ.get("POE2_RAGE_COST_FREE") == "1"
 # (MECHC63) PoB sets "at maximum Rage" only when the Rage box equals the maximum (CalcPerform 799-801:
 # Condition:HaveMaximumRage), and lines turn on it: Rage III's "higher Attack speed while you ... are not at maximum Rage"
@@ -5066,6 +5068,18 @@ def rage_cost_scale(gain: float, costs: dict[str, float], paced: set[str] | None
     `prev`; `paced` the ones whose rate already holds it (None: all)."""
     full = sum(v / prev if paced is None or k in paced else v for k, v in costs.items())
     return min(1.0, gain / full) if full > 0 else 1.0
+
+
+# (A line at x0 leaves no Speed to read the full pace from, so the next round freed every use, and the one after held them
+# again. PoB rounds a cast skill's Speed to 0.01 a second: x0.01 is the least that can still be read back.)
+RAGE_WAIT_LEAST = 0.01
+
+
+def rage_wait_held(build) -> float:
+    """The share of the uses the wait-for-Rage line in PoB leaves NOW (RAGE_COST_FREE's note); 1.0 with none installed."""
+    lines = getattr(build, "installed_lines", None)
+    line = next((m for m in (lines() if callable(lines) else None) or [] if m.get("tag") == models.RAGE_WAIT_TAG), None)
+    return 1.0 if line is None else max(1.0 + number(line.get("value")) / 100.0, RAGE_WAIT_LEAST)
 
 
 def rage_spender(key: str) -> str:
@@ -6362,7 +6376,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             prev = number(stats.get("_rage_cost_scale_prev")) or 1.0
             scale = rage_cost_scale(gain, {k: number(spend.get(k)) for k in stats["_rage_cost_each"]},
                                     stats.get("_rage_cost_paced"), prev)
-            stats["_rage_paid"]["cost_share"] = scale
+            stats["_rage_paid"]["cost_share"] = scale = max(scale, RAGE_WAIT_LEAST)
             if scale < 1:
                 others = asked - costs
                 stats["_rage_paid"]["share"] = 0.0 if others > 1e-9 else 1.0
@@ -18452,17 +18466,12 @@ class Conditions:
 
     def _rage_costs(self, stats: dict) -> tuple[dict[str, float], dict[str, float]]:
         """(MECHC63: RAGE_COST_LINE's note) ({"<skill> (Rage cost)": Rage a second}, {the same key: Rage a use}) for the
-        build's pressed skills with an upfront Rage cost (PoB's RageCost from the bridge's useRates), each at its rate.
-        (FIX2, U344's class; an OVERCOUNT) What a totem uses is paid by you at each use since 1.0 (1.0.0 line 868: "The costs
-        of skills used by Totems now must be spent by the player each time they are used"), as its Mana is. A spell in a
-        Spell Totem was charged so; a totem's own part (Dark Effigy's Vile Effusion) is no gem and was left out. MEDIUM: the
-        line names no kind of cost."""
-        from builder import rules10
+        build's pressed skills with an upfront Rage cost (PoB's RageCost from the bridge's useRates), each at its rate. For
+        a totem main PoB's Speed is what the totem uses, and you pay each of those uses since 1.0 (1.0.0 line 868), as its
+        Mana."""
         from builder.request.constraints import presses
 
         gems = getattr(self.build.ctx, "all_gems", None) or self.build.ctx.gems
-        totem_part = self.main_skill if (self.main_skill and not gems.get(self.main_skill) and rules10.on()
-                                         and "UsedByTotem" in (self.main_types or ())) else None
         paced: set[str] = set()
         indices, actives, names = [], [], []
         for g in self.build.call("groups")["groups"]:
@@ -18471,8 +18480,7 @@ class Conditions:
             for n, skill in enumerate(g.get("skills") or [], 1):
                 name = skill.get("name")
                 gem = gems.get(name) if name else None
-                if name and name not in names and skill.get("enabled", True) and (
-                        presses(gem) if gem else name == totem_part):
+                if gem and name not in names and skill.get("enabled", True) and presses(gem):
                     indices.append(g["index"]); actives.append(n); names.append(name)
         stats["_rage_cost_paced"] = paced
         if not indices:
@@ -21377,8 +21385,8 @@ class Conditions:
                 stats["_channel_min"] = sum(number(own.get(k)) for k in CHANNEL_MIN_STATS) / 1000
                 stats["_channel_gap"] = number(own.get(CHANNEL_GAP_STAT)) / 1000
         stats["_rage_cost_each"], stats["_rage_cost_paced"] = {}, None
-        # (MECHC64: RAGE_COST_FREE's note: the use-rate scale charged last round, for the next round's solve)
-        stats["_rage_cost_scale_prev"] = number((getattr(self.build, "rage_paid", None) or {}).get("cost_share")) or 1.0
+        # (MECHC64: RAGE_COST_FREE's note: the use-rate scale in PoB's Speed, for this round's solve)
+        stats["_rage_cost_scale_prev"] = rage_wait_held(self.build)
         if any(RAGE_COST_LINE.search(t) for t in texts):  # (MECHC63: RAGE_COST_LINE's note)
             costs, each = self._rage_costs(stats)
             rage_spend.update(costs)

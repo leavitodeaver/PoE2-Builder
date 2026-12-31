@@ -1,13 +1,13 @@
-"""FIX2 (sample 1499, Dark Effigy with "Skills have +5 to Rage cost"): the wait for Rage settles, and a totem's uses cost you."""
+"""FIX2 (sample 1499, Dark Effigy with "Skills have +5 to Rage cost"): the wait for Rage settles, from the share that is
+really installed."""
 
 from types import SimpleNamespace
 
 import pytest
 
-from builder import rules10
 from builder.search import conditions as c
-
-EFFIGY, PART = "Dark Effigy", "Vile Effusion"
+from builder.search import models
+from builder.search.assumptions import Assumptions
 
 
 def settle(gain, paced_full, sides, f, rounds=12, old=False):
@@ -36,30 +36,52 @@ def test_a_main_skill_alone_settles_as_before():
     assert c.rage_cost_scale(1.0, {}, set(), 1.0) == 1.0
 
 
-def conditions(main):
-    """A Conditions over one group: the totem and the part it uses, 5 Rage a use each."""
-    gem = {"name": EFFIGY, "support": False, "skillTypes": ["SummonsTotem", "Spell", "Totemable"]}
+def held(value):
+    """A build whose installed lines hold the wait for Rage at `value` % (None: none installed)."""
+    lines = [{"name": "Speed", "type": "MORE", "value": -50.0, "tag": "LightStunned"}]
+    if value is not None:
+        lines.append({"name": "Speed", "type": "MORE", "value": value, "tag": models.RAGE_WAIT_TAG})
+    return SimpleNamespace(installed_lines=lambda: lines)
+
+
+def test_the_share_is_the_one_in_the_installed_line():
+    assert c.rage_wait_held(held(None)) == 1.0 and c.rage_wait_held(SimpleNamespace()) == 1.0
+    assert c.rage_wait_held(held(-94.77)) == pytest.approx(0.0523)
+    assert c.rage_wait_held(held(-100.0)) == c.RAGE_WAIT_LEAST  # (never 0: the full pace is read back through it)
+
+
+def test_a_round_that_forgot_the_share_doesnt_free_the_uses():
+    """Sample 1499: 5.52 Rage a second asked at the full pace, 0.264 gained; PoB held at x0.0523 asks 0.2887."""
+    costs = {"main": 5.52 * 0.0523}
+    assert c.rage_cost_scale(0.264, costs, {"main"}, 1.0) == pytest.approx(0.914, abs=1e-3)  # (before: the share forgotten)
+    assert c.rage_cost_scale(0.264, costs, {"main"}, c.rage_wait_held(held(-94.77))) == pytest.approx(0.264 / 5.52)
+
+
+def test_the_assumptions_tell_the_build_what_is_installed():
+    build = SimpleNamespace(rage_paid={"cost_share": 0.25, "asked": 4.0})
+    assume = Assumptions(build)
+    assert c.rage_wait_held(build) == 1.0
+    assume.mods = assume.rage_cost_wait()[0]
+    build.rage_paid = None  # (a round without Rage costs: the line stays installed)
+    assert c.rage_wait_held(build) == pytest.approx(0.25)
+    assume.mods = []  # (a state put back: its own lines count)
+    assert c.rage_wait_held(build) == 1.0
+
+
+def test_what_a_totem_uses_is_asked_at_the_main_skills_speed():
+    """The gem's group: the totem (the main skill) and the part it uses. PoB's Speed is the part's uses; asked once."""
+    effigy, part = "Dark Effigy", "Vile Effusion"
+    gem = {"name": effigy, "support": False, "skillTypes": ["SummonsTotem", "Spell", "Totemable"]}
     rows = [{"index": 1, "active": 1, "rageCost": 5.0, "cooldown": 10.0}, {"index": 1, "active": 2, "rageCost": 5.0}]
-    answers = {"groups": {"groups": [{"index": 1, "main": True, "skills": [{"name": EFFIGY}, {"name": PART}]}]}}
+    groups = {"groups": [{"index": 1, "main": True, "skills": [{"name": effigy}, {"name": part}]}]}
 
     def call(method, **kw):
-        if method == "useRates":
-            return {"rates": [r for r in rows if r["active"] in kw["actives"]]}
-        return answers[method]
+        return {"rates": [r for r in rows if r["active"] in kw["actives"]]} if method == "useRates" else groups
 
     got = c.Conditions.__new__(c.Conditions)
-    got.build = SimpleNamespace(call=call, ctx=SimpleNamespace(all_gems={EFFIGY: gem}, gems={EFFIGY: gem}))
-    got.main_skill = main
-    got.main_types = {"Spell", "UsedByTotem"} if main == PART else set()  # (a set, as Conditions.__init__ makes it)
-    return got
-
-
-def test_what_a_totem_uses_costs_you_each_time_since_1_0(monkeypatch):
-    monkeypatch.setattr(rules10, "on", lambda: True)
-    stats = {"Speed": 1.2, "_main_share": 1.0}
-    spend, each = conditions(PART)._rage_costs(stats)
-    key = PART + c.RAGE_COST_KEY
-    assert spend[key] == pytest.approx(6.0) and each[key] == 5.0 and stats["_rage_cost_paced"] == {key}
-    monkeypatch.setattr(rules10, "on", lambda: False)  # (0.5: its placing alone)
-    stats = {"Speed": 1.2, "_main_share": 1.0}
-    assert key not in conditions(PART)._rage_costs(stats)[0] and stats["_rage_cost_paced"] == set()
+    got.build = SimpleNamespace(call=call, ctx=SimpleNamespace(all_gems={effigy: gem}, gems={effigy: gem}))
+    got.main_skill, got.main_types = effigy, {"SummonsTotem", "Spell", "UsedByTotem"}
+    stats = {"Speed": 1.2, "_main_share": 0.5}
+    spend, each = got._rage_costs(stats)
+    key = effigy + c.RAGE_COST_KEY
+    assert spend == {key: pytest.approx(3.0)} and each == {key: 5.0} and stats["_rage_cost_paced"] == {key}

@@ -645,6 +645,9 @@ def at_cost_cut(stats: dict, cut: float) -> dict:
     return out
 
 
+RAGE_WAIT_TAG = "RageCostWait"  # (Assumptions.rage_cost_wait's Speed line; conditions.rage_wait_held reads it back)
+
+
 def main_paid_cut(build) -> float:
     """(R10 MODEL18; assumptions.COST_CUT_READERS) The cost cap's cut on the main skill's uses as PoB holds it
     (build.main_cost_cut, published by assumptions.publish_cost_cut / the models pass), in [0, 1]; 1.0 unset. The one
