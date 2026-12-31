@@ -19274,6 +19274,66 @@ end
 -- the live tree's small passives: the first number is the bonus in every one but the second row of a broken line, "used a Mana Flask in
 -- the past 8 seconds", which starts with a small letter and is left as it is; "Adds 1 to 7": PoB's own.) Not scaled, as PoB: Attribute,
 -- Ascendancy and Keystone passives.
+-- (OLD1, U301; AUDIT114's A67-690) WHICH of the text's numbers grow: those that are the stat's own value. "Every 10 Rage also grants 12%
+-- increased Physical Damage" is the game's physical_damage_+%_per_10_rage = 12, so its 10 stays; "Your Molten Fissures Aftershock every 4
+-- seconds" has no such number at all (molten_fissures_aftershock_every_4_seconds = 1). Path of Building's table of the game's stat texts
+-- (Data/ModScalability.lua, which its items are scaled by; the live game's in our 1.0 data) has each text with a # for every value and
+-- whether the game lets it grow (Stats, IsScalable). A text it doesn't hold: the first number, as before, but for the two of the live
+-- tree whose number belongs to the words (scratch/old1/tools/fixednum.py: every text of the game's stat_descriptions.csd with a number
+-- before its value or without a value, held against every line of the tree, 27643583). A value that says "per how many" (Spectral Ward's
+-- "+1 to Maximum Energy Shield per 12 Item Evasion") is left as it is: that more effect would ask for more Evasion is UNVERIFIED.
+function bridge.scalablePlaces(text)
+	if text:match("^Your Molten Fissures Aftershock every %d") or text:match("^\226\128\162 ?Slams have %d+%% chance to cause an additional") then
+		return { }
+	end
+	local known = data and data.modScalability
+	if not known then
+		return nil
+	end
+	bridge.scalableMemo = bridge.scalableMemo or { }
+	local memo = bridge.scalableMemo[text]
+	if memo ~= nil then
+		return memo or nil
+	end
+	local count = select(2, text:gsub("%-?%d+%.?%d*", ""))
+	local found
+	for places = count, 0, -1 do  -- (the text with the most values first, as itemLib.applyRange)
+		local function try(from, chosen, left)
+			if left == 0 then
+				local at = 0
+				local key = text:gsub("%-?%d+%.?%d*", function()
+					at = at + 1
+					return chosen[at] and "#" or nil
+				end):gsub("%+#", "#")
+				local row = known[key]
+				if row then
+					found = { }
+					local nth = 0
+					for i = 1, count do
+						if chosen[i] then
+							nth = nth + 1
+							found[i] = row[nth] and row[nth].isScalable and not key:match("^[^#]* per #") and true or false
+						end
+					end
+				end
+				return row ~= nil
+			end
+			for i = from, count - left + 1 do
+				chosen[i] = true
+				if try(i + 1, chosen, left - 1) then
+					return true
+				end
+				chosen[i] = nil
+			end
+			return false
+		end
+		if count <= 6 and try(1, { }, places) then
+			break
+		end
+	end
+	bridge.scalableMemo[text] = found or false
+	return found
+end
 function bridge.passiveText(env)
 	local small = 0
 	for _, node in pairs(env and env.allocNodes or { }) do
@@ -19305,11 +19365,16 @@ function bridge.passiveText(env)
 		if scale == 1 then
 			return text
 		end
-		return (text:gsub("%d*%.?%d+", function(n)
+		local places, nth = bridge.scalablePlaces(text) or { true }, 0
+		return (text:gsub("%d+%.?%d*", function(n)
+			nth = nth + 1
+			if not places[nth] then
+				return nil
+			end
 			local value, whole = tonumber(n), not n:find("%.")
 			value = whole and math.modf(round(value * scale, 2)) or math.floor(value * scale * 10 + 1e-9) / 10
 			return string.format("%.10g", value)
-		end, 1))
+		end))
 	end
 end
 
