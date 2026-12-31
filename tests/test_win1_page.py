@@ -105,8 +105,9 @@ def test_a_click_shows_the_check_first_then_the_price_and_keeps_it(drive, shop):
                   {"eval": "document.querySelector('#shop details').open = true, 'OPENED it'"}, text_as("ASKED"),
                   {"eval": shown(MEASURED)}, until("sellers ·"), text_as("KEPT")])
     assert "0.5 to 0.7 divine · 9 sellers · their offers 2 h to 10 h old · looked at" in said["PRICE"] and ", just now" in said["PRICE"] and "Left out: 2 exalted." in said["PRICE"]
-    assert "Asked for: rings with at least 10 of 12 points" in said["PRICE"] and "Nobody" not in said["PRICE"]
-    assert "+120 to maximum Life · 6 points: one each from 16, 36, 56, 76, 96, 116" in said["ASKED"]
+    assert "Asked for: Sapphire Ring with all 3 of these lines, at the same tier or better" in said["PRICE"] and "Nobody" not in said["PRICE"]
+    assert "Ask on any base" in said["PRICE"] and "weaker" not in said["PRICE"]
+    assert "+120 to maximum Life · counts from 96" in said["ASKED"]
     assert "Not asked for: 30% increased Light Radius" in said["ASKED"]
     assert "0.5 to 0.7 divine · 9 sellers" in said["KEPT"]  # (shown again without asking)
     assert [s["method"] for s in shop.site.seen] == ["POST", "GET"]
@@ -147,7 +148,11 @@ def test_nobody_sells_one_and_the_looser_question_is_a_click(drive, shop):  # no
     shop.user_passes_the_check()
     shop.site.market = lambda asked: []
     said = drive([{"eval": shown(MEASURED)}, {"click": CLICK}, until("Nobody sells one like it"), text_as("NONE")])
-    assert "Ask for 8 of 12" in said["NONE"] and len(shop.site.seen) == 1
+    assert "Ask for weaker ones too" in said["NONE"] and "on any base" not in said["NONE"] and len(shop.site.seen) == 2
+    said = drive([{"eval": shown(MEASURED)}, until("Nobody sells one like it"),
+                  {"eval": "[...document.querySelectorAll('#shop .check button')].find((b) => b.innerText === 'Ask for weaker ones too').click(), 'CLICKED it'"},
+                  until("Ask for 8 of 12"), text_as("NEAR")])
+    assert "at least 10 of 12 points" in said["NEAR"] and len(shop.site.seen) == 3
 
 
 def test_a_page_in_a_browser_without_the_window_keeps_its_links_and_says_how_to_get_it(drive, monkeypatch):  # noqa: F811

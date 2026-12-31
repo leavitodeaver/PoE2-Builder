@@ -36,7 +36,7 @@ class Item(BaseModel):
 
 class Check(Item):
     league: str | None = None
-    least: int | None = Field(None, ge=0, le=20)
+    least: int | None = Field(None, ge=-2, le=20)  # (check.ANY_BASE, check.NEAR, 0 a unique's looser version, or points)
     level: int | None = Field(None, ge=1, le=100)
 
 

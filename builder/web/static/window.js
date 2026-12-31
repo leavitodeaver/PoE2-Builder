@@ -45,6 +45,10 @@ const Trade = (() => {
 
   function askedFor(asked) {
     if (!asked.points) return `Asked for: ${asked.what}`;
+    if (asked.mode === "same" || asked.mode === "base") {
+      const all = asked.lines.length;
+      return `Asked for: ${asked.what} with ${all === 1 ? "this line" : `all ${all} of these lines`}, at the same tier or better`;
+    }
     const each = asked.lines.every((l) => l.points === 1);
     if (each) return `Asked for: ${asked.what} with at least ${asked.least} of these ${asked.points} lines`;
     return `Asked for: ${asked.what} with at least ${asked.least} of ${asked.points} points in `
@@ -69,7 +73,11 @@ const Trade = (() => {
         parts.push(el("div", { class: "note" }, `Left out: ${found.odd.map((p) => price(p, found.exalted)).join(" and ")}. The next seller asks `
           + "more than twice as much, so it is most likely a mistake or bait."));
       }
-      if (!asked.exact) parts.push(el("div", { class: "note" }, "These sellers offer something near it, not quite the same."));
+      if (asked.instead) parts.push(el("div", { class: "note" }, `Nobody sells the very same${asked.mode === "base" ? " on this base" : ""}, so this is the nearest there is.`));
+      if (asked.mode === "base") parts.push(el("div", { class: "note" }, "The same lines at the same tiers, but on any base: look at its defences and its own line."));
+      else if (!asked.exact) parts.push(el("div", { class: "note" }, asked.mode === "near"
+        ? "Some of these are weaker than the one in your build: with one of them it may miss a requirement, such as 75% resistances."
+        : "These sellers offer something near it, not quite the same."));
     } else {
       parts.push(el("div", { class: "check-price" }, el("strong", {}, found.total ? "No price one can read" : "Nobody sells one like it"),
         ` · looked at ${clock(found.at)}, ${ago(found.at)}`));
@@ -83,7 +91,8 @@ const Trade = (() => {
     parts.push(details, el("div", { class: "actions" },
       el("button", { type: "button", onclick: () => open(found.url) }, "See them on the trade site"),
       found.looser != null ? el("button", { type: "button", onclick: () => again(found.looser) },
-        asked.points ? `Ask for ${found.looser} of ${asked.points}` : "Ask without one of its lines") : null,
+        !asked.points ? "Ask without one of its lines" : found.looser === -1 ? "Ask on any base" : found.looser === -2 ? "Ask for weaker ones too"
+          : `Ask for ${found.looser} of ${asked.points}`) : null,
       el("button", { type: "button", onclick: () => again(null) }, "Look again")));
     return parts;
   }

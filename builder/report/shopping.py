@@ -412,6 +412,8 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
         entry = {"slot": f"Squire's {slot}" if his else slot, "kind": kind, "name": gear["name"], "base": gear["base"],
                  "type": gear["type"], "category": trade_category(base), "price": price, "confidence": gear.get("confidence"),
                  "runes": runes, "anoints": instilled, "affixes": []}
+        if ward := (base.get("armour") or {}).get("Ward"):  # (WIN1) no affix makes up for it: a price check names the base
+            entry["ward"] = ward
         if his:
             entry["wearer"] = "squire"
             if gear.get("copy_of_yours"):

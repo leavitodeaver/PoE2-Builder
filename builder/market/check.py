@@ -2,7 +2,10 @@
 
 One search and one read of ten, a second read only where the first names fewer than ENOUGH sellers. What makes the answer
 better than a price per name:
-- it asks for what the item does FOR THIS BUILD: its lines share ask.STEPS points by what each is worth to the build (ask.py),
+- it asks for the item as the build has it first: its base, and every line that does something for this build at its own tier or
+  better (THE USER, 30 Dec, on the first real check: a helmet of 240 Ward and three resistances was priced by helmets without
+  Ward and with 20 % less Fire Resistance). Where nobody sells that, one step looser by itself, and it says so; more only by a click;
+- "near it" asks for what the item does FOR THIS BUILD: its lines share ask.STEPS points by what each is worth to the build (ask.py),
   and an item with LIKE of them counts as like it, so a missing line the build doesn't use costs nothing and a weaker roll is
   weighed;
 - one price per seller, and the range from the cheapest to the middle of the first SHOWN sellers;
@@ -26,6 +29,7 @@ from builder.market.desk import REFUSED, REMEMBER
 from builder.market.store import Store
 from builder.report import shopping
 
+ANY_BASE, NEAR = -1, -2  # `least` of the looser questions: the same tiers on any base; LIKE of the points
 LIKE = 0.8  # of the item's points an item like it has (12 -> 10, 7 -> 6, 5 -> 4)
 SLACK = 0.2  # of a point: with three points for a line, 27 %, 60 % and 93 % of its roll bring one each; a line's only point 80 %
 READ = 10
@@ -50,12 +54,14 @@ class Asked:
     left: list[dict] = field(default_factory=list)  # {text, why}: lines of the item that weren't asked for
     looser: int | None = None  # the `least` of a looser question, None when there is none
     exact: bool = True  # the item itself was asked for (a unique's own version), not something near it
+    mode: str = ""  # "same": its base, every line at its tier; "base": every line at its tier, any base; "near": by points
 
 
 # The question --------------------------------------------------------------------------------------------------------
 
 def question(item: dict, part: str = "item", least: int | None = None, level: int | None = None, most: int = ask.STEPS) -> Asked:
-    """What to ask for one line of the shopping list (report/shopping.py). `least`: from a looser or stricter try before;
+    """What to ask for one line of the shopping list (report/shopping.py). `least`: None the item as the build has it, ANY_BASE,
+    NEAR, or the points of a looser or stricter try before;
     `level`: the character's, an item it can't wear yet is none like it."""
     if part == "base":
         return _by_lines({**item, "affixes": item["craft"]["base"]["affixes"], "kind": "rare"}, least, level, most)
@@ -116,15 +122,41 @@ def _by_lines(item: dict, least: int | None, level: int | None, most: int) -> As
         row["points"] += len(at)
         row["at"] = sorted(at) if not row["at"] else []  # (a line of two numbers: its points only)
     points = len(steps)
-    least = max(1, min(points, math.ceil(LIKE * points - 1e-9) if least is None else least)) if points else 0
     category = item.get("category")
-    asked = ask.question(ask.Want(item["slot"], category, tuple(lines), 0.0, level=level), steps, least, {})
-    keeps = item.get("model_category") in shopping.KEEP_BASE or category == "jewel" or item["kind"] == "magic" or not category
+    want = ask.Want(item["slot"], category, tuple(lines), 0.0, level=level)
+    # (a base with Ward: no roll makes up for its Ward, and the site isn't known to filter by it, so the base is always named)
+    keeps = (item.get("model_category") in shopping.KEEP_BASE or category == "jewel" or item["kind"] == "magic" or not category
+             or bool(item.get("ward")))
+    kind = NAMES.get(item["type"], f"{item['type'].lower()}s")
+    if points and least in (None, ANY_BASE):
+        floors = _floors([a for a in affixes if a.get("searchable") and a["text"] not in utility], counted)
+        asked = ask.question(want, [(stat, at, lower[stat]) for stat, at in floors.items()], len(floors), {})
+        if same := least is None:
+            asked["query"]["type"] = item["base"]
+        whole: dict[str, dict] = {}
+        for stat, at in floors.items():
+            row = whole.setdefault(texts[stat], {"text": texts[stat], "points": 1, "at": []})
+            row["at"] = [at] if at is not None and not row["at"] else []
+        return Asked(asked, item["base"] if same else kind, len(floors), len(floors), list(whole.values()), left,
+                     ANY_BASE if same and not keeps else NEAR, same, "same" if same else "base")
+    least = max(1, min(points, math.ceil(LIKE * points - 1e-9) if least in (None, NEAR) else least)) if points else 0
+    asked = ask.question(want, steps, least, {})
     if keeps:
         asked["query"]["type"] = item["base"]
     looser = least - max(1, round(points / 6))
-    return Asked(asked, item["base"] if keeps else NAMES.get(item["type"], f"{item['type'].lower()}s"), points, least,
-                 list(shown.values()), left, looser if looser >= 1 else None, least == points)
+    return Asked(asked, item["base"] if keeps else kind, points, least, list(shown.values()), left,
+                 looser if looser >= 1 else None, False, "near")
+
+
+def _floors(affixes: list[dict], counted) -> dict[str, float | None]:
+    """{stat: the least its tier rolls} for the lines that count; a stat two affixes share: their sum, as the site sums it."""
+    floors: dict[str, float | None] = {}
+    for affix in affixes:
+        for part in affix.get("trade") or []:
+            if part["id"] in counted:
+                low, had = part.get("floor"), floors.get(part["id"], 0.0)
+                floors[part["id"]] = None if low is None or had is None else had + abs(low)
+    return floors
 
 
 def shared(lines: list[ask.Line], most: int) -> list[tuple[ask.Line, int]]:
@@ -205,10 +237,15 @@ class Checks:
         """One check: one search, one or two reads. Raises what the client raises (TradeStopped, RateLimited, TradeError)."""
         refused = self.store.fact(REFUSED, REMEMBER)
         asked = question(item, part, least, level)
-        if refused is not None and asked.points and ask.size(asked.query) >= refused:
-            asked = question(item, part, None, level, ask.SHORT_STEPS)
+        if refused is not None and asked.mode == "near" and ask.size(asked.query) >= refused:
+            asked = question(item, part, NEAR, level, ask.SHORT_STEPS)
+        instead = False
         try:
             answer = self.client.search(league, asked.query, max_age=FRESH, max_wait=max_wait, more=1)
+            if asked.mode == "same" and not answer.get("result"):  # nobody sells it: one step looser, once
+                instead = True
+                asked = question(item, part, asked.looser, level, most=ask.SHORT_STEPS if refused is not None else ask.STEPS)
+                answer = self.client.search(league, asked.query, max_age=FRESH, max_wait=max_wait, more=1)
         except TradeError as error:
             if "too complex" in str(error).lower():
                 self.store.learn(REFUSED, ask.size(asked.query))
@@ -227,7 +264,7 @@ class Checks:
         result = {"state": "found" if found else "none", "at": now, "league": league, "url": site_url(league, answer["id"]),
                   "total": answer["total"], "read": len(rows), "unread": unread,
                   "asked": {"what": asked.what, "points": asked.points, "least": asked.least, "lines": asked.lines, "left": asked.left,
-                            "exact": asked.exact},
+                            "exact": asked.exact, "mode": asked.mode, "instead": instead},
                   "looser": asked.looser, "exalted": rates.get("exalted"), **(summed(found) if found else {})}
         self.store.learn(key(league, item, part), result)
         return result

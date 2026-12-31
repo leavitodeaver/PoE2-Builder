@@ -37,7 +37,7 @@ MEASURED = ring(affix("+120 to maximum Life", LIFE, 120, 0.06), affix("+40% to C
 # The question --------------------------------------------------------------------------------------------------------
 
 def test_it_asks_for_what_the_lines_are_worth_to_this_build():
-    asked = check.question(MEASURED, level=60)
+    asked = check.question(MEASURED, least=check.NEAR, level=60)
     assert (asked.what, asked.points, asked.least) == ("rings", 12, 10)
     assert asked.lines == [{"text": "+120 to maximum Life", "points": 6, "at": [16, 36, 56, 76, 96, 116]},
                            {"text": "+40% to Cold Resistance", "points": 3, "at": [10, 24, 37]},
@@ -52,12 +52,14 @@ def test_it_asks_for_what_the_lines_are_worth_to_this_build():
 
 def test_a_stat_of_two_affixes_is_asked_for_as_their_sum():
     """(the site sums a stat an item has twice, builder/market/read.py stats_of)"""
-    asked = check.question(ring(affix("+60 to maximum Life", LIFE, 60), affix("+40 to maximum Life / +5 to Strength", LIFE, 40)))
+    both = ring(affix("+60 to maximum Life", LIFE, 60), affix("+40 to maximum Life / +5 to Strength", LIFE, 40))
+    asked = check.question(both, least=check.NEAR)
     assert [line["at"][-1] for line in asked.lines] == [98] and asked.points == 12
+    assert check.question(both).query["query"]["stats"][0]["filters"] == [{"id": LIFE, "value": {"min": 80}}]  # (48 + 32, their tiers' least)
 
 
 def test_many_lines_are_a_point_each():
-    asked = check.question(ring(*(affix(f"line {n}", f"explicit.stat_{n}", 50) for n in range(7))))
+    asked = check.question(ring(*(affix(f"line {n}", f"explicit.stat_{n}", 50) for n in range(7))), least=check.NEAR)
     assert (asked.points, asked.least) == (7, 6) and all(line["at"] == [40] for line in asked.lines)
 
 
@@ -65,7 +67,7 @@ def test_without_a_measure_every_line_counts_the_same_but_the_fillers():
     item = ring(affix("+120 to maximum Life", LIFE, 120), affix("+40% to Cold Resistance", COLD, 40),
                 affix("+41 to maximum Mana", "explicit.stat_1050105434", 41), {"text": "Odd line", "tier": None, "searchable": False},
                 utility=["+41 to maximum Mana"])
-    asked = check.question(item)
+    asked = check.question(item, least=check.NEAR)
     assert [(line["text"], line["points"]) for line in asked.lines] == [("+120 to maximum Life", 6), ("+40% to Cold Resistance", 6)]
     assert {left["text"]: left["why"] for left in asked.left} == {
         "+41 to maximum Mana": "it only fills a free place", "Odd line": "the trade site can't be asked for it: check it by eye"}
@@ -73,7 +75,7 @@ def test_without_a_measure_every_line_counts_the_same_but_the_fillers():
 
 def test_a_line_that_could_not_be_measured_is_asked_for_like_the_others():
     item = ring(affix("+120 to maximum Life", LIFE, 120, 0.04), affix("+40% to Cold Resistance", COLD, 40))
-    assert [line["points"] for line in check.question(item).lines] == [6, 6]
+    assert [line["points"] for line in check.question(item, least=check.NEAR).lines] == [6, 6]
 
 
 def test_a_crafted_jewels_lines_belong_together():
@@ -97,6 +99,35 @@ def test_uniques_gems_and_bases_are_asked_for_by_name():
     assert check.question(gem).query["query"]["type"] == "Mjölner's Wish"
     shield = {"slot": "Weapon 2", "kind": "rare", "name": "x", "base": "Tower Shield", "type": "Shield", "affixes": []}
     assert check.question(shield).query["query"]["type"] == "Tower Shield"
+
+
+def test_first_the_item_itself_is_asked_for_its_base_and_every_line_at_its_tier():
+    """(THE USER, 30 Dec: "the helmet listed on that build wasn't the first one it brought up")"""
+    fire, bolt = "explicit.stat_3372524247", "explicit.stat_1671376347"
+    helmet = {"slot": "Helmet", "kind": "rare", "name": "Rare Helmet", "base": "Runeforged Imperial Greathelm", "type": "Helmet", "ward": 240,
+              "category": "armour.helmet", "price": 0.5, "model_category": "helmet",
+              "affixes": [affix("+44% to Cold Resistance", COLD, 44), affix("+44% to Lightning Resistance", bolt, 44), affix("+39% to Fire Resistance", fire, 39)]}
+    for part, low in zip((a["trade"][0] for a in helmet["affixes"]), (41, 41, 36)):
+        part["floor"] = low
+    asked = check.question(helmet)
+    query = asked.query["query"]
+    assert query["type"] == asked.what == "Runeforged Imperial Greathelm" and (asked.mode, asked.exact) == ("same", True)
+    assert query["stats"] == [{"type": "count", "value": {"min": 3}, "filters": [
+        {"id": COLD, "value": {"min": 41}}, {"id": bolt, "value": {"min": 41}}, {"id": fire, "value": {"min": 36}}]}]
+    assert [line["at"] for line in asked.lines] == [[41], [41], [36]]
+    # its Ward can't be made up for by rolls: the looser question keeps the base; a ring's may be another one first
+    assert asked.looser == check.NEAR and check.question(helmet, least=check.NEAR).query["query"]["type"] == "Runeforged Imperial Greathelm"
+    plain = check.question(MEASURED)
+    assert plain.query["query"]["type"] == "Sapphire Ring" and plain.looser == check.ANY_BASE and [l["text"] for l in plain.left] == ["30% increased Light Radius"]
+    other = check.question(MEASURED, least=check.ANY_BASE)
+    assert "type" not in other.query["query"] and (other.mode, other.what, other.looser) == ("base", "rings", check.NEAR) and not other.exact
+    assert other.query["query"]["stats"] == plain.query["query"]["stats"]
+
+
+def test_a_line_where_less_is_better_keeps_its_direction():
+    item = ring(affix("20% reduced Mana Cost", "explicit.stat_474294393", 20))
+    item["affixes"][0]["trade"][0]["invert"] = True
+    assert check.question(item).query["query"]["stats"][0]["filters"] == [{"id": "explicit.stat_474294393", "value": {"max": -16}}]
 
 
 # The offers ----------------------------------------------------------------------------------------------------------
@@ -153,7 +184,7 @@ def world(tmp_path):
 def test_one_search_one_read_a_range_with_sellers_and_ages(world):
     prices = [2, 50, 55, 60, 60, 70, 80, 90, 95, 99, 100, 101]
     site, checks, clock = world(lambda asked: [listing(n, p, hours=1 + n) for n, p in enumerate(prices)])
-    found = checks.run(LEAGUE, MEASURED, RATES)
+    found = checks.run(LEAGUE, MEASURED, RATES, least=check.NEAR)
     assert [s["method"] for s in site.seen] == ["POST", "GET"]
     assert found["state"] == "found" and found["total"] == 12 and found["read"] == 10 and found["sellers"] == 9
     assert (found["low"], found["high"], found["odd"]) == (pytest.approx(0.5), pytest.approx(0.7), [pytest.approx(0.02)])
@@ -178,13 +209,23 @@ def test_a_second_read_only_where_few_sellers_were_met(world):
 
 def test_nobody_sells_one_like_it(world):
     site, checks, _ = world(lambda asked: [])
+    found = checks.run(LEAGUE, MEASURED, RATES)  # (the same base, then any base; then only by a click)
+    assert found["state"] == "none" and found["total"] == 0 and len(site.seen) == 2 and "low" not in found
+    assert found["looser"] == check.NEAR and found["asked"]["mode"] == "base" and found["asked"]["instead"]
+    found = checks.run(LEAGUE, MEASURED, RATES, least=check.NEAR)
+    assert found["state"] == "none" and len(site.seen) == 3 and found["looser"] == 8 and not found["asked"]["instead"]
+
+
+def test_where_somebody_sells_the_very_same_nothing_looser_is_asked(world):
+    site, checks, _ = world(lambda asked: [listing(1, 50)] if asked["query"].get("type") == "Sapphire Ring" else [listing(2, 1)])
     found = checks.run(LEAGUE, MEASURED, RATES)
-    assert found["state"] == "none" and found["total"] == 0 and len(site.seen) == 1 and "low" not in found and found["looser"] == 8
+    assert [s["method"] for s in site.seen] == ["POST", "GET"] and found["low"] == pytest.approx(0.5)
+    assert found["asked"]["mode"] == "same" and found["asked"]["exact"] and not found["asked"]["instead"] and found["looser"] == check.ANY_BASE
 
 
 def test_looser_is_a_new_question_and_only_on_a_click(world):
     site, checks, _ = world(lambda asked: [listing(1, 5)] if asked["query"]["stats"][0]["value"]["min"] <= 8 else [])
-    assert checks.run(LEAGUE, MEASURED, RATES)["state"] == "none" and len(site.seen) == 1
+    assert checks.run(LEAGUE, MEASURED, RATES, least=check.NEAR)["state"] == "none" and len(site.seen) == 1
     found = checks.run(LEAGUE, MEASURED, RATES, least=8)
     assert found["state"] == "found" and found["asked"]["least"] == 8 and found["looser"] == 6
 
@@ -200,8 +241,8 @@ def test_too_long_a_question_is_said_and_a_shorter_one_asked_next(world):
 
     checks.client.search = refuse
     with pytest.raises(TradeError, match="click again and a shorter one is asked"):
-        checks.run(LEAGUE, MEASURED, RATES)
-    assert checks.run(LEAGUE, MEASURED, RATES)["asked"]["points"] <= 6 and len(site.seen) == 2
+        checks.run(LEAGUE, MEASURED, RATES, least=check.NEAR)
+    assert checks.run(LEAGUE, MEASURED, RATES, least=check.NEAR)["asked"]["points"] <= 6 and len(site.seen) == 2
 
 
 @pytest.mark.parametrize("code, headers, wait", [(429, {"Retry-After": "60"}, 600), (403, {}, 3600)])
