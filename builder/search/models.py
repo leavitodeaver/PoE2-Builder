@@ -56870,7 +56870,11 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
     """(FIX2, U326) bridge.monsterRates' answer with each skill's own monster models in it (the note above): new rows with
     TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone) as the build would get them,
     "pob" the bare TotalDPS. A cooldown still holds the uses (CastRate: the uses a second without it). `installed`: the
-    multipliers of the group's present monster, already in every rated number (they sit on the group), taken out again."""
+    multipliers of the group's present monster, already in every rated number (they sit on the group), taken out again.
+    A Damage multiplier x is taken as it stands, but a bigger physical hit loses a smaller share to the boss's armour
+    (armour / (armour + 10 x the hit)), so the build gets between x and x^2 of it: 1.80 for x1.5 (Serpent Shaman), 1.40 for
+    x1.3 (Drudge Osseodon), POE2T40302. The ranking reads such a monster 0 to 20 % low there (one with x < 1 high); the
+    build's own number is Path of Building's, with the line in. Exact: rate it with its lines installed (OPEN)."""
     was = {"Speed": 1.0, "Damage": 1.0, **(installed or {})}
     rows, groups = [], []
     out = [{**r, **({"skills": [dict(s) for s in r["skills"]]} if r.get("skills") else {})} for r in rates]
