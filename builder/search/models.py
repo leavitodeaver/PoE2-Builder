@@ -7712,6 +7712,18 @@ WARDBOUND_EXTRA_STAT = "wardbound_minions_summon_minion_for_every_X_runic_ward_s
 WARDBOUND_EXTRA = "_wardbound_extra"  # stats key: (minions a use beyond the first, how)
 
 
+WARD_PAID_SHARES = "_ward_paid_shares"  # stats key: {a triggered summon: the share of its uses Runic Ward pays for}, below 1
+
+
+def ward_paid_share(sustain: dict | None, name: str) -> float:
+    """(U349) The share of `name`'s planned uses that the last Ward plan pays for (build.ward_sustain: planned uses, paid uses,
+    Ward a use); 1 for a skill that costs none."""
+    row = (sustain or {}).get(name)
+    if not isinstance(row, tuple) or number(row[0]) <= 0:
+        return 1.0
+    return min(max(number(row[1]) / number(row[0]), 0.0), 1.0)
+
+
 def wardbound_extra(sustain: dict, pool: float, every: float) -> tuple[float, str]:
     """(minions a Wardbound use makes beyond its first, how) from build.ward_sustain `sustain`, the Ward pool `pool`
     and the gem's X `every` (WARDBOUND's note). (0, why) when Ward is short or nothing is read."""
@@ -8766,11 +8778,18 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             mods += trigger_rate(spell.name, rate)
             if rate > 0 and spell.minion is not None:
                 extra, extra_how = (stats.get(WARDBOUND_EXTRA) or (0.0, "")) if spell.name == WARDBOUND else (0.0, "")
-                count, basis = minion_count(spell, rate, None, 1.0 + number(extra), extra_how)  # (MECHB109)
+                # (U349, an OVERCOUNT with too little Runic Ward) the casters of the uses your Ward pays for: before, the count
+                # came from the planned rate, and ward_paid's cut of the trigger rate moves nothing here (PoB counts one minion
+                # casting nonstop whatever that rate is)
+                paid = number((stats.get(WARD_PAID_SHARES) or {}).get(spell.name, 1.0))
+                if paid < 1:
+                    extra_how = "; ".join(x for x in (extra_how, f"your Runic Ward pays for {paid:.0%} of {rate:.3f} uses a second")
+                                          if x)
+                count, basis = minion_count(spell, rate * paid, None, 1.0 + number(extra), extra_how)  # (MECHB109)
                 limit = spell.minion.get("limit") or 0.0
                 if undeath and limit:  # (MECHB61: Archon of Undeath doubles a Temporary minion limit while it's up)
-                    mixed, mix_how = undeath_limit_mix(lambda lim: minion_count(spell, rate, lim, 1.0 + number(extra))[0],
-                                                       limit, undeath)
+                    mixed, mix_how = undeath_limit_mix(
+                        lambda lim: minion_count(spell, rate * paid, lim, 1.0 + number(extra))[0], limit, undeath)
                     if mix_how:
                         count, basis = mixed, f"{basis}; {mix_how}"
                 mods.append(line("Minions deal 1% more Damage", 100 * (count - 1), skill=spell.name))

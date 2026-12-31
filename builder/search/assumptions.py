@@ -10987,6 +10987,16 @@ COMPOSE_CHILD_CUT = os.environ.get("POE2_COMPOSE_CHILD_CUT", "1") != "0"
 # real uses (`rated`) is not cut again. POE2_MAIN_CAP_CHILD_CUT=0: before.
 MAIN_CAP_CHILD_CUT = os.environ.get("POE2_MAIN_CAP_CHILD_CUT", "1") != "0"
 
+def ward_free_parts() -> frozenset[str]:
+    """skill_parts.free_parts (its note), empty where PoB's data can't be read."""
+    from builder.data import skill_parts
+
+    try:
+        return skill_parts.free_parts()
+    except OSError:
+        return frozenset()
+
+
 class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -11463,6 +11473,8 @@ class Assumptions:
             stats["_raised_share"] = missing7.raised_block_share(main, raised_presses, texts)  # (MISSING7 2)
         if any(s.name == models.WARDBOUND and s.minion is not None for s in found):  # (MECHB109: a round behind)
             stats[models.WARDBOUND_EXTRA] = self.wardbound_extra()
+        stats[models.WARD_PAID_SHARES] = {s.name: share for s in found if s.minion is not None and (  # (U349: a round behind)
+            share := models.ward_paid_share(getattr(build, "ward_sustain", None), s.name)) < 1}
         # (R10 MODEL17, COST_CUT_READERS: the Energy metas' trigger rates from the main's hits at what its pools pay;
         # build.trigger_rates then carries it to the triggered skills' rows, curses and refunds)
         energy_mods, energy_notes, energy_groups = models.energy_model(inputs, models.at_cost_cut(
@@ -11486,7 +11498,10 @@ class Assumptions:
         build.mana_cap_scale = 1 + number(cap_mods[0]["value"]) / 100 if cap_mods else 1.0
         energy_mods, energy_notes = energy_mods + cap_mods + cap_mods_cost, energy_notes + full_mana_notes + cap_notes
         # (the meta gems' trigger rates, for the curses and Marks they trigger: MECH46, FLAT_RATES A5)
-        build.trigger_rates = models.rates_by_name(energy_mods)  # (MECHB62: summed over a spell's meta groups)
+        # (MECHB62: summed over a spell's meta groups; U349, an OVERCOUNT with too little Runic Ward for the curses, Marks and
+        # minion deaths that read them: at the share of the rate that the last Ward plan pays for)
+        build.trigger_rates = {name: rate * models.ward_paid_share(getattr(build, "ward_sustain", None), name)
+                               for name, rate in models.rates_by_name(energy_mods).items()}
         # (MECHB71; AUDIT41 A41-31, for MECH115's curse uptime: a curse a meta gem triggers was counted at a flat 100%
         # where no trigger rate was modelled) Cast on Minion Death's triggered skills, {skill: (casts a second, how)}: the
         # energy model's rate (build.trigger_rates; 0.0 is a MEASURED 0, not "no rate") from the build's own minion
@@ -23155,11 +23170,18 @@ class Assumptions:
         main_group = build.main_group()
         main_index = main_group["index"] if main_group else None
         pairs = []
-        for s in costly:
-            group = by_index.get(s["group"])
+        free, copies = ward_free_parts(), {}
+        for s in skills:
+            group = by_index.get(s.get("group"))
             if group is None:
                 continue
-            position = next((i for i, x in enumerate(group["skills"], start=1) if x["name"] == s["name"]), 0)
+            # (U349, an UNDERCOUNT: one Freezing Trap with Runic Infusion was charged as three uses) a group can hold a name
+            # twice, the trap you throw and its burst: this row is the group's nth skill of that name, not always its first
+            nth = copies[(s["group"], s["name"])] = copies.get((s["group"], s["name"]), -1) + 1
+            same = [i for i, x in enumerate(group["skills"], start=1) if x["name"] == s["name"]]
+            position = same[min(nth, len(same) - 1)] if same else 0
+            if not any(s is c for c in costly) or position and group["skills"][position - 1].get("id") in free:
+                continue  # (no Ward cost, or a part that comes with a use and has no cost: skill_parts.free_parts)
             pairs.append((s, group, position))
         if not pairs and not (march and march[0] > 0 and march[1] > 0):
             return mods, []
@@ -23244,8 +23266,12 @@ class Assumptions:
                 # the same name isn't one of `uses`)
                 mod = models.scaled_added(mod, share)
             out.append(mod)
+        named = set()
         for u in uses:
+            if u.kind in ("main", "full") and u.name in named:
+                continue  # (U349: the cut below goes by the skill's NAME, so it reaches every copy; it was laid once a copy)
             if u.kind in ("main", "full"):
+                named.add(u.name)
                 # (R10 MODEL22, the manager 13:04: bt17's untagged -91.4%, Runic Infusion's 563 Ward a use against 62.8
                 # Ward/s: the Ward cap, tagged so a reader of the mods can name it)
                 out.append(models.raw_mod("DPS", "MORE", 100 * (share - 1), u.name, tag=WARD_CAP_TAG))

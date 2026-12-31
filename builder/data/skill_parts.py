@@ -93,6 +93,33 @@ def types_by_name() -> dict[str, frozenset[str]]:
     return _types(tuple(str(p) for p in _skills_files() if not p.name.startswith(("minion", "spectre"))))
 
 
+SET_OFF = frozenset({"InbuiltTrigger", "TriggeredByTrap", "CrossbowAmmoSkill"})
+COST = re.compile(r"\bcost = \{ *\w")
+
+
+@cache
+def _free_parts(skill_files: tuple[str, ...]) -> frozenset[str]:
+    out = set()
+    for path in skill_files:
+        text = Path(path).read_text(encoding="utf-8")
+        heads = [(m.start(), m.group(0)) for m in SKILL_HEAD.finditer(text)] + [(len(text), "")]
+        for (start, head), (end, _) in zip(heads, heads[1:]):
+            line = TYPES_LINE.search(text, start, end)
+            if line and SET_OFF & set(re.findall(r"SkillType\.(\w+)", line.group(1))) and not COST.search(text, start, end):
+                out.add(head.split('"')[1])
+    return frozenset(out)
+
+
+def free_parts() -> frozenset[str]:
+    """(U349) The ids of the player skills that come with another skill's use and have no cost, not even one of 0 (PoB's
+    levels carry no `cost`; the game's GrantedEffects have CostTypes [], game 27643583): a trap's burst and its Ice
+    Fragments, a crossbow's "Load ..." part since each SHOT pays (1.0.0.md 913). "Inherently Triggered Skills and Supports
+    which had 0 Mana Cost now have no Cost. Previously this caused sources of added costs (Mana, Life cost, Rage) to apply"
+    (1.0.0.md 874), so a cost that a support adds (Runic Infusion's Ward) reaches the use alone. Those with a cost of their
+    own (Concussive Runes, Falling Blade, Fist of Kalguur: 8 cost Ward in that game) aren't in it."""
+    return _free_parts(tuple(str(p) for p in _skills_files() if not p.name.startswith(("minion", "spectre"))))
+
+
 def parts() -> dict[str, tuple[tuple[str, bool], ...]]:
     """{part name: ((a gem that grants it, whether that gem is a support), ...)} for every additional granted skill whose
     name differs from its gem's, in Gems.lua's order ("Living Bolt": Conduit of the Stormy Seas' and Living Lightning's)."""
