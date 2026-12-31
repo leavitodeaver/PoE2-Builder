@@ -1597,6 +1597,10 @@ def copy_prices(prices) -> dict[str, list]:
     if prices is None:
         return {}
     data = GameData()
+    if _rules10_on():  # (FIX2, an UNDERCOUNT: the 1.0 uniques PoB lacks and their bases, whose upgraded copies had no price)
+        from builder import preview
+
+        data = preview.add_uniques(data)
     names = {b["name"] for b in data.bases}
     out: dict[str, list] = {}
     for unique in data.uniques:

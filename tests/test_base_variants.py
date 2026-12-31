@@ -25,7 +25,7 @@ def _data():
 def test_every_non_regular_base_version_becomes_a_copy():
     uniques, bases = _data()
     with_versions = [u for u in uniques if base_variants(u["raw"])]
-    copies = {u["name"]: base_variant_copies(u, bases) for u in with_versions}
+    copies = {u["name"]: [c for c in base_variant_copies(u, bases) if c["index"]] for u in with_versions}  # (PoB's own; index 0: the recipes')
     assert len(with_versions) >= 250 and all(len(c) == len(base_variants(u["raw"])) - 1
                                              for u, c in zip(with_versions, copies.values()))
     svalinn = copies["Svalinn"]

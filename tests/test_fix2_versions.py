@@ -53,11 +53,11 @@ def test_each_version_is_offered_with_its_own_line_alone(name):
     assert len({c["row"] for c in got}) == len(got)
 
 
-def test_the_amulet_keeps_its_flat_runic_ward_where_the_game_does():
-    first, second, third = (c["raw"] for c in copies("Eventide Petals"))
+def test_the_amulet_keeps_its_flat_runic_ward_once():
+    """Two versions have the line on their own row; the third keeps the plain amulet's (U348: an upgrade keeps the old base's line)."""
     active = lambda raw: "\n".join(line for line in raw.split("\n") if "{base:1}" not in line)
-    assert "+(30-40) to maximum Runic Ward" in active(first) and "+(30-40) to maximum Runic Ward" in active(second)
-    assert "+(30-40) to maximum Runic Ward" not in active(third)
+    for copy in copies("Eventide Petals"):
+        assert active(copy["raw"]).count("+(30-40) to maximum Runic Ward") == 1, copy["row"]
 
 
 def test_every_versions_line_stands_at_its_middle_roll():

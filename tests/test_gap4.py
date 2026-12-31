@@ -272,10 +272,12 @@ def test_zerphis_base_move_names_the_base_pob_holds(monkeypatch):
 # theirs (engine/data10.lua serves overlay files first). Known gap, both versions, not a rename: poe2db's Runeforged /
 # Runemastered quarterstaffs, in the game's BaseItemTypes (26744644 and 27312575) but not in PoB's base list.
 _BASES_ROOT = Path(__file__).resolve().parents[1]
-_OVERLAY_BASES = _BASES_ROOT / "data" / "pob-data-1_0" / "game-27312575" / "Data" / "Bases"
+_OVERLAY = _BASES_ROOT / "data" / "pob-data-1_0"  # (the export in use: 1.0.1 added the bases of eight uniques' upgrades, U348)
+_OVERLAY_BASES = (_OVERLAY / ((_OVERLAY / "current.txt").read_text(encoding="utf-8").strip() if (_OVERLAY / "current.txt").is_file()
+                              else "game-27312575") / "Data" / "Bases")
 _NOT_IN_POB = {"Runeforged Crescent Quarterstaff", "Runeforged Gothic Quarterstaff", "Runeforged Long Quarterstaff",
                "Runeforged Steelpoint Quarterstaff", "Runeforged Wrapped Quarterstaff", "Runemastered Gothic Quarterstaff",
-               "Runemastered Long Quarterstaff"}
+               "Runemastered Long Quarterstaff", "Runemastered Maji Platemail"}  # (U348: under 1.0 the preview adds them)
 
 
 def _pob_base_names(overlay: bool) -> set[str]:
@@ -319,6 +321,10 @@ def test_data_files_name_bases_the_active_pob_data_holds(monkeypatch, rules, dat
     have = _pob_base_names(overlay=not data05)
     missing = {n: w for n, w in _named_bases().items() if n not in have and n not in _NOT_IN_POB}
     assert missing == {}
+    if rules == "1.0":
+        from builder.preview import base_rows
+
+        assert _NOT_IN_POB <= {row["name"] for row in base_rows()} and not _NOT_IN_POB & have
 
 
 def test_base_renames_follow_the_base_id(monkeypatch):

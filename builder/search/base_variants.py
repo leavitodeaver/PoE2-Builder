@@ -60,10 +60,120 @@ def select(raw: str, index: int) -> str:
     return "\n".join(lines[:at] + [f"Selected Base Variant: {index}"] + lines[at:])
 
 
+# (FIX2, U348's search, 31 Dec 2026, an UNDERCOUNT) AN UPGRADED COPY KEEPS ITS OLD BASE'S OWN LINE beside the new base's: in 1.0
+# many plain bases got a new line ("Final Strikes can be performed twice in succession" on the Forked Spear) and their upgraded
+# rows didn't, and PoB's texts give such a line to the plain version only ("{base:1}"). MEDIUM: poe.ninja's live list (30 Dec,
+# 1.0's league) shows both lines on 10 of the 10 upgraded uniques that can tell (Tangletongue, Brutus' Lead Sprinkler, Cloak of
+# Defiance, Sacrosanctum, The Coming Calamity, The Auspex, Yriel's Fostering, Hyrri's Ire, Silks of Veneration, Matsya); the
+# game's own rows of the upgraded bases (BaseItemTypes 27643583) hold the new base's line alone. Not checked in the game yet.
+NUMBERS = re.compile(r"\(?-?\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?\))?")
+
+
+def _shape(line: str) -> str:
+    """A line without its tags and numbers: the same modifier at another roll has the same shape."""
+    return NUMBERS.sub("#", TAGGED.match(line).group(2).strip().lower())
+
+
+def _implicit_block(lines: list[str]) -> tuple[int, int]:
+    """(the "Implicits: N" line's index, N); (-1, 0) without one."""
+    at = next((i for i, l in enumerate(lines) if l.startswith("Implicits:")), -1)
+    return at, int(lines[at].split(":")[1]) if at >= 0 else 0
+
+
+def _base_tag(line: str) -> list[str] | None:
+    """The versions a line belongs to (["1", "2"]), or None for a line of every version."""
+    found = BASE_TAG.search(TAGGED.match(line).group(1))
+    return found.group(1).split(",") if found else None
+
+
+def keeps_plain_lines(raw: str, index: int) -> str:
+    """The text with the plain base's own implicit lines counted on version `index` too (1.0 rules; the note above), but for a
+    line whose like the version has itself, and for a skill the base grants."""
+    from builder import rules10
+
+    lines = raw.split("\n")
+    at, count = _implicit_block(lines)
+    if at < 0 or not index or not rules10.on():  # (index 0: recipe_copies writes them itself)
+        return raw
+    block, mine = range(at + 1, at + 1 + count), str(index)
+    own = {_shape(lines[i]) for i in block if (_base_tag(lines[i]) or [mine]).count(mine)}
+    for i in block:
+        held = _base_tag(lines[i])
+        if held and "1" in held and mine not in held and _shape(lines[i]) not in own and "Grants Skill" not in lines[i]:
+            lines[i] = BASE_TAG.sub("{base:" + ",".join(held + [mine]) + "}", lines[i], count=1)
+    return "\n".join(lines)
+
+
+HEADER = re.compile(r"^(?:Variant|Selected Variant|Has Alt Variant|Selected Alt Variant|League|Source|Quality|Sockets|LevelReq|Radius|"
+                    r"Limited to|Item Level|Requires|Armour|Evasion|Evasion Rating|Energy Shield|Ward|Runic Ward)\b[^:]*:")
+
+
+def _plain_text(raw: str, base_names: set[str]) -> list[str]:
+    """The regular version's lines, without the versions' headers and tags."""
+    lines = raw.split("\n")
+    at, count = _implicit_block(lines)
+    out, block = [], 0
+    for i, line in enumerate(lines):
+        held = _base_tag(line)
+        if line.startswith(("Base Variant:", "Selected Base Variant:")) or (held and TAGGED.match(line).group(2).strip() in base_names):
+            continue
+        if held and "1" not in held:
+            continue
+        block += at < i <= at + count
+        out.append(BASE_TAG.sub("", line, count=1) if held else line)
+    return [f"Implicits: {block}" if l.startswith("Implicits:") else l for l in out]
+
+
+def recipe_copies(unique: dict, base_names: set[str], have: set[str]) -> list[dict]:
+    """(FIX2, U348's search, 31 Dec 2026, an UNDERCOUNT) The upgraded versions the Verisium Anvil makes of this unique that PoB's
+    text of it doesn't hold (`have`: the bases that it does), in base_variant_copies' form. PoB's texts say nothing of the
+    versions patch 1.0.1 added ("Added Verisium Upgrades to the following Unique Weapons: Redbeak, Bluetongue, Greentusk, Edge of
+    Confluence, Winter's Bite, Seske's Spoon, Viper's Pledge, Ancestral Arbalest"), of those of the uniques that 1.0 added or
+    changed, of the quarterstaves', and of the second step of nine weapons (Runeforged, then Runemastered). Source: the recipes
+    (runeforging_10.json, poe2db 31 Dec); the base rows are the game's (27643583), and poe.ninja lists copies of them.
+    The text is the plain one on the new base; its implicit lines: the new base's own, then the plain ones (the note above)."""
+    if not in_recipes_10():
+        return []
+    from builder.search.items10 import _ledger_standins_10, export_implicit_10
+
+    out = []
+    for (name, to), _made in recipes()[0].items():
+        if name != ascii_name(unique["name"]) or to in have or to not in base_names or not to.startswith(UPGRADED):
+            continue
+        lines = _plain_text(unique["raw"], base_names)
+        base_at = 2 if lines[0].startswith("Rarity:") else 1
+        lines[base_at] = to
+        at, count = _implicit_block(lines)
+        if at < 0:  # (no "Implicits:" line: after the header, before the first modifier)
+            at = base_at + 1
+            while at < len(lines) and HEADER.match(lines[at]):
+                at += 1
+            lines.insert(at, "Implicits: 0")
+        old = lines[at + 1:at + 1 + count]
+        text = [l for l in (export_implicit_10(to)[1] or _own_lines(to)).split("\n") if l.strip()]
+        joined = " ".join(text)  # (one line of the game's that PoB's base breaks in two: the unique's text has it whole)
+        new = [] if joined and _shape(joined) in {_shape(l) for l in old} else [
+            x for l in text if not l.startswith("Grants Skill") for x in _ledger_standins_10(l).split("\n")]
+        shapes = {_shape(l) for l in new}
+        old = [l for l in old if _shape(l) not in shapes]
+        new = [("{range:0.5}" if "(" in l else "") + l for l in new]
+        lines[at:at + 1 + count] = [f"Implicits: {len(new) + len(old)}"] + new + old
+        out.append({"version": to.split(" ", 1)[0], "index": 0, "base": to, "raw": "\n".join(lines)})
+    return out
+
+
+def _own_lines(base: str) -> str:
+    """The own lines of an upgraded base that PoB lacks (preview/uniques.json "bases", "own_lines")."""
+    from builder import preview
+
+    return next((row.get("own_lines") or "" for row in preview.base_rows() if row["name"] == base), "")
+
+
 def base_variant_copies(unique: dict, base_names: set[str]) -> list[dict]:
     """Each non-regular base version of a unique ({"name", "base", "raw"} as in uniques.json), as
-    {"version": "Runeforged" / "Runemastered", "index": N, "base": its base name, "raw": the text with it selected}.
-    A version whose base PoB doesn't have is left out (UNVERIFIED that any is: none found on 15 Nov)."""
+    {"version": "Runeforged" / "Runemastered", "index": N, "base": its base name, "raw": the text with it selected}: PoB's own
+    versions, then those that only the recipes tell of (recipe_copies, "index" 0). A version whose base neither PoB nor the
+    preview's bases have is left out."""
     copies = []
     for index, label in enumerate(base_variants(unique["raw"]), start=1):
         if index == 1 or label == "Regular Base":
@@ -72,7 +182,7 @@ def base_variant_copies(unique: dict, base_names: set[str]) -> list[dict]:
         if base is None:
             continue
         copies.append({"version": label, "index": index, "base": base, "raw": BEST_ROLL.sub(r"\1{range:0.5}", select(unique["raw"], index))})
-    return copies
+    return copies + recipe_copies(unique, base_names, {c["base"] for c in copies})
 
 
 # --- H4-4 (COV33): one copy per base row where a Runemastered base has rows that differ -------------------------------
@@ -217,9 +327,23 @@ def _row_raw(raw: str, spec: dict, row: dict) -> str:
     return "\n".join(out)
 
 
+# (FIX2, U348's search, 31 Dec 2026, an UNDERCOUNT) two armour bases with a row for each of two uniques, of which PoB's 1.0 data
+# keeps the last: Bristleboar's copy was scored on The Wanderer's row (Runic Ward 65, no Evasion) and Hand of Wisdom and Action's
+# on Dreamer's Benediction's. {unique: its own row}; the other two uniques' rows are the kept ones (poe2db's Runeforging page
+# links each recipe to its row, 31 Dec; the numbers: ArmourTypes 27643583).
+OWN_ROWS_10 = {
+    "Bristleboar": {"base": "Runemastered Leather Vest", "kept": {"Ward": 65}, "own": {"Evasion": 82, "Ward": 165}},
+    "Hand of Wisdom and Action": {"base": "Runemastered Spiral Wraps", "kept": {"Evasion": 6, "EnergyShield": 2, "Ward": 98},
+                                  "own": {"Evasion": 38, "EnergyShield": 12, "Ward": 67}},
+}
+
+
 def row_copies(unique_name: str, copy: dict) -> list[dict]:
-    """The copy once per base row (ROWS), each with "row", "row_id" and "anvil" (a recipe makes it); other copies as
-    they are, with anvil True."""
+    """The copy once per base row (ROWS), each with "row", "row_id" and "anvil" (a recipe makes it); a copy whose base PoB keeps
+    another unique's row of, on its own row (OWN_ROWS_10); other copies as they are, with anvil True."""
+    own = OWN_ROWS_10.get(unique_name)
+    if own is not None and copy["base"] == own["base"] and in_recipes_10():
+        return [dict(copy, anvil=True, raw=_row_raw(copy["raw"], own, {"defences": own["own"], "implicits": []}))]
     spec = ROWS.get(unique_name)
     if spec is None or copy["base"] != spec["base"]:
         return [dict(copy, anvil=True)]
@@ -248,13 +372,14 @@ WEAPON_FIELDS = ("AttackRateBase", "CritChanceBase", "Range")
 # recipe (one input, one cost), and until now each version was priced as if the player picked it. The anvil gives one of them
 # AT RANDOM (seen in game, 30 Dec 2026; poe2wiki, Runeforging: "selected randomly"). So making a wanted one takes as many tries
 # as there are versions, each a plain copy of the unique and the materials: no recipe takes a finished copy of these back
-# (checked: runeforging.json, poe2db's 280 unique recipes of 15 Nov 2026: the inputs that are upgraded bases already are
-# Quill Rain's, Geofri's Sanctuary's and the Runeforged step of 11 others, none of them here; the recipes added since: UNVERIFIED).
+# (checked: runeforging_10.json, poe2db's 343 unique recipes of 31 Dec 2026: the inputs that are upgraded bases already are
+# Quill Rain's, Geofri's Sanctuary's, Horror's Flight's and the Runeforged step of 11 others, none of them here).
 # LOW: even odds (the game's files hold none: checked, BaseItemTypes and the tables that name its rows, 27643583); and the
 # copies you didn't want may sell, which isn't counted.
 # The counts: the game's rows "...VerisiumUnique<n>" of that base (BaseItemTypes 27643583) that the unique's own recipe makes
-# (Torment Club's six are Olrovasara's and Mjolner's three each; Venerable Defender's fourth has no recipe). Agnar's from its
-# base's page alone (UNVERIFIED). Two rows but one result on poe2db, so not here: Bristleboar and Hand of Wisdom and Action.
+# (Torment Club's six are Olrovasara's and Mjolner's three each; Venerable Defender's fourth has no recipe). All 13 are the
+# uniques for which poe2db's page of 31 Dec lists more than one result. Two rows but one result each, so not here: OWN_ROWS_10's
+# two bases, and the Runeforged Shortsword and Arced Blade (weapon_bases_10.json "recipe_unique").
 ANVIL_VERSIONS = {
     ("Agnar", "Runemastered Vampiric Longsword"): 4, ("Duality", "Runemastered Warding Quarterstaff"): 3,
     ("Eventide Petals", "Runemastered Veridical Chain"): 3, ("Eyes of the Runefather", "Runemastered Venerable Defender"): 3,
@@ -355,6 +480,8 @@ def weapon_row_copies(unique_name: str, copy: dict) -> list[dict] | None:
             continue
         raw = copy["raw"] if row_id == kept_id else _weapon_row_raw(copy["raw"], kept, row)
         out.append(dict(copy, row=weapon_row_label(row), row_id=row_id, anvil=True, raw=raw))
+    if len(out) == 1:  # (FIX2: the base's other rows are other uniques': Redbeak's and Bluetongue's Runeforged Shortsword)
+        del out[0]["row"]
     return out
 
 
@@ -365,7 +492,10 @@ def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
     out = []
     for c in base_variant_copies(unique, base_names):
         weapon = weapon_row_copies(unique["name"], c)
-        out.extend(with_versions(unique["name"], x) for x in (weapon if weapon is not None else row_copies(unique["name"], c)))
+        for x in weapon if weapon is not None else row_copies(unique["name"], c):
+            # (the old base's own line last, so that a row's own line of the same kind isn't counted twice)
+            x["raw"] = keeps_plain_lines(x["raw"], x["index"])
+            out.append(with_versions(unique["name"], x))
     return out
 
 
@@ -385,6 +515,9 @@ def offered_copies(unique: dict, base_names: set[str]) -> list[dict]:
 # cost depends on the base alone, playnews.gg "Rune Save"; no source on uniques). No route = no price = not offered.
 
 RUNEFORGING = Path(__file__).resolve().parents[1] / "data" / "runeforging.json"
+# (FIX2, 31 Dec 2026) 1.0's recipes, with 1.0's base names (poe2db, 31 Dec; tools/refetch_poe2db_tables.py): 343 for uniques
+# against 309, some moved to other bases, five dearer (Ab Aeterno: Verisium 540 -> 5,500), 83 more bases.
+RUNEFORGING_10 = RUNEFORGING.with_name("runeforging_10.json")
 UPGRADED = ("Runeforged ", "Runemastered ")
 
 
@@ -394,21 +527,21 @@ def ascii_name(name: str) -> str:
 
 
 def recipes() -> tuple[dict, dict]:
-    """({(unique, result base): [recipe, ...]}, {result base: [recipe, ...]}) from runeforging.json, its bases named as
-    the active PoB data names them (GAP4: renames10.base_name_10; poe2db's file holds 0.5's names)."""
+    """({(unique, result base): [recipe, ...]}, {result base: [recipe, ...]}): 1.0's (runeforging_10.json) under the 1.0 rules
+    with PoB's 1.0 data, else 0.5's (runeforging.json)."""
+    return _recipes(in_recipes_10())
+
+
+def in_recipes_10() -> bool:
+    """Whether 1.0's recipes and base names are in use (the 1.0 rules with PoB's 1.0 data)."""
     from builder import renames10
 
-    return _recipes(renames10.base_names_10())
+    return renames10.base_names_10()
 
 
 @lru_cache(maxsize=2)
 def _recipes(names_10: bool) -> tuple[dict, dict]:
-    from builder import renames10
-
-    doc = json.loads(RUNEFORGING.read_text(encoding="utf-8"))
-    if names_10:
-        doc = {**doc, **{part: [{**r, "from": renames10.base_name_10(r["from"]), "to": renames10.base_name_10(r["to"])}
-                                for r in doc[part]] for part in ("unique_recipes", "base_recipes")}}
+    doc = json.loads((RUNEFORGING_10 if names_10 else RUNEFORGING).read_text(encoding="utf-8"))
     unique: dict = {}
     from builder.search.items10 import UNIQUE_NAMES_10
 

@@ -236,6 +236,163 @@
     "dex": 59
    },
    "basis": "The real 1.0 base: data/pob-data-1_0/game-27335028/Data/Bases/sword.lua (Covetous Blade: Physical 62-104, crit 5%, 1.25 attacks/s, range 16, level 65, 84 Str, 59 Dex, 4 sockets, implicit 'Leeches (15-20)% of Physical Damage as Life', written in the unique's text); the live listing's 1.25 attacks/s and 84 / 59 agree (RESEARCH112, 13 Dec). 'like' Ultra Greatsword with Covetous Blade's own weapon numbers (ITEMS14)"
+  },
+  {
+   "name": "Runeforged Wrapped Quarterstaff",
+   "like": "Wrapped Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 85,
+    "PhysicalMax": 141,
+    "CritChanceBase": 10,
+    "AttackRateBase": 1.4,
+    "Range": 14
+   },
+   "req": {
+    "level": 38,
+    "dex": 54,
+    "int": 23
+   },
+   "own_lines": "50% increased Magnitude of Bleeding you inflict",
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest; \"own_lines\": its own implicit line, which base_variants.recipe_copies writes into the unique's text"
+  },
+  {
+   "name": "Runeforged Long Quarterstaff",
+   "like": "Long Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 20,
+    "PhysicalMax": 42,
+    "CritChanceBase": 10,
+    "AttackRateBase": 1.35,
+    "Range": 14
+   },
+   "req": {
+    "level": 38,
+    "dex": 54,
+    "int": 23
+   },
+   "own_lines": "16% increased Melee Strike Range with this weapon",
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest; \"own_lines\": its own implicit line, which base_variants.recipe_copies writes into the unique's text"
+  },
+  {
+   "name": "Runemastered Long Quarterstaff",
+   "like": "Long Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 0,
+    "PhysicalMax": 0,
+    "ColdMin": 37,
+    "ColdMax": 76,
+    "CritChanceBase": 10,
+    "AttackRateBase": 1.5,
+    "Range": 14
+   },
+   "req": {
+    "level": 55,
+    "dex": 76,
+    "int": 31
+   },
+   "own_lines": "16% increased Melee Strike Range with this weapon",
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest; \"own_lines\": its own implicit line, which base_variants.recipe_copies writes into the unique's text"
+  },
+  {
+   "name": "Runeforged Gothic Quarterstaff",
+   "like": "Gothic Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 0,
+    "PhysicalMax": 0,
+    "FireMin": 72,
+    "FireMax": 120,
+    "CritChanceBase": 13,
+    "AttackRateBase": 1.4,
+    "Range": 14
+   },
+   "req": {
+    "level": 38,
+    "dex": 54,
+    "int": 23
+   },
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest"
+  },
+  {
+   "name": "Runemastered Gothic Quarterstaff",
+   "like": "Gothic Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 0,
+    "PhysicalMax": 0,
+    "FireMin": 98,
+    "FireMax": 163,
+    "CritChanceBase": 13,
+    "AttackRateBase": 1.5,
+    "Range": 14
+   },
+   "req": {
+    "level": 55,
+    "dex": 76,
+    "int": 31
+   },
+   "own_lines": "Ignites you inflict deal Damage (30-40)% faster",
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest; \"own_lines\": its own implicit line, which base_variants.recipe_copies writes into the unique's text"
+  },
+  {
+   "name": "Runeforged Crescent Quarterstaff",
+   "like": "Crescent Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 0,
+    "PhysicalMax": 0,
+    "ColdMin": 38,
+    "ColdMax": 79.5,
+    "LightningMin": 38,
+    "LightningMax": 79.5,
+    "CritChanceBase": 10,
+    "AttackRateBase": 1.4,
+    "Range": 14
+   },
+   "req": {
+    "level": 40,
+    "dex": 56,
+    "int": 23
+   },
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest"
+  },
+  {
+   "name": "Runeforged Steelpoint Quarterstaff",
+   "like": "Steelpoint Quarterstaff",
+   "type": "Staff",
+   "weapon": {
+    "PhysicalMin": 87,
+    "PhysicalMax": 161,
+    "CritChanceBase": 10,
+    "AttackRateBase": 1.35,
+    "Range": 14
+   },
+   "req": {
+    "level": 40,
+    "dex": 56,
+    "int": 23
+   },
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' its plain base for the rest"
+  },
+  {
+   "name": "Runemastered Maji Platemail",
+   "like": "Runemastered Explorer Armour",
+   "type": "Body Armour",
+   "armour": {
+    "Armour": 232,
+    "Evasion": 211,
+    "Ward": 193,
+    "MovementPenalty": 0.04
+   },
+   "req": {
+    "level": 65,
+    "str": 67,
+    "dex": 67
+   },
+   "basis": "The game's own row (WeaponTypes / ArmourTypes / BaseItemTypes, game-27643583; poe2db's Runeforging page of 31 Dec 2026 shows the same numbers); PoB's exporter leaves it out (FIX2, U348). 'like' Runemastered Explorer Armour, Pragmatism's version in 0.5"
   }
  ],
  "uniques": [

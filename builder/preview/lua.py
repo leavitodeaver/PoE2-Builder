@@ -228,6 +228,11 @@ if not PREVIEW_1_0_INSTALLED then
 					base.weapon[key] = value
 				end
 			end
+			if row.armour and base.armour then -- (FIX2: a body armour's own defences, Runemastered Maji Platemail)
+				for key, value in pairs(row.armour) do
+					base.armour[key] = value
+				end
+			end
 			if row.flask and base.flask then -- (ITEMS14: a preview flask base's own numbers, Anemic Flask)
 				for key, value in pairs(row.flask) do
 					base.flask[key] = value
@@ -295,7 +300,7 @@ def like_names(like: str) -> list[str]:
 def installer() -> str:
     """The Lua chunk that installs every preview gem (idempotent per Lua state)."""
     rows = [_lua_row(row) for row in gem_rows()]
-    bases = [{k: base[k] for k in ("name", "like", "req", "weapon", "flask") if k in base} | {"likes": like_names(base["like"])}
+    bases = [{k: base[k] for k in ("name", "like", "req", "weapon", "armour", "flask") if k in base} | {"likes": like_names(base["like"])}
              for base in base_rows()]
     return INSTALLER % {"ref": lua_value(_gems_file()["curve_reference"]["skill"]), "rows": lua_value(rows),
                         "bases": lua_value(bases)}

@@ -2,6 +2,8 @@
 
 - builder/data/runeforging.json  <- https://poe2db.tw/us/Runeforging   ('Unique Runeforging /N' and 'Runeforging /N')
 - builder/data/stonefist_uniques.json <- https://poe2db.tw/us/Fists_of_Stone   ('Fists of Stone Uniques /N')
+- builder/data/runeforging_10.json <- the first page as it stands in 1.0, with 1.0's base names (FIX2, 31 Dec 2026): `recipes10`
+  below. The two files above are 0.5's now (runeforging.json serves the 0.5 rules, and the glove table is renewed by hand since).
 
 The parsers are COV33's (scratch/cov33/parse_unique_runeforging.py + build_runeforging_json.py, in PoE2-Builder-cov) and
 COV34's (scratch/cov34/parse_fists.py), folded into one script: run on COV33's / COV34's saved pages (--from-saved) they
@@ -12,6 +14,7 @@ of Naoma, base moves, Radiant Grief's Runemastered Lace Hood: PATCH1 item 8).
 Run (from the repo root):
     python tools/refetch_poe2db_tables.py fetch  [--dl <folder>]        # download both pages (one at a time), then build
     python tools/refetch_poe2db_tables.py build  --dl <folder>           # build from pages already saved in <folder>
+    python tools/refetch_poe2db_tables.py recipes10 --dl <folder> [--fetch]   # 1.0's recipes alone (runeforging.html)
     options: --out <folder> (default builder/data), --date YYYY-MM-DD (the fetch date written into the files)
 The downloaded pages are untrusted data: they go in their own folder (default scratch/poe2db_refetch/<date>), are only
 read as text, and nothing in them is run. Fetch once, at human pace; a bot check or an error stops the script (never
@@ -62,8 +65,9 @@ def _section(page: str, title_pattern: str) -> str:
 
 
 def _materials(cost: str) -> list[list]:
-    return [[H.unescape(TAG.sub("", a)).strip(), int(n)]
-            for a, n in re.findall(r'<span>(<a class="item_currency.*?</a>) x(\d+)</span>', cost, re.S)]
+    # (FIX2, 31 Dec 2026: the page writes the count as <span class="itemQuantity">N</span> now, " xN" before)
+    return [[H.unescape(TAG.sub("", a)).strip(), int(n)] for a, n in re.findall(
+        r'<span>(<a class="item_currency.*?</a>)(?: x|\s*<span class="itemQuantity">)(\d+)</span>', cost, re.S)]
 
 
 def parse_runeforging(page: str) -> tuple[list[dict], list[dict]]:
@@ -160,6 +164,17 @@ def build(folder: Path, out: Path, fetched: str) -> None:
     print(f"{len(fists)} Fists of Stone uniques -> {out / 'stonefist_uniques.json'}")
 
 
+def build_recipes_10(folder: Path, out: Path, fetched: str) -> None:
+    """runeforging_10.json. An empty cost means that the page's form changed (31 Dec 2026: the counts), so it stops there."""
+    uniques, bases = parse_runeforging((folder / "runeforging.html").read_text(encoding="utf-8"))
+    doc = runeforging_doc(uniques, bases, fetched)
+    bare = [r for r in doc["unique_recipes"] if not r["materials"]]
+    if bare or len(doc["base_recipes"]) < 400:
+        raise SystemExit(f"{len(bare)} unique recipes without materials, {len(doc['base_recipes'])} base recipes: nothing written")
+    (out / "runeforging_10.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"{len(doc['unique_recipes'])} unique recipes, {len(doc['base_recipes'])} base recipes -> {out / 'runeforging_10.json'}")
+
+
 def _flag(argv: list[str], name: str, default: str | None = None) -> str | None:
     if name in argv:
         i = argv.index(name)
@@ -168,11 +183,15 @@ def _flag(argv: list[str], name: str, default: str | None = None) -> str | None:
 
 
 def main(argv: list[str]) -> None:
-    if not argv or argv[0] not in ("fetch", "build"):
+    if not argv or argv[0] not in ("fetch", "build", "recipes10"):
         raise SystemExit(__doc__)
     fetched = _flag(argv, "--date", datetime.date.today().isoformat())
     dl = Path(_flag(argv, "--dl", str(ROOT / "scratch" / "poe2db_refetch" / fetched)))
     out = Path(_flag(argv, "--out", str(ROOT / "builder" / "data")))
+    if argv[0] == "recipes10":
+        if "--fetch" in argv:
+            fetch(dl, pages={"runeforging.html": PAGES["runeforging.html"]}, expect="Unique Runeforging")
+        return build_recipes_10(dl, out, fetched)
     if argv[0] == "fetch":
         fetch(dl)
     build(dl, out, fetched)

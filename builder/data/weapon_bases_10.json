@@ -2735,6 +2735,26 @@
 "Range": 16
 }
 },
+"Runeforged Arced Blade": {
+"FourTwoHandSwordVerisium6": {
+"implicit": "",
+"PhysicalMin": 46,
+"PhysicalMax": 86,
+"CritChanceBase": 5,
+"AttackRateBase": 1.4,
+"Range": 16,
+"recipe_unique": "Hiltless"
+},
+"FourTwoHandSwordVerisium6b": {
+"implicit": "",
+"PhysicalMin": 46,
+"PhysicalMax": 85,
+"CritChanceBase": 10,
+"AttackRateBase": 1.4,
+"Range": 16,
+"recipe_unique": "Edge of Confluence"
+}
+},
 "Runeforged Kalguuran Forgehammer": {
 "FourOneHandMace14Verisium1": {
 "implicit": "Has 3 Sockets",
@@ -2791,6 +2811,26 @@
 "AttackRateBase": 1.4,
 "Range": 120,
 "recipe_unique": "Quill Rain"
+}
+},
+"Runeforged Shortsword": {
+"FourOneHandSwordVerisium1a": {
+"implicit": "",
+"PhysicalMin": 74,
+"PhysicalMax": 110,
+"CritChanceBase": 5,
+"AttackRateBase": 1.55,
+"Range": 13,
+"recipe_unique": "Redbeak"
+},
+"FourOneHandSwordVerisium1b": {
+"implicit": "",
+"PhysicalMin": 47,
+"PhysicalMax": 71,
+"CritChanceBase": 8,
+"AttackRateBase": 1.55,
+"Range": 13,
+"recipe_unique": "Bluetongue"
 }
 },
 "Runemastered Aberrant Sledge": {
@@ -2958,5 +2998,5 @@
 }
 },
 "variants_source": "(ITEMS23, 17 Dec 2026; PARSE14's note) every row of a weapon base NAME the 1.0 overlay (data/pob-data-1_0/game-27434897/Data/Bases) defines more than once with different numbers, keyed by its BaseItemTypes id (game-27434897; the export walks that table in order, so the n-th block is the n-th id of that name). 'bases' keeps ONE row per name, PoB's kept one (Lua keeps the last block), as PoB scores it: a unique's upgraded copy on such a base is scored on that row whichever row its recipe makes (items10.WEAPON_ROW_COPIES_10 names them).",
-"variants_owners_source": "'recipe_unique': the unique whose Verisium Anvil recipe makes that row (poe2db.tw/us, fetched 17 Dec 2026: each unique's 'Unique Runeforging' rows and each base's page, e.g. /us/Mj%C3%B6lner rows FourOneHandMace13VerisiumUnique4-6, /us/Olrovasara 1-3; 'Agnar' for the Vampiric Longsword rows, from its base page only, UNVERIFIED on the unique's own page). The game files hold no such link (checked: BaseItemTypes, no upgrade table in game-27434897)."
+"variants_owners_source": "'recipe_unique': the unique whose Verisium Anvil recipe makes that row (poe2db.tw/us, fetched 17 Dec 2026: each unique's 'Unique Runeforging' rows and each base's page, e.g. /us/Mj%C3%B6lner rows FourOneHandMace13VerisiumUnique4-6, /us/Olrovasara 1-3; 'Agnar' for the Vampiric Longsword rows, from its base page only, UNVERIFIED on the unique's own page). The game files hold no such link (checked: BaseItemTypes, no upgrade table in game-27434897). (FIX2, 31 Dec 2026: Runeforged Arced Blade and Runeforged Shortsword, WeaponTypes of game-27643583; poe2db's Runeforging page links each recipe to its row: Hiltless 46-86 at 5% crit, Edge of Confluence 46-85 at 10%, Redbeak 74-110 at 5%, Bluetongue 47-71 at 8%.)"
 }
