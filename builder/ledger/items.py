@@ -162,6 +162,36 @@ def bonded_rune_lines(rune_names: list[str], base: dict, directory: Path | None 
     return [(augment, line) for augment, lines in by_type.items() for line in _summed(lines)]
 
 
+TATTOO_SLOTS = frozenset({"helmet", "body armour", "gloves", "boots", "armour"})  # (PoB's ItemsTab.lua characterRuneSlotList)
+
+
+def tattoo_corrections(directory: Path | None = None) -> list[dict]:
+    """(OLD1, U278 (12)) The ledger's lines for the Runes that a Martial Artist tattoos (bridge.tattooRunes): [{line, lines}],
+    a Rune's own line and what stands for it, as `corrected_item` has it for a Rune in an item's socket."""
+    from builder import rules10
+
+    return _tattoo_corrections(directory or _data_dir(), rules10.on())
+
+
+@lru_cache(maxsize=4)
+def _tattoo_corrections(directory: Path, _rules_10: bool) -> list[dict]:
+    unparsed = unparsed_templates(directory)
+    if not unparsed:
+        return []
+    found: dict[str, list[str]] = {}
+    for name, slots in _runes(directory).items():
+        for slot, entry in _slots_10(name, {name: slots}).items():
+            if slot not in TATTOO_SLOTS or not isinstance(entry, dict) or (entry.get("type") or "Rune") != "Rune":
+                continue
+            for line in (entry[k] for k in entry if k.isdigit()):
+                if template(line) in unparsed:
+                    if (translated := translate(line)) and translated[0].on_items:
+                        found[line] = item_lines(translated[1])
+                elif fixed := wrong(line):
+                    found[line] = [fixed[1]] if fixed[1] is not None else []
+    return [{"line": line, "lines": lines} for line, lines in sorted(found.items())]
+
+
 def _base_of(lines: list[str], directory: Path | None) -> dict | None:
     bases = _bases(directory)
     for line in lines[:4]:

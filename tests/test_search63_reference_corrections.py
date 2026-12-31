@@ -24,13 +24,14 @@ def _gate4():
 
 
 def test_apply_passive_corrections_sends_the_ledgers_nodes_and_skips_an_empty_ledger():
+    from builder.ledger.items import tattoo_corrections
     from builder.search.inner import apply_passive_corrections
 
     calls = []
     build = SimpleNamespace(call=lambda method, **kw: calls.append((method, kw)) or {"applied": 3, "failed": []})
     nodes = [{"id": 1, "entry": "e", "lines": ["flag:X"]}]
     assert apply_passive_corrections(build, SimpleNamespace(passive_corrections=nodes)) == {"applied": 3, "failed": []}
-    assert calls == [("applyPassiveCorrections", {"nodes": nodes})]
+    assert calls == [("applyPassiveCorrections", {"nodes": nodes, "runes": tattoo_corrections()})]  # (OLD1, U278 (12))
     assert apply_passive_corrections(build, SimpleNamespace(passive_corrections=[])) is None
     assert len(calls) == 1
 

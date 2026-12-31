@@ -7847,6 +7847,47 @@ local function installLedgerShare()
 	ledgerShareInstalled = true
 end
 
+-- (OLD1, U278 (12); E3's finding 12) The Runes a Martial Artist tattoos (Runic Meridians) are read as socketed ones are. PoB
+-- parses their lines ONCE, when ItemsTab.lua loads: before this file's readings of a line are in place, without the ledger's
+-- corrections, and keeping the half of a line it understood ("+80 to Stun and Ailment Threshold" gave the Ailment Threshold
+-- alone; an item's line counts only when PoB reads all of it). So each Rune the five slots offer gets its modifiers again
+-- here: the ledger's lines for it (`corrections`: builder/ledger/items.py tattoo_corrections, { line, lines }), else its own,
+-- each only when it is read whole. Once per engine (the lists belong to PoB's ItemsTab.lua, not to a build).
+-- bridge.sourceLines gives our models their text. POE2_TATTOO_LINES=0: as before.
+function bridge.tattooRunes(corrections)
+	local slots = build and build.itemsTab and build.itemsTab.runeSlots
+	if not slots or bridge_env("POE2_TATTOO_LINES") == "0" then
+		return 0
+	end
+	local own = { }
+	for _, correction in ipairs(corrections or { }) do
+		own[correction.line] = correction.lines or { }
+	end
+	local read = 0
+	for _, slot in pairs(slots) do
+		for _, rune in ipairs(slot.list or { }) do
+			if rune.name ~= "None" and rune.lines and not rune.ledgerRead then
+				local mods, shares = { }, { }
+				for _, line in ipairs(rune.lines) do
+					for _, text in ipairs(line:match("^Bonded:") and { } or own[line] or { line }) do
+						local share, inner = text:match("^LedgerShare:(%w+)%s+(.+)$")
+						local list, extra = modLib.parseMod(inner or text)
+						if list and not extra then
+							for _, mod in ipairs(share and ledgerShareMods(list, share) or copyTable(list)) do
+								mods[#mods + 1] = modLib.setSource(mod, "Rune:" .. rune.name)
+							end
+							shares[#shares + 1] = share
+						end
+					end
+				end
+				rune.mods, rune.ledgerRead, rune.ledgerShares = mods, true, shares
+				read = read + 1
+			end
+		end
+	end
+	return read
+end
+
 -- A granted skill under the id the ledger names (COV30; ledger `pob_wrong` entries with `skill_id`, ledger.wrong): an
 -- item line tagged "{tags:LedgerSkill_<id>}" keeps its own text ("Grants Skill: Level 20 Lightning Bolt", which PoB's
 -- ModParser maps by lower-case name to one gem id, gemIdLookup), and the skill the item grants from it is <id>
@@ -19188,6 +19229,7 @@ local function dropLedgerLines(node, modList)
 	end
 end
 function bridge.applyPassiveCorrections(args)
+	bridge.tattooRunes(args.runes)
 	local tree = build.spec.tree
 	local done = correctedTrees[tree]
 	if not done then
@@ -19654,6 +19696,23 @@ function bridge.sourceLines()
 					end
 				end
 				end
+			end
+		end
+	end
+	-- (OLD1, U278 (12), an UNDERCOUNT) the Runes tattooed on a Martial Artist's body, while PoB counts them: before, a line that
+	-- only a model of ours reads (Emergent Vigour's Energy Shield, Warding Rune of Protection's Guard) counted in a socket and
+	-- not as a tattoo. "tattoo:<slot>", not "item:": they are on no item ("per item with Fire Resistance" counts items)
+	if env and env.modDB and env.modDB:Flag(nil, "SocketRunesOnCharacter") and bridge_env("POE2_TATTOO_LINES") ~= "0" then
+		for _, slotName in ipairs(build.itemsTab.runeSlotOrder or { }) do
+			local slot = build.itemsTab.runeSlots[slotName]
+			local rune = slot and slot:GetSelValue()
+			for _, line in ipairs(rune and rune.name ~= "None" and rune.lines or { }) do
+				if not line:match("^Bonded:") then
+					add("tattoo:" .. slotName, line)
+				end
+			end
+			for _, share in ipairs(rune and rune.ledgerShares or { }) do
+				shares[#shares + 1] = "LedgerShare:" .. share
 			end
 		end
 	end

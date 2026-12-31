@@ -9173,11 +9173,13 @@ def apply_passive_corrections(build: Any, ctx: Any) -> dict | None:
     on the engine's tree (bridge applyPassiveCorrections: once per tree and node|entry, so a repeat call adds nothing).
     Every path that loads a build and scores it calls this (SEARCH63: gate4's references, own_config_dps, fresh_score
     and the baseline missed it, so they read none of the corrections a searched build gets). The bridge's answer
-    ({applied, failed}) or None when the ledger has none."""
+    ({applied, failed}) or None when the ledger has none. (OLD1, U278 (12)) With them its lines for tattooed Runes."""
+    from builder.ledger.items import tattoo_corrections
+
     nodes = ctx.passive_corrections
     if not nodes:
         return None
-    return build.call("applyPassiveCorrections", nodes=nodes)
+    return build.call("applyPassiveCorrections", nodes=nodes, runes=tattoo_corrections())
 
 
 def boss_config(request: Any) -> dict:
