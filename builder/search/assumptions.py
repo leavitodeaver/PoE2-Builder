@@ -6064,6 +6064,8 @@ def inevitable_agony(build: Build, main: models.Skill | None) -> tuple[float, fl
             # (TIME2: the main's hits at the share the player-time ledger left it, a round behind; models.MAIN_SHARE)
             scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
             factor = number(scales[models.MAIN_SHARE]) if models.PLAYER_TIME and models.MAIN_SHARE in scales else None
+            if factor and (given := number(scales.get(models.MAIN_GIVEN))) > 0:  # (U435: its hits lost nothing to those lines either)
+                hit *= (factor + given) / factor
             dps, rate, mods, notes = models.inevitable_agony_model(
                 hit, player, number(row.get("duration")) or models.AGONY_SECONDS,
                 number(row.get("castTime")) or models.AGONY_CAST, factor)

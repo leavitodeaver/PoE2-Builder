@@ -131,3 +131,21 @@ def test_runic_ward_is_asked_for_the_uses_the_main_makes(monkeypatch):
     assert ward_asked(monkeypatch, {main: 0.0}, []) == pytest.approx(2.0)
     monkeypatch.setattr(assumptions, "WARD_MAIN_TIME", False)
     assert ward_asked(monkeypatch, {main: 0.7}, [flat(main, 0.3)]) == pytest.approx(2.0)
+
+
+def test_inevitable_agony_tracks_the_hits_that_the_main_skill_got_back():
+    """The debuff takes a quarter of the main skill's hits: of the number after the give-back, not of the one PoB's lines had cut."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    def added(**scales):
+        row = {"index": 2, "name": models.INEVITABLE_AGONY, "duration": 4.0, "castTime": 0.7}
+        calls = {"activeSkills": {"skills": []}, "useRates": {"rates": [row]}, "stats": {"TotalDPS": 1000.0, "Speed": 0.2, "HitChance": 100.0, "CombinedDPS": 1000.0}}
+        build = SimpleNamespace(objective=SimpleNamespace(press_scales={models.MAIN_SHARE: 0.8, **scales}), stats={}, ctx=None,
+                                groups=lambda: [{"index": 2, "enabled": True, "skills": [{"name": models.INEVITABLE_AGONY}], "gems": []}],
+                                call=lambda action, **kwargs: calls.get(action) or {})
+        return assumptions.inevitable_agony(build, models.Skill(name="Seismic Cry", group=1))[0]
+
+    plain, back = added(), added(**{models.MAIN_GIVEN: 0.4})
+    assert plain > 0 and back - plain == pytest.approx(0.25 * 1000 * 0.4, rel=1e-6)
