@@ -238,3 +238,14 @@ def test_a_skills_own_counting_lines_are_told(engine):
     got = engine.call("multiplierLines", vars=["MistRavenCount"])
     print("FIX3 counts", got, flush=True)
     assert {(line["name"], line["value"]) for line in got["lines"] if line.get("skill")} >= {("Damage", 5), ("AreaOfEffect", 5)}
+
+
+def test_wayfarer_counts_every_waypoint_at_level_90(engine):
+    """(U310) The Wanderer's keystone: 103 waypoints, so +103 % to each Elemental Resistance."""
+    fresh(engine, MACE, "Rolling Slam 20/0 1")
+    fields = ("FireResistTotal", "ColdResistTotal", "LightningResistTotal", "Armour", "Evasion")
+    before = told(engine, *fields)
+    wear(engine, "Wayfarer")
+    after = told(engine, *fields)
+    print("FIX3 wayfarer", before, after, flush=True)
+    assert all(after[f] - before[f] == pytest.approx(103) for f in fields[:3]) and after["Armour"] > before["Armour"]

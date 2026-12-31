@@ -11844,6 +11844,12 @@ class Assumptions:
                 tree_texts=[e["text"] for e in source_lines if str(e.get("source") or "").startswith("passive:")],
                 main=getattr(main, "name", None))  # (MECHR42: the ledger's tree rewrite, one reader)
             stat_mods, stat_notes = stat_mods + mr31sh_mods, stat_notes + mr31sh_notes
+        if any(t.strip() == "Wayfarer" for t in line_texts):  # (U310: bridge.waypoints counts them)
+            stat_notes = stat_notes + [{
+                "label": "Wayfarer: Waypoints discovered*", "value": "every one in the areas up to your level (103 once the campaign is done)",
+                "basis": "+5 Armour and Evasion and +1% Elemental Resistances for each; a build doesn't say how many you have found",
+                "confidence": "MEDIUM", "play": "Walk to every Waypoint of the campaign: each one you have passed by costs you 1% of all "
+                                                 "Elemental Resistances."}]
         if any(mechr1.SHREDDING_FORCE.match(t.strip()) for t in line_texts):  # (MECHR31: Shredding Force, its Pins)
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
                 line_texts, number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))

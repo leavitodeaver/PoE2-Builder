@@ -560,3 +560,21 @@ def test_wind_blades_come_from_bladed_weapons_only(main, off, hits, share):
     worn = {slot: SimpleNamespace(type=kind) for slot, kind in (("Weapon 1", main), ("Weapon 2", off)) if kind}
     build = SimpleNamespace(equipped=worn, call=lambda name, **kw: dict(zip(("MainHand.AverageHit", "OffHand.AverageHit"), hits)))
     assert mechr1.bladed_share(build) == share
+
+
+WAYPOINTS = """
+local out = { }
+for _, mod in ipairs(modLib.parseMod("Wayfarer")) do out[#out + 1] = mod.name .. " " .. mod.value .. " " .. mod[1].var end
+table.sort(out)
+local env = { modDB = { multipliers = { } }, build = { characterLevel = 90 } }
+assert(loadstring("local env = ... " .. lineOf(performed, "env.keystonesAdded = { }")))(env)
+return table.concat(out, ", "), bridge.waypoints(1) .. " " .. bridge.waypoints(8) .. " " .. bridge.waypoints(65) .. " " .. bridge.waypoints(nil),
+    env.modDB.multipliers.WaypointsDiscovered
+"""
+
+
+def test_wayfarer_counts_the_waypoints_up_to_your_level():
+    """U310: +5 Armour and Evasion and +1 % Elemental Resistances for each; 103 once the campaign is done."""
+    lines, by_level, at_90 = _run(WAYPOINTS).split(";")
+    assert lines == "Armour 5 WaypointsDiscovered, ElementalResist 1 WaypointsDiscovered, Evasion 5 WaypointsDiscovered"
+    assert by_level == "0 7 103 103" and at_90 == "103"

@@ -655,11 +655,36 @@ bridge.WORDS_10 = {
 	{ "^the final bolt of crossbow attacks inflicts bleeding on hit$", function()
 		return { modLib.createMod("LedgerLastBoltBleeds", "FLAG", true, "The final bolt Bleeds") }
 	end },
+	-- (U310; an UNDERCOUNT) The Wanderer's keystone (bridge.waypoints)
+	{ "^wayfarer$", function()
+		local out = { }
+		for _, one in ipairs({ { "Armour", 5 }, { "Evasion", 5 }, { "ElementalResist", 1 } }) do
+			out[#out + 1] = modLib.createMod(one[1], "BASE", one[2], "Wayfarer", { type = "Multiplier", var = "WaypointsDiscovered" })
+		end
+		return out
+	end },
 	{ "^you are unaffected by (%a+)$", function(ailment)
 		local name = ({ ignite = "Ignite", chill = "Chill", shock = "Shock", freeze = "Freeze" })[ailment]
 		return name and { modLib.createMod("Self" .. name .. "Effect", "MORE", -100, "Unaffected by " .. name) }
 	end },
 }
+
+-- (U310) Wayfarer: "+5 to Armour and Evasion Rating per Waypoint Discovered, +1% to Elemental Resistances per Waypoint Discovered"
+-- (KeywordPopups Wayfarer, 27643583; poe2db Wayfarer and The_Wanderer, 31 Dec 2026, the same words, no cap named). How many a character
+-- has found the build doesn't say, so it is every one in an area of its level or below: the levels of the 103 areas that have one
+-- (WorldAreas HasWaypoint, by name, without the developers' ones; E6B, 27 Dec 2026). All 103 once the campaign is done. MEDIUM: a player
+-- who has passed one by has fewer.
+bridge.WAYPOINT_LEVELS = { 2, 4, 5, 6, 7, 8, 8, 10, 11, 12, 13, 14, 15, 15, 16, 17, 18, 19, 20, 21, 21, 21, 22, 22, 22, 22, 22, 22, 23, 28, 28,
+	29, 30, 30, 31, 32, 33, 33, 34, 35, 35, 35, 36, 37, 38, 38, 39, 40, 40, 41, 41, 43, 43, 44, 44, 45, 46, 46, 46, 46, 46, 46, 47, 47, 47, 47,
+	47, 51, 52, 52, 53, 53, 53, 53, 53, 53, 54, 55, 55, 56, 56, 56, 57, 57, 58, 58, 58, 59, 59, 59, 60, 60, 60, 61, 61, 61, 61, 63, 64, 64, 64,
+	65, 65 }
+function bridge.waypoints(level)
+	local found = 0
+	for _, at in ipairs(bridge.WAYPOINT_LEVELS) do
+		found = found + (at <= (level or 100) and 1 or 0)
+	end
+	return found
+end
 
 function bridge.words10(line)
 	local plain = line:lower():gsub("^%s+", ""):gsub("%s+$", "")
@@ -2334,6 +2359,10 @@ bridge.PERFORM_MENDS = {
 	{ name = "Fully Broken Armour counts once", env = "POE2_BROKEN_ARMOUR_ONCE",
 		find = 'if enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then',
 		put = 'if actor ~= env.minion and enemyDB:Flag(nil, "Condition:ArmourFullyBroken") then' },
+	-- (U310) Wayfarer's count, before anything asks for Armour or a resistance (bridge.waypoints)
+	{ name = "the waypoints you have found", env = "POE2_WORDS_10",
+		find = "env.keystonesAdded = { }",
+		put = 'env.keystonesAdded = { } env.modDB.multipliers["WaypointsDiscovered"] = bridge.waypoints(env.build and env.build.characterLevel)' },
 	-- (U374) the kinds of Persistent minions, on each minion's own list too (bridge.minionKinds)
 	{ name = "a minion knows your kinds of Persistent minions", env = "POE2_MINION_KINDS",
 		find = 'env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount',
