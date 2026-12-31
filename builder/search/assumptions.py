@@ -50,6 +50,7 @@ from builder.search import squire  # (SQUIRE2: the Squire, and what reaches any 
 from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothing read)
 from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
+from builder.search import near_death  # (U362: skills that only hurt a target under the Cull threshold)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
 from builder.search import r10_gem13  # (R10 GEM13: the 1.0 gem models of GEM13)
@@ -22442,6 +22443,9 @@ class Assumptions:
         zenith_mods, zenith_notes = self.zenith(skills, main)  # (MECH-C: Zenith's "above 90% of maximum Mana", MECHC26)
         mods += zenith_mods
         notes += zenith_notes
+        dead_mods, dead_notes = near_death.model(self.build, skills, main)  # (U362: only against a target that is nearly dead)
+        hit_cut(self.build, dead_mods, main)
+        mods, notes = mods + dead_mods, notes + dead_notes
         purple_mods, purple_notes = self.purple_flames(skills)  # (MECH-C: Into the Breach's Purple Flame stacks, MECHC26)
         mods += purple_mods
         notes += purple_notes
