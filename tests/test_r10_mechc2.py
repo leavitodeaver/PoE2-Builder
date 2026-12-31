@@ -263,8 +263,9 @@ def test_banners_05_numbers_kept(rules05):
     assert conditions.banner_limit([])[0] == 1
 
 
-def test_magma_barrier_imbues_in_4_s_and_cooldown_recovery_shortens_it_in_1_0(rules10):
+def test_magma_barrier_imbues_in_4_s_and_cooldown_recovery_shortens_it_in_1_0(rules10, monkeypatch):
     """1.0.0 line 1059: fully Imbued after 4 s (was 8); Cooldown Recovery Rate applies."""
+    monkeypatch.setattr("builder.search.boss_hits.shares", lambda stats: (0.0, 0.0))  # (U483: a boss whose every hit can be Blocked)
     from builder.search import conditions
     rate, how = conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)
     assert rate == pytest.approx(1 / (4.0 + 2.0)) and "4 s charge-up" in how and "1059" in how
@@ -272,7 +273,8 @@ def test_magma_barrier_imbues_in_4_s_and_cooldown_recovery_shortens_it_in_1_0(ru
     assert rate == pytest.approx(1 / (2.0 + 2.0)) and "Cooldown Recovery x2.00" in how
 
 
-def test_magma_barrier_05_charge_up_kept(rules05):
+def test_magma_barrier_05_charge_up_kept(rules05, monkeypatch):
+    monkeypatch.setattr("builder.search.boss_hits.shares", lambda stats: (0.0, 0.0))  # (U483: a boss whose every hit can be Blocked)
     from builder.search import conditions
     assert conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)[0] == pytest.approx(1 / (8.0 + 2.0))
 

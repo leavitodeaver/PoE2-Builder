@@ -14128,7 +14128,8 @@ class Assumptions:
             # share is weighed by the not-stunned share (heavy_stunned_self's channel share, last pass's: a round behind)
             fo_heavy = getattr(build, "heavy_stunned_self", None)
             fo_heavy = min(max(models.number(fo_heavy[0]), 0.0), 1.0) if fo_heavy else 0.0
-            fo_q = max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0]) * fo_raised * (1 - fo_heavy)
+            fo_q = fo_hits.raised_share(light_read, max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0])) * fo_raised
+            fo_q *= 1 - fo_heavy
             fo_mods, fo_notes = models.fortified_model(texts, fo_every, fo_q, (
                 (f"the shield raised {fo_raised:.0%} of the fight (Raise Shield taps / a held channel)"
                  + (f", {1 - fo_heavy:.0%} of it not Heavily Stunned (no Block while stunned)" if fo_heavy > 0 else ""))
