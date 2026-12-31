@@ -13608,7 +13608,8 @@ class Assumptions:
         # at each preset's HEADLINE landed hits ({preset: (Fire a second, Ignited share)}); survival keeps on_you's
         build.boss_ignite_headline = {}
         if (recovery_mod.MOM_HEADLINE_HITS and on_you["ignite"] > 0
-                and number((getattr(build, "stats", None) or {}).get("sharedMindOverMatter")) > 0):
+                and (number((getattr(build, "stats", None) or {}).get("sharedMindOverMatter")) > 0
+                     or recovery_mod.ONE_BOSS and getattr(build, "pays_life", False))):  # (FIX3, U287: Life costs read them too)
             build.boss_ignite_headline = headline_ignites(  # (FIX1, U337: a map's packs at their own pace)
                 seen, seen_map, on_you, build.boss_ignite - on_you["ignite"],
                 bool(config_in.get("conditionShocked") or config_in.get("conditionOnShockedGround")), texts, removals)
@@ -29662,6 +29663,8 @@ class Assumptions:
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
         self.build.cost_cap_drain_flow = {}  # (MISSING11, U205: objective.DRAIN_FLOW, set with it)
         self.build.mana_curve = None  # (FIX3, U286: your Mana over the fight, mana_curve.py; set below)
+        self.build.pays_life = False  # (FIX3, U287: whether something of yours costs Life, for the next pass's Ignites by boss)
+        ignites_by_boss = getattr(self.build, "boss_ignite_headline", None) or {}
         mana_taken: dict = {}  # (its hits' part)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
@@ -29897,9 +29900,11 @@ class Assumptions:
             mom_read, mom_uses, mom_defence, mom_hits_how = stats, 0.0, 0.0, ""  # (R10 MODEL22)
             if mom_drain > 0:
                 # (R10 MODEL22: recovery.mom_hit_reading's note) the boss's HEADLINE landed hits, not the defence cadence
-                mom_read, mom_uses, mom_defence, mom_hits_how, mom_preset = recovery_mod.mom_hit_reading(stats)
+                mom_read, mom_uses, mom_defence, mom_hits_how, mom_preset = recovery_mod.mom_hit_reading(
+                    stats, recovery_mod.worst_boss(stats, ignites_by_boss, "Mana", sum(got.values()) + extra + mom_back,
+                                                   Assumptions.one_cost(self, stats, "ManaCost")))  # (FIX3, U287)
                 if mom_hits_how:
-                    ignite_h = (getattr(self.build, "boss_ignite_headline", None) or {}).get(mom_preset)
+                    ignite_h = ignites_by_boss.get(mom_preset)
                     if ignite_h is not None and objective.BOSS_IGNITE_PER_SECOND in mom_read:
                         mom_read = {**mom_read, objective.BOSS_IGNITE_PER_SECOND: ignite_h[0],
                                     objective.BOSS_IGNITED_SHARE: ignite_h[1]}
@@ -29913,13 +29918,7 @@ class Assumptions:
             if mom_drain > 0:
                 # (BLOCK178: recovery.mom_cost_drain's note) a hit takes only the Mana in the pool: at most one use's
                 # cost a landed hit, never more than comes in
-                if "ManaCost" in stats:
-                    mom_cost = number(stats.get("ManaCost"))
-                else:  # (not in the objective's fields: read from this PoB state; none read: the whole drain)
-                    try:
-                        mom_cost = number(self.build.call("stats", fields=["ManaCost"]).get("ManaCost"))
-                    except Exception:  # (a stand-in build with no PoB)
-                        mom_cost = 0.0
+                mom_cost = Assumptions.one_cost(self, stats, "ManaCost")  # (none read: the whole drain)
                 mom_hits = mom_uses if mom_hits_how else objective.boss_taken(stats)[1]
                 mom_hit_part, mom_steady = recovery_mod.mom_drain_parts(mom_read)  # (pass 3, A67-185: DoT in full)
                 # (R10 MODEL21; the manager 10:32 (1): the DoT's source and uptime) the boss's Ignites on you are the DoT
@@ -29993,9 +29992,16 @@ class Assumptions:
                     if side_life > 0:
                         extra -= side_life
                         how += f", less {side_life:,.1f}/s the other skills' Life costs ({side_life_how})"
-                life_read, life_uses, _, life_hits_how, life_preset = recovery_mod.mom_hit_reading(stats)
+                self.build.pays_life = True
+                life_cost = Assumptions.one_cost(self, stats, "LifeCost")
+                if life_fit and life_cost <= 0 and side_life > 0 and sum(life_each) > 0:
+                    # (ROLES4) no Life cost of the main's: the presses' mean Life a use is the cost the pool
+                    # refills to between hits (recovery.mom_cast_mana's bound)
+                    life_cost = side_life / sum(life_each)
+                life_read, life_uses, _, life_hits_how, life_preset = recovery_mod.mom_hit_reading(
+                    stats, recovery_mod.worst_boss(stats, ignites_by_boss, "Life", sum(got.values()) + extra, life_cost))  # (FIX3, U287)
                 if life_hits_how:
-                    ignite_h = (getattr(self.build, "boss_ignite_headline", None) or {}).get(life_preset)
+                    ignite_h = ignites_by_boss.get(life_preset)
                     if ignite_h is not None and objective.BOSS_IGNITE_PER_SECOND in life_read:
                         life_read = {**life_read, objective.BOSS_IGNITE_PER_SECOND: ignite_h[0],
                                      objective.BOSS_IGNITED_SHARE: ignite_h[1]}
@@ -30003,19 +30009,8 @@ class Assumptions:
                               - objective.recoup(stats, objective.boss_taken(stats)[0], "Life"))
                 life_hit, life_steady = recovery_mod.life_drain_parts(life_read)
                 if life_hit + life_steady > 0:
-                    if "LifeCost" in stats:
-                        life_cost = number(stats.get("LifeCost"))
-                    else:
-                        try:
-                            life_cost = number(self.build.call("stats", fields=["LifeCost"]).get("LifeCost"))
-                        except Exception:  # (a stand-in build with no PoB)
-                            life_cost = 0.0
                     life_hits_n = life_uses if life_hits_how else objective.boss_taken(life_read)[1]
                     life_income = sum(got.values()) + extra
-                    if life_fit and life_cost <= 0 and side_life > 0 and sum(life_each) > 0:
-                        # (ROLES4) no Life cost of the main's: the presses' mean Life a use is the cost the pool
-                        # refills to between hits (recovery.mom_cast_mana's bound)
-                        life_cost = side_life / sum(life_each)
                     # (ROLES14: LIFE_IGNITE_BURST) the boss's Ignites on you burn only while you're Ignited, as the
                     # Mana path's burst (R10 MODEL21)
                     life_burst = None
@@ -30759,6 +30754,15 @@ class Assumptions:
         # (META2; AUDIT93 A67-292) Delayed Reaction's paced uses (models.DELAYED_PACE_TAG) cut the same use rate
         pace = next((m for m in mine if m.get("tag") == models.DELAYED_PACE_TAG), None)
         return cut if pace is None else cut * min(max(1 + number(pace.get("value")) / 100, 0.0), 1.0)
+
+    def one_cost(self, stats: dict, field: str) -> float:
+        """What one use of the main skill costs (`field`: ManaCost, LifeCost), from `stats` or this PoB state; 0 where none is read."""
+        if field in stats:
+            return number(stats.get(field))
+        try:
+            return number(self.build.call("stats", fields=[field]).get(field))
+        except Exception:  # (a stand-in build with no PoB)
+            return 0.0
 
     @staticmethod
     def cap_stats(build) -> dict:
