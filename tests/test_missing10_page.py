@@ -35,8 +35,8 @@ def test_the_form_and_the_shopping_list_say_what_a_dear_required_item_costs(driv
     box = "(() => { const b = document.getElementById('request-problems'); return b.hidden ? 'nothing' : b.innerText; })()"
     write = lambda request: (f"(() => {{ writeForm({json.dumps(request)}); return checkRequest(); }})()"
                              ".then(() => 'CHECKED it')")
-    # (the page checks half a second after a change, and the first check loads the game data: up to 20 s, on a busy PC longer)
-    until = lambda what: ("new Promise((done) => { const end = Date.now() + 40000, t = setInterval(() => { const b = "
+    # (the page checks half a second after a change, and the first check loads the game data: up to 20 s)
+    until = lambda what: ("new Promise((done) => { const end = Date.now() + 20000, t = setInterval(() => { const b = "
                           f"document.getElementById('request-problems'); if (({what}) || Date.now() > end) "
                           "{ clearInterval(t); done('WAITED it'); } }, 200); })")
     said = drive([
