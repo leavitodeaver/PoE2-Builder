@@ -17654,7 +17654,8 @@ def cluster_grenade_model(main: Skill | None, scored: str | None, sets: list[dic
 # ailment roll). Cluster Grenade's primaries: cluster_grenade_model (each primary with its own minis).
 GRENADE_BURST_SETS = {"Grenade": ("Grenade",), "Explosive Grenade": ("Explosive Grenade",),
                       "Flash Grenade": ("Flash Grenade",), "Gas Grenade": ("Impact", "Explosion"),
-                      "Oil Grenade": ("Primary Grenade",), "Voltaic Grenade": ("Voltaic Grenade",)}
+                      "Oil Grenade": ("Primary Grenade",), "Voltaic Grenade": ("Voltaic Grenade",),
+                      "Sulphite Grenade": ("Sulphite Grenade",)}  # (U403; AUD1: SulphiteGrenadePlayer, 27643583: the same spread 30)
 GRENADE_SPREAD = {CLUSTER_GRENADE: 50.0}  # fixed_projectile_spread (degrees, a total arc); 30 for the rest
 GRENADE_SPREAD_BASE = 30.0
 GRENADE_THROW = 4.5  # metres, LOW: where a grenade bursts from the player (R45-1's clip)
@@ -17838,9 +17839,10 @@ def grenade_count_model(main: Skill | None, scored: str | None, sets: list[dict]
 # activation (its timing UNVERIFIED). Rows: the boss standing still (PoB's) and every move its mean length.
 GRENADE_FUSE_SETS = {"Grenade": ("Grenade",), "Explosive Grenade": ("Explosive Grenade",),
                      "Flash Grenade": ("Flash Grenade",), "Gas Grenade": ("Impact",),
-                     "Voltaic Grenade": ("Voltaic Grenade",)}
+                     "Voltaic Grenade": ("Voltaic Grenade",),
+                     "Sulphite Grenade": ("Sulphite Grenade",)}  # (U403, an OVERCOUNT: "when its fuse expires", 2.5 s)
 GRENADE_FUSE_BASE = {"Grenade": 1.5, "Explosive Grenade": 3.0, "Flash Grenade": 0.85, "Gas Grenade": 2.0,
-                     "Voltaic Grenade": 2.5, "Oil Grenade": 1.6}  # s (base_skill_detonation_time; used without PoB's)
+                     "Voltaic Grenade": 2.5, "Oil Grenade": 1.6, "Sulphite Grenade": 2.5}  # s (base_skill_detonation_time; used without PoB's)
 GRENADE_DETONATORS = ("Explosive Shot", "Incendiary Shot", "Black Powder Blitz")
 GRENADE_WAIT_ONLY = ("Long Fuse I", "Long Fuse II")  # (skill_grenade_detonate_only_at_end_of_duration)
 
@@ -36236,8 +36238,9 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     if force and gain <= 1.0:  # (PARSE16: the search chose to parry the telegraphed hits for Magic Barriers)
         best = next(p for _, p in options if p.parries > 0) if any(p.parries > 0 for _, p in options) else best
         if best.parries > 0:
-            return ParryPlan(best.box, best.lost, "for Magic Barriers (the search's play choice): " + best.how + eaten
-                             + f" (x{gain:.2f} the main skill's damage: the time is paid for the Barriers)", best.parries,
+            what = stats[BARRIER_PARRY_KEY] if isinstance(stats[BARRIER_PARRY_KEY], str) else ""  # (U407: "its Arcane Waves")
+            return ParryPlan(best.box, best.lost, (f"for {what}: " if what else "for Magic Barriers (the search's play choice): ") + best.how
+                             + eaten + ("" if what else f" (x{gain:.2f} the main skill's damage: the time is paid for the Barriers)"), best.parries,
                              best.guarded, pressed=best.pressed)
     if gain <= 1.0:
         live = [o for o in options if o[1].box > 0 or o[1].parries > 0 or o[1].applied > 0]

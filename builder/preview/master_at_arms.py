@@ -765,6 +765,73 @@ def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
     return [], ""
 
 
+# (U406; AUD1, real-search build 0006: Ice Burst 8,126 of 8,631 DPS, an OVERCOUNT) a thrown weapon's hidden half as the main skill: PoB
+# rates it as an attack of yours, nonstop; the game Triggers it at ANOTHER skill's Slams, Strikes or Projectiles. {its skill's id: the sub-hit}
+THROWN_HALVES = {"RedbladeForgeFlarePlayer": "Flare", "RedbladeForgeEruptionPlayer": "Molten Eruption",
+                 "MutewindTempestSnowballPlayer": "Ice Burst", "BrinerotArcingLightningPlayer": "Brinerot Arc",
+                 "BrinerotLivingLightningZapPlayer": "Living Bolt"}
+SAME_SKILL = {"Ice Burst": ("Ice Burst", "Icy Slam")}  # (Avalanche's Icy Slam releases the same Snowball: GRANTED_ROWS' note)
+SET_OFF_BY = {"Flare": "Strikes", "Living Bolt": "Strikes", "Brinerot Arc": "Projectiles"}  # (the others: Slams)
+
+
+def thrown_half(build: Any) -> str | None:
+    """(U406) The thrown weapon's sub-hit that is the build's main skill, None for any other main."""
+    from builder.search import follow_ups
+
+    return next((sub for skill_id, sub in THROWN_HALVES.items() if follow_ups.scored(build, skill_id)), None)
+
+
+def half_rate(parts: list[tuple[str, float]], half: str) -> float:
+    return sum(rate for sub, rate in parts if sub in SAME_SKILL.get(half, (half,)))
+
+
+def thrown_feed(build: Any, lesson: str, fans: list[str], half: str, base_rate: float | None) -> tuple[str, float, set[str]] | None:
+    """(U406) (name, uses a second, tags) of the build's own Attack in another group that sets off the most of `half`; you play for it, so
+    it is used all the time but for the throws (one attack's time each). None: nothing in the build sets it off."""
+    from builder.search import models
+    from builder.search.context import skill_types_of
+
+    main = (build.main_group() or {}).get("index")
+    spots = [(g["index"], n, s["name"]) for g in build.groups() if g.get("enabled") is not False and g["index"] != main
+             for n, s in enumerate(g.get("skills") or [], start=1) if not s.get("disabled")
+             and "Attack" in (kinds := set(skill_types_of(build.ctx, s["name"]))) and not kinds & {"Triggered", "UsedByTotem"}]
+    rows = build.call("useRates", indices=[i for i, _, _ in spots], actives=[n for _, n, _ in spots])["rates"] if spots else []
+    best = None
+    for (_, _, name), row in zip(spots, rows):
+        speed = models.number(row.get("speed"))
+        if row.get("triggered") or speed <= 0:
+            continue
+        tags = _tags(build, name) | ({"projectile"} if "Projectile" in skill_types_of(build.ctx, name) else set())
+        uses = max(speed - lesson_throws(lesson, fans, tags, speed, base_rate), 0.0)
+        rate = half_rate(thrown_parts(lesson, fans, tags, uses, base_rate)[0], half)
+        if rate > 0 and (best is None or rate > best[0]):
+            best = (rate, (name, uses, tags))
+    return best[1] if best else None
+
+
+def half_note(name: str, lesson: str, half: str, feed: tuple | None, rate: float, rate_how: str) -> dict:
+    """(U406) The note of a hidden half `name` as the main skill."""
+    by = SET_OFF_BY.get(half, "Slams")
+    head = f"{lesson} deals no damage itself: another skill's {by} set {name} off"
+    return {"label": f"{name}: only at what sets it off{ASTERISK}", "value": f"{rate:.2f} a second", "confidence": "LOW",
+            "basis": (f"{head}. Taken: {feed[0]} {feed[1]:.2f}/s beside your throws; {rate_how}. {feed[0]}'s own damage isn't counted here "
+                      f"(an UNDERCOUNT where it isn't in Full DPS){ASTERISK}") if feed else f"{head}, and the build has none: 0{ASTERISK}",
+            "play": (f"Throw {lesson} next to the boss, then use {feed[0]} on it: without that {name} never comes; with it {rate:.2f} a "
+                     "second") if feed else f"{name} needs {by} from another skill: this build has none"}
+
+
+def second_weapon_note(build: Any, lesson: str) -> list[dict]:
+    """(U406, 2) display_thrown_weapon_is_unusable: nothing told the player to hold a second weapon; [] where Weapon Set 2 has one."""
+    if (getattr(build, "equipped", None) or {}).get("Weapon 1 Swap") is not None:
+        return []
+    return [{"label": f"{lesson}: you need a second weapon{ASTERISK}", "value": "not in the item list", "confidence": "HIGH",
+             "basis": ("\"Cannot Attack with thrown weapon until recalled\" (the skill's own line): what this build does after the throw is "
+                       "counted with a copy of Weapon 1 in the second Weapon Set, which the item list and the price don't "
+                       f"hold{ASTERISK}"),
+             "play": (f"Put a second weapon like your first into Weapon Set 2: {lesson} throws one, and it can't attack until you recall "
+                      "it; you fight on with the other")}]
+
+
 # (RECHECK5B) the parts that use up an object, with its capacity, for lesson_throws
 _THROWN_USED = {
     "Forge of the Molten One": lambda fans: [("Molten Eruption", SPHERE_DURABILITY)],
@@ -929,7 +996,7 @@ def virtual_ledger_mods(text: str, tag: str = "MasterAtArms") -> list[dict]:
 
 def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the build's Master at Arms allocation (none for any other build)."""
-    from builder.search import bosses, models
+    from builder.search import bosses, follow_ups, models
 
     if main is None:
         return [], [], 0.0
@@ -1068,6 +1135,9 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 f"reader (model-r10-mechbc1-life-cost-physical), counted once{ASTERISK}")})
     # Lessons in War
     lesson = alloc.get("lessons")
+    half = thrown_half(build) if lesson else None  # (U406)
+    if half and not lessons_usable(held):
+        mods += follow_ups.at_rate(main.name, 0.0, main.group)
     if lesson and not lessons_usable(held):
         notes.append({"label": f"{lesson}{ASTERISK}", "value": 0, "confidence": "MEDIUM-HIGH",
                       "basis": (f"its card requires 'Any non-Talisman Melee Martial Weapon' (GGG's 1.0.0 preview tree "
@@ -1076,7 +1146,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     if lesson:
         # (a throw at the main's attack time; RECHECK5B: as often as lesson_throws says, was one a 10 s)
         share = ((1 / uses) * lesson_throws(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
-                 if uses > 0 else 0.0)
+                 if uses > 0 and not half else 0.0)
         if share > 0:
             mods.append({**models.raw_mod("DPS", "MORE", -100 * share, main.name),
                          models.PLAYER_TIME_KEY: f"{lesson}'s throws"})
@@ -1110,7 +1180,17 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             else:
                 notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                               "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
-        parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
+        fans, base_rate = list(alloc.get("fan") or []), weapon_base_rate(build)
+        if half:
+            feed = thrown_feed(build, lesson, fans, half, base_rate)
+            parts, rate_how = thrown_parts(lesson, fans, feed[2], feed[1], base_rate) if feed else ([], "nothing in the build sets it off")
+            rate = half_rate(parts, half)
+            parts = [(sub, r) for sub, r in parts if sub not in SAME_SKILL.get(half, (half,))]  # (the main's is PoB's own entry)
+            mods += follow_ups.at_rate(main.name, rate, main.group)
+            notes.append(half_note(main.name, lesson, half, feed, rate, rate_how))
+        else:
+            parts, rate_how = thrown_parts(lesson, fans, tags, uses, base_rate)
+        notes += second_weapon_note(build, lesson)
         element = THROWN_ELEMENT[lesson]
         dual = dual_wielding(held)
         dps = phys_dps = 0.0
