@@ -87,13 +87,13 @@ def test_dark_pact_one_minion_is_bounded_and_the_rest_is_self():
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")
-def test_abyssal_pact_rest_is_base_only():
+def test_abyssal_pact_casts_without_a_minion_deal_nothing():
     mods, notes = _run([("Raise Zombie", 8000.0, 1.0, 7.5, 0.0, 0.0)], name="Abyssal Pact", pct=20.0)
     by = {(m["name"], m["type"]): m["value"] for m in mods if m.get("kind") != "Derived"}
     k = models.pact_casts_per_kill(0.2, 8000.0, 0.0, 1.4)
     f = k / ((k - 1) / 1.4 + 7.5) / 1.4
     assert by[("PhysicalMin", "BASE")] == pytest.approx(f * 1600.0, abs=0.01)
-    assert ("Damage", "MORE") not in by
+    assert by[("Damage", "MORE")] == pytest.approx(-6.3778, abs=1e-3)  # (U420: the damage comes around the minion; base only before)
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")

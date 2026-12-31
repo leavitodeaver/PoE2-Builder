@@ -26350,7 +26350,7 @@ class Assumptions:
                 entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
                 reviving = [models.Skill.of(x) for x in skills if (x.get("summon") or {}).get("persistent")
                             and not number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
-                reviving = models.pact_takes(m.group(1), reviving)  # (U420)
+                every_reviving, reviving = reviving, models.pact_takes(m.group(1), reviving)  # (U420)
                 regens = getattr(self.build, "minion_regens", None) or {}  # (MECHB82: regeneration between casts)
                 # (MECHB94) each copy's own Life and regeneration ((skill, group) keys, models.copy_get)
                 # (MECHB94) each copy's own share of PoB's Full DPS (copy_full_dps: entries carry the shared NAME only;
@@ -26418,6 +26418,9 @@ class Assumptions:
                             press_charge.note(self.build, m.group(1), pact_notes[-1]["uses"], "pact_press_model's",
                                               counted=True)  # (MECHR59: its hits are the model's own add)
                     continue
+                if len(reviving) < len(every_reviving):  # (U420)
+                    takes = {(r.name, r.group) for r in reviving} | {r.name for r in reviving}
+                    lives = {k: v for k, v in lives.items() if k in takes}
                 notes += models.pact_model(m.group(1), pact_level, lives, own, main)
                 continue
             if m.group(1) == HIS_GRAVE_COMMAND:  # (MECH105, AUDIT37 P4: why its captured Companion counts 0)

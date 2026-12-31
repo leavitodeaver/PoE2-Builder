@@ -50898,7 +50898,8 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
     reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     spared = [s for s in skills if s.summon and s.summon.get("persistent") and undamageable(s)]  # (U420: nothing to drain in them)
-    if count <= 0 and (temporary is not None and temporary <= 0 or spared and not any(s.summon and s not in spared for s in skills)):  # (MECH149: no minion at all to drain, above)
+    only_spared = bool(spared) and not any(s.summon and s not in spared for s in skills)
+    if count <= 0 and (only_spared or temporary is not None and temporary <= 0):  # (MECH149: no minion at all to drain, above)
         scale = 1 / (1 + more / 100)
         # (TRAIN173, AUDIT66 A66-103: MECHBB6's main_group_only on this return too, or a same-name group without Minion
         # Pact loses its 30% / 35% here: an UNDERCOUNT)
@@ -50906,8 +50907,10 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
             "label": "Minion Pact: no minion to drain*", "value": f"x{scale:.3f} (its {more:g}% more out)",
             "basis": (f"PoB gives Minion Pact's {more:g}% more whenever a minion skill's limit is counted in your "
                       "Presence; the gem 'only takes effect if you have a Minion with enough life to drain', and this "
-                      "build makes none: no Persistent minion, and its temporary ones (Living Lightning) 0 a second "
-                      "(their own model). Row: PoB's x1"),
+                      + (f"build has only minions that can't be damaged ({', '.join(sorted({s.name for s in spared}))}; 0.1.1: Minion "
+                         "Pact no longer drains one). " if only_spared else
+                         "build makes none: no Persistent minion, and its temporary ones (Living Lightning) 0 a second "
+                         "(their own model). ") + "Row: PoB's x1"),
             "confidence": "HIGH (the gem's own text; the supply its model's)",
             "play": "Minion Pact needs a living minion: without one it adds nothing"}]
     if count <= 0 or any(s.summon and s not in reviving and s not in spared for s in skills):
