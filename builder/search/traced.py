@@ -33,6 +33,12 @@ MAX_TERMS = 24  # (a sum of more products than this is held to its largest: sear
 SMALL = 1e-3  # (a product under this share of the whole stays fixed: search effort, LOW)
 STEP = 0.05  # (number_cache's slope: the answer with this one number 5 % lower; lower, so that a chance never passes 1; search effort, LOW)
 MOST_POWER = 5.0  # (and no steeper than this: a threshold's jump is no slope; search effort, LOW)
+# (U253) A Cooldown held in whole uses (uses / ceil(Cooldown x uses)) follows the uses it eats too: steps(). POE2_WHOLE_STEPS=0: before.
+WHOLE_STEPS = os.environ.get("POE2_WHOLE_STEPS", "1") != "0"
+# (U256, AUDIT112's A67-677) A reading's power is a slope measured close by, and the engine took it however far a what-if moved the reading: at
+# a power of 5, three times the reading gave x243. Past a half and past double, a power over 1 in size goes on in plain proportion from there
+# (bridge.ownRatio's `far`), and powers that several numbers add up to are held to MOST_POWER as each one is. POE2_RATIO_HELD=0: before.
+FAR = 2.0 if os.environ.get("POE2_RATIO_HELD", "1") != "0" else 0.0
 LOUD = 4.0  # (a sum whose parts, all taken positive, are over this many times the sum is a small rest of big numbers: search effort, LOW)
 
 
@@ -310,6 +316,14 @@ def like(value: float, source: Any) -> float:
     return _made(float(value), "x", source, float(value) / float(source))
 
 
+def steps(value: float) -> float:
+    """(U253) `value` rounded up to whole steps, at least 1 (the uses a Cooldown eats; exact multiples stay), which a what-if follows as
+    `value` itself: a rate held to one in so many uses doesn't rise with the uses, and does with a shorter Cooldown. One step is the least
+    there is: that stays fixed."""
+    whole = max(1, math.ceil(value - 1e-9))
+    return like(whole, value) if WHOLE_STEPS and whole > 1 else whole
+
+
 def rows(answer: Any, kwargs: dict) -> Any:
     """bridge.useRates' answer with its readings traced (in place). Not for a call that asks under other conditions than the
     build's own (a config, another ailment threshold): a what-if doesn't calculate those. Another stat set's row moves as the skill's
@@ -396,8 +410,10 @@ def followed(value: Any) -> dict | None:
     held.sort(key=lambda x: (-abs(x[1]), x[0]))
     names = sorted({key for product, _ in held for key, _ in product})
     where = {key: i for i, key in enumerate(names)}
-    return {"at": [list(key) for key in names],
-            "terms": [[_short(share), [[where[key] + 1, _short(power)] for key, power in product]] for product, share in held]}
+    most = MOST_POWER if FAR else math.inf
+    return {"at": [list(key) for key in names], **({"far": FAR} if FAR and any(abs(p) > 1 + 1e-6 for x, _ in held for _, p in x) else {}),
+            "terms": [[_short(share), [[where[key] + 1, _short(min(max(power, -most), most))] for key, power in product]]
+                      for product, share in held]}
 
 
 def groups(mods: Any) -> frozenset[int]:

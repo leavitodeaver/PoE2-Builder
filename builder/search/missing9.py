@@ -309,13 +309,13 @@ REPRIEVE_SLOW, REPRIEVE_SECONDS, REPRIEVE_COOLDOWN, REPRIEVE_RADIUS = -40.0, 1.0
 
 def reprieve(uses: list[tuple[str, float, str]], metres: float, texts: list[str] = ()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): `uses` = (supported skill, its uses a second, how) for each Reprieve in the build; `metres` = you to the boss."""
-    from builder.search import models
+    from builder.search import models, traced
 
     if not uses:
         return [], []
     rates = []
     for skill, rate, how in uses:
-        every = max(1, math.ceil(REPRIEVE_COOLDOWN * rate - 1e-9)) / rate if rate > 0 else math.inf
+        every = traced.steps(REPRIEVE_COOLDOWN * rate) / rate if rate > 0 else math.inf
         rates.append((1.0 / every if math.isfinite(every) else 0.0, skill, rate, how, every))
     near = metres <= REPRIEVE_RADIUS + 1e-9
     up = min(sum(each for each, *_ in rates) * REPRIEVE_SECONDS, 1.0) if near else 0.0

@@ -4424,6 +4424,21 @@ function bridge.ownShare(args)
 	return { share = BRIDGE_OWN_SHARE, follow = setmetatable(follow, { __jsontype = "array" }), passes = own.passes,
 		read = setmetatable(read, { __jsontype = "object" }) }
 end
+-- (U256, AUDIT112's A67-677) How a product moves with a reading that is `x` times what it was: x ^ power. A power is a slope measured close
+-- by, so past `far` times the reading (and under 1 / far) one over 1 in size goes on in plain proportion; without `far`, however far.
+function bridge.ownMoved(x, power, far)
+	if type(x) == "table" then  -- (tests)
+		return { moved = bridge.ownMoved(num(x.x), num(x.power), x.far and num(x.far)) }
+	end
+	if x <= 0 then
+		return 0
+	end
+	if far and far > 1 and math.abs(power) > 1 then
+		local near = math.min(math.max(x, 1 / far), far)
+		return near ^ power * (x / near) ^ (power > 0 and 1 or -1)
+	end
+	return x ^ power
+end
 function bridge.ownRatio(a, output)
 	local own = bridge.own
 	if not own.base or not own.follow then
@@ -4450,8 +4465,7 @@ function bridge.ownRatio(a, output)
 					if is == nil then  -- (a damage PoB no longer writes is 0; anything else, not worked out here: a support's what-if skips the defences)
 						is = at[3]:match("DPS$") and 0 or was
 					end
-					local x = is / was
-					moved = moved * (x > 0 and x ^ power or 0)
+					moved = moved * bridge.ownMoved(is / was, power, a.far and num(a.far))
 				end
 			end
 		end

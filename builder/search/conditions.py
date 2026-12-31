@@ -36,7 +36,7 @@ from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.sea
 from builder.search.context import gem_named, gem_of, has_type, skill_types_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
-from builder.search.traced import number_cache
+from builder.search.traced import number_cache, steps as whole_steps
 
 AILMENT_WINDOW = 4.0  # seconds "recently" looks back for a crit
 UPTIME = 0.9  # chance that at least one hit applied it within the window
@@ -3741,7 +3741,7 @@ def rage_max_charges(lines: list[str], stats: dict, kinds: list[str]) -> list[tu
                if not any(RAGE_RESET_AT_MAX.search(t) for t in lines) else "the build doesn't reach its maximum Rage, 0")
         return [(text, kinds[0], (0.0, why))] if kinds else []
     climb = 1 / reaches[0]
-    every = climb * max(1, math.ceil(cooldown / climb - 1e-9))
+    every = climb * whole_steps(cooldown / climb)
     return [(text, k, (1 / every / 3, f"{reaches[1]}; {RAGE_MAX_CHARGE_HOW} {every:.1f} s (the {cooldown:g} s cooldown), "
                                       f"a third of them {k} (the pick assumed even)")) for k in kinds]
 
@@ -8593,13 +8593,13 @@ def consume_ready(casts: float, immune: float | None = None) -> tuple[float, str
     immune = models.CONSUME_IMMUNE if immune is None else immune
     if casts <= 0 or immune <= 0:
         return 1.0, ""
-    every = max(1, math.ceil(casts * immune - 1e-9))
+    every = whole_steps(casts * immune)
     rough = min(1.0, 1.0 / (casts * immune))
     if every == 1:
         return 1.0, (f"{casts:.2f} casts/s: each finds the boss past the {immune:g} s consume immunity (KeywordPopups "
                      "Consume)")
     return 1.0 / every, (f"{casts:.2f} casts/s against the {immune:g} s immunity a consume leaves (KeywordPopups "
-                         f"Consume): 1 cast in {every} finds the debuff (evenly spaced, MEDIUM; RESEARCH58's "
+                         f"Consume): 1 cast in {every:g} finds the debuff (evenly spaced, MEDIUM; RESEARCH58's "
                          f"min(1, gap / 1 s): {rough:.0%})")
 
 
@@ -16192,7 +16192,7 @@ def quake_patch_share(uses: float, fuse: float) -> float:
     first of the evenly spaced uses (`uses` a second) after it erupts, so fuse / (ceil(fuse x uses) / uses)."""
     if uses <= 0 or fuse <= 0:
         return 0.0
-    return min(1.0, fuse * uses / max(1, math.ceil(fuse * uses - 1e-9)))
+    return min(1.0, fuse * uses / whole_steps(fuse * uses))
 
 
 def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], stats: dict, endurance_gains: float = 0.0,

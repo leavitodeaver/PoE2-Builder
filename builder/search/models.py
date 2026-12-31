@@ -40,7 +40,7 @@ from builder.search import press_charge  # (MECHR59: who charges a pressed skill
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 from builder.search import missing2  # (MISSING2: MISSING_LIST rows U4-U15)
-from builder.search.traced import Traced, followed, like, number_cache  # (MISSING11, U182)
+from builder.search.traced import Traced, followed, like, number_cache, steps as whole_steps  # (MISSING11, U182)
 
 def hand_chance(stats: dict, name: str) -> float:
     """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
@@ -3577,7 +3577,7 @@ def archon_on_revive_share(seconds: float, period: float, alive: float) -> float
     if seconds <= 0 or period <= 0 or alive <= 0:
         return 0.0
     held = min(seconds, alive)
-    every = max(1, math.ceil((held + ARCHON_RECOVERY) / period - 1e-9))
+    every = whole_steps((held + ARCHON_RECOVERY) / period)
     return min(1.0, held / (every * alive))
 
 
@@ -4207,7 +4207,7 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             up = min(1.0, duration / period)
             # (at least one shot a Mirage: a rate settled down to nearly nothing, 1e-12 a second, rounded to 0 shots and the division ended
             # the search; a Deadeye's Lightning Arrow, POE2T38625)
-            spread = min(1.0, duration * rate / max(1, math.ceil(MIRAGE_COOLDOWN * rate - 1e-9)))
+            spread = min(1.0, duration * rate / whole_steps(MIRAGE_COOLDOWN * rate))
             starved = 1.0 / rate > MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0)
             best = min(1.0, duration / MIRAGE_COOLDOWN)
             fed = MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0) + (free_time or 0.0)  # (MISSING3: by a free shot)
@@ -7994,7 +7994,7 @@ def energy_lost(fed: float, crits: float) -> float:
     unchanged without crits (a meta whose hits aren't counted one by one)."""
     if fed <= 0 or crits <= 0:
         return fed
-    return crits / max(1, math.ceil(crits / fed - 1e-9))  # (MECHB78: cooldown_trigger_rate's twin; at least one hit a round)
+    return crits / whole_steps(crits / fed)  # (MECHB78: cooldown_trigger_rate's twin; at least one hit a round)
 
 
 def energy_overflow_row(fed: float, crits: float, rate: float) -> str:
@@ -16340,7 +16340,7 @@ def limited_landings(impacts: float, p: float, limit: float = FIRESTORM_LIMIT) -
     if impacts <= 0 or p <= 0:
         return 0.0
     p = min(p, 1.0)
-    k = max(1, math.ceil(limit * impacts - 1e-9))
+    k = whole_steps(limit * impacts)
     return impacts * p / (1 + (k - 1) * p)
 
 
@@ -39374,7 +39374,7 @@ def glory_gains(events: float, uses: float) -> float:
     if uses <= 0:
         return events / (1.0 + GLORY_GAIN_EVERY * events)
     p = min(1.0, events / uses)
-    k = max(1, math.ceil(GLORY_GAIN_EVERY * uses - 1e-9))
+    k = whole_steps(GLORY_GAIN_EVERY * uses)
     return uses / (k + (1.0 - p) / p)
 # Same popup: "You cannot gain Glory for a Skill while any instance of that Skill is active unless that Skill is a Banner"
 # (MECHC4; RESEARCH12, absorbed-rage-and-glory.md 4, HIGH for the rule: the three banners carry
@@ -47204,14 +47204,14 @@ def valako_rate(stats: dict, threshold: float, pob_rate: float, cooldown: float)
             return 0.0, f"{name}: no Lightning damage reaches you from its hits"
         hit = sum(weights[t] * sizes.get(t, 0.0) * parts.get(t, 0.0) for t in weights) * mult / share
         u = land * share
-        k = max(1, math.ceil(threshold / hit - 1e-9)) if hit > 0 else 0
-        rate = u / max(k, math.ceil(cooldown * u - 1e-9)) if k and cooldown > 0 else (u / k if k else 0.0)
+        k = whole_steps(threshold / hit) if hit > 0 else 0
+        rate = u / max(k, whole_steps(cooldown * u)) if k and cooldown > 0 else (u / k if k else 0.0)
         smooth = min(u * hit / threshold, 1 / cooldown if cooldown > 0 else math.inf)
         # (RESEARCH31 R31-7: charge building during the Cooldown leans yes, MEDIUM-LOW: the headline; the row without it:
         # the k hits only after the Cooldown ends)
-        row = u / (k + math.ceil(cooldown * u - 1e-9)) if k and cooldown > 0 else rate
+        row = u / (k + whole_steps(cooldown * u)) if k and cooldown > 0 else rate
         return rate, (f"{name}: {u:.2f} landed hits a second carry Lightning ({share:.0%} of its hits, at the \"when "
-                      f"hit\" pace), each {hit:,.0f} Lightning taken: {k} a charge, charge past full lost (MEDIUM, "
+                      f"hit\" pace), each {hit:,.0f} Lightning taken: {k:g} a charge, charge past full lost (MEDIUM, "
                       f"RESEARCH31 R31-7) and building during the Cooldown (MEDIUM-LOW); if it doesn't build then: "
                       f"{row:.3f} a second; the smooth reading, damage a second / threshold: {smooth:.3f} a second)")
 

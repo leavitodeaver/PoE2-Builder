@@ -465,3 +465,11 @@ def test_the_greatest_need_of_an_attribute_stays(engine):
     both = told(engine, "ReqInt", "Str", "Dex", "Int")
     print("U397", gem, both)
     assert 0 < gem < 115 and both["ReqInt"] == 115
+
+
+def test_a_what_if_follows_a_steep_slope_to_double_and_no_further(engine):
+    """U256: bridge.ownMoved, the engine's own sum: x ^ power near by, in plain proportion past a half and past double."""
+    moved = lambda x, power, far=None: engine.call("ownMoved", x=x, power=power, **({"far": far} if far else {}))["moved"]
+    got = [moved(3, 5), moved(3, 5, 2), moved(1.5, 5, 2), moved(3, 1, 2), moved(3, -2, 2), moved(0.25, 2, 2), moved(0, 2, 2)]
+    print("U256", got)
+    assert got == pytest.approx([243, 32 * 1.5, 1.5 ** 5, 3, 0.25 / 1.5, 0.25 * 0.5, 0])
