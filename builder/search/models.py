@@ -41350,6 +41350,8 @@ class TimeAsks:
     # (MECHR49: LEDGER_FED_PIECES' note) {group: (the part of its adds only its first N asked uses a second make, N)}
     fed_adds: dict[int, tuple[float, float]] = field(default_factory=dict)
     paced: bool = False  # (MECHR65: LEDGER_PACED_MAIN's note, the main's uses are held by its Glory)
+    flat: float = 1.0  # (U435: time_factors' two)
+    speed: float = 1.0
 
     @property
     def lines(self) -> float:
@@ -41454,6 +41456,53 @@ def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
             share = number(m[PLAYER_TIME_SHARE]) if PLAYER_TIME_SHARE in m else -number(m["value"]) / 100
             out.append((str(m[PLAYER_TIME_KEY]), min(max(share, 0.0), 1.0)))  # (PARSE21 r7: a converted line's share)
     return out
+
+
+# (U435, an UNDERCOUNT up to 44% of the main's own number, a lesson of the Master at Arms x2.7 to x3.1) The ledger knows two mains that lose
+# nothing by the time your other buttons take: one that waits for its Cooldown anyway (main_need: it takes its uses' time first) and one that
+# acts without you (free: a Totem, a triggered skill). But the lines of that time stand on the main all the same, and the ordinary main's
+# scale divides them out (its share of the time over their product) where those two branches did not: Seismic Cry with an 8 s Cooldown got
+# "11.0% of the 11.0% its own uses need" and still read x0.693 of its hit times its uses. How a line lands on such a main:
+#  - a "DPS" MORE or a "less Damage" line cuts its number whatever its pace: divided out (time_factors' first);
+#  - "less Attack and Cast Speed" does no harm where the Cooldown or the trigger sets the pace, but PoB lets it slow a Totem's own Attacks
+#    and casts (U434's measure on the real PoB: Shockwave Totem 1.667 -> 1.167 a second under a 30% line): divided out for a Totem only.
+# scales[MAIN_GIVEN] says how much of the main's scale is that give-back, for the readers that take the scale as a share of its uses
+# (Assumptions.main_time_share, main_press_scale). POE2_LEDGER_HELD_PACE=0: before.
+LEDGER_HELD_PACE = os.environ.get("POE2_LEDGER_HELD_PACE", "1") != "0"
+MAIN_GIVEN = "_main_given"  # (press_scales' key, no SkillDPS name)
+
+
+def time_factors(mods: list[dict], main: str | None) -> tuple[float, float]:
+    """(U435) (what the "DPS" and "less Damage" lines among time_cuts' leave of the main's number, what its "Attack and Cast Speed" lines
+    leave of its speed), as PoB multiplies them."""
+    flat = speed = 1.0
+    for m in mods or []:
+        if not main or not time_cuts([m], main):
+            continue
+        if m.get("kind") == "Raw":
+            flat *= max(1.0 + number(m.get("value")) / 100, 0.0)
+        elif m.get("line") == TIME_LESS_LINE:
+            flat *= max(1.0 - number(m.get("scale")) / 100, 0.0)
+        else:
+            speed *= max(1.0 + number(m.get("scale")) / 100, 0.0)
+    return flat, speed
+
+
+def held_pace_factor(asks: "TimeAsks", main_rate: dict | None, needs: bool, free: bool) -> float:
+    """(U435) What the lines of your time left of a main's number that loses nothing by them (`needs`: it waits for its Cooldown or its Glory;
+    `free`: it acts without you); 1 for any other main, and where they left nothing to divide."""
+    if not LEDGER_HELD_PACE or not main_rate or not (needs or free):
+        return 1.0
+    left = asks.flat
+    if not needs and "totem" in (asks.free or "") and number(main_rate.get("cooldown")) <= 0 and not main_rate.get("triggered"):
+        left *= asks.speed
+    return left if left > 1e-3 else 1.0
+
+
+def hits_part(main_rate: dict | None) -> float:
+    """(U435) The share of the main's own damage that its hits deal (its row's), which is what a "DPS" line cuts."""
+    full = full_dps(main_rate) if main_rate else 0.0
+    return min(max(number(main_rate.get("totalDPS")), 0.0) / full, 1.0) if full > 0 else 1.0
 
 
 def _stack_share(rate: dict, ailment: str, share: float) -> float | None:
@@ -41830,8 +41879,11 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         # models took off their own adds; PoB's product of its own lines is left as PoB has it: UNVERIFIED whether a
         # totem's or a triggered main's speed lines reach its damage)
         main_share = 0.0
-        scales[main] = scales.get(main, 1.0) * (1.0 + objective + paid)
-        scales[MAIN_TIME] = 1.0 + paid
+        back = 0.0 if minion_main else 1.0 / held_pace_factor(asks, main_rate, False, True) - 1.0  # (U435)
+        scales[main] = scales.get(main, 1.0) * (1.0 + back + objective + paid)
+        scales[MAIN_TIME] = 1.0 + back * hits_part(main_rate) + paid
+        if back > 0:
+            scales[MAIN_GIVEN] = back
         scales[MAIN_SHARE] = 1.0
         # (TIME6; RAMP10's note on 37c4038d1c, a triggered Comet main at 100% busy) Objective.dps subtracts main_dps x
         # busy, and main_dps is PoB's CombinedDPS: the main's hits AND its ailments. The line above gave back its hits
@@ -41840,16 +41892,20 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         if FREE_AILMENTS:
             for entry in PRESS_AILMENTS:
                 key = press_key(entry, main)
-                scales[key] = scales.get(key, 1.0) * (1.0 + objective + paid)
+                more = _stack_share(main_rate, PRESS_AILMENTS[entry], 1.0 + back) if back > 0 else None  # (U435)
+                scales[key] = scales.get(key, 1.0) * ((more if more is not None else 1.0) + objective + paid)
     if main is not None and not triggered_main and not free_main:
         # (+ paid: the deduction models already took main DPS x their share off their own added DPS, TIME2)
         # (MECHR47) a cooldown-gated main: the share of its need it gets (its idle time isn't its loss)
         base = (min(1.0, main_share / need) if need is not None
                 else main_share / product if product > 1e-9 else 0.0)
-        own = base + objective + paid
+        back = base * (1.0 / held_pace_factor(asks, main_rate, True, False) - 1.0) if need is not None else 0.0  # (U435)
+        own = base + back + objective + paid
         scales[main] = scales.get(main, 1.0) * own
         # (main-skill scoring, Objective.dps outside Full DPS: the main skill's share over what PoB's lines already took)
-        scales[MAIN_TIME] = base + paid
+        scales[MAIN_TIME] = base + back * hits_part(main_rate) + paid
+        if back > 0:
+            scales[MAIN_GIVEN] = back
         scales[MAIN_SHARE] = base
         for entry, ailment in PRESS_AILMENTS.items():
             share = _stack_share(main_rate, ailment, own)
@@ -41866,7 +41922,9 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         "value": f"{who} {'its whole rate' if free_main and not triggered_main else f'{main_share:.1%}'}",
         "basis": (f"one budget for the fight: {who}'s own time lines {lines:.1%} ("
                   + ("; ".join(f"{what} {share:.1%}" for what, share in asks.cuts) or "none")
-                  + (f"; PoB applies none of them to its minions' damage, the ledger charges them" if minion_main
+                  + (f"; {who} loses nothing by them, so the x{1 / (1 + scales[MAIN_GIVEN]):.3f} they leave of its damage is given back"
+                     if scales.get(MAIN_GIVEN) and (need is None or main_share >= need - 1e-9) else
+                     f"; PoB applies none of them to its minions' damage, the ledger charges them" if minion_main
                      else f"; PoB multiplies them to x{product:.3f}, the ledger adds them")
                   + "), the search's other presses, Glory "
                   f"and kept-up skills {objective:.1%}"

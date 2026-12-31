@@ -7478,7 +7478,7 @@ def main_press_scale(build, name: str | None) -> float:
     if not name:
         return 1.0
     own = next((models.number(v) for k, v in press.items() if k == name or str(k).startswith(f"{name} ")
-                or str(k).startswith(f"{name}:")), 1.0)
+                or str(k).startswith(f"{name}:")), 1.0) - number(press.get(models.MAIN_GIVEN))  # (U435: that part is no use)
     return max(0.0, min(1.0, own))
 
 
@@ -7502,7 +7502,7 @@ def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, 
     own = 1.0
     if main is not None:
         own = next((models.number(v) for k, v in press.items() if k == main.name or str(k).startswith(f"{main.name} ")
-                    or str(k).startswith(f"{main.name}:")), 1.0)
+                    or str(k).startswith(f"{main.name}:")), 1.0) - number(press.get(models.MAIN_GIVEN))  # (U435: that part is no use)
     share = max(0.0, min(1.0, own * (1.0 - objective.busy())))
     if cost:  # (R10 MODEL17: COST_CUT_READERS' note, the main's uses at what its pools pay)
         # (ROLES3, A67-358) the cut as the line charges it, at this time share: not main_use_cut's x t again
@@ -7510,6 +7510,26 @@ def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, 
     # (MECHC51, the manager 18:28: its readers count the main skill's hits or uses, so the main-skill hit cut too;
     # `hits=False` for a time reader, and for Conditions.evidence, which applies the cut itself)
     return hit_cut_share(build, share) if hits else share
+
+
+# (U436, an UNDERCOUNT) What Runic Ward pays for was measured against uses the main skill never makes: Assumptions.ward_paid asked for PoB's
+# whole Speed x the press cap x the Mana cap, not x the share of your time the main has, though the Mana cap's own line is worked out at that
+# share. So a main with 70% of the time whose Ward pays 60% of the full pace stood at 42%, not 60%. A main with no time at all is asked for
+# at the whole Speed as before (nothing asked would read as Ward enough, and the next round would swing back).
+# POE2_WARD_MAIN_TIME=0: before.
+WARD_MAIN_TIME = os.environ.get("POE2_WARD_MAIN_TIME", "1") != "0"
+
+
+def ward_main_share(build: Build, mods: list[dict], name: str) -> float:
+    """(U436) The share of PoB's Speed at which the main skill `name` is used, for the Ward it asks: its share of your time, and the lines
+    of that time that cut its number but not its Speed (models.time_factors), unless its pace never followed them (U435's MAIN_GIVEN)."""
+    objective = getattr(build, "objective", None)
+    if not WARD_MAIN_TIME or not callable(getattr(objective, "busy", None)):
+        return 1.0
+    scales = getattr(objective, "press_scales", None) or {}
+    flat = 1.0 if models.MAIN_GIVEN in scales else models.time_factors(mods, name)[0]
+    share = flat * max(0.0, min(1.0, main_press_scale(build, name) * (1.0 - number(objective.busy()))))
+    return share if share > 0 else 1.0
 
 
 def with_main_share(build: Build, stats: dict, main: models.Skill | None) -> dict:
@@ -20496,7 +20516,7 @@ class Assumptions:
         shares = getattr(build, "player_time_shares", None)
         if not models.FEED_OTHER_BUSY or not feeders or main is None or objective is None or not shares:
             return 0.0, ""
-        if number((getattr(objective, "press_scales", None) or {}).get(models.MAIN_SHARE)) != 1.0:
+        if number((getattr(objective, "press_scales", None) or {}).get(models.MAIN_SHARE)) != 1.0:  # (U435's give-back isn't in it)
             return 0.0, ""  # (the ledger didn't give the main its whole rate back: Objective.dps cuts it by the busy)
         fed = {f["name"]: f for fs in feeders.values() for f in fs}
         fed_groups = {f["row"].get("index") for f in fed.values() if f.get("row")}
@@ -20656,7 +20676,8 @@ class Assumptions:
                                self.main_free(main_index, main_name),  # (TIME2: a main that needs no casts)
                                pin=getattr(self.build, "ledger_pin", None),  # (SEARCH73: Search.ledger_compare's choice)
                                fed_adds=self.press_fed_adds(),  # (MECHR49: models.LEDGER_FED_PIECES)
-                               paced=main_name is not None and getattr(self, "glory_paced", None) == main_name)  # (MECHR65)
+                               paced=main_name is not None and getattr(self, "glory_paced", None) == main_name,  # (MECHR65)
+                               **dict(zip(("flat", "speed"), models.time_factors(self.mods, main_name))))  # (U435)
 
     def press_adds(self) -> dict[int, float]:
         """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
@@ -20705,7 +20726,9 @@ class Assumptions:
                     break
             # (TIME3: a minion main's single line isn't in PoB's numbers for its minions: the ledger must charge it)
             minion_named = asks is not None and asks.cuts and "Minion" in set(skill_types_of(self.build.ctx, name))
-            if not over and not minion_named and (
+            held = asks is not None and models.LEDGER_HELD_PACE and (asks.flat < 1.0 or asks.speed < 1.0 and "totem" in (
+                self.main_free(main, name) or ""))  # (U435: one line may stand on a main that loses nothing by it)
+            if not over and not minion_named and not held and (
                     asks is None or (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0)):
                 return {}, []
             rates = self.build.call("useRates", indices=[main])["rates"]
@@ -20718,7 +20741,8 @@ class Assumptions:
             return {}, []
         over = (sum(s for _, s in asks.deducted + asks.charged) > 1.0 - asks.lines - asks.objective + 1e-9
                 or (bool(asks.free) and asks.objective > 0))
-        if not over and not (minion and asks.cuts and not asks.free) and (
+        held = not minion and models.held_pace_factor(asks, row, models.main_need(row, asks.paced) is not None, bool(asks.free)) < 1.0
+        if not over and not (minion and asks.cuts and not asks.free) and not held and (
                 (len(asks.cuts) + len(asks.deducted) < 2 and asks.objective <= 0) or not asks.cuts):
             return {}, []
         return models.player_time_ledger(rates, row, [], {}, [], asks)
@@ -23513,6 +23537,7 @@ class Assumptions:
                     if (mod.get("kind") == "Raw" and mod.get("name") == "DPS" and mod.get("type") == "MORE"
                             and mod.get("skill") == name and mod.get("tag") in WARD_RATE_TAGS):
                         held *= 1 + number(mod.get("value")) / 100
+                held *= ward_main_share(build, mods, name)  # (U436)
                 uses.append(models.WardUse(name, "main", speed * held, cost, group["index"]))
             elif rate.get("name") in scales and group.get("fullDPS"):
                 # (MODEL23, TRAINFIX (2): ward_keys holds each key's ASKED scale, not the share it was held at: a share

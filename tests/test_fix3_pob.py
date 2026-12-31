@@ -385,7 +385,7 @@ def test_a_totem_attacks_on_in_the_time_that_you_lose(engine):
     after = speeds(models.your_time(0.3, "RedFlashMoves", True))
     print("U434", plain, before, after)
     mine = next(k for k in plain if k[2] == "Boneshatter")
-    totem = [k for k in plain if k[0] != mine[0] and plain[k] > 0]
+    totem = [k for k in plain if k[2].startswith("Shockwave") and plain[k] > 0]  # (the Totem and its Slam, not your plain Mace Strike)
     assert totem and before[mine] == pytest.approx(0.7 * plain[mine]) == pytest.approx(after[mine])
     assert any(before[k] == pytest.approx(0.7 * plain[k], rel=0.02) for k in totem)
     assert all(after[k] == pytest.approx(plain[k]) for k in totem)
