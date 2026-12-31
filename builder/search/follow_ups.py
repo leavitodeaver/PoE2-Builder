@@ -62,6 +62,23 @@ BLITZ_ENTRY = "model-mechr64-black-powder-blitz"
 SIEGE_PLANS = "siege_side_plans"  # (the build attribute: {group: siege_side's plan}, set by mark_rows each pass)
 
 
+# (U407; AUD1, real-search build 0108: 26,191 DPS, all of it Arcane Wave) A gem whose damage is a hidden skill of its own, set off by
+# something else you do (a parry, a Fire Spell), can have that hidden skill as the build's scored one. Its rule cut PoB's flat rate with
+# cut_entries(side=True), which never reaches the main skill's own entry: the whole cut was lost, PoB's 1.55 waves a second stayed.
+# POE2_MAIN_HALF=0: as before.
+MAIN_HALF = os.environ.get("POE2_MAIN_HALF", "1") != "0"
+
+
+def scored(build, *ids: str) -> bool:
+    """(U407) Whether the build's scored (main) skill is one of `ids` (the skills' data ids): its rule's cut is then the main's own."""
+    if not MAIN_HALF:
+        return False
+    main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    skills = (main or {}).get("skills") or []
+    at = max(int(number((main or {}).get("mainActiveSkill")) or 1), 1)
+    return at <= len(skills) and skills[at - 1].get("id") in ids
+
+
 def second_part(name: str) -> bool:
     """Whether `name` is a second part child_keep may rate."""
     from builder.search.r10_gemr1 import SIEGE_DASH
@@ -303,6 +320,9 @@ def ngamahu_held(assumptions, main, stats: dict, texts: list[str]) -> tuple[floa
     from builder.search.context import skill_types_of
 
     build = assumptions.build
+    if scored(build, FLAME_ID):  # (U407: the main's uses are the Spirits' own, not Fire Spells you cast)
+        return 0.0, (f"{FLAME} is the Spirits' own Spell, and no Fire Spell of yours is the main skill: no Boosted Hit read (another "
+                     "skill's aren't: an UNDERCOUNT where one is Boosted)")
     speed = number(stats.get("Speed"))
     boosted = 1.0
     for share, _how in (r10_models10.boost_support_shares(build, main.name, speed) if main is not None else []):
@@ -339,7 +359,7 @@ def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict
     held, how = ngamahu_held(assumptions, main, stats, texts)
     kept = min(held, 1.0)
     if kept < 1.0:
-        assumptions.cut_entries({FLAME: entry * (1 - kept)}, side=True)
+        assumptions.cut_entries({FLAME: entry * (1 - kept)}, side=not scored(build, FLAME_ID))
     notes = [{
         "label": "Spirits of Ngamahu: Ancestral Flame at the Spirits your Boosted Fire Spells make*",
         "value": f"{entry * kept:,.1f} DPS (PoB's {entry:,.1f} for one Spirit x {kept:.2f})",

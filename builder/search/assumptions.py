@@ -33450,7 +33450,7 @@ class Assumptions:
         cuts, mods, notes = r10_gemr1.arcane_wave_model(parries, number(parry.get("cooldownRecovery")) or 1.0,
                                                         number(row.get("speed")), entry, leech,
                                                         number(row.get("duration")), how)
-        self.cut_entries(cuts, side=True)
+        self.cut_entries(cuts, side=not follow_ups.scored(build, r10_gemr1.ARCANE_WAVE_ID))  # (U407)
         return mods, notes
 
     def spirits_of_solerai(self, found: list, main, stats: dict) -> tuple[list[dict], list[dict]]:
@@ -33483,7 +33483,7 @@ class Assumptions:
         limit = number((sos.get("levelStats") or {}).get(r10_gemr1.SOLERAI_LIMIT_STAT)) or 1.0
         spirits, how = r10_gemr1.solerai_spirits(uses, limit, r10_gemr1.SOLERAI_SECONDS)
         cut, added, notes = r10_gemr1.spirits_of_solerai_model(entry, spirits, how)
-        self.cut_entries(cut, side=True)
+        self.cut_entries(cut, side=not follow_ups.scored(build, r10_gemr1.SPIRITFIRE_ID))  # (U407)
         return ([models.added_input("Spiritfire", added)] if added > 0 else []), notes
 
     def electrocution_trap_rows(self, found: list) -> list[dict]:
