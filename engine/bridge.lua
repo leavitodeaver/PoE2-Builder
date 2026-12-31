@@ -10929,6 +10929,8 @@ function bridge.loadXml(args)
 		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
 	end)
 	xmlText = BRIDGE_QUEST.mend(xmlText)
+	local renewed = { }
+	xmlText = bridge.oldCode(xmlText, renewed)  -- (OLD1: a build saved before 1.0, as the live game has it)
 	bridge.cullFromXml(xmlText)
 	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
@@ -10970,6 +10972,9 @@ function bridge.loadXml(args)
 	local summary = bridge.summary()
 	if #skipped > 0 then
 		summary.skippedItems = skipped
+	end
+	if next(renewed) then
+		summary.oldCode = renewed
 	end
 	return summary
 end
@@ -21886,6 +21891,151 @@ BRIDGE_TREE10 = { version = "1_0", base = latestTreeVersion, loaded = false }
 		return realDispatch(method, jsonArgs)
 	end
 end)()
+
+-- (OLD1, U278: E3's findings 1, 2 and 3 of 26 Dec; both an UNDERCOUNT and an OVERCOUNT) A BUILD SAVED BEFORE 1.0 IS READ AS THE LIVE GAME
+-- HAS IT. Until now such a code kept three things of the old game in today's tool:
+-- - its passive TREE: PoB reads a Spec on the tree version it was saved on, so all its passives counted with their old numbers (of the
+--   4,800 passives both trees hold 1,387 say something else today: 10% increased Attack Speed where the game now gives 6%) while the
+--   search offered the live tree's. Each Spec is read on the live tree now, as the game did with every character (nodes keep their ids;
+--   one that is gone gives its point back, import10.radius_notes says which). Class and ascendancy go by the game's own ids, the same in
+--   every tree (checked: TreeData 0_1 to 0_5 and 1_0); codes of the first months lack them, so they are told from the version's own order;
+-- - its ITEMS on one of the 62 bases that 1.0 renamed (builder/data/base_renames_1_0.json): PoB drops an item whose base it doesn't
+--   know, and the build was scored without it. 14 of the old names are ANOTHER base today (Greatbow and Double Limb Bow changed places):
+--   those are read as old names only where nothing in the code is of 1.0 (its tree, or a base name that 1.0 made);
+-- - its Fire, Cold and Lightning PENETRATION supports: 1.0 made each of them Elemental Penetration (1.0.0 lines 1209, 1250, 1281), but
+--   our 1.0 gem list has one row for all, so PoB knew none of the three ids and dropped the gem.
+-- `said` (given): what was read anew, for loadXml's answer. POE2_OLD_CODES=0: as before.
+bridge.OLD_CODES = {
+	-- PassiveSpec.lua's legacyClassIdMap: a class's place in the first trees -> its id
+	classes = { ["0_1"] = { [0] = 2, 6, 9, 1, 7, 10 }, ["0_2"] = { [0] = 2, 8, 6, 9, 1, 7, 10 }, ["0_3"] = { [0] = 2, 8, 6, 9, 1, 7, 10 } },
+	-- the ascendancies of each class id in order, and the version a later one came with (TreeData/<version>/tree.json)
+	ascendancies = { [1] = { "Witch1", "Witch2", "Witch3", "Witch3b" }, [2] = { "Ranger1", "Ranger3" }, [6] = { "Warrior1", "Warrior2", "Warrior3" },
+		[7] = { "Sorceress1", "Sorceress2", "Sorceress3" }, [8] = { "Huntress1", "Huntress2", "Huntress3" },
+		[9] = { "Mercenary1", "Mercenary2", "Mercenary3" }, [10] = { "Monk1", "Monk2", "Monk3" }, [11] = { "Druid1", "Druid2" } },
+	later = { Mercenary1 = "0_2", Huntress2 = "0_5", Monk1 = "0_5" },
+	gems = { Fire = true, Cold = true, Lightning = true },
+}
+function bridge.oldCode(xmlText, said)
+	said = said or { }
+	if (bridge_env("POE2_OLD_CODES") or "1"):match("^%s*(.-)%s*$") == "0" or not rules10_on() then
+		return xmlText
+	end
+	local old = bridge.OLD_CODES
+	local renames = rawget(_G, "BRIDGE_BASE_RENAMES") or { }
+	local bases = data and data.itemBases or { }
+	-- of the old game: a Spec on an old tree, and nothing in the code that only 1.0 has
+	local version, modern = nil, false
+	for head in xmlText:gmatch("<Spec%s[^>]*>") do
+		local v = head:match('%streeVersion="([^"]*)"') or "0_1"
+		if v:match("^0_") then
+			version = version or v
+		else
+			modern = true
+		end
+	end
+	local anew = { }  -- a base name that 1.0 made
+	for _, name in pairs(renames) do
+		anew[name] = renames[name] == nil or nil
+	end
+	-- the base an item's line names: the whole line (Rare, Unique), or the longest base name in it (Normal, Magic: PoB's own way)
+	local function baseIn(line, whole)
+		if whole then
+			return (bases[line] or renames[line]) and line or nil
+		end
+		local found
+		for _, names in ipairs({ bases, renames }) do
+			for name in pairs(names) do
+				if (not found or #name > #found) and line:find(name, 1, true) then
+					found = name
+				end
+			end
+		end
+		return found
+	end
+	local function eachBase(text, change)
+		return (text:gsub("(<Item%s[^>]*>)(.-)(</Item>)", function(open, body, close)
+			local first, rarity, rest = body:match("^(.-Rarity:%s*(%a+)[^\n]*\n)(.*)$")
+			if not first then
+				return nil
+			end
+			local whole = rarity:upper() ~= "NORMAL" and rarity:upper() ~= "MAGIC"
+			local title = ""
+			if whole then
+				title, rest = rest:match("^([^\n]*\n)(.*)$")
+				if not title then
+					return nil
+				end
+			end
+			local lead, line, tail = rest:match("^(%s*)([^\n]-)(%s*\n.*)$")
+			local plain = line and line:gsub("&apos;", "'")
+			local base = plain and baseIn(plain, whole)
+			local new = base and change(base)
+			if not new then
+				return nil
+			end
+			local at, to = plain:find(base, 1, true)
+			return open .. first .. title .. lead .. plain:sub(1, at - 1) .. new .. plain:sub(to + 1) .. tail .. close
+		end))
+	end
+	eachBase(xmlText, function(base)
+		modern = modern or anew[base] or false
+	end)
+	local wasOld = version ~= nil and not modern
+	xmlText = eachBase(xmlText, function(base)
+		local new = renames[base]
+		if new and bases[new] and (wasOld or not bases[base]) then
+			said.bases = said.bases or { }
+			said.bases[#said.bases + 1] = { old = base, new = new }
+			return new
+		end
+	end)
+	local known = data and data.gemsByGameId or { }
+	local target = "Metadata/Items/Gems/SupportGemElementalPenetration"
+	xmlText = xmlText:gsub('(%sgemId=")(Metadata/Items/Gems/SupportGem(%a+)Penetration)"', function(open, id, element)
+		if old.gems[element] and not known[id] and known[target] then
+			said.gems = said.gems or { }
+			said.gems[#said.gems + 1] = element .. " Penetration"
+			return open .. target .. '"'
+		end
+	end)
+	-- the tree: only where this engine's own builds stand on the live one (BRIDGE_TREE10: POE2_TREE=0.5 keeps the old)
+	if not BRIDGE_TREE10.loaded or latestTreeVersion ~= BRIDGE_TREE10.version then
+		return xmlText
+	end
+	xmlText = xmlText:gsub("<Spec%s[^>]*>", function(head)
+		local v = head:match('%streeVersion="([^"]*)"') or "0_1"
+		if not v:match("^0_%d+$") or not head:find('%snodes="') then
+			return nil  -- (the live tree already; a link to a tree instead of its passives: PoB decodes it on its own version)
+		end
+		local class = tonumber(head:match('%sclassInternalId="(%d+)"'))
+		if not class then
+			local place = tonumber(head:match('%sclassId="(%d+)"'))
+			class = place and (old.classes[v] and old.classes[v][place] or place)
+		end
+		local names = class and old.ascendancies[class]
+		if not names then
+			return nil  -- (a class no old tree has: as saved)
+		end
+		local ascendancy = head:match('%sascendancyInternalId="([^"]*)"')
+		if not ascendancy then
+			local place, had = tonumber(head:match('%sascendClassId="(%d+)"')) or 0, { }
+			for _, name in ipairs(names) do
+				if not old.later[name] or old.later[name] <= v then
+					had[#had + 1] = name
+				end
+			end
+			ascendancy = had[place] or ""
+		end
+		said.tree = v
+		local function put(tag, name, value)
+			local count
+			tag, count = tag:gsub("(%s" .. name .. '=")[^"]*"', function(open) return open .. value .. '"' end, 1)
+			return count > 0 and tag or (tag:gsub("%s*/?>$", function(close) return " " .. name .. '="' .. value .. '"' .. close end))
+		end
+		return put(put(put(head, "treeVersion", BRIDGE_TREE10.version), "classInternalId", tostring(class)), "ascendancyInternalId", ascendancy)
+	end)
+	return xmlText
+end
 
 -- (GGG1) Which tree new builds get and whether the 1_0 tree is available: { latest, loaded, wanted, dir, spec }
 function bridge.treeVersion10()

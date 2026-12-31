@@ -2224,6 +2224,7 @@ class Search:
         loaded = build.call("loadXml", xml=play_state.without(seed_xml))
         # (PARSE2) an item whose base this engine's PoB data lacks: PoB's load drops it silently (ItemsTab.lua 1276);
         # each is now said, with its slot and base (the bridge's skippedItems)
+        self.seed_notes.extend(import10.old_code_notes(loaded))  # (OLD1: a code from before 1.0)
         self.seed_notes.extend(import10.skipped_item_notes(loaded))
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)

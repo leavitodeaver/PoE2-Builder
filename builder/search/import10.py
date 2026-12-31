@@ -66,6 +66,23 @@ def radius_notes(rows: list[dict]) -> list[str]:
     return notes
 
 
+def old_code_notes(loaded: Any) -> list[str]:
+    """(OLD1, U278) What a loadXml read anew in a code saved before 1.0 (the bridge's oldCode: { tree, bases, gems })."""
+    row = (loaded or {}).get("oldCode") if isinstance(loaded, dict) else None
+    if not row:
+        return []
+    notes = []
+    if row.get("tree"):
+        notes.append(f"your code was saved before 1.0 (passive tree {str(row['tree']).replace('_', '.')}): its passives are read on "
+                     "the live game's tree, with today's numbers")
+    if bases := row.get("bases"):
+        renamed = dict.fromkeys(f"{b['old']} is {b['new']} now" for b in bases)
+        notes.append(f"items on a base that 1.0 renamed are read under its new name: {', '.join(renamed)}")
+    if gems := row.get("gems"):
+        notes.append(f"{', '.join(dict.fromkeys(gems))}: 1.0 made this support Elemental Penetration")
+    return notes
+
+
 def skipped_item_notes(loaded: Any) -> list[str]:
     """(PARSE2) One note per item a loadXml left out because PoB's loaded data has no such base (the bridge's
     skippedItems: { slot, why }; PoB's own load drops it silently); the build is scored without it. [] when none was."""

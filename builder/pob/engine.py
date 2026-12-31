@@ -507,6 +507,11 @@ class PobEngine:
 
             # (U255: unset is the live tree. The bridge asks for the rules at every call: a test may switch them)
             lua.run(f"BRIDGE_TREE10_WANTED = {'false' if tree_asked() == '0.5' else 'true'}", "tree10_wanted")
+        if data10.active():  # (OLD1) the bases 1.0 renamed, for a build saved before it (bridge.oldCode)
+            from builder.renames10 import base_renames
+
+            rows = ", ".join(f"[{json.dumps(old)}] = {json.dumps(new)}" for old, new in base_renames().items())
+            lua.run(f"BRIDGE_BASE_RENAMES = {{ {rows} }}", "base_renames")
         self._run_file(lua, ENGINE_DIR / "bridge.lua")
         if tight:
             lua.run(BOOT_GC_AFTER, "boot_gc_after")
