@@ -31,6 +31,11 @@ TAGGED = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 BASE_TAG = re.compile(r"\{base:([\d,]+)\}")
 
 
+# (FIX2, U339, a small OVERCOUNT) the lines that only an upgraded base has come at their best roll in the uniques' texts (12 of
+# them, "{base:2}{range:1}"), every other line at its middle: the middle for all, so that a copy's versions compare fairly
+BEST_ROLL = re.compile(r"(\{base:[2-9]\})\{range:1\}")
+
+
 def base_variants(raw: str) -> list[str]:
     """The unique's base versions as PoB names them ("Regular Base", "Runeforged", "Runemastered"), in order (1-based)."""
     return BASE_VARIANT.findall(raw)
@@ -66,7 +71,7 @@ def base_variant_copies(unique: dict, base_names: set[str]) -> list[dict]:
         base = variant_base(unique["raw"], index, base_names)
         if base is None:
             continue
-        copies.append({"version": label, "index": index, "base": base, "raw": select(unique["raw"], index)})
+        copies.append({"version": label, "index": index, "base": base, "raw": BEST_ROLL.sub(r"\1{range:0.5}", select(unique["raw"], index))})
     return copies
 
 
@@ -143,6 +148,46 @@ ROWS = {
              "implicits": ["+250 Intelligence Requirement", "100% reduced Duration of Curses on you",
                            "{range:0.5}(25-50)% increased Runic Ward Regeneration Rate"]},
             {"row": "Verisium Infusion", "id": "FourHelmetStrInt6VerisiumUnique3", "kept": True},
+        ],
+    },
+    # (FIX2, U339; FIX1's open point, an UNDERCOUNT for a build that wants another version) The belt's four rows, the amulet's three
+    # and the wand's three (BaseItemTypes 27643583, "...VerisiumUnique<n>", each row's own Implicit_Mods; poe2db's Unique
+    # Runeforging lists as many results: ANVIL_VERSIONS). Path of Building keeps the last row of each name, so the other seven
+    # weren't offered. The lines are the game's words for those mods' stats (stat_descriptions.csd), which PoB's ModCache reads but
+    # for the Overflow line (recovery.start_overflow reads that one). No base defence or damage differs between the rows.
+    "Waistgate": {
+        "base": "Runemastered Heavy Belt", "kept": {}, "kept_implicit": "charges per Second",
+        "rows": [
+            {"row": "Life Flasks recover Runic Ward", "id": "FourBelt9VerisiumUnique1", "defences": {},
+             # WaistgateVerisiumImplicitLifeFlaskToRunicWard1
+             "implicits": ["{range:0.5}(15-25)% Life Recovery from Flasks also applies to Runic Ward"]},
+            {"row": "Runic Ward Regeneration", "id": "FourBelt9VerisiumUnique2", "defences": {},
+             "implicits": ["{range:0.5}(20-40)% increased Runic Ward Regeneration Rate"]},  # ...RunicWardRegeneration1
+            {"row": "Runic Ward Overflow", "id": "FourBelt9VerisiumUnique3", "defences": {},
+             "implicits": ["Runic Ward recovery can Overflow maximum Runic Ward"]},  # ...RunicWardCanOverflow1
+            {"row": "Flask charges", "id": "FourBelt9VerisiumUnique4", "kept": True},
+        ],
+    },
+    "Eventide Petals": {
+        "base": "Runemastered Veridical Chain", "kept": {}, "kept_implicit": "increased maximum Runic Ward",
+        "rows": [
+            {"row": "Maximum Cold Resistance", "id": "FourAmuletUnique1VerisiumUnique1", "defences": {},
+             # AmuletImplicitRunicWard1, EventidePetalsVerisiumImplicitMaxColdRes1
+             "implicits": ["{range:0.5}+(30-40) to maximum Runic Ward", "{range:0.5}+(2-3)% to Maximum Cold Resistance"]},
+            {"row": "Cold Skill levels", "id": "FourAmuletUnique1VerisiumUnique2", "defences": {},
+             "implicits": ["{range:0.5}+(30-40) to maximum Runic Ward", "{range:0.5}+(1-2) to Level of all Cold Skills"]},
+            {"row": "Maximum Runic Ward", "id": "FourAmuletUnique1VerisiumUnique3", "kept": True},
+        ],
+    },
+    "Runeseeker's Call": {
+        "base": "Runemastered Runic Fork", "kept": {}, "kept_implicit": "+300 to maximum Runic Ward",
+        "rows": [
+            {"row": "Additional Projectiles", "id": "FourWandUnique2VerisiumUnique1", "defences": {},
+             # RuneseekersCallVerisiumImplicitChanceForTwoProjectiles1
+             "implicits": ["{range:0.5}(30-50)% chance for Spell Skills to fire 2 additional Projectiles"]},
+            {"row": "Mana Regeneration", "id": "FourWandUnique2VerisiumUnique2", "defences": {},
+             "implicits": ["{range:0.5}(30-50)% increased Mana Regeneration Rate"]},  # ...ManaRegen1
+            {"row": "Runic Ward 300", "id": "FourWandUnique2VerisiumUnique3", "kept": True},
         ],
     },
 }
