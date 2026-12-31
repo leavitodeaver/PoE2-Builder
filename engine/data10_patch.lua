@@ -373,6 +373,11 @@ end
 --    PoB's own buckler Parry gem (its tags / type) under the game's id, variant and name, only while Gems.lua lacks it
 --    and the skill was added (section 4). Its name is "Parry" as in the game: engine/bridge.lua keeps the buckler's
 --    gem first for the name (gemForBaseName) and leaves this one out of the gem dump (weaponParry10Gem).
+--    (U393, FIX3 31 Dec 2026; an UNDERCOUNT) The same for the two that an item grants (the two-handed sword's and the off-hand
+--    dagger's: weaponPairs 0; the game has a gem for each, SkillGems 1012 and 1013, 27643583). PoB gives "+N to Level of all Melee
+--    Skills" to a granted skill through its gem alone (CalcSetup, applyGemMods), so without one the sword's Parry stayed at level 1:
+--    50 % of the weapon's damage for the 76 % of level 6. The buckler's Parry and Raise Shield have theirs, and all 40 levels, in the
+--    1.0 data (checked: other.lua and Gems.lua of game-27643583; PoB's own 0.5 data has one level). POE2_PARRY_GEMS=0: as before.
 M.applied.weaponParryGems = 0
 
 function M.gems(gems)
@@ -385,7 +390,8 @@ function M.gems(gems)
 	end
 	for id, want in pairs(data.skills or { }) do
 		local spec = want.gem
-		if spec and buckler and M.addedParry and M.addedParry[id] and gems[spec.id] == nil then
+		local wanted = spec and ((spec.weaponPairs or 0) > 0 or (bridge_env or os.getenv)("POE2_PARRY_GEMS") ~= "0")
+		if wanted and buckler and M.addedParry and M.addedParry[id] and gems[spec.id] == nil then
 			local gem = copy(buckler)
 			gem.name, gem.baseTypeName = spec.name, spec.name
 			gem.gameId, gem.variantId, gem.grantedEffectId = spec.gameId, spec.variantId, id

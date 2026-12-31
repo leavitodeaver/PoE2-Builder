@@ -76,8 +76,8 @@ def carriers_of(grant: str, stats: list, mods: list, bases: list, skill: str) ->
 
 
 def gem_of(game: Path, skill: str, effects: dict, actives: list) -> str:
-    """(PBEXPORT11) The Lua `gem = { ... }` line of the skill's gem (the SkillGems row whose GemEffects grant it), which
-    must be a default skill of some weapon pair (CharacterMeleeSkills): else SystemExit."""
+    """(PBEXPORT11) The Lua `gem = { ... }` line of the skill's gem (the SkillGems row whose GemEffects grant it). `weaponPairs`: of how
+    many weapon pairs it is a default skill (CharacterMeleeSkills); 0 (U393): an item alone grants it."""
     index = effects[skill]["_index"]
     gem_effects = table(game, "GemEffects")
     bases = table(game, "BaseItemTypes")
@@ -86,7 +86,7 @@ def gem_of(game: Path, skill: str, effects: dict, actives: list) -> str:
         raise SystemExit(f"{skill}: {len(rows)} SkillGems rows grant it")
     row = rows[0]
     pairs = [r for r in table(game, "CharacterMeleeSkills") if row["_index"] in r["SkillGems"]]
-    if not pairs:
+    if not pairs and WEAPON_PARRY[skill][0] is None:
         raise SystemExit(f"{skill}: no CharacterMeleeSkills row grants its gem")
     base = bases[row["BaseItemType"]]
     variant = gem_effects[row["GemEffects"][0]]["Id"]
@@ -119,10 +119,9 @@ def main() -> int:
     for skill, (grant, off_hand) in WEAPON_PARRY.items():
         if grant is not None and grant not in stat_ids:
             raise SystemExit(f"{skill}: the game has no stat {grant}")
-        gem_line = ""
+        gem_line = gem_of(a.game, skill, effects, actives)
         if grant is None:
             carriers, granting = [], []
-            gem_line = gem_of(a.game, skill, effects, actives)
         else:
             carriers, granting = carriers_of(grant, stats, mods, bases, skill)
         ge = effects[skill]
@@ -141,7 +140,7 @@ def main() -> int:
                           for i, v in zip(s["ConstantStats"], s["ConstantStatsValues"]))
         out += [f"\t\t[{lua_str(skill)}] = {{ file = \"other\", grant = {lua_str(grant) if grant else 'nil'}, "
                 f"carriers = {{ {', '.join(lua_str(c) for c in carriers)} }},",
-                *([gem_line] if gem_line else []),
+                gem_line,
                 f"\t\t\tbases = {{ {', '.join(lua_str(b) for b in granting)} }},",
                 f"\t\t\toffHand = {'true' if off_hand else 'false'},",
                 f"\t\t\tconstantStats = {{ {const} }},",
