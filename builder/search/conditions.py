@@ -19546,6 +19546,14 @@ class Conditions:
         # Glory skill's readers share (glory_feed)
         stats.update(glory_feed(self.build, main, stats))
         boss_of = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)}
+        # (FIX2, U345) the fight's length and its boss, as the count of a Banner's presses has them (Assumptions.glory_stats):
+        # without them models.glory_start gave the Glory you bring to the fight no use (an UNDERCOUNT in a fight under about
+        # half a minute: x2.1 at 10 s with one hit in 2.5 s), and the boss's time off the field took none (an OVERCOUNT in a
+        # longer one with a boss that leaves: x0.85 at 60 s)
+        from builder.search import bank as glory_bank
+
+        stats = {**stats, **({"_boss": boss_of["_boss"]} if boss_of["_boss"] else {})}
+        stats["_fight_on"] = glory_bank.fight_on(self.build, stats)
         from builder.search import r10_gemr1  # (R10 GEMR3: a Banner in Enduring Legacy is never placed, always up)
         legacy = r10_gemr1.enduring_legacy_banners(self.build)
         for name in banners:

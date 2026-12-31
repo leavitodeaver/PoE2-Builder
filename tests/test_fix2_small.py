@@ -46,3 +46,34 @@ def test_the_8_seconds_box_stays_off_beside_a_4_seconds_box():
     assert conditions.crit_eight_covered({"conditionSkillCritRecently": (True, "x")})
     assert not conditions.crit_eight_covered({"conditionCritRecently": (False, "x")})
     assert not conditions.crit_eight_covered({conditions.CRIT_EIGHT_VAR: (True, "x")})
+
+
+# --- U345: the Glory a banner brings to the fight
+
+def _banner_build(monkeypatch, dps):
+    calls = {
+        "activeSkills": {"skills": [{"name": "Mace Strike", "group": 1, "attack": True, "disabled": False}]},
+        "stats": {"Speed": 0.4, "HitChance": 100},
+        "groups": {"mainSocketGroup": 1, "groups": [{"index": 1, "gems": [{"name": "Mace Strike"}]},
+                                                     {"index": 2, "gems": [{"name": "War Banner"}]}]},
+        "useRates": {"rates": [{"index": 2, "duration": 9.8, "durationMod": 1.0}]},
+        "sourceLines": {"lines": []},
+    }
+    build = SimpleNamespace(call=lambda what, **_: calls[what], stats={"FullDPS": dps})
+    build.main_group = lambda: calls["groups"]["groups"][0]
+    cond = Conditions.__new__(Conditions)
+    cond.build, cond.main_skill, cond.main_types = build, "Mace Strike", set()
+    return cond
+
+
+def test_a_banner_counts_the_glory_brought_to_the_fight(monkeypatch):
+    from builder.search import bosses
+
+    pool = conditions.boss_pool(bosses.of({}).name)
+    minute, short = (_banner_build(monkeypatch, pool / seconds).banner_placements(["War Banner"])[0][0]
+                     for seconds in (60.0, 10.0))
+    unread = _banner_build(monkeypatch, 0.0).banner_placements(["War Banner"])[0][0]
+    assert "no fight length yet" in unread["how"] and "no fight length yet" not in short["how"]
+    assert short["uses"] > 1.5 * unread["uses"]  # the bank at the start, over few seconds
+    # (over a minute the worst boss's time off the field, 45 s, drains a little more than the bank at the start gave)
+    assert 0.8 * unread["uses"] < minute["uses"] < unread["uses"] and "off-field gaps" in minute["how"]
