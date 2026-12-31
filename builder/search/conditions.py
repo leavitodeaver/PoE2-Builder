@@ -18462,7 +18462,7 @@ class Conditions:
 
         gems = getattr(self.build.ctx, "all_gems", None) or self.build.ctx.gems
         totem_part = self.main_skill if (self.main_skill and not gems.get(self.main_skill) and rules10.on()
-                                         and "UsedByTotem" in self.main_types()) else None
+                                         and "UsedByTotem" in (self.main_types or ())) else None
         paced: set[str] = set()
         indices, actives, names = [], [], []
         for g in self.build.call("groups")["groups"]:

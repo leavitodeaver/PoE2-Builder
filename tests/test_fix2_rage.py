@@ -50,7 +50,7 @@ def conditions(main):
     got = c.Conditions.__new__(c.Conditions)
     got.build = SimpleNamespace(call=call, ctx=SimpleNamespace(all_gems={EFFIGY: gem}, gems={EFFIGY: gem}))
     got.main_skill = main
-    got.main_types = lambda: {"Spell", "UsedByTotem"} if main == PART else set()
+    got.main_types = {"Spell", "UsedByTotem"} if main == PART else set()  # (a set, as Conditions.__init__ makes it)
     return got
 
 
