@@ -7382,7 +7382,7 @@ class Search:
                           f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
                 "confidence": "theory"}
             return best != before
-        shown = models_module.DODGE_EVERY if best is None else best
+        shown = float(f"{assumptions_module.roll_pace(self.build):.3g}")  # (U415: no faster than the Stags' Attacks can use)
         self.play_notes[attr] = {
             "label": f"Dodge roll on purpose every {shown:g} s",
             "value": f"{best_dps:,.0f} DPS",

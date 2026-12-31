@@ -58957,6 +58957,30 @@ VIVID_LEAP, VIVID_LEAP_ROW, VIVID_SHOCKWAVE = 2.0, 1.0, 2.0  # metres (R92-8, LO
 # R93's headline 0 landings at 12 m fit 2.0 m leaps (2.75 / 4.75 / 6.75 / 8.75 m; the manager's ~2.25 m would put the
 # 4th at 9.5 m, reaching a 12 m boss at the edge). Was k x 2 m (R92-8).
 VIVID_FIRST = 2.75
+# (FIX3, U415; found by AUD1: an OVERCOUNT) "Up to a maximum of 3" Vivid Wisps (vivid_stag_maximum_stag_wisps_allowed 3), ALL of them
+# expended "when you Attack", one Stag a Wisp: at most 3 Stags an Attack, however far you move between two. Before, each Wisp the
+# movement made became a Stag: Blade Conduit (a use each 6.6 s) let out 0.53 Stags a second where 3 / 6.6 = 0.45 can come. The Attacks are
+# the main skill's uses and those of your other Attacks at their own use rates (follow_ups.side_presses; a triggered one isn't used,
+# KeywordPopups Trigger; a totem's isn't yours), so a side Attack beside a slow main skill, or beside a Spell, lets them out too (before,
+# a Spell as main skill read no Stampede at all). The basic Attack of your weapon pressed only for this isn't counted (one more
+# button: said). POE2_STAG_ATTACKS=0: as before.
+STAG_ATTACKS = os.environ.get("POE2_STAG_ATTACKS", "1") != "0"
+VIVID_MOST = 3
+
+
+def stampede_node(texts: list[str]) -> bool:
+    """Whether The Mórrigan's Guidance gives a Wisp each time a Stampede ends."""
+    return any(MORRIGAN.match(t.strip()) for t in texts)
+
+
+def stampede_ends(attacks: float, end: float = VIVID_END) -> float:
+    """The Mórrigan's Wisps a second: one a Stampede, which takes `end` s and starts again at your next Attack."""
+    return 1.0 / max(VIVID_COOLDOWN, end + 1.0 / attacks) if attacks > 0 else 0.0
+
+
+def stampede_rolls(attacks: float, node: bool) -> float:
+    """(U415) The dodge rolls a second that fill every Attack's 3 Wisps: more of them make Wisps that are lost."""
+    return max(VIVID_MOST * attacks - (stampede_ends(attacks) if node else 0.0), 0.0) * VIVID_METRES_PER_WISP / DODGE_ROLL_METRES
 
 
 def vivid_landings(distance: float | None, radius: float, leap: float = VIVID_LEAP) -> list[int]:
@@ -58983,24 +59007,29 @@ def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
 
 def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list[str], rolls: float, attack_rate: float,
                          forbidden: set[str] = frozenset(), forced: float = 0.0, distance: float | None = None,
-                         radius: float = 0.0, rolls_how: str = "") -> tuple[list[dict], list[dict]]:
+                         radius: float = 0.0, rolls_how: str = "", others: tuple = ()) -> tuple[list[dict], list[dict]]:
     """Vivid Stampede's Stags a second (see above) as its trigger rate (landings a second) and the per-leap more.
+    `others` (U415): [(name, uses a second)] of your other Attacks, which release Wisps too.
     `rolls` the dodge rolls a second the build makes anyway, `attack_rate` the main skill's uses a second, `forced`
     (MECHB55) the dodge rolls a second out of the boss's forced moves not already among `rolls`; `distance` / `radius`
     (MECHB110, R92-8) your distance to the boss's centre and its hit radius in metres: the landings that reach it
     (vivid_landings; None: all 4, the old reading)."""
     if stampede is None or stampede.group is None or VIVID_ENTRY in forbidden:
         return [], []
-    if main is None or not main.attack or attack_rate <= 0:
+    others = tuple(o for o in others if o[1] > 0) if STAG_ATTACKS else ()
+    attack_rate = (attack_rate if main is not None and main.attack else 0.0) + sum(o[1] for o in others)
+    if main is None or attack_rate <= 0:
         return [], [{"label": f"{VIVID_STAMPEDE}: no Stags (no Attack to trigger it)*", "value": "0",
                      "confidence": "HIGH", "entry": VIVID_ENTRY,
                      "basis": "\"Expend all Vivid Wisps to trigger Vivid Stampede when you Attack\": the main skill isn't "
-                              "an Attack, so no Stampede is counted"}]
-    node = any(MORRIGAN.match(t.strip()) for t in texts)
+                              "an Attack" + (" and no other Attack is used" if STAG_ATTACKS else "") + ", so no Stampede is counted"}]
+    node = stampede_node(texts)
     moved = (max(0.0, rolls) + max(0.0, forced)) * DODGE_ROLL_METRES / VIVID_METRES_PER_WISP
 
+    most = VIVID_MOST * attack_rate if STAG_ATTACKS else math.inf  # (U415: all of them go at each Attack, 3 at most)
+
     def stags(end: float) -> float:
-        return moved + (1.0 / max(VIVID_COOLDOWN, end + 1.0 / attack_rate) if node else 0.0)
+        return min(moved + (stampede_ends(attack_rate, end) if node else 0.0), most)
     head = stags(VIVID_END)
     if head <= 0:
         return [], [{"label": f"{VIVID_STAMPEDE}: no Stags (no Wisps)*", "value": "0", "confidence": "LOW",
@@ -59042,6 +59071,10 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
                      f"{VIVID_END:g} s to end (MEDIUM-LOW: RESEARCH45 R45-10, timed on video; no game number) + {1 / attack_rate:.2f} s to the next "
                      f"attack), and 20% more a leap, x{leap:.2f} over the landings that reach (additive, the lower reading)"
                      if node else "")
+                  + (f"; held to {VIVID_MOST} Wisps an Attack: {most:.3f} Stags a second at {attack_rate:.3f} Attacks a second"
+                     + (f" ({', '.join(f'{n} {u:.3f}' for n, u in others)} among them)" if others else "")
+                     + " (the basic Attack of your weapon, pressed only to release them, would add more: one more button, not counted)"
+                     if head >= most else "")
                   + f". Each Stag lands {VIVID_LANDINGS} times along its path; PoB scores one "
                   f"landing and none of the rate{rows}"),
         "play": ("Keep attacking right after each Stampede ends to chain the next one" if node else

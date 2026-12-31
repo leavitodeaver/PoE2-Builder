@@ -5089,7 +5089,43 @@ def roll_paces(build) -> list[float]:
     point between 1 s and it; none below the roll time, all below the default."""
     s = roll_seconds(build)
     got = {round(p, 3) for p in (*ROLL_PACES, (1.0 + s) / 2, s) if s - 1e-9 <= p < models.DODGE_EVERY}
+    least = stampede_pace(build)
+    if least > s:  # (U415: no faster than the Stags' Attacks can use; that pace itself is one to try)
+        got = {p for p in got if p > least} | ({round(least, 3)} if least < models.DODGE_EVERY else set())
     return sorted(got, reverse=True)
+
+
+STAMPEDE_PACE = "stampede_pace"  # (the build's attribute, U415: s between rolls that fill every Attack's 3 Wisps; 0: no such bound)
+
+
+def stampede_pace(build) -> float:
+    """(U415) The shortest time between rolls on purpose that Vivid Stampede, the only thing they feed, can use (its rolls
+    past models.stampede_rolls make Wisps past the 3 you hold); 0 where another line or Cast on Dodge is fed too."""
+    return number(getattr(build, STAMPEDE_PACE, 0.0))
+
+
+def note_stampede_pace(build, stampede, texts: list[str], attacks: float) -> None:
+    """Keep stampede_pace for this pass, at `attacks` a second."""
+    rolls = (models.stampede_rolls(attacks, models.stampede_node(texts))
+             if models.STAG_ATTACKS and stampede is not None and not roll_reliant(build, texts, chosen=False) else 0.0)
+    try:
+        setattr(build, STAMPEDE_PACE, 1 / rolls if rolls > 0 else 0.0)
+    except Exception:  # (a stand-in build in a unit test)
+        pass
+
+
+def stampede_attacks(build, main) -> tuple:
+    """(U415) [(name, uses a second)] of the Attacks you use beside the main skill, each of which releases the Wisps held."""
+    from builder.search import follow_ups
+
+    if not models.STAG_ATTACKS:
+        return ()
+
+    def yours(name: str) -> bool:
+        types = set(skill_types_of(build.ctx, name))
+        return "Attack" in types and not types & {"SummonsTotem", "SummonsAttackTotem"} and name != models.VIVID_STAMPEDE
+
+    return tuple((n, u) for n, u, _ in follow_ups.side_presses(build, yours))
 
 
 def roll_pace(build) -> float:
@@ -5097,7 +5133,7 @@ def roll_pace(build) -> float:
     if no_rolls_chosen(build):  # (MECHR43: no rolls on purpose; 1 / pace = 0)
         return math.inf
     pace = number(getattr(getattr(build, "objective", None), ROLL_PACE, None))
-    return pace if pace > 0 else models.DODGE_EVERY
+    return max(pace if pace > 0 else models.DODGE_EVERY, stampede_pace(build))
 
 
 def roll_reliant(build, texts: list[str], chosen: bool = True) -> bool:
@@ -5166,7 +5202,9 @@ def roll_rate(build, texts: list[str], feeds: bool = False, offer: bool = True) 
         out.update(rolls=1 / pace, share=1.0, every=pace, pace=pace,
                    how=(f"a roll every {pace:g} s on purpose: the build relies on rolling (THE USER 12 Dec: 'if a build "
                         f"requires you to dodge roll you're going to do it more often'; "
-                        + (f"the search's play, faster than the {models.DODGE_EVERY:g} s default"
+                        + (f"as often as its Attacks can spend {models.VIVID_MOST} Vivid Wisps each, U415"
+                           if stampede_pace(build) >= pace - 1e-9 else
+                           f"the search's play, faster than the {models.DODGE_EVERY:g} s default"
                            if pace < models.DODGE_EVERY else f"THE USER's {models.DODGE_EVERY:g} s default, 7 Nov")
                         + f"), more often than the fight's rolls ({how})"))
     else:
@@ -15360,6 +15398,9 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + ps_mods, hand_notes + ps_notes
         stampede_groups: set[int] = set()  # (MECHB52: Vivid Stampede's group, counted through Full DPS)
         stampede = next((s_ for s_ in found if s_.name == models.VIVID_STAMPEDE and s_.group is not None), None)
+        vs_others = stampede_attacks(build, main) if stampede is not None else ()
+        note_stampede_pace(build, stampede, [e["text"] for e in source_lines],  # (U415: before the rolls are read)
+                           (number(stats.get("Speed")) if main is not None and main.attack else 0.0) + sum(u for _, u in vs_others))
         if stampede is not None:  # (MECHB52: Spirit Walker's Stags at the rate the build feeds them)
             from builder.search import boss_hits, bosses as bosses_mod
 
@@ -15379,7 +15420,7 @@ class Assumptions:
                           or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
                                               main.name if main is not None else "")),
                 radius=bosses_mod.hit_radius(vs_stats)[0],  # (MECHB110, R92-8: the landings at your fight distance)
-                rolls_how=vs_roll["how"])  # (R10 MAP4: the rolls' source, the walk between map packs too)
+                rolls_how=vs_roll["how"], others=vs_others)  # (R10 MAP4: the rolls' source, the walk between map packs too)
             hand_mods, hand_notes = hand_mods + vs_mods, hand_notes + vs_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in vs_mods):
                 stampede_groups.add(stampede.group)
