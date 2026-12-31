@@ -43,8 +43,11 @@ def radius_losses(build: Any, xml: str) -> list[dict]:
     return list(build.call("radiusDropped", ids=ids).get("dropped") or [])
 
 
-def radius_notes(rows: list[dict]) -> list[str]:
-    """The seed notes for radius_losses' rows: one per jewel (the radius) and one for any other dropped passive."""
+def radius_notes(rows: list[dict], loaded: Any = None) -> list[str]:
+    """The seed notes for radius_losses' rows: one per jewel (the radius) and one for any other dropped passive (not for a code
+    whose passives were joined anew, `loaded`'s oldCode: old_code_notes says what made room, and no point came back)."""
+    if ((loaded or {}).get("oldCode") or {}).get("passives"):
+        rows = [row for row in rows if row.get("jewel")]
     notes: list[str] = []
     by_jewel: dict[tuple[str, str], list[str]] = {}
     other: list[str] = []
@@ -75,6 +78,11 @@ def old_code_notes(loaded: Any) -> list[str]:
     if row.get("tree"):
         notes.append(f"your code was saved before 1.0 (passive tree {str(row['tree']).replace('_', '.')}): its passives are read on "
                      "the live game's tree, with today's numbers")
+    if joined := row.get("passives"):  # (bridge.rejoinPassives)
+        lost = ", ".join(joined.get("lost") or [])
+        notes.append(f"the live tree's paths run elsewhere: {joined['cut']:.0f} of its passives no longer reached the start. They are joined "
+                     f"by the new paths ({joined['added']:.0f} passives on the way), within the points the build had: {joined['given']:.0f} "
+                     f"of its passives made room{f' (among them {lost})' if lost else ''}")
     if bases := row.get("bases"):
         renamed = dict.fromkeys(f"{b['old']} is {b['new']} now" for b in bases)
         notes.append(f"items on a base that 1.0 renamed are read under its new name: {', '.join(renamed)}")

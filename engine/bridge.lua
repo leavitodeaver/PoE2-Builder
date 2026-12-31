@@ -22094,8 +22094,8 @@ end)()
 -- HAS IT. Until now such a code kept three things of the old game in today's tool:
 -- - its passive TREE: PoB reads a Spec on the tree version it was saved on, so all its passives counted with their old numbers (of the
 --   4,800 passives both trees hold 1,387 say something else today: 10% increased Attack Speed where the game now gives 6%) while the
---   search offered the live tree's. Each Spec is read on the live tree now, as the game did with every character (nodes keep their ids;
---   one that is gone gives its point back, import10.radius_notes says which). Class and ascendancy go by the game's own ids, the same in
+--   search offered the live tree's. Each Spec is read on the live tree now (nodes keep their ids; one that is gone gives its point
+--   back; the paths are mended, bridge.rejoinPassives). Class and ascendancy go by the game's own ids, the same in
 --   every tree (checked: TreeData 0_1 to 0_5 and 1_0); codes of the first months lack them, so they are told from the version's own order;
 -- - its ITEMS on one of the 62 bases that 1.0 renamed (builder/data/base_renames_1_0.json): PoB drops an item whose base it doesn't
 --   know, and the build was scored without it. 14 of the old names are ANOTHER base today (Greatbow and Double Limb Bow changed places):
@@ -22200,7 +22200,7 @@ function bridge.oldCode(xmlText, said)
 	if not BRIDGE_TREE10.loaded or latestTreeVersion ~= BRIDGE_TREE10.version then
 		return xmlText
 	end
-	xmlText = xmlText:gsub("<Spec%s[^>]*>", function(head)
+	xmlText = xmlText:gsub("(<Spec%s[^>]*>)()", function(head, bodyAt)
 		local v = head:match('%streeVersion="([^"]*)"') or "0_1"
 		if not v:match("^0_%d+$") or not head:find('%snodes="') then
 			return nil  -- (the live tree already; a link to a tree instead of its passives: PoB decodes it on its own version)
@@ -22230,9 +22230,231 @@ function bridge.oldCode(xmlText, said)
 			tag, count = tag:gsub("(%s" .. name .. '=")[^"]*"', function(open) return open .. value .. '"' end, 1)
 			return count > 0 and tag or (tag:gsub("%s*/?>$", function(close) return " " .. name .. '="' .. value .. '"' .. close end))
 		end
+		-- (Split Personality in one of its sockets: "Can Allocate Passive Skills from the Sorceress's starting point")
+		local also = { }
+		for socket in (head:find("/>$") and "" or xmlText:match("^(.-)</Spec>", bodyAt) or ""):gmatch("<Socket%s[^>]*>") do
+			local node, item = socket:match('%snodeId="(%d+)"'), socket:match('%sitemId="(%d+)"')
+			local text = node and item and item ~= "0" and xmlText:match('<Item%s[^>]*id="' .. item .. '"[^>]*>(.-)</Item>')
+			local class = text and text:match("Allocate Passive Skills from the (%a+)[&apos;']+s starting point")
+			also[class or 0] = class and tonumber(node) or nil
+		end
+		local ids, joined = bridge.rejoinPassives(head:match('%snodes="([^"]*)"'), v, also)
+		if joined then
+			said.passives = joined
+			head = put(head, "nodes", ids)
+		end
 		return put(put(put(head, "treeVersion", BRIDGE_TREE10.version), "classInternalId", tostring(class)), "ascendancyInternalId", ascendancy)
 	end)
 	return xmlText
+end
+
+-- (OLD1, U278 (2), its second half; found on the real PoB, POE2T40490) THE LIVE TREE'S PATHS RUN ELSEWHERE. The ids stay, the links between
+-- them don't, and PoB drops every passive that no longer reaches its class's start: of nine public builds of 0.5 one kept all of its
+-- passives, the others 0 to 61 of 100 to 120. The game does the same and gives the points back; a player then takes the same passives by
+-- the new paths. So: the cut-off parts are joined by the shortest path, the nearest first; and while that takes more points than the
+-- build spent, the branch goes that is worth least per point it frees (WORTH: a rough guide, not a rate: no damage is known here; the
+-- search weighs every passive anew). A passive that hung in the air on the old tree too (a jewel's right) stays as it was saved.
+-- `also` { class name = the socket of the jewel that opens its start }: a second start, and that socket stays.
+-- `ids`: a Spec's nodes; returns them mended, and { cut, added, given, lost = { names } } where something was cut off.
+bridge.PASSIVE_WORTH = { Keystone = 15, Notable = 5, Socket = 4, Normal = 1, attribute = 0.3 }
+function bridge.rejoinPassives(ids, version, also)
+	local main = __mainObject__ and __mainObject__.main
+	local tree = main and main.tree and main.tree[BRIDGE_TREE10.version]
+	if not tree then
+		return ids
+	end
+	local nodes, order, seen, saved, start = tree.nodes, { }, { }, { }, nil
+	for id in ids:gmatch("%d+") do
+		id = tonumber(id)
+		order[#order + 1] = not seen[id] and id or nil
+		seen[id] = true
+		local node = nodes[id]
+		if node and node.type == "ClassStart" then
+			start = id
+		elseif node and not node.ascendancyName then
+			saved[id] = true
+		end
+	end
+	if not start then
+		return ids
+	end
+	local first, starts, keep = { [start] = true }, 1, { }
+	for class, socket in pairs(also or { }) do
+		local id = (tree.classStartNodeNameMap or { })[class]
+		if id and not first[id] and saved[socket] then
+			first[id], starts, keep[socket] = true, starts + 1, true
+		end
+	end
+	-- all of `set` that `from` (a node, or nothing: each start) reaches on `on`, put into `held`
+	local function reach(on, set, held, from)
+		local stack = { }
+		for id in pairs(from and { [from] = true } or first) do
+			stack[#stack + 1] = id
+			held[id] = true
+		end
+		while #stack > 0 do
+			local node = on[table.remove(stack)]
+			for _, other in ipairs(node and node.linkedId or { }) do
+				if set[other] and not held[other] then
+					held[other] = true
+					stack[#stack + 1] = other
+				end
+			end
+		end
+	end
+	local held, cut = { }, 0
+	reach(nodes, saved, held)
+	for id in pairs(saved) do
+		cut = cut + (held[id] and 0 or 1)
+	end
+	if cut == 0 then
+		return ids
+	end
+	-- the old tree: what hung in the air there already, and which of the passives that are gone were the ascendancy's
+	local before = main.tree[version] or main:LoadTree(version)
+	if build and build.spec and build.spec.treeVersion and data and data.setJewelRadiiGlobally then
+		data.setJewelRadiiGlobally(build.spec.treeVersion)
+	end
+	local points, loose = 0, { }
+	if before then
+		local was = { }
+		reach(before.nodes, seen, was)
+		for id in pairs(saved) do
+			if not was[id] and not held[id] then
+				loose[id] = true
+			end
+		end
+	end
+	for _, id in ipairs(order) do
+		local node = nodes[id] or (before and before.nodes[id])
+		if not first[id] and not loose[id] and not (node and node.ascendancyName) then
+			points = points + 1  -- (one that is gone gives its point back)
+		end
+	end
+	for id in pairs(loose) do
+		saved[id] = nil
+	end
+	local function sorted(set)
+		local list = { }
+		for id in pairs(set) do
+			list[#list + 1] = id
+		end
+		table.sort(list)
+		return list
+	end
+	local function open(id)
+		local node = nodes[id]
+		return node and not node.ascendancyName and not node.unlockConstraint and node.type ~= "OnlyImage" and node.type ~= "ClassStart"
+	end
+	-- join the nearest part, until none is left (or none can be reached)
+	while true do
+		local queue, from, hit = sorted(held), { }, nil
+		for _, id in ipairs(queue) do
+			from[id] = 0
+		end
+		local at = 1
+		while queue[at] and not hit do
+			local id = queue[at]
+			at = at + 1
+			for _, other in ipairs(nodes[id].linkedId or { }) do
+				if not from[other] and (saved[other] or open(other)) then
+					from[other] = id
+					queue[#queue + 1] = other
+					if saved[other] then
+						hit = other
+						break
+					end
+				end
+			end
+		end
+		if not hit then
+			break
+		end
+		local near = hit
+		while hit ~= 0 and not held[hit] do
+			held[hit] = true
+			hit = from[hit]
+		end
+		reach(nodes, saved, held, near)
+	end
+	local function worth(id)
+		local node = nodes[id]
+		local name = node.dn or node.name
+		if keep[id] then
+			return math.huge
+		elseif node.isAttribute or name == "Attribute" or name == "Strength" or name == "Dexterity" or name == "Intelligence" then
+			return bridge.PASSIVE_WORTH.attribute
+		end
+		return bridge.PASSIVE_WORTH[node.type] or 1
+	end
+	while true do
+		local list = sorted(held)
+		local over = #list - starts - points
+		if over <= 0 then
+			break
+		end
+		local least, branch = math.huge, nil
+		for _, id in ipairs(list) do
+			if not first[id] then
+				held[id] = nil  -- (what still reaches the start without it)
+				local stays = { }
+				reach(nodes, held, stays)
+				held[id] = true
+				local sum, goes = 0, { }
+				for _, other in ipairs(list) do
+					if not stays[other] then
+						goes[#goes + 1] = other
+						sum = sum + worth(other)
+					end
+				end
+				sum = sum / math.min(#goes, over)
+				if sum < least then
+					least, branch = sum, goes
+				end
+			end
+		end
+		if not branch then
+			break
+		end
+		for _, id in ipairs(branch) do
+			held[id] = nil
+		end
+	end
+	-- a branch can free more points than were needed: they go to the build's own passives beside the ones it holds, the best first
+	for _ = #sorted(held) - starts + 1, points do
+		local best, pick = 0, nil
+		for _, id in ipairs(sorted(held)) do
+			for _, other in ipairs(nodes[id].linkedId or { }) do
+				if saved[other] and not held[other] and worth(other) > best then
+					best, pick = worth(other), other
+				end
+			end
+		end
+		if not pick then
+			break
+		end
+		held[pick] = true
+	end
+	for id in pairs(first) do
+		held[id] = nil
+	end
+	local out, said = { }, { cut = cut, added = 0, given = 0, lost = { } }
+	for _, id in ipairs(order) do
+		if not saved[id] or held[id] then
+			out[#out + 1] = id
+			held[id] = nil
+		else
+			said.given = said.given + 1
+			if nodes[id].type ~= "Normal" then
+				said.lost[#said.lost + 1] = nodes[id].dn or nodes[id].name
+			end
+		end
+	end
+	for _, id in ipairs(sorted(held)) do
+		out[#out + 1] = id
+		said.added = said.added + 1
+	end
+	return table.concat(out, ","), said
 end
 
 -- (GGG1) Which tree new builds get and whether the 1_0 tree is available: { latest, loaded, wanted, dir, spec }

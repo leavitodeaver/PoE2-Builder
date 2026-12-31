@@ -152,6 +152,162 @@ def test_the_saved_public_builds_change_in_their_tree_and_bases_alone():
         assert re.findall(r'\bnodes="([^"]*)"', new) == re.findall(r'\bnodes="([^"]*)"', xml)
 
 
+# --- the live tree's paths -------------------------------------------------------------------------------------------------
+
+_JOIN = """
+local source, links, old, ids, class, socket = ...
+bridge = { }
+BRIDGE_TREE10 = { version = "1_0" }
+local loaded = 0
+local function made(text)
+	local nodes = { }
+	for id, kind, name, to in text:gmatch("(%d+)|([^|]*)|([^|]*)|([^\\n]*)") do
+		local node = { id = tonumber(id), type = kind, dn = name, linkedId = { } }
+		if kind == "Ascendancy" then node.type, node.ascendancyName = "Normal", "Titan" end
+		if kind == "Locked" then node.type, node.unlockConstraint = "Normal", { nodes = { 1 } } end
+		for other in to:gmatch("%d+") do node.linkedId[#node.linkedId + 1] = tonumber(other) end
+		nodes[node.id] = node
+	end
+	return { nodes = nodes, classStartNodeNameMap = { Sorceress = 7000 } }
+end
+local main = { tree = { ["1_0"] = made(links) } }
+function main:LoadTree(v) loaded = loaded + 1; return made(old) end
+__mainObject__ = { main = main }
+assert(loadstring(source, "=rejoin"))()
+local out, said = bridge.rejoinPassives(ids, "0_5", class ~= "" and { [class] = tonumber(socket) } or nil)
+return out, said and string.format("%d %d %d %s", said.cut, said.added, said.given, table.concat(said.lost, "/")) or "", tostring(loaded)
+"""
+
+
+def graph(*rows):
+    """"1 ClassStart Start 2 3": number, kind, name, links (both ways)."""
+    nodes, links = {}, {}
+    for row in rows:
+        i, kind, name, *to = row.split()
+        nodes[int(i)] = (kind, name)
+        for j in map(int, to):
+            links.setdefault(int(i), []).append(j)
+            links.setdefault(j, []).append(int(i))
+    return "".join(f"{i}|{k}|{n}|{','.join(map(str, links.get(i, [])))}\n" for i, (k, n) in nodes.items())
+
+
+def rejoin(live, old, ids, also=("", 0), start=7000):
+    from builder.pob.lua import LuaState
+
+    if not (POB_DIR / "runtime").exists():
+        pytest.skip("no Path of Building runtime")
+    text = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
+    source = text[text.index("bridge.PASSIVE_WORTH = {"):text.index("-- (GGG1) Which tree new builds get")]
+    lua = LuaState(POB_DIR / "runtime")
+    try:
+        out, said, loaded = lua.run(_JOIN.replace("7000", str(start)), "=test", source, live, old, ",".join(map(str, ids)), also[0], str(also[1]))
+    finally:
+        lua.close()
+    return [int(i) for i in out.decode().split(",")], said.decode().strip(), loaded.decode()
+
+
+OLD_TREE = graph("1 ClassStart Start 2", "2 Normal A 3", "3 Normal B 4", "4 Notable Big 5", "5 Normal C 6", "6 Notable Bigger", "50 Ascendancy X",
+                 "30 Normal Path", "31 Normal Path", "9 Normal Air")
+
+
+def test_a_part_the_live_tree_cuts_off_is_joined_and_the_least_makes_room():
+    # 3 -> 4 is gone; from 2 to 4 it is 30 and 31 now, a longer way over 40 to 42, and a shorter one that is locked
+    live = graph("1 ClassStart Start 2", "2 Normal A 3 30 40 45", "3 Normal B", "30 Normal Path 31", "31 Normal Path 4", "4 Notable Big 5",
+                 "5 Normal C 6", "6 Notable Bigger", "40 Normal Far 41", "41 Normal Far 42", "42 Normal Far 4", "45 Locked Secret 4", "50 Ascendancy X")
+    got, said, loaded = rejoin(live, OLD_TREE, [1, 2, 3, 4, 5, 6, 50])
+    # five points (A, B, Big, C, Bigger) and seven wanted: B goes first (worth 1 for its point), then Bigger (5; with C it is 6 for one)
+    assert got == [1, 2, 4, 5, 50, 30, 31] and said == "3 2 2 Bigger" and loaded == "1"
+
+
+def test_a_jewels_second_start_counts_and_its_socket_stays():
+    # Split Personality: the whole tree hangs on the Sorceress's start (70), its socket is the far end, and one point is missing
+    old = graph("1 ClassStart Own", "70 ClassStart Other 2", "2 Normal A 3", "3 Notable Big 4", "4 Socket Socket", "5 Notable Side 3")
+    live = graph("1 ClassStart Own", "70 ClassStart Other 2", "2 Normal A 30", "30 Normal Path 3", "3 Notable Big 4", "4 Socket Socket", "5 Notable Side 3")
+    got, said, _ = rejoin(live, old, [1, 2, 3, 4, 5], ("Sorceress", 4), 70)
+    assert got == [1, 2, 3, 4, 30] and said == "3 1 1 Side"
+    # (without the jewel nothing reached the start on the old tree either: as saved)
+    assert rejoin(live, old, [1, 2, 3, 4, 5])[0] == [1, 2, 3, 4, 5]
+
+
+def test_the_code_tells_which_jewel_opens_which_start(monkeypatch):
+    jewel = "<Item id=\"4\">\nRarity: UNIQUE\nSplit Personality\nRuby\nCan Allocate Passive Skills from the Sorceress&apos;s starting point\n</Item>"
+    spec = SPEC.replace("></Spec>", '><Sockets><Socket itemId="0" nodeId="9"/><Socket itemId="4" nodeId="20"/></Sockets></Spec>')
+    monkeypatch.setitem(globals(), "_RUN", _RUN.replace("local said = { }", "bridge.rejoinPassives = function(ids, v, also) return ids .. ',' .. "
+                                                        "tostring(also.Sorceress) .. v, { } end\nlocal said = { }"))
+    assert 'nodes="10,20,200_5"' in read(jewel + spec)[0] and 'nodes="10,20,nil0_5"' in read(spec)[0]
+
+
+def test_nothing_cut_off_changes_nothing_and_loads_no_old_tree():
+    assert rejoin(OLD_TREE, OLD_TREE, [1, 2, 3, 4, 50]) == ([1, 2, 3, 4, 50], "", "0")
+
+
+def test_a_passive_that_is_gone_gives_its_point_to_the_path():
+    live = graph("1 ClassStart Start 2", "2 Normal A 30", "30 Normal Path 4", "4 Notable Big 5", "5 Normal C 6", "6 Notable Bigger")
+    got, said, _ = rejoin(live, OLD_TREE, [1, 2, 3, 4, 5, 6])  # (3 is no longer on the tree; its number stays in the code, as before)
+    assert got == [1, 2, 3, 4, 5, 6, 30] and said == "3 1 0"
+
+
+def test_a_passive_a_jewel_holds_in_the_air_stays_as_it_was_saved():
+    live = graph("1 ClassStart Start 2", "2 Normal A 3", "3 Normal B", "30 Normal Path 4", "4 Notable Big", "9 Normal Air")
+    assert rejoin(live, OLD_TREE, [1, 2, 3, 9])[:2] == ([1, 2, 3, 9], "1 0 0")
+
+
+def test_the_public_builds_keep_their_notables():
+    """On the real trees: no more points than before, every passive reaching the start, at least 70% of the notables."""
+    from builder.pob import tree10
+
+    folder, old_file = tree10.ensure(), POB_DIR / "src" / "TreeData" / "0_5" / "tree.json"
+    if folder is None or not (folder / "tree.json").exists() or not old_file.exists():
+        pytest.skip("no live tree")
+
+    def kind(n):
+        return ("ClassStart" if n.get("classesStart") else "Ascendancy" if n.get("ascendancyName") else "OnlyImage" if n.get("isOnlyImage")
+                else "Locked" if n.get("unlockConstraint") else "Socket" if n.get("isJewelSocket") else "Keystone" if n.get("isKeystone")
+                else "Notable" if n.get("isNotable") else "Normal")
+
+    def read_tree(path):
+        rows = {n["skill"]: n for n in json.loads(path.read_text(encoding="utf-8"))["nodes"].values() if "skill" in n}
+        links = {i: [] for i in rows}
+        for i, n in rows.items():
+            for c in n.get("connections") or []:
+                if c["id"] in rows and c["id"] != i:
+                    links[i].append(c["id"])
+                    links[c["id"]].append(i)
+        kinds = {i: kind(n) for i, n in rows.items()}
+        return kinds, links, "".join(f"{i}|{kinds[i]}|{rows[i]['name']}|{','.join(map(str, links[i]))}\n" for i in rows)
+    kinds, links, live = read_tree(folder / "tree.json")
+    old = read_tree(old_file)[2]
+    for path in sorted((ROOT / "benchmarks" / "reference").glob("2b75?.txt")) + sorted((ROOT / "benchmarks" / "builds").glob("*.xml")):
+        text = path.read_text(encoding="utf-8")
+        xml = text if path.suffix == ".xml" else codes.decode(text.strip())
+        before = [int(i) for i in re.search(r'<Spec[^>]*\snodes="([^"]*)"', xml).group(1).split(",") if i]
+        socket = re.search(r'<Socket itemId="4" nodeId="(\d+)"', xml) if "Skills from the Sorceress" in xml else None
+        got, said, _ = rejoin(live, old, before, ("Sorceress", socket[1]) if socket else ("", 0), 54447)
+        here = [i for i in got if i in kinds]
+        start = next(i for i in here if kinds[i] == "ClassStart")
+        stack = [start, 54447] if socket else [start]
+        seen = set(stack)
+        while stack:
+            for j in links[stack.pop()]:
+                if j in here and j not in seen:
+                    seen.add(j)
+                    stack.append(j)
+        cut = [i for i in here if i not in seen and kinds[i] != "Ascendancy"]
+        big = [i for i in before if kinds.get(i) in ("Notable", "Keystone")]
+        kept = [i for i in big if i in got]
+        print("PROBE", path.stem, len(before), len(here), "notables", len(kept), "of", len(big), said)
+        assert len(got) == len(set(got)) and len(before) - 6 <= len(here) <= len(before), (path.stem, len(here), len(before))
+        assert len(cut) <= 1 and len(kept) >= 0.7 * len(big), path.stem
+
+
+def test_the_result_says_what_was_joined():
+    joined = {"cut": 90, "added": 22, "given": 22, "lost": ["Raw Mana"]}
+    note = import10.old_code_notes({"oldCode": {"tree": "0_5", "passives": joined}})[1]
+    assert "90 of its passives" in note and "among them Raw Mana" in note
+    dropped = [{"id": 1, "name": "Raw Mana"}]
+    assert import10.radius_notes(dropped) and not import10.radius_notes(dropped, {"oldCode": {"passives": joined}})
+
+
 def test_the_result_says_what_was_read_anew():
     notes = import10.old_code_notes({"oldCode": {"tree": "0_5", "bases": [{"old": "Mail Coat", "new": "Belted Coat"}] * 2,
                                                  "gems": ["Cold Penetration"]}})

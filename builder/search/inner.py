@@ -2228,7 +2228,7 @@ class Search:
         self.seed_notes.extend(import10.skipped_item_notes(loaded))
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)
-        self.seed_notes.extend(import10.radius_notes(self.radius_lost))
+        self.seed_notes.extend(import10.radius_notes(self.radius_lost, loaded))
         # (SEEDFIX1, an UNDERCOUNT: a private Benevolence code read a sixth of its DPS) the code's items get the ledger's item
         # corrections, as the search's own items do, before anything is scored, priced or locked (pasted_items)
         self.seed_notes.extend(pasted_items.correct_loaded(build.call, ctx.unique_gaps))
