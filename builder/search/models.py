@@ -58164,7 +58164,7 @@ def monster_runners_up(rates: list[dict], total_spirit: float, room: float, kind
     for r in rates:
         if r.get("id") == chosen or monster_spirit(r, total_spirit) > room + 1e-6:
             continue
-        top = max((number(s.get("TotalDPS")) for s in r.get("skills") or []), default=0.0)
+        top = monster_top(r)  # (MON1: damage over time too, as monster_best)
         if top > 0:
             best_of.append((top, r))
     best_of.sort(key=lambda t: -t[0])

@@ -363,6 +363,11 @@ def test_the_last_choice_goes_by_what_path_of_building_makes_of_the_lines(monkey
     guess = [{"id": mid, "skills": [{"index": 1, "TotalDPS": 100.0}, {"index": 2, "TotalDPS": 49.0}]}, {"id": "x", "skills": [
         {"index": 1, "TotalDPS": 51.0}]}, {"id": "y", "skills": [{"index": 1, "TotalDPS": 10.0}]}]
     assert {i: list(by) for i, by in models.monster_lines(guess, "SummonSpectrePlayer", 1).items()} == {mid: ["1"], "x": ["1"]}
+    # the beasts next in line for their modifiers: by the same number, damage over time in it
+    row = lambda i, hits, over: {"id": i, "spiritFlat": 1.0, "skills": [{"index": 1, "TotalDPS": hits, "CombinedDPS": hits + over}]}  # noqa: E731
+    catalog = {i: {"name": i, "category": "Beast", "source": "placed", "confidence": "HIGH", "unique": False} for i in "abc"}
+    second = models.monster_runners_up([row("a", 90.0, 0.0), row("b", 20.0, 0.0), row("c", 0.0, 30.0)], 100, 100, "beastList", "a", 1, catalog)
+    assert [x[0] for x in second] == ["c"]
     exact = [{"id": mid, "skills": [{"index": 1, "TotalDPS": 60.0, "CombinedDPS": 70.0}, {"index": 2}]}]
     assert [s["TotalDPS"] for s in models.monster_rates_exact(guess, exact)[0]["skills"]] == [60.0, 49.0]  # (an estimate stays)
     b, calls = chooser(monkeypatch, {"x": [{"TotalDPS": 30.0, "Speed": 1.0}]})
