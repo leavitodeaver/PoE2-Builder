@@ -6367,8 +6367,7 @@ CURSE_DELAY = 1.5
 CURSE_RANGES_1_0 = {"Elemental Weakness": ((6.4, 7.4), (8.4, 9.0)), "Temporal Chains": ((6.4, 7.4), (8.4, 9.0)),
                     "Vulnerability": ((6.4, 7.4), (8.4, 9.0)), "Enfeeble": ((6.2, 7.4), (8.0, 9.0)),
                     # (R10 MECHBB3; 1.0.0 line 1046, the notes file's 1037: "a Duration of 8-9 seconds at Gem levels 3-20
-                    # (previously 6.2-7.4)"; its Runic Ward cost ~66% less and per Explosion: the Ward gate only, not
-                    # read further)
+                    # (previously 6.2-7.4)"; its Runic Ward cost ~66% less, and one per Explosion: REPULSION_WARD's note)
                     "Repulsion": ((6.2, 7.4), (8.0, 9.0))}
 CURSE_DURATION_1_0 = 9.0
 
@@ -23028,17 +23027,42 @@ REPULSION = "Repulsion"
 REPULSION_WAVE = "Repulsion Wave"
 REPULSION_WAVE_ENTRY = "model-gem26-repulsion-wave"
 REPULSION_BLOCK = 1.0  # repulsion_curse_when_detonated_prevent_curse_for_X_ms 1000 (GrantedEffectStatSets, 26650308)
+# (U432, AUD1's find of 31 Dec, an OVERCOUNT x1.4 to x1.5 of the wave wherever Runic Ward holds it) 1.0.0 line 1050: "Repulsion: Runic
+# Ward Cost has been reduced by approximately 66%, and now has a Runic Ward cost per Explosion". The game's rows of 27643583: the Curse
+# 6 to 32 Runic Ward a cast (levels 1 to 20), CurseOfRepulsionShockwavePlayer 3 to 15 an explosion. Only the cast's was charged, and
+# nothing at all under an Aura or a meta gem's Aura (no cast is paid there, MECH93: a reading of 0.5). Now a wave's price is the cast's
+# (0 under an Aura) and the explosion's own, and what pays is every source of Runic Ward (ward_income, not PoB's regeneration alone: a
+# small UNDERCOUNT before) less what the build's other Ward-cost skills spend by ward_plan (repulsion_ward): you cast it by hand with
+# what they leave. The waves' Blind and buildup come no faster than the same Ward pays for (Build.repulsion_paid). Under the 0.5 rules, or
+# with POE2_REPULSION_WARD=0: as before.
+REPULSION_WARD = os.environ.get("POE2_REPULSION_WARD", "1") != "0"
+
+
+def repulsion_ward(sustain: dict | None, regen: float) -> tuple[float, str]:
+    """(U432) (Runic Ward a second left for Repulsion, how): `sustain` Build.ward_sustain of the last round ({skill: (planned uses, paid
+    uses, Ward a use)}, "WardRecoveryPerSecond"), `regen` PoB's regeneration alone, taken where no round has run yet."""
+    sustain = sustain or {}
+    if "WardRecoveryPerSecond" not in sustain:
+        return max(number(regen), 0.0), "PoB's regeneration"
+    others = {name: number(use[1]) * number(use[2]) for name, use in sustain.items()
+              if isinstance(use, (tuple, list)) and not name.startswith(REPULSION)}
+    spent = {name: ward for name, ward in others.items() if ward > 0}
+    income = max(number(sustain["WardRecoveryPerSecond"]), 0.0)
+    return max(income - sum(spent.values()), 0.0), (
+        f"{income:.1f} recovered a second" + (" less " + ", ".join(f"{ward:.1f} for {name}" for name, ward in sorted(spent.items()))
+                                              if spent else ""))
 
 
 def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, duration: float, ward_regen: float,
                          ward_cost: float, main_dps: float, landings: float | None = None,
-                         how: str = "", hits_how: str = "") -> tuple[float, float, list[dict]]:
+                         how: str = "", hits_how: str = "", ward_how: str = "") -> tuple[float, float, list[dict]]:
     """(added DPS, the main skill's extra time lost to recasts (a share), notes) for Repulsion Wave (see above): `wave`
     one wave's hit on the boss, `hits` the main skill's hits a second, `cast` / `delay` / `duration` Repulsion's cast time,
     curse delay and duration (s), `ward_regen` Runic Ward a second, `ward_cost` Ward a cast, `main_dps` the main skill's
     damage a second; `landings`: a meta's / Aura's landings a second (not cast by hand), else None. (MECH125) `hits` are
     all your hits on the boss a second (the main skill's, minions', other groups': any Hit removes the curse), `hits_how`
-    how they were read."""
+    how they were read. (U432) `ward_how`: how `ward_cost`, then the price of a wave (its cast and its explosion), and `ward_regen`
+    were read."""
     wave, hits = max(number(wave), 0.0), max(number(hits), 0.0)
     if wave <= 0:
         return 0.0, 0.0, []
@@ -23046,6 +23070,8 @@ def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, du
     pays = number(ward_regen) / number(ward_cost) if number(ward_cost) > 0 else float("inf")
     ward = (f"Runic Ward pays {pays:.3f} casts a second ({number(ward_regen):.1f}/s over {number(ward_cost):g} a cast)"
             if number(ward_cost) > 0 else "no Ward cost read")
+    if ward_how and number(ward_cost) > 0:
+        ward = f"Runic Ward pays for {pays:.3f} waves a second ({number(ward_regen):.1f}/s over {ward_how})"
     if hits <= 0:
         return 0.0, 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": REPULSION_WAVE_ENTRY,
                            "basis": ("nothing of yours hits the boss (the main skill, its minions, the other groups' "

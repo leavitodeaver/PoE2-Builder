@@ -7866,9 +7866,13 @@ def repulsion_waves(build: Build, stats: dict, use: models.CurseUse) -> tuple[fl
     minions, minion_how = repulsion_minion_hits(build, stats)
     own = models.hits_per_second(models.at_main_share(stats))
     hits = own + number(minions)
-    return max(use.share, 0.0) * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of "
-                                        f"the fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
-                                        + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+    waves, how = max(use.share, 0.0) * hits, (f"a wave at each Hit on the boss while Repulsion curses it: {use.share:.0%} of "
+                                              f"the fight x {hits:.2f} hits/s (the main skill's {own:.2f}"
+                                              + (f" + {minion_how}" if number(minions) > 0 else "") + ")")
+    paid = getattr(build, "repulsion_paid", None)  # (U432: assumptions.repulsion_wave's, a round behind)
+    if paid is not None and paid < waves:
+        return paid, f"{how}, held to the {paid:.3f} waves a second its Runic Ward pays for (1.0.0 line 1050)"
+    return waves, how
 
 
 def repulsion_minion_hits(build: Build, stats: dict) -> tuple[float, str]:

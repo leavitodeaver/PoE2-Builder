@@ -8155,6 +8155,7 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
     curse use (curse_uses: by hand, a meta or an Aura; its duration and delay), its cast time, the main skill's hits a
     second and damage, and the build's Runic Ward regeneration. A hand recast's extra cast time goes on the main skill
     as curse_model's does (less Attack and Cast Speed)."""
+    build.repulsion_paid = build.repulsion_spend = None  # (U432; before any return: a trial without Repulsion spends nothing)
     if main is None:
         return 0.0, [], []
     group = next((g for g in build.groups() if g["enabled"]
@@ -8175,6 +8176,8 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
     got = build.call("stats", fields=["WardRegenRecovery", "CombinedDPS"])
     landings = None
     ward_cost = models.number(curse_row.get("wardCost"))
+    ward_left, ward_how = models.number(got.get("WardRegenRecovery")), ""
+    blast_cost = models.number(wave_row.get("wardCost")) if models.REPULSION_WARD and rules10.on() else 0.0  # (U432)
     if not use.by_hand:
         # (MECH121, the manager 30 Nov ~01:10, GEM26's reader kept otherwise; an UNDERCOUNT before: models.curse_landings
         # read an Aura's Repulsion as landing once a fight, while models.repulsion_use (MECH93) has the Aura re-curse the
@@ -8191,6 +8194,12 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
             ward_cost = 0.0
     else:
         how = use.how
+    if blast_cost > 0:  # (U432: 1.0's cost of each explosion, from the Ward that the build's other skills leave)
+        ward_left, left_how = models.repulsion_ward(getattr(build, "ward_sustain", None), ward_left)
+        ward_how = (f"{ward_cost + blast_cost:g} a wave: " + (f"{ward_cost:g} the cast and " if ward_cost > 0 else "no cast to pay, ")
+                    + f"{blast_cost:g} the explosion, 1.0.0 line 1050; {left_how}")
+        ward_cost += blast_cost
+        build.repulsion_paid = ward_left / ward_cost
     # (MECH125; MECH124's (5)(3), an UNDERCOUNT: "other skills' hits not read") every Hit on the cursed boss removes
     # the curse (R36-2), so the hand-cast cycle waits for the next hit of ANY of your sources: the main skill's, its
     # minions', the other groups' hitting skills and minions (conditions.repulsion_minion_hits, the same hits the
@@ -8202,8 +8211,12 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
     hits_how = (f"the main skill's {own:.2f}" + (f" + {others_how}" if models.number(others) > 0 else "")
                 + " hits a second")
     dps, lost, notes = models.repulsion_wave_model(
-        wave, hits, cast, use.delay, use.duration, models.number(got.get("WardRegenRecovery")),
-        ward_cost, models.number(got.get("CombinedDPS")), landings, how, hits_how)
+        wave, hits, cast, use.delay, use.duration, ward_left,
+        ward_cost, models.number(got.get("CombinedDPS")), landings, how, hits_how, ward_how)
+    if blast_cost > 0 and wave > 0:
+        build.repulsion_spend = (dps / wave, ward_cost)  # (U432: ward_paid's, for whoever reads the Ward that is left)
+        if notes and dps / wave * ward_cost >= ward_left * (1 - 1e-9):
+            notes[0]["basis"] += ". It takes all the Runic Ward that is left, so none of it stays to take hits for you"
     mods = [{**models.line("1% more Attack and Cast Speed", -100 * lost, skill=main.name),
              models.PLAYER_TIME_KEY: "Repulsion recasts"}] if lost > 0 else []
     return dps, mods, notes
@@ -23441,6 +23454,8 @@ class Assumptions:
                 continue
             speed = number(rate.get("speed"))
             name = s["name"]
+            if name.startswith(models.REPULSION) and getattr(build, "repulsion_spend", None):
+                continue  # (U432: cast from what the others leave, at its own waves a second, not at PoB's speed)
             key = (name, group["index"]) if (name, group["index"]) in triggered else (name, None)
             if key in triggered:
                 uses.append(models.WardUse(name, "triggered", triggered[key], cost, group["index"]))
@@ -23471,6 +23486,8 @@ class Assumptions:
         build.ward_sustain = {u.name: (u.rate, u.rate * share, u.cost) for u in uses}
         # (the total, every source: the one field SEARCH reads; its breakdown is in the note)
         build.ward_sustain.update({"WardRecoveryPerSecond": income, "_share": share})
+        if (wave := getattr(build, "repulsion_spend", None)) and wave[0] > 0:  # (U432: models.REPULSION_WARD's note)
+            build.ward_sustain[models.REPULSION_WAVE] = (wave[0], wave[0], wave[1])
         if skipped and notes:
             notes[0]["basis"] += f". Not counted against it: {', '.join(sorted(set(skipped)))} (not used for damage here)"
         # (MECHB73; SEARCH44's option (ii)) each triggered Ward user's share is worked out again before every
