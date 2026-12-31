@@ -16607,7 +16607,7 @@ class Assumptions:
         gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)
         hand_mods, hand_notes = hand_mods + gemr26_fl_mods, hand_notes + gemr26_fl_notes
         missing4_mods, missing4_notes = missing4.infernal_step_for(self, main, forbidden)  # (its Flames' Strikes)
-        missing4_more = missing4.bunker_life(build, found, build.minion_lives, forbidden)  # (the consumed minion's Life)
+        missing4_more = missing4.bunker_life(build, found, build.minion_lives, forbidden, stats)  # (the consumed minion's Life)
         hand_mods, hand_notes = hand_mods + missing4_mods + missing4_more[0], hand_notes + missing4_notes + missing4_more[1]
         gemr27_sg_mods, gemr27_sg_notes = r10_gemr1.siege_for(self, main, forbidden)  # (GEMR27: Sand Mirages)
         hand_mods, hand_notes = hand_mods + gemr27_sg_mods, hand_notes + gemr27_sg_notes

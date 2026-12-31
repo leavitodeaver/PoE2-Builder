@@ -12,6 +12,7 @@ and overlay 27491293; no second source was read for the numbers, so each stays U
 from __future__ import annotations
 
 import math
+import os
 import re
 from typing import Any
 
@@ -181,14 +182,84 @@ def with_mirages(build: Any, gains: list | None, main: Any, forbidden=frozenset(
 # the average of the build's Reviving minions' maximum Life (LOW; the smallest and largest in the row).
 BUNKER, BUNKER_SET, BUNKER_ENTRY = "Bunkerbuster", "BunkerbusterPlayer", "model-missing4-bunkerbuster-life"
 BUNKER_STAT, BUNKER_PERMILLE = "bunkerbuster_minion_permillage_max_life_as_fire_damage", 140.0
+# (OLD1, U404, AUD1's find: an OVERCOUNT) NO REVIVING MINION, NO EXPLOSION. "Target a location to send the closest reviving Minion
+# moving towards it ..., then consume that minion to create a powerful explosion" (ActiveSkills bunkerbuster, 27643583): PoB's
+# whole entry counted at every cast, minions or not (real-search build 0076: 711 of its 4,459 DPS with none at all). Now x the
+# share of your casts that find one (bunker_loaded): 0 without a Reviving minion, and with N of them each cast eats one, the first
+# death starts the timer, the k-th adds a k-th of it (at most the full timer), and all come back together when it ends
+# (KeywordPopups Reviving; models.shared_wave, revive_seconds with Siegebreaker's cut; a Companion has its own). Not counted, said: what else kills your minions (fewer casts find one), and the walk of up to 4 s (bunkerbuster_maximum_explosion_delay_ms)
+# in which the boss can leave its 2 m: how far the minion walks is in no data. POE2_BUNKER_MINIONS=0: as before.
+BUNKER_MINIONS = os.environ.get("POE2_BUNKER_MINIONS", "1") != "0"
 
 
-def bunker_life(build: Any, found: list, lives: dict | None, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Bunkerbuster's Fire damage from the Life of the minion it consumes (see above)."""
+def bunker_loaded(minions: float, casts: float, revive: float, companions: float = 0.0, companion_revive: float = 0.0) -> float:
+    """The share of `casts` Bunkerbuster casts a second that find a Reviving minion: `minions` under the one timer of `revive` s
+    (models.shared_wave), and `companions`, each back `companion_revive` s after its own death (1.0.0 line 593)."""
+    from builder.search import models
+
+    if minions + companions < 1:
+        return 0.0
+    if casts <= 0:
+        return 1.0
+    every, share = 1.0 / casts, 0.0
+    if minions >= 1:
+        uses, cycle, _wait = models.shared_wave(minions, every, revive)
+        share = uses * every / cycle if cycle > 0 else 1.0
+    if companions >= 1:
+        share += companions * every / max(companion_revive, every)
+    return min(share, 1.0)
+
+
+def bunker_share(found: list, stats: dict | None) -> tuple[float, str]:
+    """(the share of Bunkerbuster's casts that explode, how) from the build's Reviving minions and its casts a second
+    (models.BUNKER_STAT, a round behind; not cast yet: as if each found one)."""
+    from builder.search import models
+
+    reviving = [s for s in found if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))]
+    if not reviving:
+        return 0.0, "no Reviving minion in the build: nothing for it to consume, no explosion"
+    casts = models.number(((stats or {}).get(models.BUNKER_STAT) or (0.0,))[0])
+    own = [s for s in reviving if models.companion_revive(s)]
+    rest = [s for s in reviving if not models.companion_revive(s)]
+    count, friends = (sum(max(models.number(s.summon.get("limit")), 1.0) for s in part) for part in (rest, own))
+    timer = models.revive_seconds(rest, stats)[0] if rest else 0.0  # (Siegebreaker's cut in it)
+    theirs = models.revive_seconds(own, stats)[0] if own else 0.0
+    share = bunker_loaded(count, casts, timer, friends, theirs)
+    said = [f"{count:g} Reviving minion{'s' if count != 1 else ''} under one {timer:.3g} s timer"] * bool(rest) + [
+        f"{friends:g} Companion{'s' if friends != 1 else ''} back after {theirs:.3g} s"] * bool(own)
+    return share, f"{' and '.join(said)}, {casts:.2f} casts a second: {share:.0%} of the casts find one"
+
+
+def bunker_life(build: Any, found: list, lives: dict | None, forbidden=frozenset(), stats: dict | None = None
+                ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the share of Bunkerbuster's casts that explode, and its Fire damage from the Life of the minion it consumes
+    (see above)."""
     from builder.search import models
 
     if not rules10.on() or BUNKER_ENTRY in forbidden or not any(s.name == BUNKER for s in found):
         return [], []
+    mods, notes = _bunker_fire(build, lives)
+    if BUNKER_MINIONS and (mods or stats is not None):
+        share, how = bunker_share(found, stats)
+        if share <= 0 and mods:  # (a Life read, so there is one: its kind not told)
+            share, how = 1.0, "a Reviving minion's Life is read, its number isn't: every cast taken to find one"
+        if share >= 0.9995:
+            return mods, notes
+        mods = [models.raw_mod("DPS", "MORE", 100 * (share - 1), BUNKER, tag=BUNKER_ENTRY)] + (mods if share > 0 else [])
+        notes = [{"label": "Bunkerbuster: a Reviving minion for each explosion*", "value": f"x{share:.3f}", "confidence": "MEDIUM",
+                  "entry": BUNKER_ENTRY,
+                  "basis": (f"each cast sends one of your Reviving minions off and consumes it. {how}. Not counted: minions that die "
+                            "another way (fewer casts find one), and the minion's walk of up to 4 s, in which the boss can leave the 2 m"),
+                  "play": (f"Bunkerbuster explodes on {share:.0%} of its casts here; without a Reviving minion it does nothing"
+                           if share > 0 else "Bring Reviving minions (Skeletons, Zombies, a Companion ...): without one Bunkerbuster does "
+                                             "nothing")}] + (notes if share > 0 else [])
+    return mods, notes
+
+
+def _bunker_fire(build: Any, lives: dict | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bunkerbuster's Fire damage from the Life of the minion it consumes."""
+    from builder.search import models
+
     label = "Bunkerbuster: Fire damage from the consumed minion's Life*"
     held = sorted(v for v in (lives or {}).values() if v > 0)
     if not held:
