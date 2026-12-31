@@ -67861,6 +67861,13 @@ def penance_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
 # THE UPTIME (no flat rate): one self-stab before the fight (its 5 s cast and 20% Life paid outside it), lasting the
 # skill's own duration (PoB's row for it, the build's duration modifiers in), over the build's own fight length (the boss
 # pool / Full DPS): min(1, duration / fight). Row: re-stab in the fight for full uptime, at its cast time per duration.
+# (U223, too high and too low) The press model keeps it up once per its duration (duration_press_rate: its time is charged there) and
+# the press round may try more; each of those stabs "removes 20% of maximum Life" (ritual_sacrifice.csd 27643583, on yourself),
+# "replacing any previous Modifier gained this way". Its Life was charged nowhere, so twice a second looked free, and the Modifier
+# counted as run out after the first stab. Now every stab in the fight (the first comes before it) costs its Life
+# (build.sacrifice_life, so the Life that stands: mana_curve.STANDS) and renews the Modifier. POE2_SELF_STAB=0: as before.
+SELF_STAB = os.environ.get("POE2_SELF_STAB", "1") != "0"
+WHISPERS_LIFE = 20.0  # (head_hunt_%_life_to_remove_on_self_stab)
 WHISPERS_SOURCE = "passive:As the Whispers Demand"
 WHISPERS_GRANT = "Grants Skill: Ritual Sacrifice"
 WHISPERS_ENTRY = "model-covu8-whispers-random-modifier"
@@ -67923,8 +67930,9 @@ def whispers_average(pool: list[str], kinds: set[str], catalog: dict | None = No
 
 
 def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fight: float | None,
-                            catalog: dict | None = None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(COVU8, above) (mods, notes) for As the Whispers Demand's self-stab. `lines` the build's sourceLines; `duration`
+                            catalog: dict | None = None, forbidden: set[str] = frozenset(), again: float = 0.0
+                            ) -> tuple[list[dict], list[dict]]:
+    """(COVU8, above) (mods, notes) for As the Whispers Demand's self-stab. `again`: the stabs a second in the fight (U223). `lines` the build's sourceLines; `duration`
     Ritual Sacrifice's buff duration in s (PoB's row), `cast` its cast time, `fight` the build's fight length in s (None:
     not known, full uptime said)."""
     if WHISPERS_ENTRY in forbidden or not any(
@@ -67941,8 +67949,9 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
     elif fight is None or fight <= 0:
         uptime, up_how = 1.0, f"one self-stab before the fight lasts {duration:g} s (the fight's length not known: all of it)"
     else:
-        uptime = min(1.0, duration / fight)
-        up_how = f"one self-stab before the fight lasts {duration:g} s of the build's {fight:,.0f} s fight: {uptime:.0%}"
+        uptime = min(1.0, duration / fight + max(again, 0.0) * duration)
+        up_how = f"one self-stab before the fight lasts {duration:g} s of the build's {fight:,.0f} s fight"
+        up_how += (f", and {again:.3g} a second in it renew it, each for {WHISPERS_LIFE:g}% of your maximum Life" if again > 0 else "") + f": {uptime:.0%}"
 
     def show(values: dict) -> str:
         return ", ".join(f"{name} {kind} {v * uptime:+.2f}" for (name, kind), v in sorted(values.items())) or "none"
