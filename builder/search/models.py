@@ -57024,7 +57024,9 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
             continue
         row["pob"] = total
         if row.get("CombinedDPS") is not None:
-            row["pobCombined"] = number(row["CombinedDPS"])
+            row["pobCombined"] = number(row["CombinedDPS"]) - number(row.get("HeldDPS"))
+        if row.get("HeldDPS") is not None:  # (a weaker ailment: less of it is held)
+            row["HeldDPS"] = number(row["HeldDPS"]) * min(damage, 1.0)
         row["TotalDPS"] = total * pace * damage
         if speed > 0:
             row["Speed"] = speed * pace
@@ -57034,9 +57036,10 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
 
 
 def monster_skill_dps(row: dict) -> float:
-    """(MON1, an UNDERCOUNT) A rated skill's damage a second, its damage over time in it (CombinedDPS), as the build's Full DPS
-    has it; TotalDPS, its hits alone, where the row holds no more."""
-    return max(number(row.get("CombinedDPS")), number(row.get("TotalDPS")))
+    """(MON1, an UNDERCOUNT) What a rated skill adds to the build a second: its hits and its damage over time (CombinedDPS), less
+    the Bleed, Ignite or Poison that another skill's stronger one covers already (HeldDPS: Full DPS keeps the strongest of each);
+    TotalDPS, its hits alone, where the row holds no more."""
+    return max(number(row.get("CombinedDPS")) - number(row.get("HeldDPS")), number(row.get("TotalDPS")))
 
 
 def monster_top(rate: dict) -> float:

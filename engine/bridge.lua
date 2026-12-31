@@ -16896,8 +16896,10 @@ end
 -- args.index: the group; args.active: the gem's position in it; args.ids: monster ids (data.minions keys, PoB
 -- Data/Spectres.lua); args.skills: also score each of the monster's skills chosen in turn (srcInstance.skillMinionSkill,
 -- as minionSkillHit). Gives { kind, rates = { { id, name, CombinedDPS, TotalDPS, Speed, spiritFlat, spiritPercent,
--- skills = { { index, name, CombinedDPS, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
+-- skills = { { index, name, CombinedDPS, HeldDPS, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
 -- other gems' own choices, and chosen; the list, the choice, the main group and outputs are put back.
+bridge.BEST_AILMENT = { ["Best Bleed DPS"] = "BleedDPS", ["Best Corr. Blood DPS"] = "CorruptingBloodDPS", ["Best Ignite DPS"] = "IgniteDPS",
+	["Best Burning Ground DPS"] = "BurningGroundDPS", ["Best Poison DPS"] = "PoisonDPS", ["Best Caustic Ground DPS"] = "CausticGroundDPS" }
 function bridge.monsterRates(args)
 	local calcs = require("Modules.CalcBase")
 	local group = build.skillsTab.socketGroupList[args.index]
@@ -16928,6 +16930,36 @@ function bridge.monsterRates(args)
 			return env
 		end
 	end
+	-- (MON1) Full DPS keeps the build's strongest Bleed, Ignite, Poison ... alone (Calcs.lua mergeStatsSpec, mode "max"): what of a
+	-- rated skill's own another skill's covers already is `HeldDPS`, in its CombinedDPS but not in what the build gains. The
+	-- strongest is another's when its source says so, or when it is more than this gem's present monster makes.
+	local held = { }
+	do
+		local entries = build.calcsTab and build.calcsTab.mainOutput and build.calcsTab.mainOutput.SkillDPS or { }
+		local mine = calcs.getActiveSkillDisplayName and calcs.getActiveSkillDisplayName(activeSkill)
+			or activeSkill.activeEffect.grantedEffect.name
+		local present
+		for _, entry in ipairs(entries) do
+			local stat = bridge.BEST_AILMENT[entry.name or ""]
+			if stat and type(entry.dps) == "number" then
+				local own = 0
+				if entry.source == mine and savedMinion then
+					present = present or score(savedMinion, savedSkill) or { }
+					own = present.minion and present.minion.output and present.minion.output[stat] or 0
+				end
+				if own < entry.dps * 0.999 then
+					held[stat] = entry.dps
+				end
+			end
+		end
+	end
+	local function heldOf(row, output)
+		local sum = 0
+		for stat, most in pairs(held) do
+			sum = sum + math.min(type(output[stat]) == "number" and output[stat] or 0, most)
+		end
+		row.HeldDPS = sum > 0 and jsonNumber(sum) or nil
+	end
 	-- (FIX2, U326) CastRate: the uses a second before the cooldown holds them (an attack's sits in its MainHand pass), so
 	-- that the chooser can put the animation's time in place of the table's (models.monster_rates_in_game)
 	local function read(row, output, fields)
@@ -16949,6 +16981,7 @@ function bridge.monsterRates(args)
 			if env then
 				local output = env.minion.output or { }
 				read(entry, output, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
+				heldOf(entry, output)
 				for k, minionSkill in ipairs(env.minion.activeSkillList or { }) do
 					if minionSkill == env.minion.mainSkill then
 						entry.skill = k
@@ -16970,6 +17003,7 @@ function bridge.monsterRates(args)
 							local out2 = env2.minion.output or { }
 							row.name = env2.minion.mainSkill and env2.minion.mainSkill.activeEffect.grantedEffect.name or nil
 							read(row, out2, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
+							heldOf(row, out2)
 						end
 						entry.skills[#entry.skills + 1] = row
 					end

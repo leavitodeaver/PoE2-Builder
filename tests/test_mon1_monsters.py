@@ -298,6 +298,10 @@ def test_the_shortlist_goes_by_each_monsters_best_skill(monkeypatch):
     a, calls = chooser(monkeypatch, pool)
     assert a.choose_monsters() is True
     assert [(kw["id"], kw["skill"]) for m, kw in calls if m == "setMonster"] == [("burner", 2)]
+    pool["burner"][1]["HeldDPS"] = 350.0  # (the main skill burns harder: Full DPS keeps the strongest Ignite alone)
+    a, calls = chooser(monkeypatch, pool)
+    assert a.choose_monsters() is True
+    assert [(kw["id"], kw["skill"]) for m, kw in calls if m == "setMonster"] == [("late", 3)]
 
 
 def test_a_present_monster_that_deals_nothing_doesnt_blank_the_others_ratings(monkeypatch):

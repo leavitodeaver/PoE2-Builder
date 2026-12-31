@@ -213,6 +213,31 @@ def test_the_ranking_is_what_the_builds_full_dps_makes_of_each_monster(engine):
     assert not off, off
 
 
+def test_an_ailment_the_build_has_stronger_already_adds_nothing(engine):
+    """(MON1) Full DPS keeps the strongest Bleed, Ignite and Poison alone: a second Spectre's equal one is HeldDPS."""
+    num = lambda s, k: float(s.get(k) or 0)  # noqa: E731
+    index = group(engine)
+    rates = engine.call("monsterRates", index=index, ids=models.monster_candidates("spectreList"), skills=True)["rates"]
+    assert not [r["name"] for r in rates for s in r["skills"] if num(s, "HeldDPS") > num(s, "CombinedDPS") * 1.001]
+    tried = held = 0
+    for r, s in sorted(((r, s) for r in rates for s in r["skills"] if num(s, "CombinedDPS") > num(s, "TotalDPS") * 1.2 + 0.1),
+                       key=lambda x: -num(x[1], "CombinedDPS"))[:8]:
+        index = group(engine)
+        assert engine.call("setMonster", index=index, id=r["id"], skill=s["index"])["ok"] is True
+        second = engine.call("setGroup", gems=[{"name": GEM["spectreList"], "level": 20}], fullDPS=True)["group"]["index"]
+        one = float(engine.call("stats", fields=["FullDPS"])["FullDPS"])
+        row = engine.call("monsterRates", index=second, ids=[r["id"]], skills=True)["rates"][0]["skills"][s["index"] - 1]
+        bare = float(engine.call("stats", fields=["FullDPS"])["FullDPS"])
+        assert bare == pytest.approx(one)  # (rating leaves the build as it was)
+        assert engine.call("setMonster", index=second, id=r["id"], skill=s["index"])["ok"] is True
+        two = float(engine.call("stats", fields=["FullDPS"])["FullDPS"])
+        print(f"PROBE MON1 a second {r['name']}: {s.get('name')} alone {num(s, 'CombinedDPS'):.1f} (hits {num(s, 'TotalDPS'):.1f}), "
+              f"held {num(row, 'HeldDPS'):.1f}; Full DPS {one:.1f} -> {two:.1f}", flush=True)
+        tried += 1
+        held += num(row, "HeldDPS") > 0
+    assert tried and held
+
+
 def test_the_set_off_the_dying_and_the_corpse_skill_in_the_build(engine):
     """(MON1) Path of Building, with the tool's lines in: the set-off skill at its setter's time, the others at nothing."""
     data = models.anim_lengths()
