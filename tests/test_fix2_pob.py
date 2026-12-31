@@ -84,9 +84,9 @@ def test_the_amulets_version_raises_the_maximum_cold_resistance(engine):
     for raw in [unique["raw"]] + [c["raw"] for c in copies]:
         engine.call("newBuild")
         engine.call("setLevel", level=90)
-        got = engine.call("equip", slot="Amulet", raw=raw)
-        got = engine.call("stats", fields=["ColdResistMax", "Ward"])
-        most.append(got["ColdResistMax"]); ward.append(got["Ward"])
+        engine.call("equip", slot="Amulet", raw=raw)
+        got = engine.call("stats", fields=["ColdResist", "MissingColdResist", "Ward"])
+        most.append(got["ColdResist"] + got["MissingColdResist"]); ward.append(got["Ward"])  # (the Resistance and what is left up to its maximum)
     assert most[1] - most[0] in (2, 3) and most[2] == most[3] == most[0], (most, ward)
     assert ward[1] > 0 and ward[2] > 0, (most, ward)
 

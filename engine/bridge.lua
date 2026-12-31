@@ -4793,6 +4793,9 @@ function bridge.installSocketCompanions()
 	-- support climbed while ONE skill was counted, so his first Hits, whichever they were, were supported).
 	-- (FIX2, U339; an UNDERCOUNT) With an empty gem it is all he does, and he counted 0: "fall back on default attacks" says the
 	-- patch, and he is seen swinging while nothing of his gem is ready (MEDIUM: an empty gem itself is in no recording we have).
+	-- With bare hands (you hold a bow and he has no weapon of his own) and nothing in his gem that fits, he still counts 0, the
+	-- LOW side: PoB gives a minion without a weapon a monster's damage for its level (3,957 a hit on the test build), and
+	-- whether his fists hit like that is in no source of ours (UNVERIFIED).
 	local SWINGS = {
 		["One Hand Sword"] = { "Melee1HSwordPlayer", "MeleeSwordShieldPlayer", "MeleeSwordSwordPlayer" },
 		["Two Hand Sword"] = { "Melee2HSwordPlayer", nil, "MeleeSwordSwordPlayer" },
@@ -4821,7 +4824,8 @@ function bridge.installSocketCompanions()
 				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
 			end
 		end
-		local swing = kind.squire and bridge.squireSwing() or nil
+		local armed = (bridge.squireWeapon or "None") ~= "None"
+		local swing = kind.squire and (armed or next(seen)) and bridge.squireSwing() or nil
 		if swing and data.skills[swing] then
 			later[#later + 1] = swing
 			levels[swing] = { level = 20, quality = 0 }
