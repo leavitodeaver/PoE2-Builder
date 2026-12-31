@@ -11733,6 +11733,41 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
     trace.append([text + (" (cut at its window)" if cut else ""), round(build.score, 4)])
 
 
+def gap_step(search: "Search", hard: "FinalizeClock", owe: float, trace: list) -> bool:
+    """(U306, gap.py's note) A build a little short of what the request asks trades one line of a rare for the missing stat, in the
+    step's own seconds inside what the hard end leaves once `owe` is paid, never under gap.LEAST. True if the build changed."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import gap
+
+    try:
+        if not gap.ON or gap.wanted(search.gear) is None:
+            return False
+    except (AttributeError, KeyError, TypeError):  # (a stand-in search)
+        return False
+    build, started = search.build, clock.now()
+    short = [label for label, _, kind in build.objective.deficits(build.stats) if kind is False]
+    end = started + max(gap.LEAST, min(gap.SECONDS, hard.before(owe) - started))
+    snap, rows = build.snapshot(), []
+    try:
+        _, cut = kept_stop(search, end + LIGHT_GRACE, "close the gap", lambda: rows.extend(gap.close(search.gear, end)) or bool(rows))
+        changed = build.score > snap["score"] + EPSILON
+        if changed:
+            search.weigh_uptimes()
+    except Cancelled:  # (a Stop inside a trial leaves no half-tried build)
+        if build.score < snap["score"] - EPSILON:
+            quiet_build(build, lambda: build.restore(snap))
+        return False
+    except PobError as error:  # (one refused trial never costs the finish)
+        build.restore(snap)
+        trace.append([f"close the gap (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
+        return False
+    still = [label for label, _, kind in build.objective.deficits(build.stats) if kind is False]
+    trace.append([f"close the gap: {gap.told(rows if changed else [], short, still)}" + (" (cut at its window)" if cut else ""),
+                  round(build.score, 4)])
+    return changed
+
+
 # (SEARCHB50; POE2T37639, a Fireball request) The empty gear slots took the support sweep's time, the open sockets' step then refused 23
 # real trials as too dear, and the main skill went out with no support at all. So where that sweep didn't run or was cut and the main
 # group has open sockets, they get one ranking and its best set at once (Gems.first_fill). POE2_SEARCH_BARE_SUPPORTS=0: as before
@@ -12204,6 +12239,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             held.look("; ".join(search.set_rule_changes))
     if whole and not score_only:  # (SEARCHB50 row 13: the tree again, on the gear and the supports the build ends with)
         last_look_step(search, "passives", hard, owed(light, "light supports"), trace)
+        gap_step(search, hard, owed(light, "light supports"), trace)  # (U306)
     if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play"):
             if LATE_SKIPS and LATE_READINGS and scoring.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
@@ -12486,6 +12522,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append([search.finish_cycle_note, round(build.score, 4)])
     if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
         trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
+    # (U306) the finish's own choices can leave it a little short again: once more, where a pass over the changed build still fits
+    if whole and not score_only and promise.fired is None:
+        after = one_pass + owed(light, "finish pass") + rest_seconds
+        if not steps_clock.past(after + gap.LEAST) and gap_step(search, steps_clock, after, trace):
+            finished_pass()
+            trace.append(["finish pass after it", round(build.score, 4)])
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn

@@ -1071,6 +1071,7 @@ GAP_LINES = {
     "Chaos resistance": re.compile(r"^\+.*% to .*\bChaos\b.* Resistances?$"),
     "Life + Energy shield": re.compile(r"to maximum (?:Life|Energy Shield)$|increased (?:maximum )?Energy Shield$"),
     "Life": re.compile(r"to maximum Life$"),
+    "Mana": re.compile(r"to maximum Mana$"),  # (U306)
     "Energy shield": re.compile(r"to maximum Energy Shield$|increased (?:maximum )?Energy Shield$"),
     "Physical max hit": re.compile(r"to maximum (?:Life|Energy Shield)$|to Armour$|increased Armour"),
     "Movement speed (% increased)": re.compile(r"increased Movement Speed$"),
@@ -4412,11 +4413,12 @@ class Gear:
 
     # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
 
-    def close_gap(self, deadline: float) -> bool:
+    def close_gap(self, deadline: float, asked: bool = False) -> bool:
         """A build a little short of its request floors: each rare's rebuild with the missing stats forced in, tried for
-        real; the try meeting every floor with the best score is kept. True if one was kept."""
+        real; the try meeting every floor with the best score is kept. True if one was kept. `asked`: whatever the switch
+        (U306, gap.close: the finish's own step)."""
         build = self.build
-        if not close_gap_on() or clock.now() > deadline or not getattr(build, "stats", None):
+        if not (asked or close_gap_on()) or clock.now() > deadline or not getattr(build, "stats", None):
             return False
         short = shortfall_of(build)
         if not 0.0 < short <= CLOSE_GAP_MAX:
