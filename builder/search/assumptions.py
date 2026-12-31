@@ -7008,6 +7008,14 @@ def idle_share(build: Build) -> float:
     return 0.0 if need is None else 1.0 - need
 
 
+def own_attack_uses(build: Build, rate: dict, uses: float) -> float:
+    """(FIX2, U358) The uses a second of a weapon's own attack that stands outside Full DPS (useRates' defaultCopy): nothing
+    else takes its time off the main skill, so it gets no more than the main skill and the presses leave (idle_share). A trap
+    with a long cooldown leaves room for the free Shrapnel Trap; a main skill used nonstop leaves none."""
+    action = models.press_action(rate) if rate.get("defaultCopy") and uses > 0 else 0.0
+    return min(uses, idle_share(build) / action) if action > 0 else uses
+
+
 def combo_facts(build: Build, skills: list[models.Skill]) -> dict:
     """(GEM42) The Invoker's Combo lines for models.vruun_combo_share (models.COMBO_FACTS' note), read as usage.py reads
     them: {"any_attack": Martial Master, "gain": a builder hit's Combo (1 + Martial Adept + the build's extra-Combo chance,
@@ -10279,7 +10287,7 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
         if number(rate.get("LedgerImpaleChance")) <= 0 and number(rate.get("LedgerImpaleChanceCrit")) <= 0                 and number(rate.get("LedgerImpaleExtract")) <= 0:
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
-        uses = gemr19_over.get(rate.get("skillId"), uses)  # (GEMR19)
+        uses = own_attack_uses(build, rate, gemr19_over.get(rate.get("skillId"), uses))  # (GEMR19; FIX2, U358)
         from builder.preview import knives as gemr25_knives  # (GEMR25: a side knife skill's knives a throw, each a hit;
         uses *= gemr25_knives.side_knives(build, rate)[0]  # its uses scaled so impale_others counts every knife's hit)
         others.append((str(rate.get("name") or "another skill"), uses, rate))

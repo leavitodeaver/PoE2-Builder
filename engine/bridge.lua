@@ -1447,6 +1447,20 @@ do
 	end
 end
 
+-- A trap weapon's "Grants Skill: Shrapnel Trap" (FIX2, U358): the weapon's own attack, which the game's CharacterMeleeSkills
+-- gives by the weapon held (TrapTool) and CalcSetup adds as the "Default Attack" group at your level (engine/data10_patch.lua,
+-- note 4c). The line on a unique gave it a second time, at level 1: display text now, as PoB's own "grants skill: spear throw".
+do
+	local own = data.characterMeleeSkills and data.characterMeleeSkills.TrapTool
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		if own and own.Any and own.Any[1] and type(line) == "string" and line:lower() == "grants skill: shrapnel trap" then
+			return { }, nil
+		end
+		return parseBefore(line, ...)
+	end
+end
+
 -- Maligaro's Extraction (MISSING13, U270): the Infiltrator's option Maligaro's Perfection reads "Grants Item: Maligaro's
 -- Perfection", an arm whose own skill this is (the game's ItemInherentSkills; the node's GrantedSkill is empty), and PoB reads no
 -- such line, so the skill reached a build only as a gem that doesn't exist. The line grants it as "Grants Skill: Izaro's

@@ -404,17 +404,19 @@ end
 --    with a Buckler had no "Default Attack" group on live data. Now an off hand without its own row reads the "Any" row,
 --    as PoB's own later code does (dev branch, itemLib.getDefaultSkills: skills[offType] or skills.Any). A row with its
 --    own entry keeps it. By a metatable, not a second entry: Data.lua resolves each list once, in place, with pairs().
---    TrapTool stays out: its bases' implicit grants the same Shrapnel Trap already (Bases/traptool.lua; this PoB doesn't load those bases: POE2T38701).
+--    (FIX2, U358, an UNDERCOUNT) TrapTool too: it stood out because its bases' implicit "Grants Skill: Shrapnel Trap" would
+--    give the same skill, but this PoB doesn't load those bases (POE2T38701) and the ones builder/preview/traps.py makes
+--    carry no such line, so no plain trap weapon had its free Shrapnel Trap (0 Mana, 3 s, 4 uses). A unique's own text has
+--    the line (Rune Gear): engine/bridge.lua reads it as display text, as PoB does a Spear's "Grants Skill: Spear Throw".
 --    Left as it is: this PoB calls a shield "Unarmed" too, so a One Hand Sword or Spear beside a shield reads its
 --    empty-hand row, not "Any"; the two sword skills have the same numbers, the two spear skills differ by 0.4 m of reach
 --    (Skills/other.lua of game-27643583).
 M.applied.defaultAttackRows = 0
-M.OWN_IMPLICIT_SKILL = { TrapTool = true }
 
 function M.characterMeleeSkills(byMainHand)
-	for mainHand, byOffHand in pairs(byMainHand) do
+	for _, byOffHand in pairs(byMainHand) do
 		local any = type(byOffHand) == "table" and byOffHand.Any
-		if any and not M.OWN_IMPLICIT_SKILL[mainHand] then
+		if any then
 			setmetatable(byOffHand, { __index = function()
 				return any
 			end })
