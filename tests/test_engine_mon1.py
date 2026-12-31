@@ -127,3 +127,20 @@ def test_a_path_of_building_that_doesnt_know_the_monster_opens_the_build_without
     skill = next(s for g in engine.call("groups") for s in g["skills"] if s["id"] == "SummonSpectrePlayer")
     assert not skill.get("minion")
     assert not engine.call("stats", fields=["FullDPS"]).get("FullDPS")
+
+
+def test_the_engine_says_whether_the_chosen_skill_is_melee(engine):
+    """(U327) Rage I to III give Rage on MELEE Hit: Assumptions.minion_rage_supports asks this of the monster's counted skill."""
+    text = "\n".join(data10.pob_data_file(f"Skills/{n}.lua").read_text(encoding="utf-8") for n in models.POB_SKILL_FILES)
+    types = {sid: set(re.findall(r"SkillType\.(\w+)", line)) for sid, line in
+             re.findall(r'^skills\["([^"]+)"\] = \{\n.*?^\tskillTypes = \{(.*?)\}', text, re.M | re.S)}
+    order = {m: models.monster_skill_order(m) for m in models.monster_candidates("spectreList")}
+    melee = next(m for m, o in order.items() if "Melee" in types[o[0]])
+    ranged = next(m for m, o in order.items() if "Attack" in types[o[0]] and "Melee" not in types[o[0]])
+    engine.call("newBuild")
+    index = engine.call("setGroup", gems=[{"name": GEM["spectreList"], "level": 20}, {"name": "Rage III"}], fullDPS=True,
+                        main=True)["index"]
+    for mid, want in ((melee, True), (ranged, False)):
+        assert engine.call("setMonster", index=index, id=mid)["ok"] is True
+        row = next(s for s in engine.call("activeSkills", supportStats=[models.RAGE_SUPPORT_STAT])["skills"] if s.get("summon"))
+        assert row["supportStats"][models.RAGE_SUPPORT_STAT] == 5 and row["summon"]["spellTypes"]["melee"] is want, mid

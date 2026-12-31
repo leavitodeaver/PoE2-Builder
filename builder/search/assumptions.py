@@ -19617,7 +19617,9 @@ class Assumptions:
         """(MECHB61, R58-4; models.RAGE_SUPPORT_STAT's note) {minion skill: (Rage a melee hit from the Rage I-III
         supporting it, its minions' hits a second, Rage III's Attack Speed while not at maximum Rage)}: the main group's
         Minion.Speed x hit chance, another group's useRates minionSpeed. (FIX1, U327) A companion's come from the supports on
-        its copies of its socketed skills (the bridge's copySupportStats)."""
+        its copies of its socketed skills (the bridge's copySupportStats). (MON1, U327: an OVERCOUNT) The stat is Rage on
+        MELEE Hit, and a Spectre / Tamed Companion gem takes Rage I-III whatever its monster does (the gem's own list of
+        minion skill types names Melee): a minion whose counted skill isn't of the Melee type gains none."""
         build = self.build
         asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED]
 
@@ -19626,7 +19628,8 @@ class Assumptions:
 
         raw = [s for s in build.call("activeSkills", supportStats=asked)["skills"]
                if not s.get("disabled") and s.get("summon") and s.get("group") is not None
-               and stat(s, models.RAGE_SUPPORT_STAT) > 0]
+               and stat(s, models.RAGE_SUPPORT_STAT) > 0
+               and ((s["summon"].get("spellTypes") or {}).get("melee") is not False or s.get("copySupportStats"))]
         if not raw:
             return {}
         index = (build.main_group() or {}).get("index")

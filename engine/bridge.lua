@@ -18438,7 +18438,8 @@ function bridge.activeSkills(args)
 						local m = activeSkill.minion.mainSkill
 						local t = m and m.skillTypes
 						if not t then return nil end
-						return { spell = t[SkillType.Spell] and true or false,
+						-- (MON1, U327: Assumptions.minion_rage_supports) melee: its own type, whatever the summoning gem's list says
+						return { spell = t[SkillType.Spell] and true or false, melee = t[SkillType.Melee] and true or false,
 							elemental = (t[SkillType.Fire] or t[SkillType.Cold] or t[SkillType.Lightning]) and true or false }
 					end)(),
 				}

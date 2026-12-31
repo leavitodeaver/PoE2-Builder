@@ -143,3 +143,25 @@ def test_no_skill_was_added_that_an_older_monster_has():
     assert len(new) >= 300 and new <= models.pob_skill_ids()
     for mid, (skills, _) in models.monster_skill_lists().items():
         assert mid in added or not new & set(skills), mid
+
+
+def test_a_monster_that_shoots_or_casts_gains_no_rage_on_melee_hit():
+    """(U327, an overcount) Rage I to III fit a Spectre's or a tamed beast's gem whatever its monster does; the Rage comes on
+    MELEE Hit (gain_x_rage_on_melee_hit)."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    def row(name, group, types, **more):
+        return {"name": name, "group": group, "summon": {"limit": 1, **({"spellTypes": types} if types else {})},
+                "supportStats": {models.RAGE_SUPPORT_STAT: 5, models.RAGE_SUPPORT_SPEED: 10}, **more}
+
+    rows = [row("Spectre: Wolf", 1, {"spell": False, "melee": True}), row("Spectre: Archer", 2, {"spell": False, "melee": False}),
+            row("Spectre: Seer", 3, {"spell": True, "melee": False}), row("Spectre: Old", 4, None),
+            row("Summon Squire", 5, {"spell": True, "melee": False}, copySupportStats={models.RAGE_SUPPORT_STAT: 5})]
+    answers = {"activeSkills": {"skills": rows}, "stats": {"Minion.Speed": 2.0, "Minion.HitChance": 50.0},
+               "useRates": {"rates": [{"index": n, "minionSpeed": 1.5} for n in range(2, 6)]}}
+    build = SimpleNamespace(call=lambda method, **args: answers[method], main_group=lambda: {"index": 1})
+    got = Assumptions.minion_rage_supports(SimpleNamespace(build=build), None)
+    assert got == {("Spectre: Wolf", 1): (5.0, 1.0, 10.0), ("Spectre: Old", 4): (5.0, 1.5, 10.0),  # (an answer without types: as before)
+                   ("Summon Squire", 5): (5.0, 1.5, 10.0)}  # (his socketed skill's own supports: judged by its own types)
