@@ -89,6 +89,28 @@ def test_the_hook_reads_the_gear_and_the_distance(monkeypatch):
     assert _lines(monkeypatch, _Build(distance=50))[0][0]["value"] == -100.0
 
 
+def test_kinetic_overloads_cone_reaches_three_metres(monkeypatch):
+    """(U601) Its blast is a cone with an area of its own (27643583: secondary radius 30), not a Strike like the Shield Bash."""
+    assert models.guard_reach("Raise Shield", ["+1 metres to Melee Strike Range"]) == 32.0
+    assert models.guard_reach("Kinetic Overload", ["+1 metres to Melee Strike Range"]) == 30.0
+    assert models.guard_reach("Kinetic Overload", [], 36.0) == 36.0
+    assert _lines(monkeypatch, _Build(distance=28))[0][0]["value"] == -100.0
+    assert _lines(monkeypatch, _Build(distance=28), name="Kinetic Overload")[0][0]["name"] == "TotalAttackTime"
+
+
+def test_beside_another_main_skill_each_waits_for_a_block_too():
+    """(U601) Kinetic Overload (0.5's Kinetic Bash) and Redirection were on no list: pressed beside another skill they hit at will."""
+    from builder.search.assumptions import Assumptions
+
+    assert usage.BLOCK_RELEASED == set(models.BASH_STUN_SKILLS)
+    for name, far, uses in (("Kinetic Overload", 28, 0.2), ("Kinetic Overload", 50, 0.0), ("Redirection", 50, 0.2), ("Raise Shield", 28, 0.0)):
+        cap = Assumptions.bash_cap(SimpleNamespace(build=_Build(distance=far)), name)
+        assert cap.uses == pytest.approx(uses), (name, far)
+    assert models.bash_light_stuns({"Kinetic Overload"}, [], False, 28.0)[0] == pytest.approx(0.2)
+    assert models.bash_light_stuns({"Redirection"}, [], True, 50.0)[0] == pytest.approx(0.2)
+    assert models.bash_light_stuns({"Redirection"}, [], False, 15.0)[0] == 0.0  # (as Parry: only an Attack build parries)
+
+
 def test_other_skills_bans_and_the_switch(monkeypatch):
     assert _lines(monkeypatch, _Build(), name="Shield Wave") == ([], [])
     assert _lines(monkeypatch, _Build(), forbidden=[block_main.ENTRY]) == ([], [])

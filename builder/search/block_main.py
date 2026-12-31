@@ -13,7 +13,7 @@ ones alone: one a damaging use of the boss (bosses.benefit_skill_time, the build
 that can't be Blocked or Parried (boss_hits.shares: red flash). None is Evaded: "You cannot Evade while your Shield is raised", "You
 cannot Evade a Hit you could parry". A use takes the wait for the next such hit (they come at no fixed beat, so the whole gap on
 average: MEDIUM-LOW) + the blow's own time, PoB's. It goes on as Total Attack Time, so PoB's rate, costs and Ailments follow it.
-None where the boss stands past the bash's reach (Raise Shield, Kinetic Overload) or under "Cannot Block".
+None where the boss stands past the bash's reach (Raise Shield; Kinetic Overload's cone of 3 m: U601) or under "Cannot Block".
 
 Rows: one a telegraphed hit (models.PARRY_EVERY, the cadence of a player who attacks between the hits). Not counted: the Heavy Stun
 that Blocking builds up on you; that your shield is up between the bashes, for lines that ask it (an UNDERCOUNT).
@@ -86,5 +86,6 @@ def lines(owner: Any, main: Any, group: dict, forbidden: set[str]) -> tuple[list
     gap, how = wait(packs.when_hit_view(build, seen))
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
     far = number(build.call("getConfig")["input"].get("enemyDistance")) or models.POWER_FALLBACK_DISTANCE
-    return model(name, 1.0 / speed if speed > 0 else 0.0, gap, how, far, models.shield_bash_reach(texts),
+    return model(name, 1.0 / speed if speed > 0 else 0.0, gap, how, far,
+                 models.guard_reach(name, texts, number(row.get("AreaOfEffectRadiusSecondary"))),
                  missing7.cannot_block(texts), number(seen.get("ActionSpeedMod")) or 1.0)

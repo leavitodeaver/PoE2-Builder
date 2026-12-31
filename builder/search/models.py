@@ -33377,8 +33377,19 @@ def action_light_stun_lost(stats: dict, raise_pct: float, share: float, lost_of:
 # user's cadence), the bash's reach (the build's Melee Strike Range lines, read), the Light Stun's length (Stun Duration
 # lines, read in light_stun_seconds), "cannot Stun" (read), the boss's own Light Stun immunity (no preset carries one:
 # bosses.py reads none for Light Stuns, as light_stun_rate). Gaps: the Shield Bash / sweep's own damage (PoB's, not this).
-BASH_STUN_SKILLS = ("Raise Shield", "Kinetic Bash", "Parry")
+# (U601, AUD2, 31 Dec) 1.0's Kinetic Overload (0.5's Kinetic Bash) and Redirection carry always_light_stun too and strike only after a
+# Block or a Parry (their gem texts, 27643583), and stood in none of this: pressed beside another main skill both hit at will. With
+# U419's switch: POE2_BLOCK_MAIN=0, as before.
+BASH_STUN_SKILLS = ("Raise Shield", "Kinetic Bash", "Parry") + (
+    ("Kinetic Overload", "Redirection") if os.environ.get("POE2_BLOCK_MAIN", "1") != "0" else ())
 BASH_STUN_GRANT = re.compile(r"Grants Skill:[^.;]*\b(Raise Shield|Parry|Kinetic Bash)\b", re.I)
+SWEEPS = ("Parry", "Redirection")  # (a sweep at who struck you: no "when an enemy is close" in their texts)
+KINETIC_BLAST = 30.0  # units: Kinetic Overload's cone (active_skill_base_secondary_area_of_effect_radius), no Melee Strike Range in it
+
+
+def guard_reach(name: str, texts: list[str], blast: float = 0.0) -> float:
+    """(U601) How far, in units, what `name` does after a Block reaches; `blast`: Kinetic Overload's cone with the build's area."""
+    return (blast or KINETIC_BLAST) if name == "Kinetic Overload" else shield_bash_reach(texts)
 
 
 def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance: float | None,
@@ -33398,14 +33409,14 @@ def bash_light_stuns(skill_names, texts: list[str], attack_main: bool, distance:
     if cannot_stun:
         return 0.0, f"{', '.join(sorted(names))}: \"Your Hits cannot Stun enemies\" read as winning over \"always Light Stuns\" (UNVERIFIED)"
     far = POWER_FALLBACK_DISTANCE if not distance else distance
-    reach = shield_bash_reach(list(texts or ()))
     used, why = [], []
     for name in sorted(names):
+        reach = guard_reach(name, list(texts or ()))
         if name == "Parry" and parried is not None and attack_main and parried[0] <= 0:
             why.append(f"Parry (parry_plan doesn't parry: {parried[1] or 'no plan'}; A63-18, the lower reading)")
-        elif name == "Parry":
+        elif name in SWEEPS:
             (used if attack_main else why).append(
-                "Parry" if attack_main else "Parry (the main skill isn't an Attack: it doesn't parry, as parry_plan)")
+                name if attack_main else f"{name} (the main skill isn't an Attack: it doesn't parry, as parry_plan)")
         elif far <= reach:
             used.append(name)
         else:

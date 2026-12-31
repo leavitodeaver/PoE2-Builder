@@ -20442,9 +20442,9 @@ class Assumptions:
         boss stands past the bash's reach (models.shield_bash_reach)."""
         every = models.PARRY_EVERY
         words = f"the boss hits it can Block: one telegraphed hit every {every:g} s (the user's cadence)"
-        if name != "Parry":
+        if name not in models.SWEEPS:
             far = number(self.build.call("getConfig")["input"].get("enemyDistance")) or models.POWER_FALLBACK_DISTANCE
-            reach = models.shield_bash_reach([e["text"] for e in self.build.call("sourceLines")["lines"]])
+            reach = models.guard_reach(name, [e["text"] for e in self.build.call("sourceLines")["lines"]])  # (U601)
             if far > reach:
                 return models.PressCap(0.0, f"its reach: the boss {far / 10:g} m away, its bash {reach / 10:g} m", 0.0, "MEDIUM")
         return models.PressCap(1.0 / every, words, 0.0, "MEDIUM")
