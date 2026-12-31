@@ -69,7 +69,7 @@ def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     (FIX1, U328: 20% for the socketed skill and 20% for his weapon's own attack, seen in game: x1.4 with one)"""
     mine, _ = score(engine10, MACE, "Boneshatter 19/0 1", bare=True)
     empty, _ = score(engine10, MACE, "Summon Squire 20/0 1")
-    assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
+    assert empty["Minion.TotalDPS"] > 0  # (FIX2, U339) nothing socketed: he swings his weapon, one skill by itself
     one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", bare=True)
     # you can't use it yourself; the mace's own attack is there on live data too (TRAIN195, U231)
     assert skills == {"Mace Strike": False, "Summon Squire": False, "Boneshatter": True}
@@ -96,9 +96,9 @@ def test_his_weapons_own_attack_stands_beside_his_socketed_skill(engine10, base,
     assert [(r["name"], bool(r.get("swing"))) for r in rows] == [(skill, False), (swing, True)]
     hit = rows[1]["sets"][0]
     assert hit["AverageDamage"] > 0 and hit["Speed"] > 0, hit
-    # a second weapon's worth of nothing: his gem alone still does nothing
+    # (FIX2, U339) his gem alone: he swings, and that is his one skill
     score(engine10, weapon, "Summon Squire 20/0 1")
-    assert not engine10.call("companionSkills", index=index)["skills"]
+    assert [(r["name"], bool(r.get("swing"))) for r in engine10.call("companionSkills", index=index)["skills"]] == [(swing, True)]
     assert squire.SWING
 
 

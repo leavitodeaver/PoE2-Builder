@@ -278,6 +278,19 @@ def _round(data, monkeypatch, value, worn, offers, usable):
     return gear, build
 
 
+def test_the_result_warns_what_giants_blood_may_ask_of_him(data):
+    """(FIX2, U339) Its own words triple his weapons' Attributes; whether they hold for him isn't known, so it is said."""
+    from builder.request.schema import BuildRequest
+    from builder.search import squire_gear
+    from builder.search.context import ItemOption
+
+    build = Hands(lambda worn: 0.0, {"Weapon 1": _weapon("A", _base(data, "Two Hand Sword"), "Two Hand Sword")})
+    build.ctx = SimpleNamespace(data=data, bases_by_name={b["name"]: b for b in data.bases})
+    assert "three times" not in squire_gear.panel(build, BuildRequest())["check"]
+    build.squire_gear["Gloves"] = ItemOption("Treefingers", "Riveted Mitts", "Gloves", None, TREE, True, 1.0, "estimate", 1)
+    assert "three times the Attributes" in squire_gear.panel(build, BuildRequest())["check"]
+
+
 def test_treefingers_and_a_second_two_hander_are_found_together(data, monkeypatch):
     from builder.search import squire_gear
     from builder.search.context import ItemOption

@@ -589,6 +589,11 @@ def card_of(raw: str, data) -> dict | None:
         return None
 
 
+# (FIX2, U339) The keystone's own words: "Triple Attribute requirements of Martial Weapons". Whether it holds for him: UNVERIFIED.
+GIANT_ASKS = (" With Giant's Blood from an item of his, each of his weapons probably asks for three times the Attributes it shows "
+              "(the keystone's words; not proven for him).")
+
+
 def panel(build, request=None) -> dict | None:
     """The result's `squire` (null without him): his skills and supports, where his items go, the slots left free, what is
     missing, and (`pasted`) that a pasted build came without his gear: its own number was too low, and what he wears here is
@@ -611,4 +616,4 @@ def panel(build, request=None) -> dict | None:
     return {"skills": his_skills(groups), "supports": [g["name"] for g in group["gems"] if g["support"] and g.get("enabled", True)],
             "where": WHERE, "free_slots": free, "untried": [s for s in empty if s not in free], "note": note, "pasted": PASTED if unsaid and worn else None,
             "check": "He is one level lower than you. His Attributes must probably meet each item's requirements (not proven): "
-                     "his panel shows them before you buy."}
+                     "his panel shows them before you buy." + (GIANT_ASKS if giants_blood(getattr(build, "ctx", None), worn) else "")}

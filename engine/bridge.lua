@@ -4791,7 +4791,8 @@ function bridge.installSocketCompanions()
 	-- Its level: its gem's highest whose requirement his level meets, 20 at most (his items' "+N to Level of all Melee Skills" on
 	-- top, as on a socketed gem). His gem's supports reach it where they fit (MEDIUM: in the same recording his Rage from a
 	-- support climbed while ONE skill was counted, so his first Hits, whichever they were, were supported).
-	-- (never with an empty gem: "nothing socketed: it does nothing" stays, a LOW side: the search needs a skill in it anyway)
+	-- (FIX2, U339; an UNDERCOUNT) With an empty gem it is all he does, and he counted 0: "fall back on default attacks" says the
+	-- patch, and he is seen swinging while nothing of his gem is ready (MEDIUM: an empty gem itself is in no recording we have).
 	local SWINGS = {
 		["One Hand Sword"] = { "Melee1HSwordPlayer", "MeleeSwordShieldPlayer", "MeleeSwordSwordPlayer" },
 		["Two Hand Sword"] = { "Melee2HSwordPlayer", nil, "MeleeSwordSwordPlayer" },
@@ -4820,7 +4821,7 @@ function bridge.installSocketCompanions()
 				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
 			end
 		end
-		local swing = kind.squire and next(seen) and bridge.squireSwing() or nil
+		local swing = kind.squire and bridge.squireSwing() or nil
 		if swing and data.skills[swing] then
 			later[#later + 1] = swing
 			levels[swing] = { level = 20, quality = 0 }
