@@ -32,7 +32,7 @@ def lua_lines(engine, code: str) -> list[str]:
 
 def group(engine, kind: str = "spectreList") -> int:
     engine.call("newBuild")
-    return engine.call("setGroup", gems=[{"name": GEM[kind], "level": 20}], fullDPS=True, main=True)["index"]
+    return engine.call("setGroup", gems=[{"name": GEM[kind], "level": 20}], fullDPS=True, main=True)["group"]["index"]
 
 
 def skill_names() -> dict[str, str]:
@@ -110,7 +110,7 @@ def test_a_build_with_an_added_monster_is_saved_and_loaded(engine, kind):
     assert before > 0 and f'id="{best["id"]}"' in xml
     engine.call("newBuild")
     engine.call("loadXml", xml=xml)
-    held = next(s for g in engine.call("groups") for s in g["skills"] if s.get("minion"))
+    held = next(s for g in engine.call("groups")["groups"] for s in g["skills"] if s.get("minion"))
     assert (held["minion"], held["minionSkill"]) == (best["id"], skill)
     assert engine.call("stats", fields=["FullDPS"])["FullDPS"] == pytest.approx(before, rel=1e-6)
 
@@ -124,7 +124,7 @@ def test_a_path_of_building_that_doesnt_know_the_monster_opens_the_build_without
     xml = engine.call("exportXml")["xml"].replace(known, "Metadata/Monsters/Nowhere/Nobody")
     engine.call("newBuild")
     engine.call("loadXml", xml=xml)
-    skill = next(s for g in engine.call("groups") for s in g["skills"] if s["id"] == "SummonSpectrePlayer")
+    skill = next(s for g in engine.call("groups")["groups"] for s in g["skills"] if s["id"] == "SummonSpectrePlayer")
     assert not skill.get("minion")
     assert not engine.call("stats", fields=["FullDPS"]).get("FullDPS")
 
@@ -139,17 +139,18 @@ def test_the_engine_says_whether_the_chosen_skill_is_melee(engine):
     ranged = next(m for m, o in order.items() if "Attack" in types[o[0]] and "Melee" not in types[o[0]])
     engine.call("newBuild")
     index = engine.call("setGroup", gems=[{"name": GEM["spectreList"], "level": 20}, {"name": "Rage III"}], fullDPS=True,
-                        main=True)["index"]
+                        main=True)["group"]["index"]
     for mid, want in ((melee, True), (ranged, False)):
         assert engine.call("setMonster", index=index, id=mid)["ok"] is True
         row = next(s for s in engine.call("activeSkills", supportStats=[models.RAGE_SUPPORT_STAT])["skills"] if s.get("summon"))
         assert row["supportStats"][models.RAGE_SUPPORT_STAT] == 5 and row["summon"]["spellTypes"]["melee"] is want, mid
 
 
-def test_the_searchs_trial_of_a_rage_support_counts_the_spectres_rage(engine):
+def test_the_searchs_trial_of_a_rage_support_counts_the_spectres_rage(engine, monkeypatch):
     """(U327) A what-if reads Rage III on a Spectre as its Attack Speed alone; the real trial counts the Rage too."""
     from builder.data import GameData
     from builder.request.schema import BuildRequest
+    from builder.search import state
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
     from builder.search.skeletons import enumerate_skeletons
@@ -158,19 +159,24 @@ def test_the_searchs_trial_of_a_rage_support_counts_the_spectres_rage(engine):
         GameData()
     except FileNotFoundError:
         pytest.skip("no game-data dump for the data in force")
-    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
+    monkeypatch.setattr(state, "GEM_RESCORE_SHARE", 1e9)  # (no share of a task's time holds a test's trials back)
+    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90, objective="boss"))
     skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
-    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)  # (Full DPS: a side group's damage counts)
     search.setup(quests=False)
     build = search.build
     index = build.set_group(gems=[{"name": "Summon Spectre"}], fullDPS=True)["index"]
     build.call("setMonster", index=index, id="Metadata/Monsters/Wolves/Wolf1")  # (its bite: a Melee attack)
     search.settle()
+    build.refresh()
+    assert build.objective.dps(build.stats) > 0, (build.score, build.stats.get("FullDPS"))
+    rows = len(build.gem_rescore_log)
     cases = [{"group": index, "slot": 2, "gem": name} for name in ("Rage II", "Rage III")]
     real = [score for score, _ in build.gem_deltas(cases)]
     settle, build.gem_settle = build.gem_settle, None  # (the what-ifs alone)
     plain = [score for score, _ in build.gem_deltas(cases)]
     build.gem_settle = settle
-    print("PROBE rage", build.score, plain, real, flush=True)
+    print("PROBE rage", build.score, plain, real, build.gem_rescore_log[rows:], flush=True)
+    assert [r["gem"] for r in build.gem_rescore_log[rows:]] == ["Rage III"]
     assert real[0] == pytest.approx(plain[0], abs=1e-6)  # (one trial a group: the better tier's)
     assert real[1] > plain[1] + 1e-4 and real[1] > build.score

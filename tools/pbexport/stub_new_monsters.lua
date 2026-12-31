@@ -229,12 +229,16 @@ for pass = 1, 2 do
 end
 for _, m in ipairs(order) do
 	local form = override[m._rowIndex]
-	local as = form or m  -- (the form it is raised as decides: Vile Vulture -> VultureDemonSpectre)
+	local as = form or m  -- (what it is raised as: Vile Vulture -> VultureDemonSpectre)
 	local league, tamedUnique = leaguePlace(as.Id)
-	local why = not tamedUnique and why_not(as) or nil
+	-- The monster's own NotSpectre decides before its raised form's: SpectreOverrides still has rows for the Frozen Mandibles
+	-- (0.4.0: "can once again no longer be bound as a Spectre or Tamed Beast") and for monsters from Strongboxes (0.2.0: "can
+	-- no longer be Spectred"), whose raised forms carry no flag because the plain monster is raised as them too.
+	local banned = m.NotSpectre and not tamedUnique
+	local why = not tamedUnique and (why_not(banned and m or as)) or nil
 	if named[m.Id] then
-		row(m, "in PoB's list", nil, form)
-	elseif form and named[form.Id] then
+		row(m, "in PoB's list", banned and "but the game's table says it can't be raised or tamed (NotSpectre)" or nil, form)
+	elseif form and named[form.Id] and not banned then
 		row(m, "in PoB's list", "raised as " .. form.Id, form)
 	elseif why then
 		row(m, "no", why, form)

@@ -60,6 +60,16 @@ def test_monsters_without_a_pack_are_offered_on_the_patch_notes_word_and_no_othe
     assert "patch notes" in models.monster_source_label(ULVANG, cat)[0]
 
 
+def test_a_monster_the_game_bans_is_not_offered_though_path_of_building_lists_it():
+    """0.2.0: "Monsters spawned from Strongboxes can no longer be Spectred"; PoB's list still names one of them."""
+    cat = models.monster_catalog()
+    assert models.MONSTER_BANNED <= set(cat)
+    for mid in models.MONSTER_BANNED:
+        assert all(mid not in models.monster_candidates(kind, True) for kind in ("beastList", "spectreList", "undead"))
+        assert "no longer lets a player" in models.monster_source_label(mid)[0]
+    assert "Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker3/KulemaksClutchSpectre" in models.monster_candidates("spectreList")
+
+
 def test_the_exports_evidence_file_and_the_searchs_lists_name_the_same_monsters():
     rows = evidence()
     assert len(rows) >= 5 and all(len(r) == 4 and r[2] in ("HIGH", "MEDIUM", "LOW") and len(r[3]) > 40 for r in rows)
@@ -133,6 +143,16 @@ def test_every_monster_the_program_added_is_in_the_list_and_offered():
     for r in monsters:  # (what can't be had has its reason, and what stays out for its place says so)
         assert r[3] in ("in PoB's list", "added") or r[4], r
     assert {r[3] for r in monsters} == {"in PoB's list", "added", "alike", "no known place", "no"}
+
+
+def test_a_monsters_own_ban_decides_before_the_form_it_is_raised_as():
+    """0.4.0: "The Frozen Mandibles monster can once again no longer be bound"; SpectreOverrides still has its row."""
+    rows = {r[0]: r for r in in_force() if r[2] != "skill"}
+    assert rows["Metadata/Monsters/NettleAnt/NettleAntInterlude"][3] == "no"
+    boxes = [r for i, r in rows.items() if "Strongbox" in i and i not in models.MONSTER_BANNED]
+    assert len(boxes) >= 150 and {r[3] for r in boxes} == {"no"}  # (196 on game 27643583)
+    flagged = {i for i, r in rows.items() if r[3] == "in PoB's list" and "NotSpectre" in r[4]}
+    assert flagged == models.MONSTER_BANNED
 
 
 def test_no_skill_was_added_that_an_older_monster_has():

@@ -56750,6 +56750,11 @@ UNIQUE_BEASTS = frozenset({
     "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2", "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion",
     "Metadata/Monsters/RatKing/RatKingMinion"})
 
+# PoB's list names a monster the game bans (MON1): the Abyssal Strangler of the Strongboxes. MonsterVarieties.NotSpectre is set
+# on it, and 0.2.0's notes: "Monsters spawned from Strongboxes can no longer be Spectred". Its plain form stays on offer
+# (KulemaksClutchSpectre). tests/test_mon1_monsters.py holds this against every flagged monster of PoB's list (monsters.tsv).
+MONSTER_BANNED = frozenset({"Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker3/KulemaksClutch_Strongbox_"})
+
 
 def monster_catalog(text: str | None = None) -> dict[str, dict]:
     """{id: {"name", "category", "source": "placed" | a core mechanic | "unknown", "confidence", "unique"}} from PoB's
@@ -56769,7 +56774,9 @@ def monster_catalog(text: str | None = None) -> dict[str, dict]:
         places = re.search(r"\bspawnLocation = \{(.*?)\}", body, re.S)
         places = [p for p in re.findall(r'"([^"]+)"', places.group(1)) if p not in MONSTER_DEV_PLACES] if places else []
         source, confidence = "placed", "HIGH"
-        if not places:
+        if mid in MONSTER_BANNED:
+            source = "banned"
+        elif not places:
             source, confidence = next(((n, c) for n, pat, c in MONSTER_CORE + MONSTER_NOTED if re.search(pat, mid)),
                                       ("unknown", "UNVERIFIED"))
         found[mid] = {"name": name.group(1) if name else mid, "category": cat.group(1) if cat else "",
@@ -56789,7 +56796,7 @@ def monster_candidates(kind: str, natural_order: bool = False, catalog: dict | N
             if kind == "beastList" and natural_order:
                 out.append(mid)
             continue
-        if m["source"] == "unknown" or (kind == "beastList" and m["category"] != "Beast"):
+        if m["source"] in ("unknown", "banned") or (kind == "beastList" and m["category"] != "Beast"):
             continue
         if kind == "undead" and m["category"] != "Undead":  # (BEAST4: a Soul Crystal's Bound Undead)
             continue
@@ -56861,6 +56868,9 @@ def monster_source_label(mid: str, catalog: dict | None = None) -> tuple[str, st
     if m["unique"]:
         return ("a Unique beast, tamed from its boss form with The Natural Order (RESEARCH38 R38-11; Unique by its "
                 "boss-bar twin, MEDIUM)"), "MEDIUM"
+    if m["source"] == "banned":
+        return ("a form the game no longer lets a player raise or tame (its NotSpectre flag; 0.2.0's notes on monsters from "
+                "Strongboxes): kept from the imported build, never offered"), "HIGH"
     if m["source"] == "unknown":
         return "spawn place unknown (UNVERIFIED): kept from the imported build, never offered", "UNVERIFIED"
     if m["source"] == "placed":

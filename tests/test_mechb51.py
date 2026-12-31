@@ -157,9 +157,10 @@ def test_each_patchs_monster_list_offers_the_same_and_1_0_1_adds_two_unique_beas
     cat = without_the_programs(models.monster_catalog(path.read_text(encoding="utf-8")), data10.OUT_DIR / game)
     sources, new = [m["source"] for m in cat.values()], ADDED_IN_1_0_1 & set(cat)
     assert new == (ADDED_IN_1_0_1 if game == "game-27643583" else set())
-    assert len(cat) == 609 + len(new) and sources.count("placed") == 458 and sources.count("unknown") == 103 + len(new)
+    assert len(cat) == 609 + len(new) and sources.count("placed") == 457 and sources.count("unknown") == 103 + len(new)
+    assert sources.count("banned") == len(models.MONSTER_BANNED) == 1  # (MON1: 458 placed and 504 offered before)
     assert set(models.UNIQUE_BEASTS) - set(cat) == (ADDED_IN_1_0_1 - new) | ADDED_BY_MON1
-    assert len(models.monster_candidates("spectreList", catalog=cat)) == 504
+    assert len(models.monster_candidates("spectreList", catalog=cat)) == 503
     assert len(models.monster_candidates("beastList", catalog=cat)) == 137
     assert len(models.monster_candidates("beastList", True, cat)) == 166 + len(new)  # (The Natural Order: Unique beasts too)
 
@@ -173,16 +174,16 @@ def test_pobs_monster_list_gives_the_researchs_counts():
     sources = [m["source"] for m in cat.values()]
     if data10.active():
         # (FIXUP9: STALE: R38-9 counted PoB 0.5's Spectres.lua; monster_catalog reads the 1.0 overlay's copy when it is
-        # active (458 placed, 48 from core mechanics, the rest held out). (TRAIN193) The counts of each patch's own list are
+        # active (458 placed, one of them banned by the game (MON1), 48 from core mechanics, the rest held out). (TRAIN193) The counts of each patch's own list are
         # the test above; here: the catalog in use is the live overlay's, and only the held-out ones moved since 1.0.0
         assert cat == models.monster_catalog(data10.pob_data_file("Spectres.lua").read_text(encoding="utf-8"))
         cat = without_the_programs(cat, data10.overlay_dir())
         sources = [m["source"] for m in cat.values()]
         new = ADDED_IN_1_0_1 & set(cat)
-        assert len(cat) == 609 + len(new) and sources.count("placed") == 458 and sources.count("unknown") == 103 + len(new)
-        assert len(sources) - sources.count("placed") - sources.count("unknown") == 48
+        assert len(cat) == 609 + len(new) and sources.count("placed") == 457 and sources.count("unknown") == 103 + len(new)
+        assert len(sources) - sources.count("placed") - sources.count("unknown") - sources.count("banned") == 48
         assert {k for k, m in cat.items() if m["unique"]} == set(models.UNIQUE_BEASTS) - (ADDED_IN_1_0_1 - new) - ADDED_BY_MON1
-        assert len(models.monster_candidates("spectreList", catalog=cat)) == 504
+        assert len(models.monster_candidates("spectreList", catalog=cat)) == 503
         assert len(models.monster_candidates("beastList", catalog=cat)) == 137
         assert len(models.monster_candidates("beastList", True, cat)) == 166 + len(new)
         return
