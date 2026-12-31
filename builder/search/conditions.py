@@ -2798,6 +2798,18 @@ def around_reach(build, radius: float) -> tuple[float, float]:
     return max(radius + wide, MELEE_DISTANCE), wide
 
 
+def wake_metres(build) -> float:
+    """(U426) The radius in metres of Kaom's Roots' Mountain's Wake with the build's area (useRates' areaRadius), else its own 2 m."""
+    from builder.search import parse7_lines
+
+    for group in build.groups():
+        for n, skill in enumerate(group.get("skills") or [], 1):
+            if skill.get("name") == parse7_lines.MOUNTAIN_NAME:
+                row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n]).get("rates") or []), None) or {}
+                return models.number(row.get("areaRadius")) / 10 or parse7_lines.MOUNTAIN_METRES
+    return parse7_lines.MOUNTAIN_METRES
+
+
 def around_places(build, natural: float) -> dict[float, str]:
     """(U416) {a distance nearer than `natural` worth a trial: what reaches the boss from there} for choose_distance."""
     if not AROUND_YOU:
@@ -2808,6 +2820,8 @@ def around_places(build, natural: float) -> dict[float, str]:
         found[MELEE_DISTANCE] = f"rolling past the boss, so {models.TRAIL_OF_CALTROPS}'s Caltrops lie under him"
     if any(s.get("name") == models.GALE_FORCE for g in groups for s in g.get("skills") or []):
         found.setdefault(nova_stand(natural, around_reach(build, GALE_FORCE_METRES)[0]), "within reach of Gale Force")
+    if any(s.get("name") == "Mountain's Wake" for g in groups for s in g.get("skills") or []):  # (U426: Kaom's Roots)
+        found.setdefault(nova_stand(natural, around_reach(build, wake_metres(build))[0]), "within reach of Mountain's Wake")
     try:
         nodes = {p.get("name") for p in (build.call("facts", fields=[]) or {}).get("passives") or []}
     except Exception:  # (a stand-in build)

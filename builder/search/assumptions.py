@@ -13175,9 +13175,14 @@ class Assumptions:
             p7_rolling = min(1.0, sum(float(m.group(1)) / 100 for n in self.active or []  # (Search.rolling_share's
                                       if str(n.get("label", "")).startswith("Time spent dodge rolling")  # reading, a
                                       and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))  # round behind)
+            p7_place = None
+            if conditions_mod.AROUND_YOU and any(parse7_lines.MOUNTAIN_SPEND.match(t.strip()) for t in texts):  # (U426)
+                from builder.search import missing6
+
+                p7_place = (missing6.boss_metres(build, main), conditions_mod.around_reach(build, conditions_mod.wake_metres(build))[0])
             p7_mods, p7_notes, p7_groups = parse7_lines.item_trigger_lines(
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
-                p7_rolling)
+                p7_rolling, p7_place)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
         if any(parse7_lines.GEYSER_LINE.match(t.strip()) for t in texts):  # (PARSE10: Keelhaul's Geyser per Flask use)
             from builder.search import conditions as p10_conditions, passive_models as p10_passive

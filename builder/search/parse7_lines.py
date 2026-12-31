@@ -70,6 +70,11 @@ MOUNTAIN_SPEND = re.compile(r"^Consume (\d+) Crushing Pressure to Trigger Mounta
                             r"seconds? while moving$", re.I)
 MOUNTAIN_NAME, MOUNTAIN_ID = "Mountain's Wake", "TriggeredMountainsWakePlayer"
 MOUNTAIN_BURN = 5.0  # slams a second while moving (every 0.2 s): the row note's walk share
+# (U426, AUD1, 31 Dec: an OVERCOUNT, the whole of it on a build that fights from 5 m) Where the Slam lands: your own movement sets it off
+# and its stat set holds no projectile, no range and no target (TriggeredMountainsWakePlayer, 27643583: a Slam of 20 = 2 m; "Impact
+# radius is 2 metres"), so it lands at you (MEDIUM: its ActiveSkills row has no description). The boss is hit from within
+# conditions.around_reach alone, as U416's three; the search also tries standing there (conditions.around_places).
+MOUNTAIN_METRES = 2.0
 
 
 def screams_rate(pinned: float) -> tuple[float, str]:
@@ -107,9 +112,10 @@ def mountain_rate(texts: list[str], moving_all: bool, rolling: float) -> tuple[f
 
 
 def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, moving_all: bool,
-                       rolling: float) -> tuple[list[dict], list[dict], set[int]]:
+                       rolling: float, place: tuple[float, float] | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """(mods, notes, groups to count in Full DPS) for the two triggers above. `skills` the build's models.Skill list,
-    `pinned` build.enemy_shares["Pinned"], `moving_all` PoB's conditionMoving, `rolling` the dodge-roll share."""
+    `pinned` build.enemy_shares["Pinned"], `moving_all` PoB's conditionMoving, `rolling` the dodge-roll share, `place` (U426: the metres
+    you stand from the boss, the metres from which Mountain's Wake reaches him), None: beside him."""
     from builder.search import models
 
     mods: list[dict] = []
@@ -122,9 +128,13 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
                       "Pin the boss (Pin buildup on the main skill) to set off Eternal Screams", None))
     if any(MOUNTAIN_SPEND.match(t.strip()) for t in texts):
         rate, how, row = mountain_rate(texts, moving_all, rolling)
+        play = "Stand to bank Crushing Pressure, then move (dodge roll or walk) to spend it in slams"
+        if how and place is not None and place[0] > place[1] + 1e-9:
+            how = (f"the slams land around you and reach the boss from {place[1]:.1f} m; this build fights from {place[0]:g} m: 0. "
+                   f"Row, within reach: {rate:.2f} a second ({how}). The search tries standing there and keeps what scores better")
+            play, rate, row = f"The slams land around you: step within {place[1]:.1f} m of the boss for them", 0.0, None
         if how:
-            plans.append((MOUNTAIN_NAME, MOUNTAIN_ID, rate, how, "Kaom's Roots: Mountain's Wake while moving*",
-                          "Stand to bank Crushing Pressure, then move (dodge roll or walk) to spend it in slams", row))
+            plans.append((MOUNTAIN_NAME, MOUNTAIN_ID, rate, how, "Kaom's Roots: Mountain's Wake while moving*", play, row))
     for name, sid, rate, how, label, play, row in plans:
         if main is not None and models.granted_copy(main, name, sid) and main.skill_id:
             continue  # (the granted skill is the main skill: its own use rate stands, as item_trigger_model)
