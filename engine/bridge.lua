@@ -2009,6 +2009,73 @@ function bridge.cooldownUsesLeft(activeSkill)  -- (uses left, its own); nil for 
 		return own + added, own
 	end
 end
+-- (FIX3, 31 Dec 2026) Faults in the middle of PoB's calcs.offence. It is one function of 5,000 lines with its own locals, so
+-- they can't be mended from outside: each row's `find` (there once in its source) becomes `put` as the bridge loads, before
+-- anything wraps calcs.offence. The vendor file stays as PoB wrote it. A piece that isn't there once keeps PoB's reading and says so
+-- in engineLog (tests/test_fix3_offence.py fails then). `env` set to 0: PoB's, as before.
+bridge.OFFENCE_MENDS = {
+	-- (U362; an UNDERCOUNT, 4 for 5,914 on one recorded build) Inspiring Ally ("Increases and Reductions to Companion Damage also
+	-- apply to you"): PoB asks for the Companions' lines with a copy of the skill's question, but the copy holds the SAME table of
+	-- types (copyTable's second argument: one level only), so the main skill was a "creates a Companion" skill from then on. The
+	-- lines for Companions reached what it makes, and our own rules priced it as a Companion's skill.
+	{ name = "Inspiring Ally's copy of the types", env = "POE2_COMPANION_TYPES_COPY",
+		find = "tempCfg.skillTypes[SkillType.CreatesCompanion] = true",
+		put = "tempCfg.skillTypes = copyTable(skillCfg.skillTypes or { }, true) tempCfg.skillTypes[SkillType.CreatesCompanion] = true" },
+}
+
+function bridge.mendOffenceSource(source, off)
+	source = source:gsub("\r\n", "\n")
+	local done = { }
+	for _, mend in ipairs(bridge.OFFENCE_MENDS) do
+		if not (off and off(mend.env)) then
+			local from, to = source:find(mend.find, 1, true)
+			if from and not source:find(mend.find, to + 1, true) then
+				source = source:sub(1, from - 1) .. mend.put .. source:sub(to + 1)
+				done[#done + 1] = mend.name
+			else
+				engineLog[#engineLog + 1] = "calcs.offence: " .. mend.name .. ": PoB's lines not found once; PoB's reading kept"
+			end
+		end
+	end
+	return source, done
+end
+
+-- (as installCharmCap does with calcs.perform: loaded into a table whose misses fall back to PoB's calcs. calcs.offence is the
+-- one function of that module that PoB calls from outside: checked, every "function calcs." and "calcs.offence" in its Modules.)
+function bridge.installOffenceMends()
+	local calcs = require("Modules.CalcBase")
+	if bridge.offenceMends or not calcs or not calcs.offence or not GetScriptPath then
+		return
+	end
+	bridge.offenceMends = { }
+	local path = GetScriptPath() .. "/Modules/CalcOffence.lua"
+	local file = io.open(path, "rb")
+	local source = file and file:read("*a") or ""
+	if file then
+		file:close()
+	end
+	local mended, done = bridge.mendOffenceSource(source, function(name)
+		return bridge_env(name) == "0"
+	end)
+	local head = 'local calcs = require("Modules.CalcBase")'
+	local from, to = mended:find(head, 1, true)
+	if not from or #done == 0 then
+		engineLog[#engineLog + 1] = "calcs.offence: nothing mended; PoB's kept"
+		return
+	end
+	bridge.offenceCalcs = setmetatable({ }, { __index = calcs })
+	local chunk, err = loadstring(mended:sub(1, from - 1) .. "local calcs = bridge.offenceCalcs" .. mended:sub(to + 1), "@" .. path)
+	local ok, why = pcall(chunk or function() error(err, 0) end)
+	local offence = ok and rawget(bridge.offenceCalcs, "offence")
+	if not offence then
+		engineLog[#engineLog + 1] = "calcs.offence: the mended module didn't load (" .. tostring(why) .. "); PoB's kept"
+		return
+	end
+	bridge.offenceCalcs.offence = nil
+	calcs.offence, bridge.offenceMends = offence, done
+end
+bridge.installOffenceMends()
+
 do
 	local calcs = require("Modules.CalcBase")
 	if BRIDGE_DATA10 and data and data.skillStatMap and calcs and calcs.offence and not calcs.ledgerNoUsesLeft then
