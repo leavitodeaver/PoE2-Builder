@@ -13900,6 +13900,16 @@ def open_weakness_share(ratio: float, life: float = OPEN_WEAKNESS_LIFE) -> float
     return inside / (inside + 1.0 - life) if inside > 0 else 0.0
 
 
+def weakness_joint(share: float, ratio: float, more: float, inherent: float) -> float:
+    """(FIX2, U354, an UNDERCOUNT of about 1%) What the fight's damage really is over what the parts give when each is averaged over
+    the fight by itself and the averages are multiplied: inside an Open Weakness all of them hold at once. `share` of the fight
+    inside, `ratio` the DPS outside over inside as Path of Building's boxes read it (weigh_uptimes blends the boxes), `more` a
+    ledger stand-in's "N% more damage against enemies with an Open Weakness", `inherent` the 20% more every such boss takes."""
+    share, ratio = min(max(share, 0.0), 1.0), min(max(ratio, 0.0), 1.0)
+    apart = (share + (1 - share) * ratio) * (1 + share * more) * (1 + share * inherent)
+    return (share * (1 + more) * (1 + inherent) + (1 - share) * ratio) / apart if apart > 0 else 1.0
+
+
 OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against (?:enemies|targets) with an Open Weakness$", re.I)
 
 
@@ -19725,6 +19735,7 @@ class Conditions:
             ratio /= 1.0 + more
         ratio /= 1.0 + inherent
         share = open_weakness_share(ratio, life)
+        self.build.open_weakness_joint = weakness_joint(share, off / on, more if stand_in else 0.0, inherent)  # (FIX2, U354)
         return share, (f"its Open Weakness segments are {life:.0%} of its Life{life_how}; Full DPS {on:,.0f} in them"
                        + (f" x {1 + more:g} (the {more:.0%} more a ledger stand-in counts)" if stand_in else "")
                        + f", {off:,.0f} outside, so {share:.0%} of the fight's time")

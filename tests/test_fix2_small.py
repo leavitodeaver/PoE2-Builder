@@ -134,3 +134,41 @@ def test_lines_that_other_skills_do_not_roll(line):
 
 def test_nothing_changes_without_another_skill():
     assert _up(MAIM, {**MAIN, "_own_side_hits": []}) == _up(MAIM, MAIN)
+
+
+# --- U354: what holds at once inside an Open Weakness
+
+def test_the_parts_inside_an_open_weakness_multiply():
+    share, more, inherent, ratio = 0.35, 0.5, 0.2, 0.9
+    joint = conditions.weakness_joint(share, ratio, more, inherent)
+    fight = share * (1 + more) * (1 + inherent) + (1 - share) * ratio  # the DPS over the fight's time, 1 = inside without the two
+    parts = (share + (1 - share) * ratio) * (1 + share * more) * (1 + share * inherent)
+    assert joint == pytest.approx(fight / parts) and joint > 1
+    assert conditions.weakness_joint(share, 1.0, 0.0, inherent) == pytest.approx(1.0)  # the 20% alone: as it was
+    assert conditions.weakness_joint(0.0, ratio, more, inherent) == pytest.approx(1.0)
+    assert conditions.weakness_joint(1.0, ratio, more, inherent) == pytest.approx(1.0)
+
+
+def test_the_20_percent_line_carries_the_joint_value():
+    alone = missing3.open_weakness_damage(0.35, "how")[0][0]["value"]
+    joint = missing3.open_weakness_damage(0.35, "how", 1.02)
+    assert (1 + joint[0][0]["value"] / 100) == pytest.approx((1 + alone / 100) * 1.02, abs=2e-4)
+    assert "at the same time" in str(joint[1])
+    assert missing3.open_weakness_damage(0.35, "how", 1.0) == missing3.open_weakness_damage(0.35, "how")
+    assert missing3.open_weakness_damage(0.0, "how", 1.5) == ([], [])
+
+
+def test_the_probe_keeps_the_joint_value_beside_the_share():
+    line = "50% more damage against enemies with an Open Weakness"
+
+    def call(what, vars=None, **_):
+        if what == "getConfig":
+            return {"input": {}}
+        return {"stats": {"FullDPS": 1000.0 if vars and all(vars.values()) else 900.0}}
+
+    me = SimpleNamespace(build=SimpleNamespace(call=call))
+    share, _ = Conditions._open_weakness(me, [line], inherent=0.2)  # (the boxes move 10%: the 50% is a stand-in's)
+    assert me.build.open_weakness_joint == pytest.approx(conditions.weakness_joint(share, 0.9, 0.5, 0.2))
+    assert me.build.open_weakness_joint > 1
+    Conditions._open_weakness(me, [], inherent=0.0)
+    assert me.build.open_weakness_joint == pytest.approx(1.0)

@@ -22382,7 +22382,8 @@ class Assumptions:
                                                                   if g.get("enabled", True)])  # (U24: Inner Rage)
         shroud_mods, shroud_notes = missing3.storm_buff(*(getattr(self.build, "storm_inside", None) or (0.0, "")))  # (U44)
         mods, notes = mods + shroud_mods, notes + shroud_notes
-        weak_mods, weak_notes = missing3.open_weakness_damage(*conditions_mod.open_weakness_up(self.build))  # (U31)
+        weak_mods, weak_notes = missing3.open_weakness_damage(
+            *conditions_mod.open_weakness_up(self.build), getattr(self.build, "open_weakness_joint", 1.0))  # (U31; FIX2, U354)
         mods, notes = mods + weak_mods, notes + weak_notes
         if any(missing3.LIFE_PER_CHARM.match(t.strip()) for t in texts):  # (U40: Elevore)
             charm_mods, charm_notes = missing3.life_per_charm(self.build.call("sourceLines")["lines"],

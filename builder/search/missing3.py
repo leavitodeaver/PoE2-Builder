@@ -679,13 +679,17 @@ def skewer_weakness(build: Any, main: str | None, stats: dict, seconds: float) -
                           models.number(bleeds[0] if isinstance(bleeds, tuple) else bleeds), seconds, dual)
 
 
-def open_weakness_damage(share: float, how: str) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the 20% more damage at the `share` of the fight's time the boss has an Open Weakness."""
+def open_weakness_damage(share: float, how: str, joint: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the 20% more damage at the `share` of the fight's time the boss has an Open Weakness. `joint` (FIX2, U354):
+    conditions.weakness_joint, what your own lines against such an enemy add by holding at the same time."""
     from builder.search import models
 
     more = open_weakness_bonus() * min(max(share, 0.0), 1.0)
     if more <= 0:
         return [], []
+    if joint > 1.0 + 1e-6:
+        more = ((1 + more / 100) * joint - 1) * 100
+        how += f"; your own lines against an enemy with an Open Weakness hold at the same time (x{joint:.3f})"
     return [models.raw_mod("Damage", "MORE", more, tag=WEAKNESS_TAG)], [{
         "label": "The boss's Open Weakness: 20% more damage from you*", "entry": WEAKNESS_TAG, "confidence": "MEDIUM",
         "value": f"{more:.1f}% more damage",
