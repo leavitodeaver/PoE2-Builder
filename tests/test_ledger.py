@@ -395,7 +395,7 @@ def test_cov41_item_lines_translate_to_lines_pob_parses():
 # stat, not one reader written twice. Add a pair here only with its reason.
 TWO_READERS = {
     **{(stat, "model-missing8-holyflame-link", "model-squire2-link-fire"):
-       "one Link, one Fire: where squire.link_fire gives it, missing8.holyflame_link takes only the Mana (given=True)"
+       "one Link, one Fire: where squire.link_fire gives it, missing8.holyflame_link takes only the Mana (given=2)"
        for stat in ("flame_link_added_fire_attack_damage_from_life_%", "flame_link_minimum_fire_attack_damage",
                     "flame_link_maximum_fire_attack_damage")},
     ("meta_skill_base_costs_equals_%_total_base_costs_from_all_socketed_skills", "model-mech138-animus-splinters",

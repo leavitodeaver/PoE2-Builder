@@ -2250,8 +2250,9 @@ def test_flask_use_ignites_and_reaching_maximum_read_the_build_not_4s():
     life = conditions._charge_rate("Gain a Frenzy Charge when you use a Life Flask", "Frenzy", {"Speed": 2.0, "_events": events})
     assert life[0] == pytest.approx(0.1)
     ignites = "Gain a Frenzy Charge if an Attack Ignites an Enemy"
-    attack = {"Speed": 2.0, "HitChance": 50, "IgniteChancePerHit": 20, "_main_types": {"Attack"}}
-    assert conditions._charge_rate(ignites, "Frenzy", attack)[0] == pytest.approx(0.2)
+    # (FIX1, U324: a hit's own 2% and the 16% that stand on the boss: 8 s x 1 hit/s x 2%)
+    attack = {"Speed": 2.0, "HitChance": 50, "IgniteChancePerHit": 2, "_main_types": {"Attack"}}
+    assert conditions._charge_rate(ignites, "Frenzy", attack)[0] == pytest.approx(0.18)
     assert conditions._charge_rate(ignites, "Frenzy", {**attack, "_main_types": {"Spell"}})[0] == 0.0
     reach = "Gain a Frenzy Charge on reaching Maximum Power Charges"
     held = {"Speed": 2.0, "PowerChargesMax": 4, "CritChance": 50, "_texts": [reach, "Gain a Power Charge on Critical Hit"]}

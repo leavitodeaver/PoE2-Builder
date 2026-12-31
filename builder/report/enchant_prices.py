@@ -85,7 +85,9 @@ def sample(client, league: str, body: dict, rates: dict[str, float], wait: dict)
         try:
             answer = client.search(league, body, max_age=MAX_AGE, **wait)
             break
-        except RateLimited:
+        except RateLimited as stop:
+            if getattr(stop, "final", False):  # (FIX1, U323: said as what it is, not as a pace)
+                raise
             continue
     else:
         return {"listed": None, "price": None, "error": "rate limited three times"}

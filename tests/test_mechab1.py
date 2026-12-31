@@ -147,15 +147,17 @@ def test_radiant_griefs_light_radius_raises_ignite_magnitude():
 
 
 def test_radiance_ignites_the_boss_in_reach_of_its_light_scaled_area():
-    """1.0.0 line 317: the Radiance skill ignites enemies in an area, Light Radius applying to its area (LOW reading)."""
+    """1.0.0 line 317: the Radiance skill ignites enemies in an area, Light Radius applying to its area. (FIX1, U315) 2.4 m in the
+    game's data (RadiancePlayer), not your Presence's radius."""
     from builder.search import mecha2
 
     line = ["Grants Skill: Level 19 Radiance"]
-    share, how, fire = mecha2.radiance_ignite(line, 3.0, 3.5, 1.44)  # (3 m x 1.2 = 3.6 m reaches 3.5 m)
+    share, how, fire = mecha2.radiance_ignite(line, 2.8, 1.44)  # (2.4 m x 1.2 = 2.88 m reaches 2.8 m)
     # (RECHECK3B: the 1.0 export's RadiancePlayer, 972-1458 at level 19, not the old aura's 200)
-    assert share == 1.0 and fire == pytest.approx((972 + 1458) / 2, abs=1.0) and "RE-CHECK at 1.0" in how
-    assert mecha2.radiance_ignite(line, 3.0, 3.5, 1.0)[0] == 0.0
-    assert mecha2.radiance_ignite(["Grants Skill: Level 19 Radiant Strike"], 3.0, 1.0, 1.0) == (0.0, "", 0.0)
+    assert share == 1.0 and fire == pytest.approx((972 + 1458) / 2, abs=1.0) and "2.9 m around you" in how
+    assert mecha2.radiance_ignite(line, 2.8, 1.0)[0] == 0.0
+    assert mecha2.radiance_ignite(line, 2.8, 1.0, reach_m=3.0)[0] == 1.0  # (PoB's own radius, your Area in it)
+    assert mecha2.radiance_ignite(["Grants Skill: Level 19 Radiant Strike"], 1.0, 1.0) == (0.0, "", 0.0)
 
 
 def test_empires_grasp_sunders_the_fully_broken_boss_on_each_knockback():
@@ -330,9 +332,9 @@ def test_granted_skill_lines_read_cov75s_ssf_range_text_at_the_level_20_roll():
     assert mecha2.granted_level(radiance) == 20 and mecha2.granted_level("Grants Skill: Level 19 Radiance") == 19
     assert mecha2.granted_level("no grant") == 0
     assert mecha2.flamewalker_trail(flamewalker) == mecha2.FLAMEWALKER_GROUND_SECONDS
-    assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[0] == 1.0
+    assert mecha2.radiance_ignite([radiance], 2.0, 1.0)[0] == 1.0
     # (RECHECK3B) the level-20 roll's damage: 1127-1690 / 1172-1758 (the 1.0 export)
-    assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[2] == pytest.approx((1127 + 1690) / 2, abs=1.0)
+    assert mecha2.radiance_ignite([radiance], 2.0, 1.0)[2] == pytest.approx((1127 + 1690) / 2, abs=1.0)
     assert mecha2.flamewalker_fire(flamewalker) == pytest.approx((1172 + 1758) / 2, abs=1.0)
     assert mecha2.flamewalker_fire("Grants Skill: Level 1 Flamewalker") == pytest.approx(30.3)
     assert mecha2.flamewalker_fire("no grant") is None

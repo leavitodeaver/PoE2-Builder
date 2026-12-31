@@ -83,9 +83,18 @@ def test_preview_box_only_on_a_0_5_server(monkeypatch):
 
     monkeypatch.setenv("POE2_RULES", "1.0")
     assert web.options()["rules_1_0"] is True and preview.on(BuildRequest())
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert web.options()["rules_1_0"] is False
-    assert not preview.on(BuildRequest()) and preview.on(BuildRequest(preview_1_0=True))
+    # (the 0.5 rules in a process of their own: what the form's data keeps from them would stay for the tests after this one,
+    # and a required unique then had no price; a server has one set of rules for its whole life)
+    import os
+    import subprocess
+    import sys
+
+    said = subprocess.run([sys.executable, "-X", "utf8", "-c", "from builder import preview; from builder.request.schema import "
+                           "BuildRequest; from builder.web import app as web; print(web.options()['rules_1_0'], "
+                           "preview.on(BuildRequest()), preview.on(BuildRequest(preview_1_0=True)))"], capture_output=True, text=True,
+                          cwd=pathlib.Path(web.__file__).parents[2], env={**os.environ, "POE2_RULES": "0.5"}, timeout=120,
+                          stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    assert said.stdout.split()[-3:] == ["False", "False", "True"], said.stderr[-800:]
     page = (pathlib.Path(web.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
     assert '$("preview_1_0").closest("label").hidden = options.rules_1_0 !== false;' in page
 

@@ -13,7 +13,7 @@ def stats(**extra):
 
 
 def test_ignite_rage_rolls_the_fill():
-    st = stats()
+    st = stats(IgniteChancePerHit=1.6)  # (FIX1, U324: and the 38.4% that stands on the boss, 8 s x 3 hits/s x 1.6%)
     gain, events, how = c._rage_gain(IGNITE, st, True)
     assert events == pytest.approx(1.2)  # 3 hits/s x 40% Ignite chance
     assert gain / events == pytest.approx(1 + 0.16 * (30 - 20 - 1))

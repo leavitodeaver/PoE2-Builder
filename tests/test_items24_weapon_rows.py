@@ -32,7 +32,7 @@ def test_every_mjolner_row_is_offered(monkeypatch):
     assert _weapon_lines(chain["raw"])["PhysicalMax"] == 73
     assert kept["raw"].endswith("(250-350)% increased Physical Damage")  # (PoB's kept row: the text as it is)
     assert "Implicits: 1\n" in kept["raw"] and "LedgerWeaponBase" not in kept["raw"]
-    assert all(c["anvil"] and "MEDIUM" in c["price_note"] for c in copies)
+    assert all(c["anvil"] and "at random" in c["price_note"] for c in copies)  # (FIX1, U329: not the player's pick)
     assert lightning["row"].startswith("Lightning 85-403")
 
 

@@ -29,7 +29,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from builder.data import DATA_ROOT, exchange_feed
+from builder.data import DATA_ROOT, exchange_feed, liveness
 
 API = "https://poe.ninja/poe2/api/economy"
 EXCHANGE_TYPES = [
@@ -174,6 +174,17 @@ class Price:
         return confidence(self.listings)
 
 
+def named(prices: dict, name: str):
+    """What `prices` holds under `name`, or under the same name written with or without accents (FIX1, U331: the lists write
+    "Mórrigan's Insight", "Oisín's Oath" and "Mjölner" as the game does, Path of Building "Morrigan's Insight", "Oisin's
+    Oath" and "Mjolner", so those read as having no price and were never offered). None if neither is there."""
+    found = prices.get(name)
+    if found is None:
+        bare = liveness.plain(name)
+        found = next((v for n, v in prices.items() if not (n.isascii() and name.isascii()) and liveness.plain(n) == bare), None)
+    return found
+
+
 class PriceTable:
     """Every price a search may use, as one set. (PRICE1; the manager, 27 Dec 2026: "a run should be handed ONE set of
     prices, uniques, exchange and rares together") `beside` holds what a run used to read from the shared folder itself,
@@ -204,16 +215,17 @@ class PriceTable:
     def exchange_quiet(self) -> dict[str, str]:
         """{good: in words, where its price is from} for goods nobody traded in the feed's last hours (the manager, 27 Dec:
         said in such a good's own price line; a busy hour's file may also lack a good, exchange_feed.py)."""
-        return {name: price.quiet for name, price in self.exchange.items() if price.quiet}
+        quiet = {name: price.quiet for name, price in self.exchange.items() if price.quiet}
+        return {**{liveness.plain(name): how for name, how in quiet.items()}, **quiet}  # (FIX1, U331: and PoB's spelling)
 
     def unique(self, name: str) -> Price | None:
         """The most-listed uncorrupted copy: a representative price, not the cheapest outlier."""
-        lines = self.uniques.get(name) or []
+        lines = named(self.uniques, name) or []
         candidates = [p for p in lines if not p.corrupted] or lines
         return max(candidates, key=lambda p: p.listings or 0, default=None)
 
     def item(self, name: str) -> Price | None:
-        return self.exchange.get(name)
+        return named(self.exchange, name)
 
 
 class PriceFeed:

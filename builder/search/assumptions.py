@@ -3033,6 +3033,56 @@ def resisted_leech(build: Build) -> dict[str, float]:
                                        flasks_mod._texts(build))  # (MECHC83: the amount / speed lines PoB misreads)
 
 
+def full_pace_income(build: Build, stats: dict, cut: float) -> dict:
+    """(FIX1, U337) `stats` with what the main skill's own hits bring (models.COST_HIT_FIELDS) at its full pace, for
+    Assumptions.mana_cap, where PoB holds the cap's cut: recovery.at_full_pace, and the boss's Leech resistance with the
+    one-instance rule read again at those hits (recovery.leech_resisted). Unchanged where the hits bring nothing."""
+    fields = {f for names in models.COST_HIT_FIELDS.values() for f in names}
+    if not 0.0 < cut < 1.0 or not any(number(stats.get(f)) for f in fields):
+        return stats
+    if not any(number(stats.get(f"{pool}LeechRate")) for pool in recovery_mod.LEECH_POOLS):
+        return recovery_mod.at_full_pace(stats, cut)
+    held = build.call("stats", fields=list(recovery_mod.LEECH_FIELDS))
+    full = recovery_mod.at_full_pace({**stats, **held}, cut)
+    resist = recovery_mod.leech_resistance(enemy_level(build))
+    texts = recovery_mod.leech_texts_one_reader(build.call("sourceLines")["lines"])
+    before, after = (recovery_mod.leech_resisted(s, resist, texts) for s in (held, full))
+    out = {**stats, **{f: full[f] for f in fields if f in full}}
+    for pool, name in recovery_mod.LEECH_RESISTED.items():
+        if name in stats or pool in after:
+            out[name] = -after.get(pool, 0.0)
+    if number(stats.get("EnergyShieldLeechExcess")):  # (Soul Tether: a share of the Life Leech kept)
+        kept, whole = (max(number(s.get("LifeLeechRate")) - lost.get("Life", 0.0), 0.0)
+                       for s, lost in ((held, before), (full, after)))
+        if kept > 0:
+            out["EnergyShieldLeechExcess"] = number(stats["EnergyShieldLeechExcess"]) * whole / kept
+    return out
+
+
+def headline_ignites(seen: dict, seen_map: dict, on_you: dict, other: float, shocked_box: bool, texts: list[str],
+                     removals: dict) -> dict[str, tuple[float, float]]:
+    """(R10 MODEL22: recovery.mom_hit_reading's note) {preset: (Fire a second, Ignited share)} of the enemy's Ignites on you
+    at each preset's HEADLINE landed hits, for the cost cap's drain (`other`: your items' own Ignites, on top). (FIX1,
+    U337, an OVERCOUNT of what you can cast) On a map with the packs read, the reading is survival's own `on_you`: the
+    drain's hits come at the packs' pace (recovery.mapping_hit_reading, "one pace for both"), and `seen` holds none of the
+    numbers that pace is read from (packs.KILL_FIELDS, objective.CLEAR_PARTS), so its Ignites came from one monster hitting
+    every 0.7 s."""
+    from builder.search import boss_hits
+
+    out = {}
+    for preset in recovery_mod.mom_ignite_presets(seen):
+        if preset == recovery_mod.MAPPING_PRESET and seen_map is not seen:
+            out[preset] = (other + on_you["ignite"], min(max(number(on_you.get("ignited")), 0.0), 1.0))
+            continue
+        h_read, _, _, h_how, _ = recovery_mod.mom_hit_reading(seen, preset)
+        if h_how:
+            on_h = boss_hits.boss_ailments_on_you(h_read, shocked_box, texts, removals)
+            if preset == recovery_mod.MAPPING_PRESET:  # (the burn at the profile's Fire hit)
+                on_h = {**on_h, "ignite": on_h["ignite"] * recovery_mod.mapping_ignite_scale(seen)}
+            out[preset] = (other + on_h["ignite"], min(max(number(on_h.get("ignited")), 0.0), 1.0))
+    return out
+
+
 def pressed_group(group: dict, gems: dict[str, dict], granted: dict[str, dict] | None = None) -> bool:
     """A non-main group in Full DPS whose damage comes from a skill the player presses now and then: not triggered by a
     meta skill (Cast on X), not a totem or an Invocation (they use their skills on their own), not a Mark carrier
@@ -3775,7 +3825,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     link_x, link_how = squire.link_taken(build)  # (SQUIRE2 U142: a Link's "take less damage" on the minion you Link)
     counts = {k: max((models.number(s.summon.get("limit")) for s in found if (s.name, s.group) == k and s.summon),
                      default=1.0) for k in wanted} if link_x < 1.0 else {}
-    link_on = squire.linked_copy(build, counts) if counts else None
+    link_on = squire.linked_copies(build, counts)  # (FIX1 U334: two at once)
     # (MECHB92, R83-5) the Skeletal Clerics' two readings either side: two Heals on one minion add up / one a Cleric
     cleric_rows = {mode: minion_heals(build, found, rows, wanted, name, slow, player, split, mode)[0]
                    for mode in (models.CLERIC_STACK, models.CLERIC_ONE)} if any(models.CLERIC in k[0] for k in wanted) else {}
@@ -3812,7 +3862,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
         plain_kills = kill_with_guard
 
         def linked(kills, copy=copy):  # (SQUIRE2 U142: your Link on it, in the headline and every row but its own)
-            return squire.linked_kills(kills, link_x, counts[copy]) if copy == link_on else kills
+            return squire.linked_kills(kills, link_x, counts[copy], link_on[copy]) if copy in link_on else kills
         kill_with_guard = linked(kill_with_guard)
         models._SHIELD_EXPLODED[0] = 0.0
         rate, how = kill_with_guard(*args, player=player, split=split, **rk)
@@ -3840,8 +3890,8 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
             how += guard_how
         if iced > 0:
             how += iced_how
-        if copy == link_on:
-            how += f"; {link_how} (one of its {counts[copy]:g})"
+        if copy in link_on:
+            how += f"; {link_how} ({link_on[copy]} of its {counts[copy]:g})"
         if font > 0:
             how += f"; {font_how}"
         if heal > 0:
@@ -3870,7 +3920,7 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
                                                             **{k: v for k, v in rk.items() if k != "proximal"})[0]
         if segs:
             at[models.MINION_NO_GUARD] = linked(iced_kills(reviving_kills, iced))(*args, player=player, split=split, **rk)[0]
-        if copy == link_on:
+        if copy in link_on:
             at[squire.NO_LINK] = plain_kills(*args, player=player, split=split, **rk)[0]
         if iced > 0:
             at[models.MINION_NO_ICE] = linked(guarded_kills(reviving_kills, segs))(*args, player=player, split=split, **rk)[0]
@@ -13515,15 +13565,9 @@ class Assumptions:
         build.boss_ignite_headline = {}
         if (recovery_mod.MOM_HEADLINE_HITS and on_you["ignite"] > 0
                 and number((getattr(build, "stats", None) or {}).get("sharedMindOverMatter")) > 0):
-            shocked_box = bool(config_in.get("conditionShocked") or config_in.get("conditionOnShockedGround"))
-            for preset in recovery_mod.mom_ignite_presets(seen):
-                h_read, _, _, h_how, _ = recovery_mod.mom_hit_reading(seen, preset)
-                if h_how:
-                    on_h = boss_hits.boss_ailments_on_you(h_read, shocked_box, texts, removals)
-                    if preset == recovery_mod.MAPPING_PRESET:  # (the burn at the profile's Fire hit)
-                        on_h = {**on_h, "ignite": on_h["ignite"] * recovery_mod.mapping_ignite_scale(seen)}
-                    build.boss_ignite_headline[preset] = (build.boss_ignite - on_you["ignite"] + on_h["ignite"],
-                                                          min(max(number(on_h.get("ignited")), 0.0), 1.0))
+            build.boss_ignite_headline = headline_ignites(  # (FIX1, U337: a map's packs at their own pace)
+                seen, seen_map, on_you, build.boss_ignite - on_you["ignite"],
+                bool(config_in.get("conditionShocked") or config_in.get("conditionOnShockedGround")), texts, removals)
         # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
         # each source's uptime and length (boss_hits.DOT_UPTIME_KEY), the boss's own Ignites beside your items' extra
         dots = boss_hits.pop_dot_uptimes(hand_notes)
@@ -15409,7 +15453,8 @@ class Assumptions:
                 grim_note["basis"] = grim_note.get("basis", "") + f". Grim Resurrection: {grim_how}; a button"
         hand_mods, hand_notes = hand_mods + alive_mods, hand_notes + alive_notes
         his_mods, his_notes = squire.in_the_fight(  # (SQUIRE2, U143 / U145 / U149 / U150: a companion's every skill at its
-            build, found, build.minion_alive, set(self.minion_rage_supports(main)))  # own pace, his Rage, your Link)
+            build, found, build.minion_alive, self.minion_rage_supports(main),  # own pace, his Rage, your Link)
+            any(models.COMPANION_RAGE_ON_HIT.match(t.strip()) for t in texts))
         hand_mods, hand_notes = hand_mods + his_mods, hand_notes + his_notes
         demise, demise_mods, demise_notes = self.explosive_demise(found, main)  # (MECHB68: its rate and explosion)
         hand_mods, hand_notes = hand_mods + demise_mods + self.command_mods, hand_notes + demise_notes
@@ -19269,10 +19314,13 @@ class Assumptions:
                 hm_rare = hm_packs.mix(build.boss_stats)[0]["Rare"]
                 hm_rate = models.number(hm_kills.get(bosses.KILLS_STAT)) * hm_rare
                 hm_how = f"{hm_rare:.0%} of {models.number(hm_kills.get(bosses.KILLS_STAT)):.2f} kills/s Rare"
+            hm_links = {}
             if main is not None and main.summon:
                 hm_count = models.minion_alive_count(main)[0]
-            hm_mods, hm_notes = models.hallowed_monarch_model([e["text"] for e in source_lines], hm_map, hm_rate,
-                                                              hm_count, hm_how, forbidden=forbidden)
+                hm_links = squire.linked_copies(build, {**squire.lasting_copies(found), (main.name, main.group): hm_count})  # (FIX1 U334)
+            hm_mods, hm_notes = models.hallowed_monarch_model(
+                [e["text"] for e in source_lines], hm_map, hm_rate, hm_count, hm_how, forbidden=forbidden,
+                links=(hm_links.get((main.name, main.group), 1), sum(hm_links.values())) if hm_links else (1, 1))
             mods, notes = mods + hm_mods, notes + hm_notes
         from builder.search import missing8 as m8_more, objective as m8_objective  # (MISSING8 sections 4, 5, 6)
 
@@ -19280,7 +19328,7 @@ class Assumptions:
         if m8_more.HOLYFLAME_ENTRY not in forbidden and any(m8_more.HOLYFLAME_GRANT.match(t.strip()) for t in m8_texts):
             m8_mods, m8_notes = m8_more.holyflame_link(
                 m8_texts, main, number(build.call("stats", fields=["Life"]).get("Life")), m8_more.granted_level(build, m8_more.HOLYFLAME),
-                given=any(n.get("entry") == squire.LINK_FIRE_ENTRY for n in his_notes))  # (SQUIRE2: its Fire once)
+                given=sum(n.get("links") or 0 for n in his_notes if n.get("entry") == squire.LINK_FIRE_ENTRY))  # (SQUIRE2: its Fire once)
             mods, notes = mods + m8_mods, notes + m8_notes
         if m8_more.SERPENT_ENTRY not in forbidden and any(m8_more.SERPENT_GRANT.match(t.strip()) for t in m8_texts):
             notes = notes + m8_more.serpent_bearer(m8_texts, m8_objective.main_dps(getattr(build, "stats", None) or {}),
@@ -19523,14 +19571,20 @@ class Assumptions:
             return share, f"{how}; in the form until {main}'s next use ({1 / speed:.2f} s)"
         return 0.0, how
 
-    def minion_rage_supports(self, main) -> dict[tuple[str, int], tuple[float, float]]:
+    def minion_rage_supports(self, main) -> dict[tuple[str, int], tuple[float, float, float]]:
         """(MECHB61, R58-4; models.RAGE_SUPPORT_STAT's note) {minion skill: (Rage a melee hit from the Rage I-III
-        supporting it, its minions' hits a second)}: the main group's Minion.Speed x hit chance, another group's
-        useRates minionSpeed."""
+        supporting it, its minions' hits a second, Rage III's Attack Speed while not at maximum Rage)}: the main group's
+        Minion.Speed x hit chance, another group's useRates minionSpeed. (FIX1, U327) A companion's come from the supports on
+        its copies of its socketed skills (the bridge's copySupportStats)."""
         build = self.build
-        raw = [s for s in build.call("activeSkills", supportStats=[models.RAGE_SUPPORT_STAT])["skills"]
+        asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED]
+
+        def stat(s: dict, name: str) -> float:
+            return number((s.get("supportStats") or {}).get(name)) or number((s.get("copySupportStats") or {}).get(name))
+
+        raw = [s for s in build.call("activeSkills", supportStats=asked)["skills"]
                if not s.get("disabled") and s.get("summon") and s.get("group") is not None
-               and number((s.get("supportStats") or {}).get(models.RAGE_SUPPORT_STAT)) > 0]
+               and stat(s, models.RAGE_SUPPORT_STAT) > 0]
         if not raw:
             return {}
         index = (build.main_group() or {}).get("index")
@@ -19539,9 +19593,9 @@ class Assumptions:
         own = build.call("stats", fields=["Minion.Speed", "Minion.HitChance"])
         chance = number(own.get("Minion.HitChance")) / 100 if own.get("Minion.HitChance") is not None else 1.0
         # (MECHB93: keyed by (skill, group): same-named minion skills in two groups (PoB's Tamed Companions) apart)
-        return {(s["name"], s["group"]): (number(s["supportStats"][models.RAGE_SUPPORT_STAT]),
+        return {(s["name"], s["group"]): (stat(s, models.RAGE_SUPPORT_STAT),
                                           number(own.get("Minion.Speed")) * chance if s["group"] == index
-                                          else rates.get(s["group"], 0.0))
+                                          else rates.get(s["group"], 0.0), stat(s, models.RAGE_SUPPORT_SPEED))
                 for s in raw}
 
     @staticmethod
@@ -22280,6 +22334,10 @@ class Assumptions:
             rally_mods, rally_notes = models.rallying_form_model(texts, *self.shifted_share(main))
             mods, notes = mods + rally_mods, notes + rally_notes
         support_rage = self.minion_rage_supports(main)  # (MECHB61, R58-4: Rage I-III on minion skills)
+        if support_rage and not any(models.COMPANION_RAGE_ON_HIT.match(t.strip()) for t in texts):
+            # (FIX1, U327: a companion's own Rage is squire.in_the_fight's, with his items' and from his own rotation's hits)
+            held = squire.companion_groups(self.build.groups())
+            support_rage = {k: v for k, v in support_rage.items() if k[1] not in held}
         bond = any(models.COMPANION_KILL_ONSLAUGHT.match(t.strip()) for t in texts)  # (MECHB74: Bond of the Wolf)
         if bond or support_rage or any(models.COMPANION_MARK_ONSLAUGHT.match(t.strip())
                                        or models.COMPANION_RAGE_ON_HIT.match(t.strip())
@@ -24261,7 +24319,11 @@ class Assumptions:
         heavy, heavy_how = models.heavy_stun_rate(stun_stats) if has(recovery.HEAVY_STUN_UNIQUE) else (0.0, "")
         heavy_main = 1.0 - models.stun_landed_by_others(stun_stats) if heavy > 0 else 0.0  # (MECHC74: MAIN_HIT_TAGS)
         recovery.event_income(income, stats, texts, warcries=warcries, warcry_how=warcry_how, heavy_stuns=heavy,
-                              heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main)
+                              heavy_how=heavy_how, hits=hits, warcry_main=warcry_main, heavy_main=heavy_main,
+                              ignite_chance=conditions_mod.main_ignite_chance({  # (FIX1, U324)
+                                  **stats, **(getattr(build, "consume_stats", None) or {}), "_main_skill": main,
+                                  "_main_share": main_share,
+                                  "_ailment_others": dict(getattr(build, "ailment_others", None) or {})}))
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
         rally = self.rally_rates() if RALLY_LIFE else []  # (MECHR12: recovery.RALLY_LIFE_STAT's note)
         if any(has(p) for p in recovery.SPENT_LINES) or rally:
@@ -29564,6 +29626,8 @@ class Assumptions:
         # Infernal Flame at its maximum costs Life and Energy Shield (a self-hit, recovery.pact_self_hit), not casts.
         lines = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         replaced = {"Mana"} if any(recovery_mod.PACT_NO_MANA.search(t) for t in lines) else set()
+        if installed is not None:
+            stats = full_pace_income(self.build, stats, cut_held)  # (FIX1, U337: what its hits bring, at the full pace)
         # (MECHBB4; COV76's bt2, the manager 05:18 / 05:33) a totem main keeps up the totems it places over one duration
         # and re-places them only as they expire: its cost a second is PoB's (its cost at TotemPlacementSpeed, placing
         # nonstop) x the placements needed / that rate (models.totems_kept, totem_cost_share). Ancestral Warrior Totem
@@ -31452,10 +31516,12 @@ class Assumptions:
 
     def around_you(self, found: list, main, texts: list[str]) -> bool:
         """(MECHB68) The main skill is a Nova (PoB type) cast around you: no support, line or Frostbolt moves it to the
-        target (models.nova_lands_at_target)."""
+        target (models.nova_lands_at_target), or it goes off when you are Hit (U318, models.nova_when_hit)."""
         types = set(((self.build.ctx.gems.get(main.name) or {}) if main is not None else {}).get("skillTypes") or [])
         if main is None or "Nova" not in types:
             return False
+        if models.nova_when_hit(main.name, [s.name for s in found if s.group == main.group]):
+            return True
         row = next((x for x in self.build.call("activeSkills", supportStats=[models.NOVA_AT_TARGET_STAT])["skills"]
                     if x["name"] == main.name and x.get("group") == main.group), {})
         return not models.nova_lands_at_target(main, row.get("supportStats") or {}, texts, {s.name for s in found},
@@ -31472,7 +31538,8 @@ class Assumptions:
                     if x["name"] == main.name and x.get("group") == main.group), {})
         why = models.nova_lands_at_target(main, row.get("supportStats") or {}, texts, {s.name for s in found},
                                           spell=bool(main.spell))
-        return {"nova": True, "at_target": why}
+        stays = models.nova_when_hit(main.name, [s.name for s in found if s.group == main.group]) if why else ""
+        return {"nova": True, "at_target": "", "stays": stays} if stays else {"nova": True, "at_target": why}  # (U318)
 
     def fissure_overgrown(self, found: list, main, texts: list[str], stats: dict | None = None) -> tuple[float, str] | None:
         """(MECHB65) The share of a vine Fissure skill's plants Overgrown (models.overgrown_share: the build's

@@ -243,7 +243,7 @@ class Calibration:
             try:
                 return fn(*args, **kwargs)
             except TradeStopped as stop:
-                if stop.kind == "ggg":
+                if stop.final:  # (GGG's stop, or the site only answers a browser: FIX1, U323)
                     raise
                 if stop.kind == "batch_full":
                     until = self.client.next_batch_at()

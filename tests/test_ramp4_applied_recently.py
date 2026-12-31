@@ -12,9 +12,9 @@ def test_the_applied_recently_boxes_join_family_4():
 
 def test_ignited_recently_ramps_from_the_first_hit():
     reader = conditions._applied_recently("conditionIgnitedEnemyRecently")
-    stats = {"Speed": 1.0, "HitChance": 100, "IgniteChancePerHit": 50}
+    stats = {"Speed": 1.0, "HitChance": 100, "IgniteChancePerHit": 5}
     mean, steady = fight_ramp.window_fight_share(reader, [], stats, fight_ramp.RECENTLY, 2.0)
-    assert steady == pytest.approx(1 - 0.5 ** 4)
+    assert steady == pytest.approx(1 - 0.55 ** 4)  # (FIX1, U324: 5% a hit + the 40% that stands on him, 8 s x 5%)
     assert mean < steady - 0.1  # (a 2 s fight: at most 2 hits in the window)
     long, _ = fight_ramp.window_fight_share(reader, [], stats, fight_ramp.RECENTLY, 400.0)
     assert long == pytest.approx(steady, abs=0.01)

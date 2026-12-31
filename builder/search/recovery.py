@@ -851,9 +851,10 @@ MAIN_HIT_TAGS = ("Ignite / Shock lines: all; Heavy Stun lines: the main skill's 
 
 def event_income(income: Income, stats: dict, texts: list[str], *, warcries: float = 0.0, warcry_how: str = "",
                  heavy_stuns: float = 0.0, heavy_how: str = "", hits: float = 0.0, warcry_main: float = 0.0,
-                 heavy_main: float = 0.0) -> None:
+                 heavy_main: float = 0.0, ignite_chance: float | None = None) -> None:
     """`warcry_main` / `heavy_main`: the share of the Warcries / Heavy Stuns the main skill makes itself (MAIN_HIT_TAGS);
-    the Ignites and Shocks are its hits'."""
+    the Ignites and Shocks are its hits'. `ignite_chance` (FIX1, U324; conditions.main_ignite_chance): a hit's chance (0-1)
+    with the Flammability that stands on the boss; None: the hit's own alone."""
     life, mana = _num(stats.get("Life")), _num(stats.get("Mana"))
     both, only = _sum(WARCRY_BOTH, texts), _sum(WARCRY_LIFE, texts)
     if warcries > 0:
@@ -865,7 +866,7 @@ def event_income(income: Income, stats: dict, texts: list[str], *, warcries: flo
     if heavy_stuns > 0:
         income.add("LifeOnEventRecovery", stun / 100 * life * heavy_stuns,
                    f"{stun:g}% of maximum Life a Heavy Stun of the boss x {heavy_stuns:.3f}/s ({heavy_how})", heavy_main)
-    ignites = hits * min(_num(stats.get("IgniteChancePerHit")), 100) / 100
+    ignites = hits * (min(_num(stats.get("IgniteChancePerHit")), 100) / 100 if ignite_chance is None else ignite_chance)
     if ignites > 0:
         pct, flat = _sum(IGNITE_PCT, texts), _sum(IGNITE_FLAT, texts)
         income.add("LifeOnEventRecovery", (pct / 100 * life + flat) * ignites,
@@ -1577,6 +1578,35 @@ def leech_rows(stats: dict, resist: float, texts=()) -> dict[str, tuple[float, f
         if abs(lost) > 1e-9 or how:
             out[pool] = (lost, max(alone - kept, 0.0), how, rows)
     return {pool: v for pool, v in out.items() if abs(v[0]) > 1e-9}
+
+
+def at_full_pace(stats: dict, cut: float) -> dict:
+    """(FIX1, U337, an UNDERCOUNT) `stats`' gain-on-hit and Leech fields as they are at the main skill's full pace, where PoB
+    holds the cost cap's cut `cut` (0-1) as a "DPS" MORE line. PoB's hits a second hold every such line (CalcOffence 4065-4067:
+    hitRate = hit chance x speed x DpsMultiplier) and its gain on hit and Leech are made from them (4526-4547), so they came cut
+    already, and models.cost_pace, which wants them at the full pace (COST_HIT_FIELDS' note), cut them a second time. The
+    instances and the instant part rise by 1 / cut, the stacked rate is held to PoB's maximum again (4908-4935); where PoB's
+    rate isn't that sum, the rate itself rises. A cut of 0 shows no hits to read back: left as it is (LOW)."""
+    if not 0.0 < cut < 1.0:
+        return dict(stats)
+    out = dict(stats)
+    for pool in LEECH_POOLS:
+        for f in (f"{pool}OnHitRate", f"{pool}LeechInstantRate", f"{pool}LeechInstances"):
+            if f in stats:
+                out[f] = _num(stats[f]) / cut
+        rate, window = _window(stats, pool)
+        if rate <= 0:
+            continue
+        instant = _num(stats.get(f"{pool}LeechInstantRate"))
+        uncapped = _num(stats.get(f"{pool}LeechInstances")) * _num(stats.get(f"{pool}LeechInstanceRate"))
+        cap, mod = _num(stats.get(f"Max{pool}LeechRate")), _num(stats.get(f"{pool}RecoveryRateMod")) or 1.0
+        whole = rate / cut
+        if cap > 0 and abs(instant + min(uncapped, cap) * mod - rate) <= 1e-6 * max(rate, 1.0):
+            whole = instant / cut + min(uncapped / cut, cap) * mod
+        out[f"{pool}LeechRate"] = whole * window
+        if window != 1.0:
+            out["LedgerLifeLeechRateRaw"] = whole
+    return out
 
 
 def leech_kept(stats: dict, resist: float, texts=(), pool: str = "Life") -> tuple[float, float]:

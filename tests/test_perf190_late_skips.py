@@ -79,8 +79,8 @@ def test_past_the_hard_end_a_guide_that_moved_nothing_is_unchanged(monkeypatch):
 def test_finalize_skips_the_final_choices_past_the_hard_end_and_still_runs_the_guards():
     src = inspect.getsource(inner.finalize_task)
     assert "scoring = FinalizeClock(None) if score_only else hard  #" in src  # (UI10: outside a score-only finish, the hard clock itself)
-    skip = src.index("if LATE_SKIPS and scoring.past():  # (PERF190 row 2")
-    assert src.index('hard.cut(build, "final choices"', skip) < src.index('own_clock(seen, "choices", search.final_choices)')
+    skip = src.index("if LATE_SKIPS and scoring.past(owe):  # (PERF190 row 2")  # (owe: 0 unless the plan by shares is on)
+    assert src.index('hard.cut(build, "final choices"', skip) < src.index('own_clock(seen, "choices", final_choices)')
     assert "play, open_sockets = guide_on_delivered(search, trace, hard)" in src
     # (the guards after it: the finish passes, the budget guards, the reload check, never behind LATE_SKIPS)
     for guard in ("finish_to_rest(search, finished_pass", "search.gems.budget_guard()"):

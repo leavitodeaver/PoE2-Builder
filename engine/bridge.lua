@@ -1663,6 +1663,17 @@ end
 -- - Ice Bite I / II (lines 1268, 1269): "Can now support Skills you use or Trigger yourself (previously only those you
 --   use yourself)" (PoB 0.5 excludes SkillType.Triggered; UsedByProxy and Persistent stay excluded).
 -- Their 1.0 numbers (Derange's 30% more non-Ailment DoT, ES cost; Ice Bite's 6 s / Unique buff duration) are other rows.
+-- (FIX1, U327 and U316; a large UNDERCOUNT) THE SUPPORTS IN A COMPANION'S GEM. A Squire, Keeper of the Flame, Demon Magus or
+-- Spirit Vessel uses the skill SOCKETED in its gem, and the supports beside it support that skill, by that skill's own types.
+-- PoB judges a minion's skill by the SUMMONING gem's types (Attack, Hit, Melee ... are not among them; the Spirit Vessel's
+-- minionSkillTypes name five), so of the 319 supports that fit a Skewer 311 never reached the Squire's, among them Rage I to
+-- III, Elemental Armament and Brutality, while they were offered and shown beside it. A companion's copy takes a support that
+-- fits EITHER: the summoning gem (Feeding Frenzy, Loyalty: as before) or its own types.
+-- That also lets in the supports whose text says "Cannot Support Skills used by Minions" (ignoreMinionTypes: the game then
+-- leaves a skill's MINION types out of the question; the socketed skill's own are enough). Seen in game, 30 Dec 2026: Rage III
+-- in his gem gives the Squire Rage (1% more Attack damage each, 30 at most), and Frozen Spite, which has that text, makes its
+-- Ice Fragments at his kills. The other supports with that text by the same rule (MEDIUM). A support that triggers (isTrigger)
+-- stays out, as on every minion's skill in PoB.
 do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 	local GEM77_WIDER_SUPPORTS_10 = {
 		SupportDerangePlayer = { [SkillType.Channel] = true },
@@ -1682,7 +1693,12 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 		end
 		return true
 	end
-	calcLib.canGrantedEffectSupportActiveSkill = function(grantedEffect, activeSkill)
+	-- (FIX1) is `activeSkill` a companion's copy of a skill socketed in its gem?
+	function bridge.companionCopy(activeSkill)
+		local kind = activeSkill.summonSkill and activeSkill.actor and activeSkill.actor.type
+		return kind and (kind == "SpiritVessel" or (bridge.socketCompanions and bridge.socketCompanions[kind] ~= nil)) or false
+	end
+	local function supports(grantedEffect, activeSkill)
 		local drop = grantedEffect and GEM77_WIDER_SUPPORTS_10[grantedEffect.id]
 		if not drop or not rules10() or not plain(grantedEffect.excludeSkillTypes or { }) then
 			return canSupport(grantedEffect, activeSkill)
@@ -1698,6 +1714,10 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 			widened[grantedEffect] = wide
 		end
 		return canSupport(wide, activeSkill)
+	end
+	calcLib.canGrantedEffectSupportActiveSkill = function(grantedEffect, activeSkill)
+		return supports(grantedEffect, activeSkill) or (bridge.companionCopy(activeSkill)
+			and supports(grantedEffect, setmetatable({ summonSkill = false }, { __index = activeSkill })))
 	end
 end
 
@@ -4315,6 +4335,43 @@ function bridge.installWerewolfPack()  -- (not a local: the main chunk is at Lua
 	skill.minionList = { "WerewolfCompanion" }
 end
 
+-- (U308, an OVERCOUNT: up to 30 attacks a second) Monsters whose table row has no attack time (MonsterVarieties.AttackSpeed 0:
+-- PoB's attackTime 0) made PoB divide by 0, and the server's tick rate alone held them: 30.3 attacks a second, a false
+-- 387,070 DPS in a search of 30 Dec. Five Spectres: Blackbark Demolisher, Firebreather, Krell Throatgnasher, Riptide,
+-- Spearfisher. In the game a monster's attack lasts as long as its animation (Monster.ot's
+-- action_attack_or_cast_time_uses_animation_length 1; RESEARCH104 R104-18), so each gets the length of its basic attack's
+-- animation from the game's files: builder/data/attack_times.json (tools/build_anim_lengths.py, its note MONSTERS WITHOUT AN
+-- ATTACK TIME). A monster without one in that file gets the middle attack time of all the others (stand_in_ms, 1.5 s: LOW),
+-- never 0. The three Djinns are such: their one attack, Ruzhan's Flame Slice, is held by its 4 s cooldown either way.
+-- Damage: these monsters' baseDamageIgnoresAttackSpeed is on, so only the rate moves; one without it would have had 0 damage.
+-- Second source for the zeros: poe2db prints 0 for the five too (27 Dec 2026).
+function bridge.giveAttackTimes(minions, times)
+	local given = 0
+	for id, minion in pairs(minions) do
+		if (tonumber(minion.attackTime) or 0) <= 0 then
+			local own = times and times.ms and tonumber(times.ms[id])
+			minion.attackTime = (own or times and tonumber(times.stand_in_ms) or 1500) / 1000
+			minion.attackTimeFrom = own and "animation" or "stand-in"
+			given = given + 1
+		end
+	end
+	return given
+end
+
+function bridge.installAttackTimes()
+	if not (data and data.minions) then
+		return
+	end
+	local source = debug.getinfo(1, "S").source:gsub("^[@=]", "")
+	local root = source:match("^(.*)[/\\]engine[/\\][^/\\]+$")
+	local file = root and io.open(root .. "/builder/data/attack_times.json", "r")
+	local times = file and dkjson.decode(file:read("*a"))
+	if file then
+		file:close()
+	end
+	bridge.giveAttackTimes(data.minions, times)
+end
+
 -- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
 -- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
 -- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
@@ -4426,11 +4483,29 @@ function bridge.weaverLevelCosts(activeSkill)  -- (not a local: the main chunk i
 	return out
 end
 
+-- (FIX1, 30 Dec 2026) WHAT IS DONE ONCE A CALCULATION. PoB's quick what-ifs (GetMiscCalculator's fast path: every gem, item and
+-- passive the search compares) keep ONE environment and only clear its modifiers, conditions and multipliers before each
+-- calculation (CalcSetup's wipeEnv). A mark kept on the environment itself outlived the modifier it stood for, so from the second
+-- what-if on that modifier was missing: the Squire fought at his gem's level (40 at gem level 20) instead of one under yours, at
+-- 0.64 of his damage (probe POE2T40100: 351 of 352 supports), your Banners left your minions, a Wildwood Empowerment's
+-- bonuses and an off-hand rule's refusal were gone, and the Weaver's Trap summed the throws of every what-if before. The mark now
+-- stands among the conditions, which are cleared with the modifiers (no line reads it: its name is ours).
+function bridge.onceACalculation(modDB, name)
+	local marks = modDB.conditions
+	if marks["Ledger1:" .. name] then
+		return false
+	end
+	marks["Ledger1:" .. name] = true
+	return true
+end
+
 function bridge.weaverSumCosts(env, activeSkill)
 	if not (env and activeSkill.socketGroup and activeSkill.skillModList) then
 		return
 	end
-	env.weaverThrows = env.weaverThrows or { }
+	if bridge.onceACalculation(env.modDB, "WeaverThrows") then  -- (FIX1: else the throws of every what-if before added up)
+		env.weaverThrows = { }
+	end
 	local list = env.weaverThrows[activeSkill.socketGroup] or { }
 	env.weaverThrows[activeSkill.socketGroup] = list
 	for k = #list, 1, -1 do  -- (a rebuilt throw: its old mod list is gone)
@@ -4514,8 +4589,9 @@ end
 -- it yet (a FOR item). Where yours is not one (a bow, crossbow, wand, sceptre, caster staff, talisman, focus, trap tool)
 -- it is taken as UNARMED (its monster damage x0.45; a skill naming its weapons doesn't fit: a lower bound). Its off-hand
 -- and armour aren't read (the low side). The 20% more per different skill: each different socketed skill that fits
--- taken as used within 8 s (MEDIUM: the companion's rotation is in no data); its Command skills' own uses (Rapid
--- Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills) aren't counted (UNVERIFIED, the low side).
+-- taken as used within 8 s (MEDIUM: the companion's rotation is in no data), and his weapon's own swing with them (FIX1, U328:
+-- seen in game); its Command skills' own uses (Rapid Reposition, Bolstered Bulwark, Fervent Cry: commanded innate skills), his
+-- Parry and his Raise Shield aren't counted (UNVERIFIED, the low side).
 -- (MISSING1 O1, AUDIT90 A67-221) What a companion whose Spells YOU pay for (kind.paid, the game's parent_pays_for_me)
 -- spends and deals: its copy's Mana a second as PoB costs it (the socketed gem's cost at the copy's level x its supports'
 -- cost multipliers, at its own cast rate; a channel's Mana a second) x the gem's "Spells cast by Minion cost N% less", and
@@ -4644,9 +4720,42 @@ function bridge.installSocketCompanions()
 				return false
 			end
 		end
-		return not (kind.squire and TWO_HANDS[weapon] and effect.skillTypes[SkillType.RequiresShield])
+		if not (kind.squire and effect.skillTypes[SkillType.RequiresShield]) then
+			return true
+		end
+		-- (FIX1, U311) his shield hand must be free for one: not beside a weapon in it, nor a two-hander without Giant's Blood
+		local other = bridge.squireOffHand
+		return (not TWO_HANDS[weapon] or (weapon ~= "Staff" and bridge.squireGiant())) and (not other or other == "Shield")
 	end
 	bridge.socketCompanionFits = fits
+	-- (FIX1, U311; an UNDERCOUNT) HIS SECOND WEAPON. Seen in game, 30 Dec 2026: with Treefingers ("Giant's Blood": "You can wield
+	-- Two-Handed Axes, Maces and Swords in one hand") on HIS hands the Squire holds a Two Hand Sword in each. What stands in
+	-- his other hand counts where the game lets it: a Shield or a one-handed weapon beside a one-handed one, and with Giant's
+	-- Blood from an item of his own the two-handed axes, maces and swords too (PoB's ItemsTab 2718-2721, your own hands' rule;
+	-- never a Spear there, nor anything beside a Quarterstaff). Your own keystone is yours: it is no line of his.
+	function bridge.squireGiant()
+		for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+			for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+				if mod.name == "GiantsBlood" or (mod.name == "Keystone" and mod.value == "Giant's Blood") then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	-- the item class in his other hand, nil for an empty one or one that can't be there
+	function bridge.squireOther()
+		local other = bridge.squireGear and bridge.squireGear["Weapon 2"]
+		local base = other and other.item and other.item.base
+		local held, kind = bridge.squireWeapon or "None", base and base.type
+		if not kind or held == "Staff" or kind == "Staff" or kind == "Spear" then
+			return nil
+		end
+		if (TWO_HANDS[held] or TWO_HANDS[kind]) and not bridge.squireGiant() then
+			return nil
+		end
+		return kind
+	end
 	-- (SQUIRE2, U143) PoB scores a minion's FIRST skill, and a Combo skill, a Warcry or a Mark can't be the one a companion
 	-- opens and fills its time with: those go after its plain Attacks and Spells (the socket order kept inside each kind)
 	-- (MISSING12) nor can a skill whose own part deals no damage (Elemental Sundering's Pulse, Frozen Locus' Crystal)
@@ -4659,21 +4768,55 @@ function bridge.installSocketCompanions()
 		end
 		return not (types[SkillType.HasUsageCondition] or types[SkillType.Warcry] or types[SkillType.Mark])
 	end
+	-- (FIX1, U328) What the Squire swings with nothing of his gem at hand: the basic attack of the weapon he holds, by the
+	-- game's table CharacterMeleeSkills (27643583): { alone, beside a shield, beside a second weapon of its kind }; two of
+	-- different kinds have no row of their own there and fall under "beside anything".
+	-- Seen in game, 30 Dec 2026: with one Attack socketed his damage goes x1.2, then x1.4 ("20% more Damage for each different
+	-- Skill used in the past 8 seconds"), and he is seen using his plain slash beside it. Second source: patch 1.0.1, "It should
+	-- now use skills more intelligently, and fall back on default attacks, parry and other inherent skills less often".
+	-- Its level: its gem's highest whose requirement his level meets, 20 at most (his items' "+N to Level of all Melee Skills" on
+	-- top, as on a socketed gem). His gem's supports reach it where they fit (MEDIUM: in the same recording his Rage from a
+	-- support climbed while ONE skill was counted, so his first Hits, whichever they were, were supported).
+	-- (never with an empty gem: "nothing socketed: it does nothing" stays, a LOW side: the search needs a skill in it anyway)
+	local SWINGS = {
+		["One Hand Sword"] = { "Melee1HSwordPlayer", "MeleeSwordShieldPlayer", "MeleeSwordSwordPlayer" },
+		["Two Hand Sword"] = { "Melee2HSwordPlayer", nil, "MeleeSwordSwordPlayer" },
+		["One Hand Axe"] = { "Melee1HAxePlayer", nil, "MeleeAxeAxePlayer" }, ["Two Hand Axe"] = { "Melee2HAxePlayer", nil, "MeleeAxeAxePlayer" },
+		["One Hand Mace"] = { "Melee1HMacePlayer", nil, "MeleeMaceMacePlayer" }, ["Two Hand Mace"] = { "Melee2HMacePlayer", nil, "MeleeMaceMacePlayer" },
+		Claw = { "MeleeClawPlayer", nil, "MeleeClawClawPlayer" }, Dagger = { "MeleeDaggerPlayer", nil, "MeleeDaggerDaggerPlayer" },
+		Spear = { "MeleeSpearPlayer", "MeleeSpearOffHandPlayer" }, Flail = { "MeleeFlailPlayer" }, Staff = { "MeleeQuarterstaffPlayer" },
+		None = { "MeleeUnarmedPlayer" },
+	}
+	function bridge.squireSwing()
+		local held, other = bridge.squireWeapon or "None", bridge.squireOffHand
+		local row = SWINGS[held]
+		local twin = other and other:gsub("^%a+ Hand ", "") == held:gsub("^%a+ Hand ", "")
+		return row and (twin and row[3] or other and row[2] or row[1])
+	end
 	bridge.companionIds = function(kind, gemList)
-		local ids, later, seen, levels = { }, { }, { }, { }
+		local ids, later, last, seen, levels = { }, { }, { }, { }, { }
 		for _, gem in ipairs(gemList or { }) do
 			local effect = gem.enabled ~= false and ((gem.gemData and gem.gemData.grantedEffect) or gem.grantedEffect)
 			if effect and fits(kind, effect) and not seen[effect.id] then
 				seen[effect.id] = true
-				local list = opens(effect) and ids or later
+				-- (FIX1: a Warcry or a Mark after a Combo or Charge skill: a Mark socketed first made PoB score him at 0)
+				local quiet = effect.skillTypes[SkillType.Warcry] or effect.skillTypes[SkillType.Mark]
+				local list = opens(effect) and ids or quiet and last or later
 				list[#list + 1] = effect.id
 				levels[effect.id] = { level = gem.level or 1, quality = gem.quality or 0 }
 			end
 		end
-		for _, id in ipairs(later) do
-			ids[#ids + 1] = id
+		local swing = kind.squire and next(seen) and bridge.squireSwing() or nil
+		if swing and data.skills[swing] then
+			later[#later + 1] = swing
+			levels[swing] = { level = 20, quality = 0 }
 		end
-		return ids, levels
+		for _, list in ipairs({ later, last }) do
+			for _, id in ipairs(list) do
+				ids[#ids + 1] = id
+			end
+		end
+		return ids, levels, swing
 	end
 	local calcs = require("Modules.CalcBase")
 	local create = calcs.createMinionSkills
@@ -4748,9 +4891,9 @@ function bridge.installSocketCompanions()
 				kindName = (base.subType == "Warstaff") and "Staff" or nil
 			end
 			bridge.squireWeapon = kindName and SQUIRE_WEAPONS[kindName] and kindName or nil
+			bridge.squireOffHand = bridge.squireOther()  -- (FIX1: his swing goes by it, and his second weapon counts through it)
 			squire.minionUses = not own and bridge.squireWeapon and { ["Weapon 1"] = true } or nil
-			if env.build and not env.squireLevelMod then  -- "Squire is one level lower than you"
-				env.squireLevelMod = true
+			if env.build and bridge.onceACalculation(env.modDB, "SquireLevel") then  -- "Squire is one level lower than you"
 				env.modDB:NewMod("SkillData", "LIST", { key = "minionLevel",
 					value = math.max(1, (env.build.characterLevel or 1) - 1) }, "Summon Squire: one level lower than you",
 					{ type = "SkillId", skillId = "SquireCompanionPlayer" })
@@ -6301,14 +6444,16 @@ function bridge.installMinionBanners()
 	bridge.bannerLines = mapped
 	local plain = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
-		if env.modDB and not env.minionBannerMod then
-			env.minionBannerMod = true
-			if env.modDB:Flag(nil, "Condition:BannerPlanted") then
-				env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("Condition:BannerPlanted", "FLAG", true,
-					"Your Banner") }, "Your Banner")
-			end
-		end
+		bridge.minionBanner(env)
 		return plain(env, activeSkill, ...)
+	end
+end
+-- (FIX1: also before each calculation, wrappedPerform: PoB's Full DPS clears the modifiers between two skills without
+-- building the skills anew)
+function bridge.minionBanner(env)
+	if env and env.modDB and bridge.onceACalculation(env.modDB, "MinionBanner") and env.modDB:Flag(nil, "Condition:BannerPlanted") then
+		env.modDB:NewMod("MinionModifier", "LIST", { mod = modLib.createMod("Condition:BannerPlanted", "FLAG", true, "Your Banner") },
+			"Your Banner")
 	end
 end
 
@@ -6580,6 +6725,16 @@ function bridge.setNoUseAilments(env)
 			or (skill.skillData and skill.skillData.triggeredOnDeath) then
 		return
 	end
+	-- (FIX1, U315; an UNDERCOUNT) A SKILL THAT ONLY BURNS and is always on (Radiance; Flamewalker's trail) has no use rate either, so
+	-- its Ignite went with the never-used ones': 0, whatever Fire, Area or Ignite Magnitude the build has. Nobody uses it, it
+	-- stands: what ONE Ignite of it deals a second on the boss is kept apart here, for the reader that knows how much of the
+	-- fight it holds the boss (conditions.py: its reach, 50% Flammability). The skill's own figures stay 0, so nothing counts it
+	-- twice or as always up. (PoB's IgniteDPS is that Ignite x the share one hit's chance gives, its stack potential.)
+	local burns = bridge.noHitTypes(skill.activeEffect and skill.activeEffect.statSet)
+	local potential = num(output.IgniteStackPotential)
+	if burns and next(burns) and potential > 0 and num(output.IgniteDPS) > 0 then
+		output.LedgerBurnDPS = output.IgniteDPS / math.min(potential, 1)
+	end
 	-- (BUILDTEST5; the manager's 9 Dec 07:30 / 12:41 order, SEARCHD12's POE2T17144) the same main is never used: its own
 	-- skill DoT goes too (DERIVED.owndot reads this mark at no use rate)
 	output.LedgerNoUse = 1
@@ -6788,6 +6943,34 @@ local function installCorpseExplosionHits()
 			set.baseFlags = set.baseFlags or { }
 			set.baseFlags.hit = true
 		end
+	end
+end
+
+-- (FIX1, U315) Radiance's Area takes Increases and Reductions to Light Radius in full (additive_modifiers_to_light_radius_also_
+-- apply_to_area_of_effect, "... also apply to Radiance Area of Effect"). PoB maps the stat to nothing (checked: its own
+-- LightRadiusAppliesToAreaOfEffect is an item line at half their value; probe POE2T40100: 100% more Light Radius, the same 2.4 m),
+-- so they are added to that skill's own Area. By the stat: any other skill that carries it has it too.
+function bridge.installLightRadiusArea()
+	local calcs = require("Modules.CalcBase")
+	if bridge.lightRadiusAreaInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.lightRadiusAreaInstalled = true
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local effect, list = activeSkill and activeSkill.activeEffect, activeSkill and activeSkill.skillModList
+		local held = effect and (env.mode == "CALCS" and effect.statSetCalcs or effect.statSet)
+		if held and held.statSet and list and not list.ledgerLightArea then  -- (calcs.perform makes a new list each time)
+			list.ledgerLightArea = true
+			for _, stat in ipairs(held.statSet.stats or { }) do
+				if stat == "additive_modifiers_to_light_radius_also_apply_to_area_of_effect" then
+					for _, row in ipairs(list:Tabulate("INC", { }, "LightRadius")) do
+						list:NewMod("AreaOfEffect", "INC", row.value or row.mod.value, row.mod.source)
+					end
+				end
+			end
+		end
+		return offence(env, actor, activeSkill, ...)
 	end
 end
 
@@ -8037,10 +8220,9 @@ function BRIDGE_R10.wildwoodFound(env)
 end
 -- Each calculation (wrappedPerform): the found bonuses' whole-parsed lines into the player's modifiers, once per env
 function BRIDGE_R10.applyWildwood(env)
-	if not env or env.uniq10Wildwood then
+	if not env or not env.modDB or not bridge.onceACalculation(env.modDB, "Wildwood") then
 		return
 	end
-	env.uniq10Wildwood = true
 	local ww = BRIDGE_R10.wildwood
 	for _, found in ipairs(BRIDGE_R10.wildwoodFound(env) or { }) do
 		for _, line in ipairs(found.lines) do
@@ -8729,10 +8911,8 @@ function bridge.installOffHandKinds()
 		local need = env and env.player and bridge.offHandRefused(env, activeSkill)
 		activeSkill.ledgerOffHand = need or nil
 		if need then
-			env.ledgerOffHand = env.ledgerOffHand or { }
 			local id = activeSkill.activeEffect.grantedEffect.id
-			if not env.ledgerOffHand[id] then
-				env.ledgerOffHand[id] = true
+			if bridge.onceACalculation(activeSkill.actor.modDB, "OffHand" .. id) then
 				activeSkill.actor.modDB:NewMod("DisableSkill", "FLAG", true, "LedgerOffHand: needs " .. need,
 					{ type = "SkillId", skillId = id })
 			end
@@ -9378,6 +9558,109 @@ function bridge.repeatCost(activeSkill, out)
 	end
 end
 
+-- (FIX1, U333; an UNDERCOUNT) AN ATTACK'S ANCESTRAL BOOST. An Ancestrally Boosted Slam has 30% more damage (KeywordPopups
+-- AncestralBoost: "Other Ancestrally Boosted Skills have 30% more damage and 25% increased area of effect"); Fist of War I to III boost one Slam
+-- every 6, 4 or 10 s, III at double effect; Ancestral Empowerment every second one. PoB works the mean factor out (CalcOffence 3351
+-- calcAncestralBoost, 3386 the combined one), but those two functions stand outside its loop over the hands, so they write
+-- FistOfWarDamageEffect and its siblings into the SKILL's output, while a hit reads its HAND's (4250), where 3669 has just put 1. A
+-- skill without hands (a Spell) has one output for both, so there it counted. Here the hand's reads of those factors go to the
+-- skill's while calcs.offence runs, and the hand keeps them after. Checked: the uptimes, Area and Empowered share are read from the
+-- skill's output (3728 on), so nothing else moves; Ancestral Call isn't among them: it supports Strikes, a boosted Strike
+-- has two spirits and no 30% (PoB's AncestralBoostMoreDamage carries a Slam tag, CalcSetup 1021), and no skill of the player's is both
+-- (checked: every skillTypes line of game 27643583's act_*.lua and other.lua). Found on a sample build (Furious Slam, Fist of War III:
+-- 9.9% too low). models.ancestral_boost_model corrects the boosted share from there, as it always took for granted.
+bridge.BOOST_IN_HANDS = { FistOfWarDamageEffect = true, AncestralEmpowermentDamageEffect = true, AncestralEmpowermentCombinedDamageEffect = true }
+function bridge.installBoostInHands()
+	local calcs = require("Modules.CalcBase")
+	if bridge.boostInHandsInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.boostInHandsInstalled = true
+	local keys = bridge.BOOST_IN_HANDS
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local out, list = actor and actor.output, activeSkill and activeSkill.skillModList
+		if not (out and list and (activeSkill.skillTypes or { })[SkillType.Slam]) or getmetatable(out)
+				or (list:Sum("BASE", activeSkill.skillCfg, "FistOfWarCooldown") == 0 and not list:Flag(activeSkill.skillCfg, "AncestralEmpowerment")) then
+			return offence(env, actor, activeSkill, ...)
+		end
+		local hands = { }
+		local inHand = {
+			__index = function(_, key)
+				return keys[key] and (rawget(out, key) or 1) or nil
+			end,
+			__newindex = function(hand, key, value)
+				if not keys[key] then
+					rawset(hand, key, value)
+				end
+			end,
+		}
+		out.MainHand, out.OffHand = nil, nil  -- (PoB makes both anew, 2517)
+		setmetatable(out, { __newindex = function(output, key, value)
+			if (key == "MainHand" or key == "OffHand") and type(value) == "table" then
+				hands[#hands + 1] = setmetatable(value, inHand)
+			end
+			rawset(output, key, value)
+		end })
+		local function finish(...)
+			setmetatable(out, nil)
+			for _, hand in ipairs(hands) do
+				setmetatable(hand, nil)
+				for key in pairs(keys) do
+					hand[key] = rawget(out, key) or 1
+				end
+			end
+			return ...
+		end
+		return finish(offence(env, actor, activeSkill, ...))
+	end
+end
+
+-- (FIX1, U336) HOW LONG A WARCRY TAKES. Three things, all in one use's time:
+-- 1. Lunar Blessing has been a Warcry since 1.0 (its game types; poe2db's history: "Lunar Blessing is now a Warcry"), but its data
+--    has no `warcry` flag, so PoB timed it as a spell: Warcry Speed did nothing for it. Every skill whose types hold Warcry gets it.
+-- 2. PoB gives every Warcry 0.8 s (CalcSetup 64). The gem's own time counts where it is another: Ferocious Roar 1.1 s, Lunar
+--    Blessing 1 s, the Skeletal Brute's Shattering Roar 1 s (game 27643583's castTime; poe2db's Use Time 1.10 s and 1.00 s for the
+--    first two). The seconds a shapeshift adds on top stay with their own readers.
+-- 3. PoB's Speed counted the action speed TWICE for a used Warcry: in its cast time (calcWarcryCastTime, 435) and again for every
+--    skill you use yourself (2985). A use at 0.52 of the speed read 2.99 s instead of 1.55 s. castRate in useRates' rows was right;
+--    now Speed, the costs a second and a companion's own Warcries are too.
+function bridge.installWarcryTimes()
+	local calcs = require("Modules.CalcBase")
+	if bridge.warcryTimesInstalled or not calcs or not calcs.offence then
+		return
+	end
+	bridge.warcryTimesInstalled = true
+	for id, effect in pairs(data.skills) do
+		if effect.skillTypes and effect.skillTypes[SkillType.Warcry] then
+			local extra = (tonumber(effect.castTime) or 0.8) - 0.8
+			for _, set in ipairs(effect.statSets or { }) do
+				set.baseFlags = set.baseFlags or { }
+				set.baseFlags.warcry = true
+				if math.abs(extra) > 0.001 then
+					set.baseMods = set.baseMods or { }
+					set.baseMods[#set.baseMods + 1] = modLib.createMod("WarcryCastTime", "BASE", extra, "Skill:" .. id)
+				end
+			end
+		end
+	end
+	local offence = calcs.offence
+	calcs.offence = function(env, actor, activeSkill, ...)
+		local effect = activeSkill and activeSkill.activeEffect
+		local held = effect and (env.mode == "CALCS" and effect.statSetCalcs or effect.statSet)
+		local flags = held and held.skillFlags
+		if not (flags and flags.warcry and flags.selfCast) then
+			return offence(env, actor, activeSkill, ...)
+		end
+		flags.selfCast = false  -- (its one other reader, 3011, only says to show a DPS: a Warcry's data asks for no average)
+		local function finish(...)
+			flags.selfCast = true
+			return ...
+		end
+		return finish(offence(env, actor, activeSkill, ...))
+	end
+end
+
 function bridge.installRicochetTerrain()
 	local calcs = require("Modules.CalcBase")
 	if bridge.ricochetTerrainInstalled or not calcs or not calcs.offence then
@@ -9610,6 +9893,8 @@ local function installDerived()
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
+	bridge.installWarcryTimes()  -- (FIX1, U336: Lunar Blessing is a Warcry; a Warcry's action speed once)
+	bridge.installBoostInHands()  -- (FIX1, U333: Fist of War's and Ancestral Empowerment's more damage on an Attack)
 	bridge.installFixedAttackTime()  -- (MECHR65, A67-553: Perfect Draw, Supercharged Slam: their own attack time)
 	bridge.installWeaponRows05()  -- (PBEXPORT9: PoB 0.5's own Runeforged Sturdy Crossbow row, overlay off)
 	installSpiritVessel()
@@ -9619,6 +9904,7 @@ local function installDerived()
 	installSkyfallMinion()
 	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
 	bridge.installSkitteringStone()  -- (MISSING2 U13)
+	bridge.installAttackTimes()  -- (U308: no monster without an attack time; after every monster of our own)
 	installCannotChill()
 	bridge.installCullName()  -- (TRAIN194, A67-627)
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
@@ -9631,6 +9917,7 @@ local function installDerived()
 	bridge.installNoAreaDamage()  -- (MISSING13, U266)
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
+	bridge.installLightRadiusArea()  -- (FIX1, U315: Radiance)
 	installAttackSetFlags()
 	installBossSlow()
 	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
@@ -9756,6 +10043,9 @@ local function installDerived()
 		if own.active then  -- (MISSING11, U182: a skill calculated inside another's calculation isn't its own reading)
 			own.depth = own.depth + 1
 			own.fresh = nil
+		end
+		if calcs.ledgerMinionBanners then
+			bridge.minionBanner(env)
 		end
 		BRIDGE_R10.applyWildwood(env)  -- (R10 UNIQ10: Pragmatism's Wildwood Empowerment bonuses from this env's charms)
 		setAugmentCounts(env)
@@ -10625,15 +10915,17 @@ end
 -- (TIMELESS1, research timeless-jewels-t1.md; the manager's ruling 27 Nov 11:25) A conquered NOTABLE is always replaced
 -- in the game (AlternateTreeVersions 6 / 7: NotableReplacementSpawnWeight 100), but PoB-PoE2 has no seed data and keeps
 -- its ORIGINAL stats (PassiveSpec.lua's notable code commented out: probe POE2T9204, those originals carried 6.1% of
--- 2b75e's damage, 4.3% of 2b75c's, 3.5% of 2b75d's). Which notable a seed gives a node is unproven for PoE2
--- (TIMELESS1-2), so each conquered notable becomes: the real outcome where the game has shown it (timeless.json's
--- "observed"), else the EXPECTED notable: every candidate's PoB mods (Data/TimelessJewelData/LegionPassives, values
+-- 2b75e's damage, 4.3% of 2b75c's, 3.5% of 2b75d's). (SEEDS1, 29 Dec 2026) WHICH notable a seed gives is worked out now
+-- (state.draw: builder/timeless_draw.py's method, proven on published in-game readings), so each conquered notable
+-- becomes that one, node.timeless "known". Where the seed can't answer (no seed the jewel can have, or a socket the game's
+-- list has but no reading covers: Sinister, the Witch's phylactery, 43398: UNVERIFIED) it stays the EXPECTED notable:
+-- every candidate's PoB mods (Data/TimelessJewelData/LegionPassives, values
 -- checked against the game's tables by tools/build_timeless.py) scaled by its chance (spawn weight / total), labelled
 -- LOW. Its text lines name the candidates but carry no stat line (a decimal stat line could be misread by a reader
 -- taking digits only). PoB's own handling stays: keystones, Undying Hate's Tribute smalls / attributes, Historic
 -- "also grant" lines (ModParser l.7188). Inside a do-block: no new top-level local (LuaJIT's 200).
 do
-	local state = { on = os.getenv("POE2_TIMELESS_ORIGINAL") ~= "1" }
+	local state = { on = os.getenv("POE2_TIMELESS_ORIGINAL") ~= "1", seeds = true }
 	bridge.timelessState = state
 	local source = debug.getinfo(1, "S").source:gsub("^[@=]", "")
 	local root = source:match("^(.*)[/\\]engine[/\\][^/\\]+$")
@@ -10663,7 +10955,7 @@ do
 		end
 		local decoded = dkjson.decode(file:read("*a"))
 		file:close()
-		local out = { odds = { }, known = { } }
+		local out = { odds = { } }
 		for _, jewelData in pairs(decoded and decoded.jewels or { }) do
 			local total, rows = 0, { }
 			for _, row in ipairs(jewelData.notables or { }) do
@@ -10678,9 +10970,6 @@ do
 			end
 			out.odds[jewelData.conqueror] = odds
 		end
-		for _, seen in ipairs(decoded and decoded.observed or { }) do
-			out.known[seen.version .. ":" .. seen.seed .. ":" .. seen.node] = seen.id
-		end
 		-- (TIMELESS2, A42-3) The Historic override notables ("One Conquered Notable Passive Skill becomes <X>"): the game's
 		-- lines by name (lower case), for PoB's own parser; PoB has no data for them
 		out.overrides = { }
@@ -10692,9 +10981,197 @@ do
 		return out
 	end
 
+	-- (SEEDS1) What the seed does: builder/timeless_draw.py again (its docstring has the method and the proof), in Lua because
+	-- PoB conquers inside BuildAllDependsAndPaths; tests/test_timeless_seeds.py holds the two together. Its data file is the
+	-- same: builder/data/timeless_draw.json. (In a function: LuaJIT's 200 locals.)
+	--   draw.number(version, seed, socket): the jewel's hidden number there, or nil where it can't be known
+	--   draw.notable(version, number, passive): the legion id the conquered notable becomes
+	--   draw.overridden(seed, socket, names, unseen): { [passive] = X } for the "becomes X" lines, or nil
+	state.draw = (function()
+		local bit = require("bit")
+		local M, floor = 4294967296, math.floor
+		local function xor(...)
+			return bit.bxor(...) % M
+		end
+		local function mul(a, b)  -- a x b mod 2^32, exact (a double holds 53 bits)
+			return (floor(a / 65536) * b % 65536 * 65536 + a % 65536 * b) % M
+		end
+		local function mix(v, factor)
+			return mul(xor(v, bit.rshift(v, 27)), factor)
+		end
+		local function generator(...)
+			local key, n = { ... }, select("#", ...)
+			local st, i = { [0] = 0, 0x8F7011EE, 0xFC78FF1F, 0x3793FDFF }, 1
+			local r = mix(xor(st[0], st[1], st[3]), 1664525)
+			st[1] = (st[1] + r) % M
+			r = (r + n) % M
+			st[2], st[0] = (st[2] + r) % M, r
+			for j = 1, math.max(n + 1, 8) - 1 do
+				local one, two = (i + 1) % 4, (i + 2) % 4
+				r = mix(xor(st[i], st[one], st[(i + 3) % 4]), 1664525)
+				st[one] = (st[one] + r) % M
+				r = (r + (key[j] or 0) + i) % M
+				st[two] = (st[two] + r) % M
+				st[i], i = r, one
+			end
+			for _ = 1, 4 do
+				local one, two = (i + 1) % 4, (i + 2) % 4
+				r = mix((st[i] + st[one] + st[(i + 3) % 4]) % M, 1566083941)
+				st[one] = xor(st[one], r)
+				r = (r - i) % M
+				st[two] = xor(st[two], r)
+				st[i], i = r, one
+			end
+			local a, b, c, d = st[0], st[1], st[2], st[3]
+			local function next32()
+				local x = xor(d, bit.lshift(d, 1))
+				local y = xor(bit.band(a, 0x7FFFFFFF), b, c)
+				y = xor(y, bit.rshift(y, 1), x)
+				a, b, c, d = b, c, xor(x, bit.lshift(y, 10)), y
+				if y % 2 == 1 then
+					b, c = xor(b, 0x8F7011EE), xor(c, 0xFC78FF1F)
+				end
+				local t = (a + bit.rshift(c, 8)) % M
+				return t % 2 == 1 and xor(d, t, 0x3793FDFF) or xor(d, t)
+			end
+			for _ = 1, 8 do
+				next32()
+			end
+			return next32, function(count)  -- a whole number below count, every one as likely
+				if count <= 1 then
+					return 0
+				end
+				local top, value = M - M % count, nil
+				repeat
+					value = next32()
+				until value < top
+				return value % count
+			end
+		end
+		local draw, file = { }, nil
+		local function data()
+			if file == nil then
+				local handle = root and io.open(root .. "/builder/data/timeless_draw.json", "r")
+				file = handle and dkjson.decode(handle:read("*a")) or false
+				if handle then
+					handle:close()
+				end
+			end
+			return file or nil
+		end
+		function draw.number(version, seed, socket)
+			local all = data()
+			local jewel, place = all and all.jewels[tostring(version)], all and all.sockets[tostring(socket)]
+			if not (jewel and place and type(seed) == "number" and seed % 1 == 0) or seed < jewel.seeds[1]
+				or seed > jewel.seeds[2] then
+				return nil
+			end
+			return bit.bxor((generator(seed, version, 1, place.row, 0))() % 65536, 0x8000)
+		end
+		local kept = { }  -- (an answer never changes: kept for the life of the engine)
+		function draw.notable(version, number, passive)
+			local key = version .. ":" .. number .. ":" .. passive
+			if kept[key] == nil then
+				local jewel, total = data().jewels[tostring(version)], 0
+				local _, below = generator(passive, number, 12345)
+				below(101)
+				for place, weight in ipairs(jewel.weights) do
+					if weight > 0 then
+						total = total + weight
+						if below(total) < weight then
+							kept[key] = jewel.ids[place]
+						end
+					end
+				end
+			end
+			return kept[key]
+		end
+		function draw.overridden(seed, socket, names, unseen)
+			local all, number = data(), draw.number(7, seed, socket)
+			local place = number and all.sockets[tostring(socket)]
+			if not place or #names < 1 or #names > 2 then
+				return nil
+			end
+			local targets = { }
+			for i, name in ipairs(names) do
+				for known, id in pairs(all.overrides) do
+					targets[i] = targets[i] or known:lower() == name:lower() and id or nil
+				end
+				if not targets[i] then
+					return nil
+				end
+			end
+			local nodes, total = place.notables, place.sum
+			if unseen and next(unseen) and place.parts then
+				nodes, total = { }, 0
+				for i, id in ipairs(place.notables) do
+					if not unseen[id] then
+						nodes[#nodes + 1] = id
+						total = total + place.parts[i][1] + #nodes * place.parts[i][2]
+					end
+				end
+			end
+			if #nodes == 0 then
+				return nil
+			end
+			local first = (targets[1] + total) % M
+			local _, below = generator(first, number, nodes[1] % 2 == 1 and nodes[#nodes] or socket)
+			local at = below(#nodes)
+			local out = { [nodes[at + 1]] = names[1] }
+			if names[2] and #nodes > 1 then
+				local step = #nodes == 2 and 1 or (targets[2] + first) % M % (#nodes - 2) + 1
+				out[nodes[(at + step) % #nodes + 1]] = names[2]
+			end
+			return out
+		end
+		-- The socket's notables this character can't see (another passive unlocks them, the Oracle's among them)
+		function draw.unseen(spec, socket)
+			local place, out = (data() or { sockets = { } }).sockets[tostring(socket)], { }
+			for _, id in ipairs(place and place.parts and place.notables or { }) do
+				local node = spec.nodes[id]
+				for _, needed in ipairs(node and node.unlockConstraint and node.unlockConstraint.nodes or { }) do
+					if not (spec.nodes[needed] and spec.nodes[needed].alloc) then
+						out[id] = true
+					end
+				end
+			end
+			return out
+		end
+		return draw
+	end)()
+
+	-- (bridge call, for the tests) many seeds asked at once: args.cases = { { version, seed, socket, { passives }, { names } } }
+	function bridge.timelessDraw(args)
+		local out = { }
+		for i, case in ipairs(args.cases or { }) do
+			local version, seed, socket = case[1], case[2], case[3]
+			local number, ids, places = state.draw.number(version, seed, socket), { }, { }
+			for k, passive in ipairs(number and case[4] or { }) do
+				ids[k] = state.draw.notable(version, number, passive)
+			end
+			local unseen = { }
+			for _, id in ipairs(case[6] or { }) do
+				unseen[id] = true
+			end
+			for passive, name in pairs(case[5] and state.draw.overridden(seed, socket, case[5], unseen) or { }) do
+				places[#places + 1] = { name = name, passive = passive }
+			end
+			table.sort(places, function(a, b) return a.name < b.name end)
+			out[i] = { number = number, ids = ids, places = places }
+		end
+		return { cases = out }
+	end
+
+	-- (E6C's find, 30 Dec; an UNDERCOUNT) Its lines get the repair a radius jewel's get (fixRadiusMods): Targeted Strike's "20%
+	-- increased Effect of your Mark Skills" was a flask's own effect, which no Mark reads (pob-audit-3-mark-skill-effect)
 	local function legionNode(spec, id)
 		for _, node in ipairs(spec.tree.legion and spec.tree.legion.nodes or { }) do
 			if node.id == id then
+				state.mended = state.mended or setmetatable({ }, { __mode = "k" })
+				if node.modList and not state.mended[node] then
+					state.mended[node] = true
+					bridge.fixRadiusMods(node.modList, 0)
+				end
 				return node
 			end
 		end
@@ -10762,8 +11239,8 @@ do
 		end
 		local node = {
 			dn = "Expected conquered notable",
-			sd = { "Timeless: " .. #odds .. " possible notables; seed effects unproven: the average over the "
-				.. "possible replacement notables (TIMELESS1-2, LOW)", "Possible: " .. table.concat(names, ", "),
+			sd = { "Timeless: " .. #odds .. " possible notables; the seed doesn't say which here: the average over the "
+				.. "possible replacement notables (LOW)", "Possible: " .. table.concat(names, ", "),
 				unpack(chanceLines) },
 			mods = { }, modKey = "timeless_expected_" .. kind, modList = modList, reminderText = { },
 			skipped = skipped,
@@ -10838,9 +11315,9 @@ do
 	end
 
 	-- The override lines of the jewel that conquered a node (PoB gives every node in a jewel's radius that item's
-	-- jewelData.conqueredBy table, PassiveSpec l.1543), in the item's order
+	-- jewelData.conqueredBy table, PassiveSpec l.1543), in the item's order; and (SEEDS1) the socket it sits in
 	local function overridesOf(spec, by)
-		for _, itemId in pairs(spec.jewels or { }) do
+		for socket, itemId in pairs(spec.jewels or { }) do
 			local item = build.itemsTab and build.itemsTab.items[itemId]
 			if item and item.jewelData and item.jewelData.conqueredBy == by then
 				local names = { }
@@ -10851,10 +11328,39 @@ do
 						names[#names + 1] = name
 					end
 				end
-				return names
+				return names, socket
 			end
 		end
 		return { }
+	end
+
+	-- (SEEDS1) What the seed says for one jewel: { version, number, places } (places: { [passive] = X }, the notables its
+	-- "becomes X" lines take), or nil: then its notables stay at the average. The circle of the override rule is 1.0's, so
+	-- under the 0.5 rules a jewel with such a line stays at the average.
+	-- A line can land on a notable this character can't see (the plain reading of #3194's rule, UNVERIFIED): X is lost then.
+	-- bridge.timelessRange gives the other reading beside it.
+	local function answer(spec, by, names, socket, unseen)
+		local version = by.conqueror.type == "kalguur" and 6 or by.conqueror.type == "abyss" and 7 or nil
+		local number = state.seeds and version and socket and state.draw.number(version, by.id, socket)
+		if not number then
+			return nil
+		end
+		local places = { }
+		if #names > 0 then
+			places = version == 7 and rules10_on() and state.draw.overridden(by.id, socket, names, unseen)
+			for _, name in pairs(places or { }) do
+				places = overrideNode(spec, name) and places or nil
+			end
+			if not places then
+				return nil
+			end
+		end
+		return { version = version, number = number, places = places, socket = socket, names = names, seed = by.id }
+	end
+
+	local function outcome(spec, told, id)
+		local name = told.places[id]
+		return name and overrideNode(spec, name) or legionNode(spec, state.draw.notable(told.version, told.number, id)), name
 	end
 
 	-- (TIMELESS2, A42-3) The expected notable of a jewel with k override lines and N conquered notables in its radius.
@@ -10936,30 +11442,39 @@ do
 		if not data then
 			return
 		end
-		-- Each conquering jewel's conquered notables (all in its radius, allocated or not) and its override lines
-		local counts, names = { }, { }
+		-- Each conquering jewel's conquered notables (all in its radius, allocated or not), its override lines and
+		-- (SEEDS1) what its seed says
+		local counts, names, told = { }, { }, { }
 		for _, node in pairs(spec.nodes) do
 			local by = node.conqueredBy
 			if by and node.type == "Notable" and by.conqueror then
 				counts[by] = (counts[by] or 0) + 1
-				names[by] = names[by] or overridesOf(spec, by)
+				if not names[by] then
+					local socket
+					names[by], socket = overridesOf(spec, by)
+					told[by] = answer(spec, by, names[by], socket)
+				end
 			end
 		end
+		state.told = told
 		for id, node in pairs(spec.nodes) do
 			local by = node.conqueredBy
 			node.timeless = nil
 			node.timelessExpected = nil
 			node.timelessOverrides = nil
+			node.timelessBecomes = nil
 			if by and node.type == "Notable" and by.conqueror then
-				local version = by.conqueror.type == "kalguur" and 6 or by.conqueror.type == "abyss" and 7 or nil
-				local seen = version and data.known[version .. ":" .. tostring(by.id) .. ":" .. id]
-				local replacement = seen and legionNode(spec, seen)
-					or (version and mixed(spec, by.conqueror.type, names[by], counts[by]))
+				local seen, becomes
+				if told[by] then
+					seen, becomes = outcome(spec, told[by], id)
+				end
+				local replacement = seen or mixed(spec, by.conqueror.type, names[by], counts[by])
 				if replacement then
 					local icon, overlay = node.icon, node.overlay
 					spec:ReplaceNode(node, replacement)
 					node.icon, node.overlay = icon, overlay
 					node.timeless = seen and "known" or "expected"
+					node.timelessBecomes = becomes  -- (a "becomes X" line's X, not the seed's own draw)
 					if not seen then
 						node.timelessExpected = replacement
 						node.timelessOverrides = names[by]
@@ -10967,6 +11482,51 @@ do
 				end
 			end
 		end
+	end
+
+	-- (SEEDS1; MISSING_LIST U262, an UNDERCOUNT) The build's Tribute as the game counts it: base_tribute x (1 + tribute_+%),
+	-- its public stat "tribute" (Stats rows 22822 to 22824, build 27643583). PoB (CalcPerform 493) sums the flat part alone,
+	-- so Disciple of Darkness's "20% increased Tribute" gave nothing; and it sums it AFTER the attributes, the flasks and the
+	-- charm limit, so "+2 to Strength per 25 Tribute", "3% increased Flask Effect Duration per 25 Tribute" and "+1 Charm Slot
+	-- if you have at least 100 Tribute" all read a Tribute of 0. What gives Tribute are conquered passives alone, without a
+	-- condition (checked: every stat column of the 74 exported tables of build 27643583 holds base_tribute, tribute_+% or
+	-- the jewel's "attribute passives grant Tribute" in AlternatePassiveSkills abyss_small_tribute and abyss_notable_1,
+	-- AlternatePassiveAdditions abyss_attribute_tribute and that jewel line; PoB's ModCache knows the same two lines, "+5 to
+	-- Tribute" and "20% increased Tribute"): all of it is in
+	-- the player's list once PoB has set the character up, so the total is known then: the increase goes in as a flat part
+	-- (PoB's own later sum is then the total), and the output table PoB starts its calculation with already holds it.
+	-- Called by wrappedInitEnv's tagRunes. setTimeless{ tribute = false }: PoB's own reading (for the tests).
+	state.tribute = true
+	function state.setTribute(env)
+		local modDB, player = env.modDB, env.player
+		local list = modDB and modDB.mods and modDB.mods.Tribute
+		if not (list and player) then
+			return
+		end
+		for i = #list, 1, -1 do  -- (a set-up PoB uses again)
+			if list[i].source == "Increased Tribute" then
+				table.remove(list, i)
+			end
+		end
+		local base = state.tribute and modDB:Sum("BASE", nil, "Tribute") or 0
+		if base == 0 then
+			if getmetatable(player) then
+				setmetatable(player, nil)
+			end
+			return
+		end
+		local increase = modDB:Sum("INC", nil, "Tribute")
+		if increase ~= 0 then
+			modDB:NewMod("Tribute", "BASE", base * increase / 100, "Increased Tribute")
+		end
+		local total = base * (100 + increase) / 100
+		player.output = nil
+		setmetatable(player, { __newindex = function(actor, key, value)
+			if key == "output" and type(value) == "table" then
+				value.Tribute = total
+			end
+			rawset(actor, key, value)
+		end })
 	end
 
 	function bridge.installTimeless()
@@ -11045,21 +11605,140 @@ do
 			end
 			return v
 		end
+		-- (SEEDS1) A "becomes X" line in a socket with notables this character can't see: the build under the other reading,
+		-- where such a notable can't be hit, if that moves a line
+		local others = { }
+		for by, told in pairs(state.told or { }) do
+			local unseen = next(told.places) and state.draw.unseen(spec, told.socket)
+			local other = unseen and next(unseen) and answer(spec, by, told.names, told.socket, unseen)
+			local moved, places, there = { }, { }, { }
+			for id, name in pairs(told.places) do
+				places[#places + 1] = { name = name, id = id, passive = spec.tree.nodes[id] and spec.tree.nodes[id].dn,
+					unseen = unseen and unseen[id] or false }
+				moved[id] = other and other.places[id] ~= name or nil
+			end
+			for id, name in pairs(other and other.places or { }) do
+				there[#there + 1] = { name = name, id = id, passive = spec.tree.nodes[id] and spec.tree.nodes[id].dn }
+				moved[id] = moved[id] or told.places[id] ~= name or nil
+			end
+			if next(moved) then
+				local touched = { }
+				for id in pairs(moved) do
+					local node = spec.nodes[id]
+					if node and node.conqueredBy == by then
+						touched[#touched + 1] = node
+						spec:ReplaceNode(node, (outcome(spec, other, id)))
+					end
+				end
+				local byName = function(a, b) return a.name < b.name end
+				table.sort(places, byName)
+				table.sort(there, byName)
+				others[#others + 1] = { socket = told.socket, seed = told.seed, value = value(), places = places, there = there }
+				for _, node in ipairs(touched) do
+					spec:ReplaceNode(node, (outcome(spec, told, node.id)))
+				end
+			end
+		end
 		return { field = field, expected = base, nodes = rows, allBest = #rows > 0 and all(best) or base,
-			allWorst = #rows > 0 and all(worst) or base }
+			allWorst = #rows > 0 and all(worst) or base, others = others }
 	end
 
-	-- On / off (a with / without probe or test; POE2_TIMELESS_ORIGINAL=1 starts it off), and what it did to the build
+	-- (SEEDS1, part C: the search over a jewel's seeds, builder/search/timeless.py) The notables and keystones the socketed
+	-- jewel conquers: the original's name, whether it is allocated (then what would go with it), and for a free one no
+	-- more than args.reach points away, its path.
+	function bridge.timelessCircle(args)
+		local spec, nodes = build.spec, { }
+		for id, node in pairs(spec.nodes) do
+			if node.conqueredBy and node.conqueredBy.conqueror and (node.type == "Notable" or node.type == "Keystone") then
+				local row = { id = id, type = node.type, name = spec.tree.nodes[id] and spec.tree.nodes[id].dn or node.dn,
+					allocated = node.alloc or false, granted = node.isGrantedPassive or nil }
+				if node.alloc then
+					row.depends = { }
+					for _, other in ipairs(node.depends or { }) do
+						row.depends[#row.depends + 1] = other.id
+					end
+				elseif node.path and node.pathDist and node.pathDist <= (args.reach or 0) then
+					row.path = { }
+					for _, other in ipairs(node.path) do
+						row.path[#row.path + 1] = other.id
+					end
+				end
+				nodes[#nodes + 1] = row
+			end
+		end
+		table.sort(nodes, function(a, b) return a.id < b.id end)
+		return { nodes = nodes }
+	end
+
+	-- What-ifs on what the conquered passives become; nothing is socketed or allocated. Each case: nodeDeltas' own { add,
+	-- addPaths, remove, attribute }, and nodes = { ["<passive>"] = "<legion id>", or "" for a passive that gives nothing }.
+	-- The passives are swapped in place (CalcSetup reads node.modList) and put back after each case, also after an error.
+	function bridge.timelessDeltas(args)
+		local spec, calcFunc = build.spec, calculator()
+		local useFullDPS = args.fullDPS ~= false
+		local results, start = { }, os.clock()
+		local fields = { "overlay", "icon", "dn", "sd", "mods", "modKey", "modList", "keystoneMod", "activeEffectImage", "reminderText" }
+		state.nothing = state.nothing or { dn = "Nothing", sd = { }, mods = { }, modKey = "timeless_nothing", modList = new("ModList"),
+			reminderText = { } }
+		for i, case in ipairs(args.cases) do
+			local saved = { }
+			local ok, result = pcall(function()
+				for id, become in pairs(case.nodes or { }) do
+					local node = nodeById(tonumber(id))
+					local other = become == "" and state.nothing or legionNode(spec, become)
+					if not other then
+						error("timelessDeltas: no such notable: " .. tostring(become))
+					end
+					saved[node] = { }
+					for _, field in ipairs(fields) do
+						saved[node][field] = node[field]
+					end
+					spec:ReplaceNode(node, other)
+				end
+				local override = { }
+				if case.add and #case.add > 0 then
+					override.addNodes = nodeSet(case.add, case.addPaths, case.attribute or 1)
+				end
+				if case.remove and #case.remove > 0 then
+					override.removeNodes = nodeSet(case.remove, false)
+				end
+				return derivedCalc(function() return calcFunc(override, useFullDPS) end, args.fields)
+			end)
+			for node, was in pairs(saved) do
+				for _, field in ipairs(fields) do
+					node[field] = was[field]
+				end
+			end
+			if not ok then
+				error(result, 0)
+			end
+			results[i] = result
+		end
+		return { results = results, seconds = os.clock() - start }
+	end
+
+	-- On / off (a with / without probe or test; POE2_TIMELESS_ORIGINAL=1 starts it off), and what it did to the build.
+	-- (SEEDS1) args.seeds = false: every jewel at the average, whatever its seed (the value of "any seed").
 	function bridge.setTimeless(args)
-		if args.on ~= nil then
-			state.on = args.on ~= false
+		if args.on ~= nil or args.seeds ~= nil or args.tribute ~= nil then
+			if args.tribute ~= nil then
+				state.tribute = args.tribute ~= false
+			end
+			if args.on ~= nil then
+				state.on = args.on ~= false
+			end
+			if args.seeds ~= nil then
+				state.seeds = args.seeds ~= false
+			end
 			build.spec:BuildAllDependsAndPaths()
 			recalc()
 		end
 		local nodes = { }
 		for id, node in pairs(build.spec.nodes) do
 			if node.timeless and node.conqueredBy then
-				nodes[#nodes + 1] = { id = id, mode = node.timeless, name = node.dn, allocated = node.alloc or false }
+				nodes[#nodes + 1] = { id = id, mode = node.timeless, name = node.dn, allocated = node.alloc or false,
+					was = build.spec.tree.nodes[id] and build.spec.tree.nodes[id].dn, becomes = node.timelessBecomes,
+					lines = node.timeless == "known" and node.sd or nil }
 			end
 		end
 		table.sort(nodes, function(a, b) return a.id < b.id end)
@@ -11086,7 +11765,8 @@ do
 		end
 		table.sort(skipped)
 		table.sort(overrides, function(a, b) return a.key < b.key end)
-		return { on = state.on, loaded = load() and true or false, nodes = nodes, skipped = skipped, overrides = overrides }
+		return { on = state.on, seeds = state.seeds, loaded = load() and true or false, nodes = nodes, skipped = skipped,
+			overrides = overrides }
 	end
 end
 
@@ -11205,7 +11885,9 @@ function bridge.setSquireGearItem(slotName, raw)
 	bridge.squireGear = bridge.squireGear or { }
 	if raw then
 		local item = makeItem(raw, "squire " .. tostring(slotName))
-		bridge.squireGear[slotName] = { raw = raw, item = item, mods = item.modList or (item.slotModList and item.slotModList[1]) or { } }
+		-- (FIX1, U311: a weapon in his other hand has that hand's lines)
+		local hand = slotName == "Weapon 2" and 2 or 1
+		bridge.squireGear[slotName] = { raw = raw, item = item, mods = item.modList or (item.slotModList and item.slotModList[hand]) or { } }
 	else
 		bridge.squireGear[slotName] = nil
 	end
@@ -11226,11 +11908,31 @@ end
 function bridge.squireOwnStats(activeSkill, minion, levels)
 	local own = bridge.squireGear and bridge.squireGear["Weapon 1"]
 	local weaponData = own and own.item and own.item.weaponData and own.item.weaponData[1]
+	-- (FIX1, U311) his second weapon, where it may stand (bridge.squireOther): PoB then scores both hands, as yours
+	local other = bridge.squireOffHand and bridge.squireGear["Weapon 2"]
+	local second = other and other.item.weaponData and other.item.weaponData[2]
 	if weaponData then
-		minion.weaponData1, minion.weaponData2 = weaponData, { }
+		minion.weaponData1, minion.weaponData2 = weaponData, second or { }
+	elseif second then
+		minion.weaponData2 = second
+	end
+	-- (what can't stand in his other hand gives nothing: a what-if of a two-hander beside a shield; nor what an item of his forbids:
+	-- The Bringer of Rain's "Can't use Body Armour", PoB's DisablesItem tag)
+	local worn, barred = { }, { }
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
+			if mod[1] and mod[1].type == "DisablesItem" then
+				barred[mod[1].slotName] = true
+			end
+		end
+	end
+	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+		if (slotName ~= "Weapon 2" or bridge.squireOffHand) and not barred[slotName] then
+			worn[#worn + 1] = slotName
+		end
 	end
 	local extra = 0
-	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+	for _, slotName in ipairs(worn) do
 		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
 			local value = mod.name == "GemProperty" and mod.value
 			if type(value) == "table" and value.key == "level" then
@@ -11255,7 +11957,7 @@ function bridge.squireOwnStats(activeSkill, minion, levels)
 	end
 	activeSkill.squireOwnIn = true
 	local into = activeSkill.extraSkillModList
-	for _, slotName in ipairs(bridge.squireGearSlots or { }) do
+	for _, slotName in ipairs(worn) do
 		for _, mod in ipairs(bridge.squireGear[slotName].mods) do
 			into[#into + 1] = mod
 		end
@@ -11435,7 +12137,7 @@ local function jewelTraits(item)
 		unconnected = jewelData.intuitiveLeapLike and true or nil,
 		keystones = #keystones > 0 and keystones or nil,
 		classStart = jewelData.alternateClassStart,
-		-- Timeless jewels: PoB-PoE2 has no seed tables, so conquered notables keep their stats
+		-- Timeless jewels: PoB-PoE2 has no seed tables; the bridge works the seed out itself (state.draw above)
 		conquers = jewelData.conqueredBy and true or nil,
 		seedData = data.readLUT ~= nil,
 		radiusFuncs = funcs,
@@ -12136,6 +12838,7 @@ installRadiusModel = function()
 				-- (GGG5) the Expedition's endgame Boons under the 1.0 rules (BRIDGE_R10.addEndgameBoons, above)
 				BRIDGE_R10.addEndgameBoons(env, build.configTab and build.configTab.input)
 				helmetConditions(env)  -- (MECH90: Tolerant Equipment)
+				bridge.timelessState.setTribute(env)  -- (SEEDS1, U262: the Tribute is known before PoB calculates)
 				-- (MECHC72; COV64 via the manager 27 Nov 19:55) Gem Studded (Gemling Legionnaire, node 30996): "For each
 				-- colour of Socketed Support Gem that is most numerous, gain: Red ... Blue ... Green ...". On a tie PoB's
 				-- elseif chain (CalcSetup 2155-2162) sets one colour only (Red before Green before Blue); the line's "for
@@ -12341,7 +13044,7 @@ function bridge.radiusJewels()
 					extra = extra,
 				}
 			end
-			-- (TIMELESS1) its allocated conquered notables and how each is scored: "known" (the game showed it) or
+			-- (TIMELESS1) its allocated conquered notables and how each is scored: "known" (SEEDS1: the seed's own draw) or
 			-- "expected" (LOW: the average over the possible notables; bridge.timelessRange gives the best / worst rows)
 			local timeless
 			if traits.conquers then
@@ -12349,11 +13052,16 @@ function bridge.radiusJewels()
 				for _, id in ipairs(affected) do
 					local node = spec.nodes[id]
 					if node and node.timeless then
-						scored[#scored + 1] = { id = id, mode = node.timeless, name = node.dn }
+						scored[#scored + 1] = { id = id, mode = node.timeless, name = node.dn, becomes = node.timelessBecomes,
+							was = spec.tree.nodes[id] and spec.tree.nodes[id].dn }
 					end
 				end
-				timeless = { on = bridge.timelessState.on, notables = scored,
-					label = "seed effects unproven: the average over the possible replacement notables (TIMELESS1-2, LOW)" }
+				local by = item.jewelData and item.jewelData.conqueredBy
+				local known = by and (bridge.timelessState.told or { })[by]
+				timeless = { on = bridge.timelessState.on, notables = scored, seed = by and by.id, known = known and true or false,
+					listed = known and next(known.places) and true or nil,  -- (it has a "becomes X" line)
+					label = known and "the seed's own notables, worked out as the game draws them (SEEDS1)"
+						or "the seed doesn't say which here: the average over the possible replacement notables (LOW)" }
 			end
 			list[#list + 1] = {
 				timeless = timeless,
@@ -15013,7 +15721,7 @@ function bridge.useRates(args)
 			-- (R10 MECH148: LedgerNoHit, a group whose damage is all "as though dealing": its uses aren't hits, models.hit_fraction)
 			-- (MECHR24: ChainMax, a beam maker's Chains: the Buried Blades its beams reach, mechr1.blade_beam_rate)
 			for _, field in ipairs({ "ChainMax", "ElectrocuteLightningMax", "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
-					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
+					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit", "LedgerBurnDPS",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
 					"LedgerImpaleCount", "LedgerImpaleCountNotes", "LedgerImpaleExtract", "LedgerImpaleExtractEach", "AverageHit", "TotalDPS",
@@ -15302,12 +16010,12 @@ function bridge.companionSkills(args)
 	if not position or not bridge.companionIds then
 		return { skills = { }, reason = "no companion Meta gem in the group" }
 	end
-	local ids = bridge.companionIds(kind, group.gemList)
+	local ids, _, swing = bridge.companionIds(kind, group.gemList)
 	data.minions[kind.minion].skillList = ids
 	local skills, movement = { }, nil
 	for i, id in ipairs(ids) do
 		local effect = data.skills[id]
-		local row = { id = id, name = effect.name, types = { }, sets = { } }
+		local row = { id = id, name = effect.name, types = { }, sets = { }, swing = id == swing or nil }  -- (swing: FIX1, U328)
 		for _, name in ipairs({ "Attack", "Melee", "Area", "Slam", "Spell", "Warcry", "Mark", "HasUsageCondition", "Detonator" }) do
 			if effect.skillTypes[SkillType[name]] then
 				row.types[#row.types + 1] = name
@@ -17153,7 +17861,10 @@ function bridge.activeSkills(args)
 			-- PhysicalDamage (INC and MORE). PoB has no minion for the spike, so nothing else reads them.
 			local ok, more = pcall(function()
 				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
-				local minionMods = new("ModList")
+				-- (FIX1, U313; an UNDERCOUNT) made by its constructor: without it the list has no actor and no conditions, and ONE
+				-- line of yours that goes by a condition or a skill type ("... with Command Skills") made PoB fail there, so all
+				-- your minion lines were lost for it (pcall hides it). Such a line itself is judged on its own
+				local minionMods = new("ModList"):ModList()
 				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
 					minionMods:AddMod(value.mod)
 				end
@@ -17217,6 +17928,24 @@ function bridge.activeSkills(args)
 				end
 			end
 			skills[#skills].supportStats = stats
+			-- (FIX1, U327) the same of the supports on a companion's copies of its socketed skills (a support on several counts
+			-- once): they never stand in the summoning skill's own list above
+			local copies, once = { }, { }
+			for _, copy in ipairs(activeSkill.minion and activeSkill.minion.activeSkillList or { }) do
+				for _, support in ipairs(bridge.companionCopy(copy) and copy.effectList or { }) do
+					local set = support.grantedEffect.support and (support.grantedEffect.statSets or { })[1]
+					if set and not once[support.grantedEffect.id] then
+						once[support.grantedEffect.id] = true
+						local ok, built = pcall(calcLib.buildSkillInstanceStats, support, support.grantedEffect, set, altGemQuality())
+						for _, stat in ipairs(ok and args.supportStats or { }) do
+							if type(built[stat]) == "number" then
+								copies[stat] = (copies[stat] or 0) + built[stat]
+							end
+						end
+					end
+				end
+			end
+			skills[#skills].copySupportStats = next(copies) and copies or nil
 		end
 		-- Support stats MECH-B's models read on every call (MECHB11: models.TOTEM_ONE_STAT, TOTEM_SPLINTER_STAT,
 		-- MINION_PACT_STAT; minion_deaths has callers that ask for none): read from the support's own constant stats and
@@ -17272,7 +18001,7 @@ function bridge.activeSkills(args)
 			-- skill's base cast time.
 			local ok, life = pcall(function()
 				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
-				local minionMods = new("ModList")
+				local minionMods = new("ModList"):ModList()  -- (FIX1, U313: see minionHitMore above)
 				for _, value in ipairs(list:List(cfg, "MinionModifier")) do
 					minionMods:AddMod(value.mod)
 				end

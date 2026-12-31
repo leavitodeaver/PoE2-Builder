@@ -158,3 +158,20 @@ def test_the_reason_is_one_plain_sentence():
     assert trial_pick.reason(row) == ("Ice Shot is in the build as you asked, but never used in the boss fight: the build can't pay "
                                       "its costs: it is used at x0.001 of its pace.")
     assert trial_pick.reason({"label": "Life", "ok": False}) is None
+
+
+def test_a_setup_far_behind_isnt_finished_in_place_of_the_best_ones_next_build():
+    """(U330 A) Ice Shot, POE2T39960: 189,864 was finished with 35,912 and 30,970 of two other setups beside it, not with its own 151,547."""
+    def built(label: str, dps: float, short: float = 0.0) -> dict:
+        return {"label": label, "dps": dps, "score": 0.0, "state": {"xml": f"{label} {dps}"},
+                "deficits": [{"label": "Life", "amount": short, "hard": False}] if short else []}
+
+    best, second, third = built("Amazon", 189_864), built("Amazon", 151_547), built("Amazon", 146_229)
+    far, further, close = built("Acolyte", 35_912), built("Lich", 30_970), built("Deadeye", 120_000)
+    pick = lambda seen, count=3, near=True: trial_pick.finalists(seen, best, count, lambda xml: xml, key=lambda r: -r["dps"], near=near)  # noqa: E731
+    seen = [further, third, far, second, best]
+    assert pick(seen, near=False) == [best, far, further]  # (as it was)
+    assert pick(seen) == [best, second, third]
+    assert pick([*seen, close]) == [best, close, second]  # (another setup that may still win goes first, as it was)
+    assert pick([best, second, far, further], 4) == [best, second, far, further]  # (nothing else left to finish)
+    assert trial_pick.behind(far, best) and not trial_pick.behind(far, built("Amazon", 189_864, 0.5))  # (closer to its requirements)

@@ -11,6 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from builder import timeless_draw
+
 
 def weapon_set_points(request) -> int:
     """(GGG5; the manager's ruling 11 Dec 12:14) The extra weapon-set passive points a request counts: its own
@@ -190,6 +192,16 @@ class OwnedItem(Model):
     wearer: Literal["me", "squire"] = "me"  # (SQUIRE2) "squire": your Summon Squire wears it (builder/request/squire_items.py)
 
 
+class TimelessSeed(Model):
+    """(SEEDS1 part D) The seed and the conqueror of a required Heroic Tragedy or Undying Hate (an owned one, or one to be bought):
+    "Remembrancing 4242 songworthy deeds by the line of Medved" is seed 4242, conqueror Medved. Together they say what the jewel
+    makes of each notable (builder/timeless_draw.py)."""
+
+    name: str
+    seed: int
+    conqueror: str
+
+
 class PickMod(Model):
     """(SLOTS1) A must-have mod on a picked rare: one affix of this mod group (builder/request/slot_picks.slot_options
     gives each slot's groups); the optimizer picks its tier."""
@@ -331,6 +343,7 @@ class BuildRequest(Model):
     # weapon unique) the user has; owned_items: exact items pasted in, locked in their slot and built around
     owned_uniques: list[str] = []
     owned_items: list[OwnedItem] = []
+    timeless_seeds: list[TimelessSeed] = []  # one for each required Timeless jewel whose seed is given
     # (UI3, additive; THE USER 10 Dec: "if I have an expensive augment or lineage support or something, there's no way to
     # tell it not to price those") gems (lineage supports; any priced gem) and augments (runes, Soul Cores, Idols) the
     # user owns. (UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something
@@ -394,6 +407,25 @@ class BuildRequest(Model):
         require["skills"] = list(dict.fromkeys(mains + list(require.get("skills") or [])))
         return {**data, "main_skill": None, "main_skills": [], "require": require}
 
+    def seed_problems(self) -> list[str]:
+        problems = []
+        for i, asked in enumerate(self.timeless_seeds):
+            names = timeless_draw.CONQUERORS.get(asked.name)
+            if names is None:
+                problems.append(f"{asked.name} has no seed (only {' and '.join(timeless_draw.CONQUERORS)} are Timeless jewels here)")
+                continue
+            low, high = timeless_draw.pool(timeless_draw.VERSIONS[asked.name])["seeds"]
+            if asked.name not in self.require.uniques:
+                problems.append(f"a seed is given for {asked.name}, which isn't a required unique")
+            if asked.name in [other.name for other in self.timeless_seeds[:i]]:
+                problems.append(f"{asked.name}'s seed is given twice")
+            if not low <= asked.seed <= high:
+                problems.append(f"{asked.name}'s seed is a number from {low} to {high}, not {asked.seed}")
+            if asked.conqueror not in names:
+                problems.append(f"{asked.name} is by {', '.join(names[:-1])} or {names[-1]}"
+                                + (f", not {asked.conqueror}" if asked.conqueror else ": choose the name on yours"))
+        return problems
+
     @model_validator(mode="after")
     def _consistent(self) -> BuildRequest:
         problems = []
@@ -431,6 +463,7 @@ class BuildRequest(Model):
         for name in self.owned_uniques:
             if name not in self.require.uniques and name != self.weapon_unique:
                 problems.append(f"{name} is marked owned but isn't a required unique or the weapon unique")
+        problems += self.seed_problems()
         pinned = {name for pin in self.skill_supports for name in pin.supports}
         for name in self.owned_gems:
             if name not in self.require.supports and name not in self.require.skills and name not in pinned:

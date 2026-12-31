@@ -139,6 +139,10 @@ def test_hallowed_monarch_mapping_only():
     big = max(one, key=lambda m: abs(m["value"]))
     same = next(m for m in four if m["name"] == big["name"] and m["type"] == big["type"])
     assert same["value"] == pytest.approx(big["value"] / 4, rel=0.02, abs=0.02)
+    # (FIX1, U334) two Links at once: each kill picks one of the two, so a lone main minion holds them 1 - e^-1.5 of the time
+    shared, notes = models.hallowed_monarch_model(line, True, 0.05, 1, "test", catalog, links=(1, 2))
+    same = next(m for m in shared if m["name"] == big["name"] and m["type"] == big["type"])
+    assert same["value"] == pytest.approx(big["value"] * 0.7769 / 0.9502, rel=0.02, abs=0.02) and "at random" in notes[0]["basis"]
     assert models.hallowed_monarch_model(line, True, 0.05, 1, "", catalog, {models.MONARCH_ENTRY}) == ([], [])
 
 

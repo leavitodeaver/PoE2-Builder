@@ -5144,8 +5144,8 @@ COMPANION_ASSUMED = {
         "panel seen): the ones you say it wears, else the search's choice (squire_gear.py, SQUIRE2). Until it has a weapon "
         "of its own it holds a second copy of your main-hand weapon where that is a non-Talisman melee martial weapon, paid "
         "a second time (Build.squire_weapon_price); with neither it is unarmed, and a skill naming its weapons does nothing. "
-        "It uses every socketed skill in turn (the row on its rotation), no higher than its minion level allows (MEDIUM); 20% "
-        "more damage per different socketed skill used in the past 8 s"),
+        "It uses every socketed skill in turn (the row on its rotation), no higher than its minion level allows (MEDIUM), and its "
+        "weapon's own attack beside them (seen in game, 30 Dec 2026); 20% more damage per different skill used in the past 8 s"),
 }
 
 
@@ -27240,7 +27240,26 @@ def companion_rage(per_hit: float, rate: float, fight: float | None) -> tuple[fl
 # (ConfigOptions multiplierMinionRage), which nothing of ours sets, so PoB gives it 0 (probe POE2T4963). Counted as the
 # Idol line's Rage: the support's Rage a melee hit (the minion skill's supportStats) added to any Idol line's, held by
 # companion_rage from the minion's own hits a second (KeywordPopups Rage's rules, MEDIUM by R57-15; 30 maximum UNVERIFIED).
+# (FIX1, U327; seen in game, 30 Dec 2026) A minion's maximum Rage IS 30, 1% more Attack damage each, 5 a Hit with Rage III, held
+# 4 s after the last gain, then 1 lost every 0.2 s: measured on a Squire. Rage III's "higher Attack speed while the user is not at
+# maximum Rage" (RAGE_SUPPORT_SPEED: 10%, not the 15% first written down in R58-4; game 27643583) stood in PoB's number all fight, since
+# nothing tells PoB a minion is at its maximum: rage_at_top's share of the time is taken off again.
 RAGE_SUPPORT_STAT = "gain_x_rage_on_melee_hit"
+RAGE_SUPPORT_SPEED = "support_rage_attack_speed_+%_while_not_at_maximum_rage"
+
+
+def rage_at_top(per_hit: float, rate: float, fight: float | None) -> float:
+    """The share of `fight` s a minion stands at RAGE_MAXIMUM, from `per_hit` Rage on its `rate` hits a second (companion_rage's
+    climb; gains more than RAGE_HELD apart leave it that long at the top of each gap)."""
+    if per_hit <= 0 or rate <= 0:
+        return 0.0
+    step = max(1 / rate, RAGE_HIT_GAP)
+    late = max(step - RAGE_HELD, 0.0)
+    gained = min(per_hit, RAGE_MAXIMUM) - RAGE_LOST_PER_SECOND * late
+    if gained <= 0:
+        return 0.0
+    climb = 1 - min(RAGE_MAXIMUM * step / gained / fight, 1.0) if fight and fight > 0 else 1.0
+    return climb * (RAGE_HELD / step if late else 1.0)
 
 
 def companion_runes_model(texts: list[str], marked: float, how: str, others: float, companions: list[tuple[str, float]],
@@ -27309,12 +27328,16 @@ def companion_runes_model(texts: list[str], marked: float, how: str, others: flo
                          + (f" ({support[key][0]:g} from its Rage support)" if key in support else "") + f", {why}")
             if rage > 0:
                 mods += in_group([line("Minions deal 1% more Attack Damage", rage, skill=name)], group, {name})
+            quick = support[key][2] if key in support and len(support[key]) > 2 else 0.0
+            top = rage_at_top(own, rates.get(key, support.get(key, (0.0, 0.0))[1]), fight) if quick else 0.0
+            if top > 0:  # (FIX1: Rage III's speed is off while it stands at its maximum)
+                mods += in_group([raw_mod("Speed", "INC", -quick * top, name, minion=True, mod_flags=["Attack"])], group, {name})
         label = "Companions' Rage on hit*" if gains else "Minions' Rage from their Rage support*"
         notes.append({"label": label, "value": f"{per_hit:g} a hit" if gains else "a Rage support",
                       "confidence": "MEDIUM",
                       "basis": ("; ".join(parts) or "no Companion in the build: 0") + ". 1% more Attack damage per Rage "
                                "(KeywordPopups Rage). A Companion follows the player's Rage rules (RESEARCH57 R57-15, "
-                               "MEDIUM); its 30 maximum is UNVERIFIED (the popup's default); PoB gives the line nothing"
+                               "MEDIUM), with its 30 maximum (seen in game on a Squire, 30 Dec 2026); PoB gives the line nothing"
                                + ("; Rage I-III on a minion skill: PoB sets only its CanGainRage and its Minion Rage box "
                                   "stays 0 (R58-4)" if support else "")})
     return mods, notes
@@ -28047,28 +28070,37 @@ def oil_ignite_model(found: list | None, fire_resist: float, own_ignite: float) 
 # their Ignite, each counts where it is the strongest one up (its share x the shares the stronger ones are off,
 # independent) and only by what it beats the build's own Ignite by (PoB's IgniteDPS). Lit Oil Ground's Ignite
 # (oil_ignite_model) is added apart: a build with both double counts their overlap (an OVERCOUNT only there, labelled).
+def ground_burn(row: tuple, fire_resist: float) -> float:
+    """(FIX1, U315) The Ignite's DPS on the boss of one build.ground_life_ignite row: PoB's own figure as it is, else the plain
+    burn through the boss's Fire resistance."""
+    return number(row[2]) if len(row) > 4 and row[4] else number(row[2]) * (1 - fire_resist / 100)
+
+
 def ground_life_ignite_model(found: list | None, fire_resist: float, own_ignite: float) -> tuple[float, list[dict]]:
     """(added DPS, notes) from Conditions' build.ground_life_ignite = [(label, share the ground Ignites the boss, its
-    Ignite's DPS before resistance, how)] (the note above)."""
-    rows = sorted(((label, share, base, base * (1 - fire_resist / 100), how) for label, share, base, how in found or ()
-                   if share > 0 and base > 0), key=lambda r: -r[3])
+    Ignite's DPS before resistance, how[, True: that DPS is PoB's own on the boss])] (the note above)."""
+    rows = sorted(((*r[:3], ground_burn(r, fire_resist), r[3], len(r) > 4 and bool(r[4])) for r in found or ()
+                   if r[1] > 0 and r[2] > 0), key=lambda r: -r[3])
     added, notes, stronger_off = 0.0, [], 1.0
-    for label, share, base, ignite, how in rows:
+    for label, share, base, ignite, how, own in rows:
         top = share * stronger_off
         gain = top * max(0.0, ignite - own_ignite)
         stronger_off *= 1 - share
         added += gain
         notes.append({
             "label": (f"{label} Ignite the boss*" if label.endswith("cores") else  # (MISSING8 15)
+                      f"{label} Ignites the boss*" if label == "Radiance" else  # (FIX1, U315)
                       f"{label}: its Ignited Ground Ignites the boss*"), "value": f"+{gain:,.1f} DPS",
-            "confidence": "LOW",
-            "basis": (f"{how}. Its Ignite: {base:,.1f} a second "
-                      f"(20% of the Fire it Ignites as though dealing; your Ignite modifiers not applied, UNVERIFIED) "
-                      f"through the boss's {fire_resist:g}% Fire resistance = {ignite:,.1f} DPS; only the strongest "
-                      f"Ignite counts: +{max(0.0, ignite - own_ignite):,.1f} over the build's own {own_ignite:,.1f}, "
+            "confidence": "MEDIUM-LOW" if own else "LOW",
+            "basis": (f"{how}. Its Ignite: "
+                      + (f"{ignite:,.1f} DPS on the boss by Path of Building, with your modifiers; " if own else
+                         f"{base:,.1f} a second (20% of the Fire it Ignites as though dealing; your Ignite modifiers not applied, "
+                         f"UNVERIFIED) through the boss's {fire_resist:g}% Fire resistance = {ignite:,.1f} DPS; ")
+                      + f"only the strongest Ignite counts: +{max(0.0, ignite - own_ignite):,.1f} over the build's own {own_ignite:,.1f}, "
                       f"{top:.0%} of the fight (Ignited by it {share:.0%}, less the time a stronger ground's Ignite is "
                       "up; with lit Oil Ground in the build too, their overlap counts twice: an overcount)"),
-            "play": (f"Keep the boss in {label}: without it +0 DPS; with it +{gain:,.1f} DPS.")})
+            "play": (f"Stay close enough for {label} to reach the boss: " if label == "Radiance" else f"Keep the boss in {label}: ")
+                    + f"without it +0 DPS; with it +{gain:,.1f} DPS."})
     return added, notes
 
 
@@ -30294,6 +30326,11 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # Each note's row: with PoB's table time, x1.
 # Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
 # whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
+# (U308, an OVERCOUNT) Five Spectres have no attack time in the game's table (0: PoB gave them 30.3 attacks a second). The
+# bridge gives them the length of their basic attack's animation (installAttackTimes), so their table_ms is that already: x1,
+# said in a note. One whose files gave no length would go by the middle attack time of the others (LOW, said). And the guard:
+# no attack of a monster's goes faster than its shortest attack animation (the file's "too_fast": attacks that couldn't be
+# timed themselves; LOW, x table / shortest). (U326) An .act list with weights ("attack_01:weight=30, ...") is the mean by them.
 # Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0, and
 # that 0 wins over their skills' own 1 (RESEARCH105 R105-15, MEDIUM-HIGH: GGG's comment shows it takes effect there;
 # R104-18); spectre_groups reads only Spectre / Tamed Companion gems. The monster chooser rates monsters without this (a
@@ -30329,12 +30366,33 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
         return [], []
     data = data if data is not None else anim_lengths()
     timed, missing = data.get("monsters") or {}, data.get("missing") or {}
+    own_times, too_fast = data.get("attack_times") or {}, data.get("too_fast") or {}  # (U308)
     mods, notes = [], []
     for index, gem, mid, sid, _ in spectre_groups(groups):
         row = (timed.get(mid) or {}).get(sid)
+        own = own_times.get(mid)
+        if own and (not row or row.get("table_ms") == row.get("ms")):
+            notes.append({"label": f"{gem}: {mid.split('/')[-1]}'s attack time*", "value": f"{float(own['ms']) / 1000:.3f} s",
+                          "confidence": "LOW" if own.get("stand_in") else anim_confidence(row or {**own, "basic": True}),
+                          "entry": ANIM_ENTRY,
+                          "basis": "the game's table gives this monster no attack time (0), and Path of Building divided by it "
+                                   "(30 attacks a second). " + (
+                                       "Its files give no animation length either: the middle attack time of all the other "
+                                       "monsters stands in (U308)" if own.get("stand_in") else
+                                       f"It attacks as fast as its animation {own.get('anim')} lasts (its rig.amd; Monster.ot; "
+                                       "R104-18; U308)")})
         if not row:
             why = (missing.get(mid) or {}).get(sid)
-            if why:
+            if slow := (too_fast.get(mid) or {}).get(sid):  # (the guard: no faster than its shortest animation)
+                ratio = float(slow["table_ms"]) / float(slow["ms"])
+                mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
+                notes.append({"label": f"{gem}: {sid}'s use time, held*", "value": f"x{ratio:.2f} uses", "confidence": "LOW",
+                              "entry": ANIM_ENTRY,
+                              "basis": f"{mid.split('/')[-1]}'s {sid}: not timed from its animation ({why}); no attack of a "
+                                       f"monster's goes faster than its shortest animation, {float(slow['ms']) / 1000:.3f} s "
+                                       f"(PoB's table: {float(slow['table_ms']) / 1000:.3f} s; U308)",
+                              "rows": ["with PoB's table time: x1"]})
+            elif why:
                 notes.append({"label": f"{gem}: {sid}'s use time*", "value": "PoB's table time (kept)",
                               "confidence": "LOW", "entry": ANIM_ENTRY,
                               "basis": f"{mid.split('/')[-1]}'s {sid}: not timed from its animation ({why}); PoB's time "
@@ -45075,13 +45133,32 @@ CASCADE_NOVA_STEPS = 72  # (the axis and distance grid for the share)
 # "Discharge and Voltaxic Burst are Cast at the targeted location instead of around you" (for those two), and Ice Nova
 # with a Frostbolt in the build ("Casting Ice Nova targeting near a Frostbolt Projectile will cause it to originate from
 # the Frostbolt instead of you": the play casts it at a Frostbolt on the boss, MEDIUM-LOW). A TRIGGERED Nova with one
-# lands on the trigger's target (RESEARCH61 R61-6 (a), MEDIUM: KeywordPopups Trigger "usually targets the cause of the
-# trigger"; no exception stat): the boss in the headline, the about-you share a row.
+# lands on the trigger's target (RESEARCH61 R61-6 (a), UNVERIFIED: it rests on KeywordPopups Trigger "usually targets the
+# cause of the trigger" alone): the boss in the headline, the about-you share a row.
+# (U318, an OVERCOUNT) NOT a Nova that goes off by itself when you are Hit: Astral Projection doesn't put Blazing Glare on the
+# enemy that hit you (seen in game, 30 Dec 2026). It counts around you, the other reading a row. NOVA_WHEN_HIT: Blazing Glare,
+# whose trigger is its own (cast_when_hit_%; checked: of the player Novas in the 27643583 data that are Triggered, Serpent Bearer,
+# Reprieve and Blazing Glare, no other holds a when-hit or damage-taken stat), and a Nova socketed in a meta gem that an enemy's hit
+# sets off (NOVA_WHEN_HIT_METAS: the same cause; seen for Blazing Glare alone, so UNVERIFIED for these, the lower reading).
 NOVA_AT_TARGET_STAT = "nova_skills_cast_at_target_location"
 NOVA_AT_TARGET_LINE = re.compile(r"^Nova Spells Cast at the targeted location instead of around you$", re.I)
 NOVA_AT_TARGET_NAMED = re.compile(r"^Discharge and Voltaxic Burst are Cast at the targeted location instead of around "
                                   r"you$", re.I)
 NOVA_AT_TARGET_SKILLS = ("Discharge", "Voltaxic Burst")
+NOVA_WHEN_HIT = ("Blazing Glare",)
+NOVA_WHEN_HIT_METAS = ("Cast when Damage Taken", "Cast on Block", "Cast when Stunned")
+
+
+def nova_when_hit(name: str, group: Iterable[str]) -> str:
+    """(U318) Why the Nova `name` goes off by itself when you are Hit (so it stays around you, above), or "". `group`: the names of
+    the skills in its group."""
+    if name in NOVA_WHEN_HIT:
+        return (f"{name} goes off by itself when you are Hit, and then Astral Projection doesn't put it on the enemy that hit you "
+                "(seen in game, 30 Dec 2026)")
+    if meta := next((x for x in group if x in NOVA_WHEN_HIT_METAS), None):
+        return (f"{meta} sets it off when an enemy hits you, and Astral Projection didn't put such a Nova on that enemy (seen in game "
+                "for Blazing Glare, 30 Dec 2026; UNVERIFIED for this gem)")
+    return ""
 
 
 def nova_lands_at_target(main: Skill | None, support_stats: dict, texts: list[str], names: set[str],
@@ -45178,8 +45255,8 @@ def boss_moves(stats: dict | None, reach: float = 0.0) -> tuple[float, float, st
 
 
 def bone_cage_ring_model(main: Skill, stats: dict, boss_radius: float, boss_how: str, at_target: str,
-                         per_side: int, side_scale: float) -> tuple[list[dict], list[dict]]:
-    """Bone Cage's rings against PoB's one hit a cast (above): (mods, notes)."""
+                         per_side: int, side_scale: float, stays: str = "") -> tuple[list[dict], list[dict]]:
+    """Bone Cage's rings against PoB's one hit a cast (above): (mods, notes). `stays`: spell_cascade_model's."""
     radius = number(stats.get("AreaOfEffectRadius")) / 10
     if radius <= 0:
         return [], []
@@ -45197,8 +45274,10 @@ def bone_cage_ring_model(main: Skill, stats: dict, boss_radius: float, boss_how:
                     f"x{hits - moved + 1 - math.exp(-most * life):.2f}")
     if at_target and main.triggered:
         around, _ = ring_nova_hits(radius, boss_radius, per_side, side_scale, False)
-        rows.append(f"if the triggered cast lands around you instead (R61-6 (a): on the trigger's target, MEDIUM): "
+        rows.append(f"if the triggered cast lands around you instead (R61-6 (a): on the trigger's target, UNVERIFIED): "
                     f"x{around:.2f}")
+    if stays:
+        rows.append(f"{stays}: if it did, x{ring_nova_hits(radius, boss_radius, per_side, side_scale, True)[0]:.2f}")
     if not at_target:
         rows.append("if a spike must be walked into (a standing boss): 0")
     where = f"at the target ({at_target})" if at_target else "around you"
@@ -45237,10 +45316,11 @@ def nova_side_share(radius: float, inner: float, boss_radius: float, side_scale:
 
 
 def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, boss_how: str, nova: bool = False,
-                        at_target: str = "") -> tuple[list[dict], list[dict]]:
+                        at_target: str = "", stays: str = "") -> tuple[list[dict], list[dict]]:
     """Spell Cascade's side areas as extra hits on a boss at the target (see above); `nova`: the main skill's area is
     centred on you (PoB SkillType Nova: the side areas on a random axis through you, MECHB65); `at_target`: why that
-    Nova lands at the target instead (nova_lands_at_target; then the targeted rule, a triggered one's about-you a row)."""
+    Nova lands at the target instead (nova_lands_at_target; then the targeted rule, a triggered one's about-you a row);
+    `stays`: why it stays around you although something would put it at a target (nova_when_hit; the target reading a row)."""
     if main is None:
         return [], []
     per_side = number(main.support_stats.get(CASCADES_PER_SIDE))
@@ -45248,7 +45328,7 @@ def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, bos
     if main.name in BONE_CAGE_RING and nova and radius > 0:  # (MECHB65, R61-3: its ring, with or without the support)
         scale, part_notes = support_part_scale(main, "cascade") if per_side > 0 else ({}, [])
         mods, notes = bone_cage_ring_model(main, stats, boss_radius, boss_how, at_target, int(per_side),
-                                           math.sqrt(number(scale.get("Area of Effect")) or 0.8))
+                                           math.sqrt(number(scale.get("Area of Effect")) or 0.8), stays)
         return mods, notes + (part_notes if mods else [])
     if per_side <= 0 or radius <= 0:
         return [], []
@@ -45259,7 +45339,7 @@ def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, bos
     if nova and at_target:  # (the user, 14:05: Astral Projection; the targeted rule below, a triggered one's row here)
         share = sum(nova_side_share(radius, 0.0, boss_radius, side_scale, k * radius) for k in range(1, int(per_side) + 1))
         about_row = (f"; it's a Nova landing at the target ({at_target})"
-                     + (f"; a triggered one lands on the trigger's target (RESEARCH61 R61-6 (a), MEDIUM: KeywordPopups "
+                     + (f"; a triggered one lands on the trigger's target (RESEARCH61 R61-6 (a), UNVERIFIED: KeywordPopups "
                         f"Trigger 'usually targets the cause of the trigger'); around you, its side areas "
                         f"x{1 + 2 * share:.2f} (the row)" if main.triggered else ""))
         nova = False
@@ -45278,7 +45358,8 @@ def spell_cascade_model(main: Skill | None, stats: dict, boss_radius: float, bos
                           f"the axis at random, a side area reaches it {shares[0] / max(per_side, 1):.0%} of the time: "
                           f"x{hits:.2f} hits a cast (MEDIUM-LOW; an OVERCOUNT before: every side area taken to hit, "
                           f"x{1 + 2 * per_side:g}). Rows: a full disc x{disc:.2f}; the ring as a line at its outer edge "
-                          f"x{thin:.2f}"),
+                          f"x{thin:.2f}"
+                          + (f"; {stays}: if it did, x{1 + 2 * per_side if radius - side <= boss_radius else 1:g}" if stays else "")),
                 "play": (f"Stand so {main.name}'s ring reaches the boss; the side areas land at random about you: "
                          f"x{hits:.2f} on average"),
                 "confidence": "MEDIUM-LOW"}
@@ -67569,8 +67650,10 @@ def bear_form_endurance_gains(kind: str, stats: dict) -> list[tuple[str, str, tu
 # Rare share (packs.mix, LOW); a Linked minion holds a Rare's Modifiers 1 - e^(-rate x 60) of the time (Poisson arrivals,
 # each refreshing the 60 s: MEDIUM-LOW; a new kill's Modifiers replace the old: same mean). The Modifiers: the ordinary
 # Rare pool's mean (whispers_average, COVU8's R99-1 reading: each equally likely, the twins' stats, LOW), given to the
-# minions (MinionModifier) x the uptime / the main minion skill's alive count (only the ONE Linked minion holds them:
-# Link skills link one ally; the build is read as linking its main minion, the play). No minion main skill: 0 (no
+# minions (MinionModifier) x the uptime / the main minion skill's alive count (only a Linked minion holds them; the build is
+# read as linking its main minion, the play). (FIX1, U334) Two Links stand at once (squire.LINKS_HELD: seen in game, 30 Dec 2026)
+# and each kill picks ONE of the Linked at random ("a random Linked Minion"; a guide says they are "split between them"): each
+# of L Linked minions has 1 / L of the kills, so the second Link takes some from the first. No minion main skill: 0 (no
 # Linked Minion to hold them). Linear in the stats (a mean of lines, not of DPS: MEDIUM-LOW).
 MONARCH_LINE = re.compile(r"^On Killing a Rare monster, a random Linked Minion gains its Modifiers for (\d+(?:\.\d+)?) "
                           r"seconds$", re.I)
@@ -67578,10 +67661,11 @@ MONARCH_ENTRY = "parse15-model-hallowed-monarch"
 
 
 def hallowed_monarch_model(texts: list[str], mapping: bool, rare_rate: float, count: float, how: str,
-                           catalog: dict | None = None, forbidden: set[str] = frozenset()
-                           ) -> tuple[list[dict], list[dict]]:
+                           catalog: dict | None = None, forbidden: set[str] = frozenset(),
+                           links: tuple[float, float] = (1, 1)) -> tuple[list[dict], list[dict]]:
     """(PARSE15, MONARCH_LINE's note) (mods, notes). `rare_rate` Rare kills a second on the map, `count` the main
-    minion skill's minions alive (0: no minion main skill), `how` the kill reading."""
+    minion skill's minions alive (0: no minion main skill), `how` the kill reading; `links`: (of those minions Linked, Linked in
+    all)."""
     seconds = max((float(m.group(1)) for t in texts or [] if (m := MONARCH_LINE.match(str(t).strip()))), default=0.0)
     if seconds <= 0 or MONARCH_ENTRY in forbidden:
         return [], []
@@ -67593,19 +67677,21 @@ def hallowed_monarch_model(texts: list[str], mapping: bool, rare_rate: float, co
     if count <= 0:
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": MONARCH_ENTRY,
                      "basis": "the main skill makes no minions, so no Linked Minion holds the Modifiers: 0", "play": ""}]
-    up = 1 - math.exp(-max(rare_rate, 0.0) * seconds)
+    on, linked = max(links[0], 0), max(links[1], links[0], 1)
+    up = 1 - math.exp(-max(rare_rate, 0.0) * seconds / linked)
     catalog = catalog or beast_catalog()
     mean = whispers_average(whispers_pool(catalog), {"stat", "ally_aura"}, catalog)
-    scale = up / count
+    scale = up * min(on, count) / count
     mods = [raw_mod(name, kind, v * scale, tag=MONARCH_ENTRY, minion=True) for (name, kind), v in sorted(mean.items())
             if abs(v * scale) > 1e-9]
     shown = ", ".join(f"{n} {k} {v * up:+.2f}" for (n, k), v in sorted(mean.items())) or "none"
-    return mods, [{"label": label, "value": f"held {up:.0%} of the time by one of {count:g} minions",
+    return mods, [{"label": label, "value": f"held {up:.0%} of the time by {on:g} of {count:g} minions",
                    "entry": MONARCH_ENTRY, "confidence": "LOW",
                    "basis": (f"PoB reads none of it (0 before). {rare_rate:.3f} Rare kills/s on the map ({how}): a Linked "
-                             f"minion holds a Rare's Modifiers {up:.0%} of the time ({seconds:g} s each, Poisson); the "
-                             f"ordinary Rare pool's mean on that one minion ({shown}), so x1/{count:g} over the "
-                             f"{count:g} counted (only the Linked one; LOW)"),
+                             f"minion holds a Rare's Modifiers {up:.0%} of the time ({seconds:g} s each, Poisson"
+                             + (f"; one of your {linked:g} Linked minions, at random" if linked > 1 else "") + "); the "
+                             f"ordinary Rare pool's mean on that minion ({shown}), so x{on:g}/{count:g} over the "
+                             f"{count:g} counted (only the Linked; LOW)"),
                    "play": (f"Link your minion with the crown's Holyflame Link and kill Rares: with it {up:.0%} uptime "
                             "of a random Rare's Modifiers on it; without it 0")}]
 

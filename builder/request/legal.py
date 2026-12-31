@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from builder import rules10
+from builder import rules10, timeless_draw
 
 ERROR = "error"
 WARNING = "warning"
@@ -169,6 +169,10 @@ RULES = {r.id: r for r in (
          "Hate: 1 Historic between them). No gear unique carries one, so two copies of a ring or a one-handed weapon "
          "are limited only by the slots and hands rules (checked: the same search; PoB's parser, Item.lua; poe2db not "
          "read this turn: UNVERIFIED there)."),
+    Rule("timeless_seed", WARNING, "Your own Timeless jewel without the number on it",
+         "The number on a Heroic Tragedy or Undying Hate (its seed) decides what each notable around it becomes "
+         "(builder/timeless_draw.py, held to published in-game readings).",
+         "Not owned: any number may be looked for, and the result lists the best ones."),
     Rule("buttons", WARNING, "More required skills you press than the button cap",
          "Counted with the search's own button rule (constraints.presses).",
          "A required skill may end up socketed in a meta or triggered (not pressed): a warning."),
@@ -288,6 +292,12 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
         limit = int(groups_used[f"{group}#limit"][0])
         if len(names) > limit:
             add("unique_limit", f"{', '.join(names)}: {group} jewels are 'Limited to: {limit} {group}' together.")
+
+    known = {asked.name for asked in request.timeless_seeds}
+    for name in dict.fromkeys(request.owned_uniques):
+        if name in timeless_draw.VERSIONS and name not in known:
+            add("timeless_seed", f"You own a {name}: type the number on it and the name after it beside it, and the build counts "
+                                 "what yours really does. Without them it counts the average of every one there is.")
 
     # life and mana
     floors = request.floors

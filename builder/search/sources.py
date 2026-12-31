@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from builder import clock
+from builder.search import fine_turns
 from builder.search.conditions import (CHARGE_OVERRIDES, CONDITIONS, EVIDENCE_FIELDS, STAT_SET_NEEDS, Condition, Conditions,
                                        charges_reaching)
 from builder.search.context import GEM_QUALITY, gem_group_limit
@@ -87,6 +88,12 @@ class Trial:
     keep: Callable[[], None] = lambda: None  # after it's kept
 
 
+def _kept_reading(sources: Any) -> dict:
+    """What the line's turns have read of this step on the build as it is now (fine_turns.trials_read); off, an empty one that
+    nothing keeps, and the gems aren't asked."""
+    return fine_turns.trials_read(sources.gems, "sources", sources.build.score) if fine_turns.on() else {}
+
+
 class Sources:
     def __init__(self, build: Build, conditions: Conditions, gems: Gems, tree, gear, jewels: Jewels,
                  resolve: Callable[[], bool]) -> None:
@@ -105,6 +112,7 @@ class Sources:
     def forget(self) -> None:
         """After a kick the build is different enough to try everything again."""
         self.tried.clear()
+        fine_turns.forget(self.gems, "sources")
 
     # Candidates ---------------------------------------------------------------------------------
 
@@ -261,70 +269,75 @@ class Sources:
     # Rounds -------------------------------------------------------------------------------------
 
     def worth(self) -> list[tuple[float, Condition]]:
-        """Conditions that are off, by what switching them on would gain (at least MIN_GAIN)."""
-        build = self.build
-        base = build.score
-        found = []
-        used = None  # (SEARCHB31, A67-203: the charge kinds the build uses, read once a call when needed)
+        """Conditions that are off, by what switching them on would gain (at least MIN_GAIN). (U330 C) What an earlier turn read on
+        this build isn't read again: the list alone took about 4 s, as long as most turns, so 14 of the 18 logged runs of this
+        step were cut, and those of 4 s began with the list anew each time."""
+        read = _kept_reading(self)
+        base, found = self.build.score, []
+        self._used = None  # (SEARCHB31, A67-203: the charge kinds the build uses, read once a call when needed)
         for condition in CONDITIONS:
-            charge = CHARGE_OVERRIDES.get(condition.var)
-            held = self.conditions.active.get(condition.var)
-            if charge is not None:
-                starved = self.starved_charge_gain(condition, charge, base) if STARVED_CHARGE_WORTH else None
-                if starved is not None:  # (R10 MODEL21: STARVED_CHARGE_WORTH's note)
-                    if starved >= MIN_GAIN:
-                        found.append((starved, condition))
-                    continue
-                # (charges below their maximum: what more sources would be worth, so a support or passive that adds a
-                # source of them is tried for real; the count is a Configuration value a plain what-if can't see)
-                most = number(build.call("stats", fields=[f"{charge}ChargesMax"]).get(f"{charge}ChargesMax"))
-                use = f"use{charge}Charges"
-                if held is None and NEW_CHARGE_WORTH and most > 0 and CHARGE_USE_GATE:
-                    if used is None:
-                        used = self.charges_used()
-                    if charge not in used:
-                        continue
-                if held is None and NEW_CHARGE_WORTH and most > 0 and self.possible(condition):
-                    # (SEARCHB30; SYNERGY8's bt7 route, the manager 12 Dec 09:00) a charge kind the build holds NONE of
-                    # yet: valued at its maximum with the "use" box on, so a source of it (gear / passive / persistent)
-                    # gets a real trial; before, `held is None` skipped it, and a build starved of a charge never
-                    # looked for one. Put back to the config's own values after.
-                    config = build.call("getConfig")["input"]
-                    was = {use: config.get(use, False), condition.var: config.get(condition.var, False)}
-                    build.set_config({use: True, condition.var: most})
-                    gain = build.score - base
-                    build.set_config(was)
-                    if gain >= MIN_GAIN:
-                        found.append((gain, condition))
-                    continue
-                if held is None or use not in self.conditions.active or most <= 0 \
-                        or held["value"] >= most or not self.possible(condition):
-                    continue
-                build.set_config({condition.var: most})
-                gain = build.score - base
-                build.set_config({condition.var: held["value"]})
-                if gain >= MIN_GAIN:
-                    found.append((gain, condition))
-                continue
-            if condition.var in self.conditions.active or not self.possible(condition):
-                continue
-            value: object = True
-            if condition.value_field:
-                value = number(build.call("stats", fields=[condition.value_field]).get(condition.value_field))
-                if value <= 0:
-                    continue
-            build.set_config({condition.var: value})
-            score = build.score
-            stat_set = condition.var in NEEDED_BY_STAT_SETS
-            if stat_set:
-                self.gems.choose_active_skill(settle=False, assume=(condition.var,))
-                score = max(score, build.score)
-            build.set_config({condition.var: False})
-            if stat_set:
-                self.gems.choose_active_skill()
-            if score - base >= MIN_GAIN:
-                found.append((score - base, condition))
+            gain = read.get(condition.var)
+            if gain is None or condition.var in self.conditions.active:
+                gain = Sources.gain_of(self, condition, base)  # (a stand-in for the step holds no methods)
+                if gain is not None:
+                    read[condition.var] = gain
+            if gain is not None and gain >= MIN_GAIN:
+                found.append((gain, condition))
         return sorted(found, key=lambda x: -x[0])
+
+    def gain_of(self, condition: Condition, base: float) -> float | None:
+        """What switching this condition on (a charge: at its maximum) would add to the score `base`; None where it isn't asked."""
+        build = self.build
+        charge = CHARGE_OVERRIDES.get(condition.var)
+        held = self.conditions.active.get(condition.var)
+        if charge is not None:
+            starved = self.starved_charge_gain(condition, charge, base) if STARVED_CHARGE_WORTH else None
+            if starved is not None:  # (R10 MODEL21: STARVED_CHARGE_WORTH's note)
+                return starved
+            # (charges below their maximum: what more sources would be worth, so a support or passive that adds a
+            # source of them is tried for real; the count is a Configuration value a plain what-if can't see)
+            most = number(build.call("stats", fields=[f"{charge}ChargesMax"]).get(f"{charge}ChargesMax"))
+            use = f"use{charge}Charges"
+            if held is None and NEW_CHARGE_WORTH and most > 0 and CHARGE_USE_GATE:
+                if self._used is None:
+                    self._used = self.charges_used()
+                if charge not in self._used:
+                    return None
+            if held is None and NEW_CHARGE_WORTH and most > 0 and self.possible(condition):
+                # (SEARCHB30; SYNERGY8's bt7 route, the manager 12 Dec 09:00) a charge kind the build holds NONE of
+                # yet: valued at its maximum with the "use" box on, so a source of it (gear / passive / persistent)
+                # gets a real trial; before, `held is None` skipped it, and a build starved of a charge never
+                # looked for one. Put back to the config's own values after.
+                config = build.call("getConfig")["input"]
+                was = {use: config.get(use, False), condition.var: config.get(condition.var, False)}
+                build.set_config({use: True, condition.var: most})
+                gain = build.score - base
+                build.set_config(was)
+                return gain
+            if held is None or use not in self.conditions.active or most <= 0 \
+                    or held["value"] >= most or not self.possible(condition):
+                return None
+            build.set_config({condition.var: most})
+            gain = build.score - base
+            build.set_config({condition.var: held["value"]})
+            return gain
+        if condition.var in self.conditions.active or not self.possible(condition):
+            return None
+        value: object = True
+        if condition.value_field:
+            value = number(build.call("stats", fields=[condition.value_field]).get(condition.value_field))
+            if value <= 0:
+                return None
+        build.set_config({condition.var: value})
+        score = build.score
+        stat_set = condition.var in NEEDED_BY_STAT_SETS
+        if stat_set:
+            self.gems.choose_active_skill(settle=False, assume=(condition.var,))
+            score = max(score, build.score)
+        build.set_config({condition.var: False})
+        if stat_set:
+            self.gems.choose_active_skill()
+        return score - base
 
     def starved_charge_gain(self, condition: Condition, charge: str, base: float) -> float | None:
         """(R10 MODEL21: STARVED_CHARGE_WORTH's note) the score gain of feeding every consumer of `charge` (a resolved
@@ -370,10 +383,12 @@ class Sources:
         before = build.score
         start = build.snapshot()
         best = None
+        made = _kept_reading(self).setdefault("made", [])
         for trial in self.trials(condition):
             if clock.now() > deadline:
                 break
             self.tried.add((condition.var, trial.kind, trial.key))
+            made.append((condition.var, trial.kind, trial.key))
             if trial.apply(deadline):
                 self.resolve()
                 if (condition.var in self.conditions.active and build.score > before + EPSILON
@@ -392,6 +407,7 @@ class Sources:
 
     def round(self, deadline: float) -> bool:
         improved = False
+        self.tried.update(_kept_reading(self).get("made", ()))  # (the line's last task)
         for _, condition in self.worth()[:CONDITIONS_PER_ROUND]:
             if clock.now() > deadline:
                 break

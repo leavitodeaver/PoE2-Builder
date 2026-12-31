@@ -25,7 +25,7 @@ import threading
 import time
 
 from builder.data import GameData, unique_versions
-from builder.data.trade import Cancelled, RateLimited, TradeClient, TradeError
+from builder.data.trade import Cancelled, RateLimited, TradeClient, TradeError, TradeStopped
 from builder.report.shopping import (
     LINK_STATUS, _query, _type_filters, asking_prices, granted_group, listing_divines, stat_index, stat_key,
     unique_ladder, version_filters, version_priced,
@@ -155,6 +155,9 @@ class VersionPricing:
             status.update(state="done", finished=time.time(), unsearchable=unsearchable,
                           message=f"Priced {listed + unlisted} versions: {listed} listed, {unlisted} not listed"
                                   f"{skipped}{errors}")
+        except TradeStopped as stop:
+            status.update(state="stopped", finished=time.time(),
+                          message=f"Stopped after {status['done']} of {status['total']} versions: {stop}. Those priced are kept")
         except Cancelled:
             status.update(state="cancelled", finished=time.time(),
                           message=f"Stopped after {status['done']} versions; those are kept")
@@ -172,6 +175,8 @@ class VersionPricing:
                 asking = asking_prices(self.client, answer, rates, max_age=SAMPLE_MAX_AGE, **wait)
                 break
             except RateLimited as error:  # the site asked for a pause: wait it out, then retry this version
+                if getattr(error, "final", False):  # (FIX1, U323: a stop for good ends the job)
+                    raise
                 self.status["message"] = f"The trade site asked for a {error.wait:.0f}s pause; waiting"
             except Cancelled:
                 raise
@@ -194,6 +199,8 @@ class VersionPricing:
                             if answer["total"] and answer.get("result") else [])
                 return answer, listings
             except RateLimited as error:
+                if getattr(error, "final", False):
+                    raise
                 self.status["message"] = f"The trade site asked for a {error.wait:.0f}s pause; waiting"
             except Cancelled:
                 raise

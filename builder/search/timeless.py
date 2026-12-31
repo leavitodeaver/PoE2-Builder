@@ -8,11 +8,11 @@ timeless-jewels-t1.md). What the game files fix (HIGH):
 - a conquered notable is ALWAYS replaced (NotableReplacementSpawnWeight 100) by one of the jewel's notables, drawn by
   their spawn weights: Heroic Tragedy 37 notables (1000 / 500 / 250, total 21,250), Undying Hate 30 (100 each,
   Buried Animosity 0, total 2,900).
-WHICH notable a seed gives a node is not proven for PoE2 (TIMELESS1-2: PoE1's public draw matches neither PoE2
-record on the web; PoB-PoE2's maintainer: "GGG have hidden the function server side"). So, until real outcomes
-prove a draw (observed()), a conquered notable is scored at its EXPECTED outcome: every candidate's stats
-weighted by its chance (the manager's ruling, 27 Nov 11:25), labelled LOW, with the best and worst candidates as
-rows. A known outcome (observed()) replaces the expectation exactly.
+WHICH notable a seed gives a node in a socket is worked out since SEEDS1 (29 Dec 2026): builder/timeless_draw.py, proven
+on published in-game readings; known() asks it, and the bridge does the same in Lua. A conquered notable
+is scored as that one. Only where the seed can't answer (no seed the jewel can have; a socket no reading covers) is it
+scored at its EXPECTED outcome: every candidate's stats weighted by its chance (the manager's ruling, 27 Nov 11:25),
+labelled LOW, with the best and worst candidates as rows.
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ def data_file() -> Path:
 
     return DATA10 if rules10.on() and DATA10.exists() else DATA
 CONQUERORS = {"kalguur": 6, "abyss": 7}  # PoB's conqueredBy.conqueror.type -> AlternateTreeVersions row
-EXPECTED_LABEL = ("seed effects unproven: the average over the possible replacement notables (TIMELESS1-2, LOW)")
 
 
 def data() -> dict:
@@ -84,13 +83,9 @@ def expected_stats(version: int) -> dict[str, float]:
     return out
 
 
-def observed() -> dict[tuple[int, int, int], str]:
-    """Real outcomes, (version, seed, node id) -> the notable's legion id, from timeless.json's "observed" list. Only
-    from the game itself (a character's skill_overrides from GGG's API, with the user's OK); the bridge reads the same
-    list."""
-    return {(o["version"], o["seed"], o["node"]): o["id"] for o in data().get("observed", [])}
+def known(version: int, seed: int, socket: int, node: int) -> str | None:
+    """The notable (its legion id) this jewel makes of a conquered notable, the jewel sitting in `socket`; None where the
+    seed can't say. (A "becomes X" line of the jewel goes before it: timeless_draw.overridden.)"""
+    from builder import timeless_draw
 
-
-def known(version: int, seed: int, node: int) -> str | None:
-    """The notable a real jewel gives this node, if the game has shown it; else None."""
-    return observed().get((version, seed, node))
+    return (timeless_draw.conquered(version, seed, socket, (node,)) or {}).get(node)

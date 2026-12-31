@@ -117,8 +117,8 @@ def unlocks(traits: dict) -> bool:
 def miscalculated(traits: dict) -> str | None:
     """Why PoB's numbers for this jewel can't be trusted, or None."""
     if traits.get("conquers") and not traits.get("seedData"):
-        # (TIMELESS1) the bridge now scores the conquered notables at their expected outcome (LOW) on a REAL socketing
+        # (TIMELESS1; SEEDS1) the bridge scores the conquered notables as what the seed makes of them on a REAL socketing
         # (engine/bridge.lua, after PassiveSpec:BuildAllDependsAndPaths); a socket what-if never redoes the conquest
-        return ("PoB-PoE2 has no timeless seed tables and a socket what-if doesn't redo the conquest: a timeless jewel "
-                "is judged only really socketed (jewels.timeless_trial, POE2_SEARCH_TIMELESS)")
+        return ("a socket what-if doesn't redo what a Timeless jewel does to its circle: it is judged by a search of its own, "
+                "which picks the seed (timeless_seeds.py, POE2_SEARCH_TIMELESS)")
     return None

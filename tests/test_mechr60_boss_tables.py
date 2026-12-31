@@ -90,6 +90,6 @@ def test_each_file_changes_only_the_rows_1_0_changed(name):
 def test_the_animation_lengths_are_1_0s():
     """(MECHR60) builder/data/anim_lengths.json is made from the 1.0 files: the Hooks monster's basic attack is 1.6 s now."""
     data = models.anim_lengths()
-    assert data["snapshot"] == "snapshot-27491293"
+    assert data["snapshot"] == "snapshot-27643583"
     row = data["monsters"]["Metadata/Monsters/LeagueRitual/DryadFaction/HooksMonster/HooksMonster"]["MeleeAtAnimationSpeed"]
     assert row["ms"] == 1600 and row["table_ms"] == 1500

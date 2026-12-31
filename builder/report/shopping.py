@@ -25,8 +25,8 @@ from collections import Counter
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from builder.data import GameData, rare_prices, unique_versions
-from builder.data.trade import TradeClient
+from builder.data import GameData, liveness, rare_prices, unique_versions
+from builder.data.trade import TradeClient, TradeStopped, ready_url
 from builder.search.radius import TAG, variants_of
 from builder.search import anoints, granted_rolls, models, rares
 from builder.report import bonded
@@ -267,6 +267,14 @@ def granted_filters(level: int, skill: str, index: dict[tuple[str, str], str]) -
              **({"any_of": ids} if len(ids) > 1 else {})}]
 
 
+def timeless_filter(gear: dict) -> dict | None:
+    """The trade filter for a Timeless jewel's seed and conqueror; None: another item, or one with no seed chosen."""
+    from builder.data.trade_links import OPTIONS, seed_filter
+
+    seed, name = gear.get("seed"), next((v for v in gear.get("variants") or () if v in OPTIONS), None)
+    return {"text": f"seed {seed}, {name}", **seed_filter(name, seed)} if seed and name else None
+
+
 def version_entry(entry: dict, gear: dict, data: GameData, versions: dict | None, index: dict) -> None:
     """A unique whose variants the search chose: the lines to search it by, and the trade price of
     this exact version once a Trade click priced it (else the feed's, which is for any version)."""
@@ -278,8 +286,14 @@ def version_entry(entry: dict, gear: dict, data: GameData, versions: dict | None
     else:
         raw = next((u["raw"] for u in data.uniques if u["name"] == gear["name"] and version_lines(u["raw"], chosen)), None)
         entry["version_lines"] = version_filters(raw, chosen, index) if raw else []
+        if asked := timeless_filter(gear):  # (SEEDS1 part D: this very seed, not any one of that conqueror's)
+            entry.update(version_lines=[asked], seed=asked["value"]["min"])
     known = unique_versions.lookup(versions, gear["name"], chosen)
     feed = entry["feed_price"] = entry["price"]
+    if entry.get("seed") is not None:
+        entry["note"] = (f"Buy seed {entry['seed']} by {chosen[0]}, if you find it: another seed changes other passives. The price is "
+                         "for any seed; what this one costs, or whether anybody sells it, isn't known")
+        return
     if known is None:
         entry["note"] = ("buy this version: the price shown is poe.ninja's for the cheapest copy of any version, and "
                          "this one can cost far more; Trade prices this exact version")
@@ -498,6 +512,8 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             if gem.get("support") and price is not None and all(g["name"] != gem["name"] for g in gems):
                 entry = {"slot": "Gem", "kind": "gem", "name": gem["name"], "price": price,
                          "confidence": quiet.get(gem["name"], exchanged), "runes": [], "affixes": []}
+                if (site := next((n for n in prices["gems"] if not n.isascii() and liveness.plain(n) == gem["name"]), None)):
+                    entry["listed_as"] = site  # (FIX1, U331: the game writes "Mórrigan's Insight", Path of Building doesn't)
                 have = owned_gems[gem["name"]]
                 if have:  # (UI5) one copy free per owned entry; the copies beyond them at the market price each
                     beyond = max(copies[gem["name"]] - have, 0)
@@ -624,7 +640,7 @@ def ladder(entry: dict, part: str = "item", status: str = LINK_STATUS) -> list[t
     if kind == "normal":
         return [("this base", _query(status=status, type=entry["base"], filters=_type_filters(None, "normal")))]
     if kind == "gem":
-        return [("this gem", _query(status=status, type=entry["name"]))]
+        return [("this gem", _query(status=status, type=entry.get("listed_as") or entry["name"]))]
     affixes = [a for a in entry.get("affixes") or [] if a.get("searchable")]
     keep_base = entry.get("model_category") in KEEP_BASE or category == "jewel" or kind == "magic"
     loose = {"type": entry["base"]} if keep_base else {}
@@ -666,7 +682,23 @@ def trade_link(client: TradeClient, league: str, entry: dict, part: str = "item"
                rates: dict[str, float] | None = None) -> dict:
     """Run the searches for one shopping-list line until one finds listings; the trade-site URL, and
     (with currency rates) what the cheapest listings ask, from one fetch of the first ten. A unique
-    with chosen variants also gets `version`: what this exact version costs (unique_versions)."""
+    with chosen variants also gets `version`: what this exact version costs (unique_versions). (FIX1, U323) Where the site only
+    answers a browser: the first search ready to open (trade.ready_url), `total` None and `unasked` saying why."""
+    try:
+        return _asked_link(client, league, entry, part, max_wait, rates)
+    except TradeStopped as stop:
+        if stop.kind != "check":
+            raise
+    if entry.get("kind") == "unique" and part == "item":
+        entry = {**entry, "name": client.site_unique_name(entry["name"], offline=True)}
+    label, query = ladder(entry, part)[0]
+    return {"url": ready_url(league, query), "total": None, "matches": label, "tried": [], "cached": False,
+            "unasked": "The trade site wants to see a browser first (Cloudflare's check), so the tool can't count the "
+                       "listings: the search opens in yours instead"}
+
+
+def _asked_link(client: TradeClient, league: str, entry: dict, part: str, max_wait: float,
+                rates: dict[str, float] | None) -> dict:
     tried = []
     answer = None
     if entry.get("kind") == "unique" and part == "item":
@@ -681,7 +713,8 @@ def trade_link(client: TradeClient, league: str, entry: dict, part: str = "item"
     if rates and (asked := asking_prices(client, answer, rates, max_wait=max_wait)):
         link["asking"] = asked
     lines = entry.get("version_lines") or []
-    if part == "item" and entry.get("kind") == "unique" and any(line.get("id") for line in lines):
+    # (a Timeless jewel's seed isn't one of the versions unique_versions keeps a price of)
+    if part == "item" and entry.get("kind") == "unique" and any(line.get("id") for line in lines) and entry.get("seed") is None:
         link["version"] = version_priced(tried, link, all(line.get("id") for line in lines))
     return link
 

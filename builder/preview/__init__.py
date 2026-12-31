@@ -83,12 +83,21 @@ def _gem2_file() -> dict:
     return json.loads((HERE / "supports_gem2.json").read_text(encoding="utf-8"))
 
 
+# (U320) Names GGG's preview showed that no gem of the launched game has: Impaling Blade I to III and Galvanising Blades I and II are
+# the live ones, each with its own data. (checked: the 51 names of gems.json against BaseItemTypes of 27643583, these two alone
+# have no item there; tests/test_u320_offered_gems.py holds the rest to it.) The search left them out since U270
+# (context.GONE_GEMS_10); here they aren't written into PoB or listed in the form either.
+OLD_NAMES = frozenset({"Rending Blade", "Galvanising Blades"})
+
+
 def gem_rows() -> list[dict]:
     """Every preview gem row as gems.json holds it (model, sources, not_modelled ...), then supports_gem2.json's, then
-    (R10 GEMB1) the GEM2 catalog's supports read from the newest game export (none on a 0.5 export)."""
+    (R10 GEMB1) the GEM2 catalog's supports read from the newest game export (none on a 0.5 export). Under the 1.0 rules
+    without OLD_NAMES."""
     from builder.search.support10_data import export_rows
 
-    return list(_gems_file()["gems"]) + list(_gem2_file()["gems"]) + list(export_rows())
+    rows = list(_gems_file()["gems"]) + list(_gem2_file()["gems"]) + list(export_rows())
+    return [row for row in rows if row["name"] not in OLD_NAMES] if rules10.on() else rows
 
 
 GEM_FIELDS = ("name", "grantedEffectId", "id", "gemType", "support", "tags", "tagString", "skillTypes", "weaponTypes",
@@ -266,7 +275,7 @@ def data_for(request: Any, data: Any) -> Any:
     set_preview(on(request))
     if not on(request):
         return data
-    key = str(data.dir)
+    key = f"{data.dir} {rules10.on()}"  # (U320: gem_rows follows the rules)
     if key not in _with_gems:
         _with_gems[key] = add_class(add_uniques(add_gems(GameData(data.dir))))
     return _with_gems[key]

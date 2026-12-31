@@ -46,11 +46,14 @@ def engine10():
                 os.environ[k] = v
 
 
-def score(engine, weapon, *gems, level=90):
+def score(engine, weapon, *gems, level=90, bare=False):
+    """`bare`: an enemy without Armour, for exact ratios (Armour takes less off a bigger hit, so x1.4 reads x1.6)."""
     engine.call("newBuild")
     engine.call("setLevel", level=level)
     engine.call("equip", slot="Weapon 1", raw=weapon)
     engine.call("addSkillGroup", text="\n".join(gems), main=True)
+    if bare:
+        engine.call("setConfig", vars={"enemyArmour": 0}, fields=[])
     return engine.call("stats", fields=FIELDS), {s["name"]: s["disabled"] for s in engine.call("activeSkills")["skills"]}
 
 
@@ -62,18 +65,41 @@ def his_skills(engine):
 
 def test_the_squire_uses_the_socketed_attack_with_a_copy_of_your_mace(engine10):
     """Probe POE2T24429-31: the Squire's hit over yours (the gem at its minion level's cap, 19 at minion level 89) is
-    the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%)."""
-    mine, _ = score(engine10, MACE, "Boneshatter 19/0 1")
+    the 20% more x its hit chance (PoB's minions hit always; you 80% here) x a little crit (5% against 4%).
+    (FIX1, U328: 20% for the socketed skill and 20% for his weapon's own attack, seen in game: x1.4 with one)"""
+    mine, _ = score(engine10, MACE, "Boneshatter 19/0 1", bare=True)
     empty, _ = score(engine10, MACE, "Summon Squire 20/0 1")
     assert not empty.get("Minion.TotalDPS")  # nothing socketed: it does nothing
-    one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1")
+    one, skills = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", bare=True)
     # you can't use it yourself; the mace's own attack is there on live data too (TRAIN195, U231)
     assert skills == {"Mace Strike": False, "Summon Squire": False, "Boneshatter": True}
     assert one["Minion.TotalDPS"] > 0
     ratio = (one["Minion.AverageDamage"] / one["Minion.HitChance"]) / (mine["AverageDamage"] / mine["HitChance"])
-    assert 1.2 <= ratio <= 1.2 * 1.06  # the 20% more, and the crit's few per cent
-    two, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Armour Breaker 20/0 1")
-    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] >= 1.40 / 1.20 * 0.999  # 20% more a skill
+    assert 1.4 * 0.94 <= ratio <= 1.4 * 1.06  # the 20% more twice; his crit and a gem level's step a few per cent either way
+    two, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Armour Breaker 20/0 1", bare=True)
+    assert two["Minion.AverageDamage"] / one["Minion.AverageDamage"] == pytest.approx(1.60 / 1.40, rel=0.01)  # 20% more a skill
+
+
+@pytest.mark.parametrize("base, swing", [("Slim Mace", "Mace Strike"), ("Shortsword", "Sword Slash"), ("Long Quarterstaff", "Quarterstaff Strike"),
+                                         ("Hardwood Spear", "Spear Stab")])
+def test_his_weapons_own_attack_stands_beside_his_socketed_skill(engine10, base, swing):
+    """(FIX1, U328) Seen in game, 30 Dec 2026: he uses his plain attack beside the socketed one, and it counts as a skill."""
+    from builder.search import squire
+
+    weapon = f"Rarity: Rare\nProbe Weapon\n{base}\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+    skill = {"Slim Mace": "Boneshatter", "Shortsword": "Perforate", "Long Quarterstaff": "Ice Strike", "Hardwood Spear": "Rapid Assault"}[base]
+    score(engine10, weapon, "Summon Squire 20/0 1", f"{skill} 20/0 1")
+    index = next(g["index"] for g in engine10.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Summon Squire")
+    rows = engine10.call("companionSkills", index=index)["skills"]
+    if skill not in [r["name"] for r in rows]:
+        pytest.skip(f"this data has no {skill} for a {base}")
+    assert [(r["name"], bool(r.get("swing"))) for r in rows] == [(skill, False), (swing, True)]
+    hit = rows[1]["sets"][0]
+    assert hit["AverageDamage"] > 0 and hit["Speed"] > 0, hit
+    # a second weapon's worth of nothing: his gem alone still does nothing
+    score(engine10, weapon, "Summon Squire 20/0 1")
+    assert not engine10.call("companionSkills", index=index)["skills"]
+    assert squire.SWING
 
 
 @pytest.mark.parametrize("base, skill, part, count", [
@@ -87,7 +113,7 @@ def test_every_hit_of_his_skills_is_read_from_its_stat_sets(engine10, base, skil
 
     weapon = f"Rarity: Rare\nProbe Weapon\n{base}\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
     score(engine10, weapon, "Summon Squire 20/0 1", f"{skill} 20/0 1")
-    (row,) = his_skills(engine10)
+    row = his_skills(engine10)[0]  # (the second: his weapon's own attack, FIX1 U328)
     if not any((s.get("AverageDamage") or 0) > 0 for s in row["sets"]):
         pytest.skip(f"this data has no {skill} for a {base}")
     got = squire.parts_of(row["name"], row["sets"])
@@ -128,6 +154,90 @@ def test_ancestral_call_is_offered_for_his_gem_and_changes_nothing_path_of_build
     assert {"Ancestral Call I", "Ancestral Call II"} <= set(engine10.call("supportCandidates", group=1)["names"])
     called, _ = score(engine10, MACE, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Ancestral Call II 1/0 1")
     assert called["Minion.TotalDPS"] == pytest.approx(plain["Minion.TotalDPS"])
+
+
+def test_the_supports_in_his_gem_reach_his_skill_by_its_own_types(engine10):
+    """(FIX1, U327 / U316) PoB asked the SUMMONING gem's types: Rage, Elemental Armament and every other support for Attacks
+    changed nothing of his. Seen in game, 30 Dec 2026: Rage III's Rage goes to him, and Frozen Spite works on him."""
+    from builder.search import models
+
+    fire = MACE + "Adds 100 to 200 Fire Damage\n"
+    plain, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", bare=True)
+    armed, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Elemental Armament II 1/0 1", bare=True)
+    assert 1.05 < armed["Minion.AverageDamage"] / plain["Minion.AverageDamage"] < 1.26  # (25% more, on the Fire part alone)
+    # a support for the summoning gem still counts once, not again on the copy
+    frenzy, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Feeding Frenzy II 1/0 1", bare=True)
+    assert frenzy["Minion.AverageDamage"] / plain["Minion.AverageDamage"] == pytest.approx(1.35, rel=0.01)
+    quick, _ = score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Rage III 1/0 1", bare=True)
+    assert 1.05 < quick["Minion.TotalDPS"] / plain["Minion.TotalDPS"] < 1.2  # (its Attack speed; the Rage itself is the model's)
+    asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED, "trigger_ballistic_ice_chunks_on_killing_frozen_enemy"]
+    row = next(s for s in engine10.call("activeSkills", supportStats=asked)["skills"] if s["name"] == "Summon Squire")
+    assert row["copySupportStats"][asked[0]] == 5 and row["copySupportStats"][asked[1]] >= 10
+    assert not (row.get("supportStats") or {}).get(asked[0])  # (never on the summoning gem)
+    score(engine10, fire, "Summon Squire 20/0 1", "Boneshatter 20/0 1", "Frozen Spite 1/0 1")
+    row = next(s for s in engine10.call("activeSkills", supportStats=asked)["skills"] if s["name"] == "Summon Squire")
+    assert row["copySupportStats"][asked[2]] == 1
+
+
+TREEFINGERS = "Rarity: UNIQUE\nTreefingers\nRiveted Mitts\nImplicits: 0\nGiant's Blood\n"
+
+
+def his(engine, skill="Skewer", **worn):
+    """His damage with `skill` and what he wears ({slot: text}; "Weapon_1" for "Weapon 1"), your own hand empty."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text=f"Summon Squire 20/0 1\n{skill} 20/0 1", main=True)
+    for slot, raw in worn.items():
+        engine.call("setSquireGear", slot=slot.replace("_", " "), raw=raw, fields=[])
+    return engine.call("stats", fields=[*FIELDS, "Minion.Speed"])
+
+
+def _sword(base, low, high, more=""):
+    return f"Rarity: Rare\nProbe {base}\n{base}\nImplicits: 0\nAdds {low} to {high} Physical Damage\n{more}"
+
+
+def test_two_two_handed_swords_need_giants_blood_on_him(engine10):
+    """(FIX1, U311) Seen in game, 30 Dec 2026: with Treefingers on him the Squire holds a Two Hand Sword in each hand."""
+    great = "Corroded Longsword"  # (a Two Hand Sword in both data versions)
+    sword, dear = _sword(great, 40, 80), _sword(great, 400, 800)
+    one = his(engine10, Weapon_1=sword)
+    assert one["Minion.TotalDPS"] > 0
+    alone = his(engine10, Weapon_1=sword, Weapon_2=dear)
+    assert alone["Minion.TotalDPS"] == pytest.approx(one["Minion.TotalDPS"])  # (no hand free for it: it gives nothing)
+    both = his(engine10, Weapon_1=sword, Weapon_2=dear, Gloves=TREEFINGERS)
+    gloves = his(engine10, Weapon_1=sword, Gloves=TREEFINGERS)
+    assert both["Minion.TotalDPS"] > 1.5 * gloves["Minion.TotalDPS"]  # (the second sword's own damage)
+    # the lines on the second sword count once, and its attack speed for its own hand alone
+    lines = his(engine10, Weapon_1=sword, Weapon_2=_sword(great, 40, 80, "+100 to Strength\n"), Gloves=TREEFINGERS)
+    plain = his(engine10, Weapon_1=sword, Weapon_2=sword, Gloves=TREEFINGERS)
+    assert lines["Minion.TotalDPS"] >= plain["Minion.TotalDPS"]
+    # his swing goes by both weapons (CharacterMeleeSkills: a sword beside a sword)
+    swing = his_skills(engine10)[-1]
+    assert swing["swing"] and swing["id"] == "MeleeSwordSwordPlayer"
+
+
+def test_a_one_handed_sword_in_each_hand_and_a_shield(engine10):
+    short = _sword("Shortsword", 20, 40)
+    one, two = his(engine10, Weapon_1=short), his(engine10, Weapon_1=short, Weapon_2=_sword("Shortsword", 200, 400))
+    assert two["Minion.TotalDPS"] > 1.5 * one["Minion.TotalDPS"]
+    wall = his(engine10, Weapon_1=short, Weapon_2="Rarity: Normal\nAegis Buckler\n")
+    assert wall["Minion.TotalDPS"] == pytest.approx(one["Minion.TotalDPS"], rel=0.02)
+    mixed = his(engine10, Weapon_1=short, Weapon_2=_sword("Corroded Longsword", 200, 400))
+    assert mixed["Minion.TotalDPS"] == pytest.approx(one["Minion.TotalDPS"])  # (a two-hander there needs Giant's Blood too)
+
+
+def test_he_is_not_on_low_mana(engine10):
+    """(FIX1, U322) Seen in game, 30 Dec 2026: "100% increased Damage while on Low Mana" gives the Squire nothing. PoB's box
+    for it is yours alone."""
+    def line(text):
+        return f"Rarity: Rare\nProbe Mitts\nRiveted Mitts\nImplicits: 0\n{text}\n"
+    sword = _sword("Shortsword", 20, 40)
+    plain = his(engine10, Weapon_1=sword, Gloves=line("+10 to maximum Mana"))["Minion.TotalDPS"]
+    assert his(engine10, Weapon_1=sword, Gloves=line("100% increased Damage"))["Minion.TotalDPS"] > 1.5 * plain
+    assert his(engine10, Weapon_1=sword, Gloves=line("100% increased Damage while on Low Mana"))["Minion.TotalDPS"] == pytest.approx(plain)
+    engine10.call("setConfig", vars={"conditionLowMana": True}, fields=[])
+    assert engine10.call("stats", fields=FIELDS)["Minion.TotalDPS"] == pytest.approx(plain)
+    engine10.call("setConfig", vars={"conditionLowMana": False}, fields=[])
 
 
 def test_with_a_bow_the_squire_is_unarmed_and_a_mace_skill_does_nothing(engine10):

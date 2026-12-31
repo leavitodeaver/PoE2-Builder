@@ -68,8 +68,8 @@ def test_two_items_for_one_place_and_a_shield_beside_a_two_hander_are_errors(dat
         request = BuildRequest(owned_items=[{"text": t, "wearer": "squire"} for t in texts])
         return " ".join(e.message for e in compile_request(request, data).errors)
 
-    assert "another of his items already takes Weapon 1" in errors(MAUL, MAUL)
-    assert "takes both hands" in errors(MAUL, SHIELD)
+    assert "another of his items already takes Weapon 1" in errors(MAUL, MAUL, MAUL)
+    assert "takes both hands" in errors(MAUL, SHIELD) and "takes both hands unless Giant's Blood" in errors(MAUL, MAUL)
     with pytest.raises(ValueError, match="your Squire has no 'Ring 1' slot"):
         BuildRequest(owned_items=[{"text": RING, "slot": "Ring 1", "wearer": "squire"}])
 

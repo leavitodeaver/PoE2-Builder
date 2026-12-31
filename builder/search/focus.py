@@ -301,6 +301,9 @@ def focus_task(engine: Any, report: Any, payload: dict, skeleton: dict, seconds:
     use_cpu_clock(payload, engine)
     deadline = clock.now() + seconds
     search = Search(engine, report, payload, skeleton, seed, full=True)
+    from builder.search import quick_turn
+
+    search.weigh_plain = "floors" if quick_turn.plain_on() else False  # (U330: the finish weighs at rest)
     halves = both_halves.begin(search, both_halves.BOSS)  # (MISSING6, U104)
     search.setup_seed()
     search.settle_still()

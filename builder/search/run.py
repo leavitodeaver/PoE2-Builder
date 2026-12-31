@@ -25,6 +25,10 @@ from builder import clock
 from builder.search import tail_costs  # (FINALIZE5: the required tail's measured costs)
 from builder.search import known_build  # (UI10: the starting build's score, bounded and reused)
 from builder.search import coarse_fill  # (SEARCHB34: the coarse pass first, then the fine pass)
+from builder.search import quick_turn, turn_plan  # (U330 A and B: every stage gets its turn in the time asked; OFF)
+from builder.search import fit_order, quick_waves  # (U330 J and I: which setups get a quick turn, and how many; OFF)
+from builder.search import share_finds  # (U330 G: the engines of one setup share what they find; OFF)
+from builder.search import probe_drop  # (U330 E: a setup that isn't ready at half its probe gives its place away; OFF)
 from builder.search import both_halves  # (MISSING6, U104: a balanced search's boss side and map side)
 from builder.data import unique_versions
 from builder.data.trade import TradeClient
@@ -44,6 +48,7 @@ from builder.search import missing9  # (O10)
 from builder.search import granted_sources  # (U270: the last check of a delivered build)
 from builder.search import screen_order
 from builder.search import screen_rank  # (SEARCHD12)
+from builder.search import stage_log  # (U330: where a search's time goes; OFF)
 from builder.search import djinn_main  # (SEARCHB49: a djinn's Command a request names)
 from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search import advice as advice_mod  # (ADVICE1: alternative advice past the named-main rule)
@@ -154,6 +159,16 @@ def busy_note(final: Any) -> str | None:
 
 
 BUSY_TOLD = 30.0  # (seconds; the finish's least grace, FINALIZE_GRACE_MIN)
+PAUSED_TOLD = 10.0  # (seconds)
+
+
+def paused_note(seconds: float) -> str | None:
+    """What the player reads when the search's processes stood still (builder.clock leaves that time out of every limit, so the search
+    got all of its own): by the wall clock it ended that much later."""
+    if seconds < PAUSED_TOLD:
+        return None
+    return (f"The search stood still for {seconds:.0f} s (it was paused, or the PC slept). That time isn't counted: it still had all the "
+            "time you gave it.")
 
 # (SEARCHB51; AUDIT112's A67-588, the manager 25 Dec 17:16) What the page says of a finish that ended LATE_TOLD seconds or more
 # after the time asked. The steps that fill what is empty may run past it, and they are named as the reason where they took at
@@ -680,7 +695,7 @@ def final_lines(cpu_clock: bool) -> int:
 def final_candidates(seen: list[dict], best: dict, count: int) -> list[dict]:
     """(SEARCH64, FINAL_LINES) The run's best result first, then the best of each other setup, then the next best whose
     states differ from every one taken (same_state_text), up to `count` in all (SEARCHB47: trial_pick.finalists)."""
-    return trial_pick.finalists(seen, best, count, same_state_text)
+    return trial_pick.finalists(seen, best, count, same_state_text, near=turn_plan.on())  # (U330 A)
 
 
 def pick_final(finals: list[Any], key: Callable[[dict], Any]) -> int:
@@ -808,7 +823,7 @@ class Run:
         self.seconds = seconds if seconds is not None else request.effort_minutes * 60.0
         self.on_event = on_event or (lambda event: None)
         self.should_cancel = should_cancel or (lambda: False)
-        self.started = clock.now()
+        self.started, self.paused_before = clock.now(), clock.paused()
         self.notes: list[str] = []
         self.not_central: dict[str, str] = {}  # (MAINRULE3: required skills the screen never tries as the central skill, why)
         self.notes += [issue.message for issue in part_notes]  # (MAINRULE3: a named skill part folded onto its gem, said)
@@ -858,6 +873,8 @@ class Run:
 
     def emit(self, kind: str, **data: Any) -> None:
         self.on_event({"kind": kind, "t": round(clock.now() - self.started, 2), **data})
+        if kind != "progress":  # (U330: the stage log; OFF)
+            stage_log.event(kind, **data)
 
     def elapsed(self) -> float:
         return self.handed_out if getattr(self, "cpu_clock", False) else clock.now() - self.started
@@ -869,6 +886,10 @@ class Run:
 
     def remaining(self) -> float:
         return self.seconds - self.elapsed()
+
+    def paused(self) -> float:
+        """Seconds since the search began that its clock left out, because this process stood still."""
+        return max(0.0, clock.paused() - getattr(self, "paused_before", 0.0))
 
     def _progress(self) -> Callable[[int, Any], None]:
         last = [0.0]
@@ -1050,7 +1071,7 @@ class Run:
             (top_short, top_value), _, top = entries[0]
             for (short, value), replica, _ in entries[1:]:
                 if short > top_short or -value < RESTART_BELOW * -top_value:
-                    lines[(label, replica, goal)] = {**top["state"], "restarted": True}  # (kicked first: optimize_task)
+                    lines[(label, replica, goal)] = share_finds.restarted(top["state"], lines.get((label, replica, goal)))
                     restarted += 1
                     if os.environ.get("POE2_SEARCH_COARSE_DEBUG") == "1":  # (SEARCHB41 row 2)
                         print("COARSE_DEBUG lines restart", label, "replica", replica, "goal", goal, "from the top line",
@@ -1064,7 +1085,7 @@ class Run:
         """A focus task starting from the same state as an earlier one on its skeleton and goal is marked to kick first
         (optimize_task): the search is deterministic from a state until its first kick, which a 235 s round seldom
         reaches, so such tasks repeated each other whatever their seeds (2b75b POE2T656: five round-2 tasks, two
-        outcomes; POE2T649: one). Returns how many were marked."""
+        outcomes; POE2T649: one). Returns how many were marked. (U330 G: engines that begin apart do different things.)"""
         seen: set = set()
         marked = 0
         for _, args in tasks:
@@ -1072,7 +1093,7 @@ class Run:
             if not state:
                 continue
             key = (Skeleton(**args["skeleton"]).label, args.get("goal") or "", same_state_text(state.get("xml")))
-            if key in seen and not state.get("restarted"):
+            if key in seen and not state.get("restarted") and not args.get("apart"):
                 args["state"] = {**state, "restarted": True}
                 marked += 1
             seen.add(key)
@@ -1185,13 +1206,14 @@ class Run:
         screen = []
         required = required_items.required_hand_items(self.ctx)
         for skill in skills:
-            archetypes, _ = weapon_archetypes(self.ctx, skill)
+            archetypes = fit_order.apart(weapon_archetypes(self.ctx, skill)[0])  # (U330 J; off: as they are)
             if ascendancy and required:  # (SEARCHD3) the screen's two setups hold the required hand items where one can
                 archetypes = sorted(archetypes, key=lambda a: bool(required_items.unheld(
                     self.ctx, Skeleton(self.ctx.class_of[ascendancy], ascendancy, skill, *a), required)))
             for weapon, sub, offhand in archetypes[:2]:
                 if ascendancy:
-                    screen.append(Skeleton(self.ctx.class_of[ascendancy], ascendancy, skill, weapon, sub, offhand))
+                    home = fit_order.screen_ascendancy(self.ctx, skill, (weapon, offhand), ascendancy)  # (off: the first one)
+                    screen.append(Skeleton(self.ctx.class_of[home], home, skill, weapon, sub, offhand))
         # (SEARCHD7, AUDIT49 A49-7) skills an item base, a unique or a passive grants: their source's setups (two, as a
         # gem's), so the screen sets up the source with the skill
         granted = granted_candidates(self.ctx) if ascendancy else []
@@ -1202,7 +1224,7 @@ class Run:
         elsewhere = []
         for skill in granted:
             found, _ = enumerate_skeletons(self.ctx, [skill])
-            mine = [s for s in found if s.ascendancy == ascendancy][:2]
+            mine = fit_order.order(self.ctx, found)[:2] if fit_order.on() else [s for s in found if s.ascendancy == ascendancy][:2]
             screen += mine
             # (SEARCHB50, FRESH1's D94) a skill that only another allowed ascendancy can have (66 of the 182 in a request that
             # ticks none, Shaman's own in an "Acolyte of Chayula or Shaman" one) was never screened: one setup there, after the rest
@@ -1235,7 +1257,9 @@ class Run:
         # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle
         # (SEARCHD12) the draw follows the run's draw set (seed_base: 0 for every run but a gate's --seed-base N, so
         # nothing moves there); before, every gate seed drew the same screen and its 3 seeds were one draw
-        screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
+        # (U330 J: a request that leaves the ascendancy open doesn't ask for the first one's lines, nor for its class's)
+        asked = None if fit_order.on() and len(self.ctx.ascendancies) > 1 else ascendancy
+        screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, asked,
                                                seed=self.task_seed(0),
                                                code=(self.payload.get("request") or {}).get("seed_code"),
                                                weapon_of=lambda s: s.weapon, mixed=not self.cpu_clock)  # (SEARCHB47 row 3)
@@ -1262,13 +1286,14 @@ class Run:
         # (SEARCHB46 row 2) in real time each worker's first setups come back one by one, and their builds are kept
         # (screen_first); the gates' clock keeps its chunks
         live = not self.cpu_clock
-        chunks = (screen_first.chunks(screen, named, self.workers, SCREEN_CHUNK) if live
+        chunks = (screen_first.chunks(screen, named, self.workers, turn_plan.screen_chunk(SCREEN_CHUNK)) if live
                   else [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)])
         self.warm_workers(pool)  # (FINALIZE3: the workers' first-task cost before the share starts)
-        deadline = self.elapsed() + SCREEN_SHARE * self.seconds
+        share = turn_plan.screen_seconds(self, SCREEN_SHARE, bool(mains_wanted))  # (U330 A; off: SCREEN_SHARE of the time)
+        deadline = self.elapsed() + share
         work_cut = SCREEN_WORK_CUT and self.cpu_clock  # (SEARCH59: the gates' clock cuts the screen by its own work)
         done: list = [None] * len(chunks)
-        budget = self.workers * SCREEN_SHARE * self.seconds
+        budget = self.workers * share
         cut = screen_first.Cut(self, len(chunks), deadline, named=named)
 
         def finished(index: int, result: Any) -> None:
@@ -1296,7 +1321,7 @@ class Run:
         if work_cut:
             results, _ = screen_cut(results, budget)
         if self.cpu_clock:  # (each chunk's screen takes its seconds_each per setup; the share is what the plan gave it)
-            self.handed_out += SCREEN_SHARE * self.seconds
+            self.handed_out += share
 
         def rank_all(chunks_done: list) -> dict[str, float]:
             ranked: dict[str, float] = {}
@@ -1342,6 +1367,7 @@ class Run:
                 results = list(results) + list(more)
                 self.screen_extended = True  # (its time left room for two probes only: fit_probes fits the round to it)
         screened = count(results)
+        self.setup_seconds = probe_drop.screened(results)  # (U330 E; {} with it off)
         ranked = rank_all(results)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         # (SEARCHB46 row 2) no damaging setup in time, and a skill the request names wasn't reached: the search goes on with it
@@ -1537,6 +1563,11 @@ class Run:
 
     def plan(self, count: int) -> tuple[float, float]:
         """(probe seconds, finalize seconds) for `count` skeletons in the time left."""
+        if turn_plan.on():  # (U330 A)
+            probe, finalize = turn_plan.plan(self, count, MIN_PROBE, MAX_PROBE, PROBE_FIT_SHARE)
+            stage_log.event("plan", setups=count, workers=self.workers, left=round(self.remaining(), 1), probe=round(probe, 1),
+                            finish=round(finalize, 1))
+            return probe, finalize
         finalize = min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0))
         steps = int(FINAL_REGROW) + int(joint_regrow_on()) + int(final_round_on(getattr(self, "request", None)))  # (SEARCH36: the joint move's time, as the final regrow's; JEWEL7 / JEWEL9: the finishing jewel round's)
         regrow = min(FINAL_REGROW_MAX, FINAL_REGROW_SHARE * self.seconds)
@@ -1582,6 +1613,9 @@ class Run:
         search = max(self.remaining() - self.probe_finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
+        stage_log.event("plan", setups=count, workers=self.workers, left=round(self.remaining(), 1), probe=round(probe, 1),
+                        finish=round(finalize, 1), finish_required=round(self.required_tail_seconds, 1),
+                        finish_tail=round(self.tail_seconds, 1))  # (U330; OFF)
         return probe, finalize
 
     def pool_started(self, pool) -> None:
@@ -1616,7 +1650,8 @@ class Run:
                               len(skeletons))  # (FINALIZE8: without the required tail's reserve)
         if fit >= len(skeletons):
             return skeletons, probe, finalize
-        kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread_by_skill(skeletons))
+        spread = probe_drop.slow_last(spread_by_skill(skeletons), getattr(self, "setup_seconds", {}), MIN_PROBE, self.named_mains())
+        kept, left = (lambda ordered: (ordered[:fit], ordered[fit:]))(spread)  # (U330 E; off: the spread as it is)
         self.notes.append(f"The search had time to probe {fit} of {len(skeletons)} skeletons on {self.workers} worker(s) "
                           f"in the time asked; not probed: {', '.join(s.label for s in left)}. A longer search time or "
                           "more workers probes them all.")
@@ -1660,7 +1695,10 @@ class Run:
                 return self.result_infeasible(problems)
             self.warm_before_plan(pool)  # (FINALIZE5: the workers' first-task cost before the plan reads the time)
             probe, finalize = self.plan(len(skeletons))
-            skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
+            waves = quick_waves.on()  # (U330 I: more setups than one quick turn each has room for, and no probes)
+            skeletons = fit_order.order(self.ctx, skeletons)  # (U330 J; off: as they are)
+            if not waves:
+                skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)  # (FINALIZE2, F41)
             coarse_on = coarse.on()  # (SEARCHB18)
             closing = coarse.final_seconds(probe) if coarse_on else 0.0
 
@@ -1673,7 +1711,14 @@ class Run:
             lines: dict[tuple[str, int, str], dict] = {}
             alive = skeletons
             round_index = 0
-            while alive and not self.should_cancel():
+            # (U330 B: as many setups as get a quick turn anyway need no probe to choose among them; it, if that turn fails)
+            unprobed = waves or quick_turn.on() and len(skeletons) <= quick_turn.lines(self.workers)
+            turned = (quick_waves if waves else quick_turn).turn(self, pool, alive, states, lines, finalize) if unprobed else None
+            if waves and not turned:
+                skeletons, probe, finalize = self.fit_probes(skeletons, probe, finalize)
+                alive = skeletons
+            alive = turned or alive
+            while alive and not turned and not self.should_cancel():
                 self.more_engines(pool)
                 # With fewer skeletons than workers, each gets several searches (different seeds)
                 replicas = max(1, self.workers // len(alive))
@@ -1685,7 +1730,9 @@ class Run:
                     "payload": self.payload, "skeleton": s.as_dict(), "seconds": probe,
                     "seed": self.task_seed(round_index * 1000 + 31 * r + i),
                     "state": self.line_state(lines, states, s.label, r, goals[r % replicas]),
-                    "goal": goals[r % replicas]})
+                    "goal": goals[r % replicas],
+                    **({"drop": True} if s.label not in {label for label, _ in states}
+                       and probe_drop.may_drop(s, alive, self.named_mains()) else {})})  # (U330 E: a setup's first probe)
                     for i, s in enumerate(alive) for r in range(replicas + (i < self.idle_places(len(alive), replicas)))]
                 if coarse_fill.probes_on():  # (SEARCHB34: each probe coarse-fills its line at its end)
                     reserve = coarse_fill.probe_reserve(probe, getattr(self, "probe_coarse_seconds", None))
@@ -1713,14 +1760,16 @@ class Run:
                     if len(best_of) > 1:
                         coarse.coarse_close(self, pool, best_of, states, probe)
                 ranked = sorted(best_of.values(), key=trial_pick.trial_key)  # (SEARCHB47: not as finished builds)
+                ranked = probe_drop.ready_first(ranked, self.named_mains())  # (U330 E)
                 for r in ranked:
                     self.emit("probe", skeleton=r["label"], dps=r["dps"], clear=r.get("clear"), value=r.get("value"),
                               score=r["score"], deficits=[d["label"] for d in r["deficits"]])
-                keep = max(1, min(len(ranked), max(self.workers // 3, 1)))
+                keep = max(1, min(len(ranked), quick_turn.lines(self.workers) if quick_turn.on() else max(self.workers // 3, 1)))
                 half = math.ceil(len(ranked) / 2)  # (SEARCHB18: coarse: the best of each kind kept too)
                 survivors = coarse.guard(ranked, half) if coarse_on else ranked[:half]
                 survivors = self.with_required(survivors, ranked)  # (SEARCHB47)
                 if (len(ranked) <= max(keep, self.workers)  # (FINALIZE8: the halving rounds are skeleton tries too)
+                        or turn_plan.choosing_over(self, probe, len(survivors))  # (U330 A)
                         or self.remaining() < halving_stop(finalize, getattr(self, "probe_finalize", finalize), probe,
                                                            len(survivors), self.workers, coarse_on)):
                     alive = [Skeleton(**r["skeleton"]) for r in self.with_required(ranked[:keep], ranked)]
@@ -1729,6 +1778,12 @@ class Run:
                 alive = [Skeleton(**r["skeleton"]) for r in survivors]
                 alive += self.lazy_twins(alive, skeletons, round_index)
                 round_index += 1
+
+            if quick_turn.on() and not unprobed and alive and not self.should_cancel():  # (U330 B: every part of each once,
+                # then the choice)
+                self.more_engines(pool)
+                turned = quick_turn.turn(self, pool, alive, states, lines, finalize)
+                alive = turned or alive
 
             # Focus: the best K skeletons share every worker until it's time to finalize
             improved = False  # (SEARCHB47: whether an improving round ran)
@@ -1739,18 +1794,20 @@ class Run:
                 goals = replica_goals(self.request.objective, replicas)
                 self.emit("status", message=f"Improving the best {len(alive)} skeleton(s) with {replicas} search(es) each "
                                             f"for {focus_seconds:.0f}s" + self.boss_share(goals))
-                end = self.elapsed() + focus_seconds
-                coarse_round = coarse_fill.round_on() and self.coarse_round(pool, alive, replicas, goals, lines, states,
-                                                                            end)
-                for focus_round in range(FOCUS_ROUNDS):
-                    seconds = (end - self.elapsed()) / (FOCUS_ROUNDS - focus_round)
+                rounds = share_finds.rounds(FOCUS_ROUNDS, focus_seconds, replicas)  # (U330 G; OFF: FOCUS_ROUNDS and 0 s)
+                exchange = share_finds.last_seconds(focus_seconds, replicas)
+                end, tasks = self.elapsed() + focus_seconds - exchange, []
+                coarse_round = bool(turned) or (coarse_fill.round_on() and self.coarse_round(
+                    pool, alive, replicas, goals, lines, states, end))
+                for focus_round in range(rounds):
+                    seconds = (end - self.elapsed()) / (rounds - focus_round)
                     # (PERF186 row 3) the round ends on its own deadline: its tasks' close-out, measured last round, comes
                     # off the seconds each is asked to search (POE2T32786: 43.9 s asked, 69 s taken; 18.8 s, 33.7 s)
                     # (PERF188 row 1: at most TASK_CLOSE_SHARE of them, so one slow task can't cancel the fine pass)
                     seconds -= close_cut(getattr(self, "task_close", 0.0), seconds) if TASK_CLOSE else 0.0
                     if seconds <= 5 or self.should_cancel():
-                        unfinished.note(self, "search rounds", "the best skeletons", focus_round, FOCUS_ROUNDS, "rounds",
-                                        "the last improvement round" + ("s" if FOCUS_ROUNDS - focus_round > 1 else "")
+                        unfinished.note(self, "search rounds", "the best skeletons", focus_round, rounds, "rounds",
+                                        "the last improvement round" + ("s" if rounds - focus_round > 1 else "")
                                         + " didn't run")
                         break
                     if self.more_engines(pool):  # (UI10: a new replica starts from its setup's best state)
@@ -1760,10 +1817,10 @@ class Run:
                         "payload": self.payload, "skeleton": s.as_dict(), "seconds": seconds,
                         "seed": self.task_seed(7919 * (r + 1) + i + 104729 * focus_round),
                         "state": self.line_state(lines, states, s.label, r, goals[r % replicas]), "goal": goals[r % replicas],
-                        "full": FOCUS_FULL_DPS or (FULL_LAST and focus_round == FOCUS_ROUNDS - 1),
+                        "full": FOCUS_FULL_DPS or (FULL_LAST and focus_round == rounds - 1),
                         # (SEARCH29: the seeded curse trial, gems.CURSE_SEEDS, once per run: the first focus task only)
                         "curses": focus_round == 0 and i == 0 and r == 0,
-                        "last": focus_round == FOCUS_ROUNDS - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
+                        "last": focus_round == rounds - 1})  # (SEARCH35: inner.LINE_REGROW in the line's last task)
                         for i, s in enumerate(alive)
                         for r in range(replicas + (i < self.idle_places(len(alive), replicas)))]
                     if both_halves.on(self.request):  # (MISSING6, U104: which side each balanced line starts on)
@@ -1778,6 +1835,9 @@ class Run:
                                   else coarse_fill.TOPUP_SHARE * seconds)
                         for _, args in tasks:
                             args["coarse"] = window
+                    if focus_round == 0:
+                        quick_waves.rest(self, tasks, seconds)  # (U330 I; OFF)
+                    share_finds.give(tasks)  # (U330 G; OFF)
                     self.diverge(tasks)
                     if coarse_on:  # (SEARCHB18: each line holds the floors its state meets)
                         tasks = [coarse.wrap(t) for t in tasks]
@@ -1791,8 +1851,12 @@ class Run:
                     if coarse_on:
                         coarse.note_results(self, raw)
                     self.keep_states(states, results)
-                    if focus_round < FOCUS_ROUNDS - 1:
+                    if focus_round < rounds - 1:
                         self.restart_behind(lines, tasks, raw)
+                        if (going := quick_waves.narrowed(self, alive, results)) is not alive:  # (U330 I; OFF)
+                            alive, replicas = going, max(1, self.workers // len(going))
+                            goals = replica_goals(self.request.objective, replicas)
+                share_finds.exchange(self, pool, tasks, lines, states, exchange)  # (U330 G; OFF)
 
             if coarse_on and self.best is not None and alive and not self.should_cancel():
                 # (SEARCHB18: "look harder first": the final lines' floors closed, the delivered line picked among them)
@@ -1841,8 +1905,10 @@ class Run:
                 spare = max(0, self.workers - 1 - len(floors))
                 finalists = (self.finalists(best, min(final_lines(self.cpu_clock), 1 + spare)) if attempt == 0 else [best])
                 hard_end = finalize_hard_seconds(self.seconds, self.elapsed(), self.cpu_clock)  # (FINALIZE3, F41)
+                hard_end = turn_plan.finish_seconds(self, hard_end)  # (U330 A)
                 # (SEARCHB47 row 1, finish_search: the engines the finish leaves idle search on first, then finish)
-                further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1)
+                further = finish_search.seconds_for(hard_end, self.cpu_clock, quick or coarse_on or spare < 1
+                                                    or turn_plan.on())  # (U330 A: the rounds had their time)
                 if further:
                     finalists = [finalists[0], *finish_search.targets(finalists, self.required_setups(), spare)]
                     self.emit("status", message=f"{spare} more engine(s) search on for {further:.0f} s, then finish what they find")
@@ -1905,6 +1971,8 @@ class Run:
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
             if (note := busy_note(final)):
                 self.notes.append(note)
+            if (note := paused_note(Run.paused(self))):
+                self.notes.append(note)
             if not self.cpu_clock and isinstance(final, dict):  # (FINALIZE5: this PC's required-tail costs, for the plan)
                 tail_costs.record(self.workers, final.get("tail_costs"), getattr(self, "warm_seconds", None))
             final = self.at_least_seed(final, seed_final)
@@ -1963,6 +2031,15 @@ class Run:
             of = {djinn_main.centre(n) for n in request_mains(self.request) if djinn_main.command(n)}
             found = trial_pick.required_use.must(found, gems, is_button) | {n for n in found if n in of}
         return {n.lower() for n in found}
+
+    def named_mains(self) -> set[str]:
+        """(U330 E) The skills the request names, in lower case, as the setups are called (a djinn's Command by its djinn);
+        none with the switch off."""
+        return self.named_centres() if probe_drop.on() else set()
+
+    def named_centres(self) -> set[str]:
+        """named_mains, whatever the switch."""
+        return self.required_setups() | {str(n).lower() for n in djinn_main.centres(request_mains(self.request))}
 
     def with_required(self, kept: list[dict], ranked: list[dict]) -> list[dict]:
         """(SEARCHB47 row 1) The setups a round keeps, and the best one built around a required damage skill when none of
@@ -2090,7 +2167,7 @@ class Run:
         spares = range(len(tasks), len(tasks) + len(floors))
         stopped = bool(self.should_cancel())  # (then the hard end was set for it)
         found = pool.run_tasks([*tasks, *floors.values(), *helpers], on_progress=self._progress(),
-                               **({"spare": spares, "give_up": give_up} if floors else {}),
+                               **({"spare": spares, "give_up": give_up} if floors else turn_plan.other_lines(self, len(tasks))),
                                **({"should_cancel": self.edited, "hurry": lambda: not stopped and bool(self.should_cancel())}
                                   if self.hands_over else {}))
         self.floor_finals = {**self.floor_finals, **{name: found[i] for i, name in zip(spares, floors)}}  # (a retry has none)
@@ -2259,7 +2336,7 @@ class Run:
             if not skeletons:
                 return self.result_infeasible(["the build couldn't be loaded to start from: " + "; ".join(self.notes[-1:])])
             seed = skeletons[0]
-            wrap = min(FINALIZE_MAX, max(FOCUS_WRAP, FINALIZE_SHARE * self.seconds))
+            wrap = turn_plan.part_wrap(self, min(FINALIZE_MAX, max(FOCUS_WRAP, FINALIZE_SHARE * self.seconds)))  # (U330 A)
             seconds = max(5.0, self.remaining() - wrap)
             self.more_engines(pool)
             replicas = self.workers if focus["kind"] == "tree" else 1  # (the tree's rounds draw: several draws, the best)
@@ -2273,10 +2350,13 @@ class Run:
                 return self.result_handed()
             best = self.best
             self.emit("status", message=f"Finalizing {best['label']}")
+            hard_end = turn_plan.part_end(self)  # (U330 A; None as it was: no end)
             finals = self.finish(pool, [
                 ("builder.search.inner:finalize_task", {"payload": self.payload, "skeleton": best["skeleton"],
-                                                         "state": best["state"], "seconds": 0.0})],
-                {**self.more_floors(), **self.part_floor(best)})
+                                                         "state": best["state"], "seconds": 0.0,
+                                                         **({"hard_end": hard_end, **finalize_costs_args(self, False)}
+                                                            if hard_end is not None else {})})],
+                {**self.more_floors(), **self.part_floor(best)}, hard_end=hard_end)
             if self.edited() and isinstance(finals[0], WorkerError):
                 return self.result_handed()
             final = self.at_least_seed(finals[0], self.floor_finals.get("seed"))
@@ -2356,6 +2436,7 @@ class Run:
             "prices_from": dict(getattr(self.price_table, "origin", None) or {}),  # (PRICE1: each price's source and time)
             "seconds": round(elapsed, 1), "evaluations": self.evals_done,
             "wall_seconds": round(clock.now() - self.started, 1), "cpu_clock": getattr(self, "cpu_clock", False),
+            "paused_seconds": round(Run.paused(self), 1),  # (not in wall_seconds: builder.clock)
             "evals_per_second": round(self.evals_done / elapsed) if elapsed > 0 else 0,
             "workers": self.workers,
             "workers_asked": getattr(self, "workers_asked", self.workers),  # (SEARCHB26: below "workers" = a short pool)
@@ -2747,6 +2828,9 @@ class Run:
             result["warnings"] = [*(result.get("warnings") or []), line]
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
                                            self.variant)
+        if final.get("timeless_seeds"):  # (SEEDS1 part D: the best seeds of each Timeless jewel for this build)
+            from builder.data.trade_links import with_links
+            result["timeless_seeds"] = with_links(final["timeless_seeds"], result["shopping"].get("league"))
         from builder.report.rare_flags import flag_extrapolated
         flag_extrapolated(result)  # (R10 REL6, A67-360: extrapolated rares labelled on the card and in the Budget check)
         from builder.report import budget_verdict

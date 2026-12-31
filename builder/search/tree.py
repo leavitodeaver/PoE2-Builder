@@ -30,6 +30,7 @@ from itertools import product
 
 from builder import rules10
 from builder import clock
+from builder.search import fine_turns  # (U330 C)
 from builder.search.state import EPSILON, Build, OutOfTime
 
 SMALL_REACH = 3
@@ -57,6 +58,12 @@ def level_ascendancy_points(build) -> int:
 # Artist's Hollow Form (the main melee Attack moved into it, gems.hollow_round).
 GRANTED_METAS = ("Called Shots", "Mirage Deadeye", "Fire Spell on Hit", "Hollow Form")
 ASCENDANCY_CASES = 1500  # most allocations scored exactly in one round
+# (U330 B, behind quick_turn's switch) A round with a stop asks as many as it has time for. A Smith of Kitava's 1,000 and more took
+# 12 to 18 s: every round of the improving tasks was stopped in the middle with nothing read, no point was spent, and the finish
+# then made the whole round, 141 and 184 s in a search of 300 (POE2T39925, 30 Dec 2026). The strongest notables come first,
+# as before (narrowed_allocations); what one what-if takes is read off the batch that ranks them
+CASES_SHARE = 0.5  # of the time to the stop, for the allocations; the rest settles the best and tries the next (LOW)
+CASES_LEAST = 40  # always asked (LOW)
 STRENGTH, DEXTERITY, INTELLIGENCE = 1, 2, 3
 GRANTS_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+)$")
 TRIALS = 2  # ascendancy allocations tried for real when they grant a skill an assumption uses
@@ -874,9 +881,10 @@ class Tree:
 
     def swap_round(self, deadline: float, attempts: int = 4) -> bool:
         """Remove a weak branch and regrow its points; keep the change only if it pays."""
-        for loss, branch in self.weakest_branches()[:attempts]:
+        for loss, branch in fine_turns.untried(self, self.weakest_branches(), attempts):  # (U330 C; off: the weakest ones)
             if clock.now() > deadline:
                 break
+            fine_turns.began(self, branch)
             snap = self.build.snapshot()
             before = self.build.score
             self.remove_branch(branch)
@@ -1507,7 +1515,12 @@ class Tree:
         # ... and its what-if is scored with today's gear still on (a rare body armour: an overcount until the next gear
         # round swaps it): the best few such allocations are scored for real with the slot made legal instead
         held = {i for i in restricting if i in current}  # (already allocated: the gear obeys it already)
-        if restricting and self.enforce is not None:
+        quick = getattr(self, "quick_round", False)  # (U330 B, quick_turn: the what-ifs alone, no trial for real)
+        if quick and restricting:
+            allocations, scored = zip(*[(ids, s) for ids, s in zip(allocations, scored) if not (set(restricting) - held) & set(ids)]
+                                      or [(allocations[0], scored[0])])
+            allocations, scored = list(allocations), list(scored)
+        elif restricting and self.enforce is not None:
             fresh = [k for k, ids in enumerate(allocations) if (set(restricting) - held) & set(ids)]
             trial = sorted(fresh, key=lambda k: -scored[k][0])[:TRIALS]
             snap = build.snapshot()
@@ -1541,7 +1554,7 @@ class Tree:
                                    key=lambda x: (spent(x[1]), x[0]))
         # Nodes granting a skill an assumption depends on (e.g. a Remnant source) only show their
         # worth once the assumption updates: try the best few such allocations for real
-        if self.resolve is not None and self.relevant_skill is not None:
+        if self.resolve is not None and self.relevant_skill is not None and not quick:
             granting = {i for i in adjacency for line in (nodes[i].get("stats") or [])
                         if (m := GRANTS_SKILL.match(line)) and self.relevant_skill(m.group(1).strip())}
             if granting:
@@ -1559,7 +1572,7 @@ class Tree:
                     build.allocate(remove=ids, add=previous)
                     self.resolve()
         # A notable granting a meta skill adds nothing until its group holds what it uses (PLAN.md meta slice 8)
-        if self.fill_granted is not None and not required - set(current) - {start}:
+        if self.fill_granted is not None and not quick and not required - set(current) - {start}:
             for node in adjacency:
                 skill = next((m.group(1).strip() for line in (nodes[node].get("stats") or [])
                               if (m := GRANTS_SKILL.match(line)) and m.group(1).strip() in GRANTED_METAS), None)
@@ -1778,10 +1791,17 @@ class Tree:
 
     def narrowed_allocations(self, start: int, core: dict[int, list[int]], options: dict[int, list[int]],
                              required: set[int], adjacency: dict[int, list[int]], current: list[int]) -> list[list[int]]:
-        """allocations(), narrowed to the strongest notables when there are more than ASCENDANCY_CASES."""
+        """allocations(), narrowed to the strongest notables when there are more than ASCENDANCY_CASES (or, U330, than the
+        time to the round's stop allows)."""
         allocations = self.allocations(start, core, options, required, adjacency)
-        if len(allocations) > ASCENDANCY_CASES:
+        most, until = ASCENDANCY_CASES, self.cases_until()
+        if len(allocations) > (most if until is None else CASES_LEAST):
+            began, asked = clock.now(), self.build.evals if until is not None else 0
             ranked = self.rank_notables(start, core, options, required, adjacency, current)
+            if until is not None:
+                each = (clock.now() - began) / max(1, self.build.evals - asked)
+                most = min(most, max(CASES_LEAST, int((until - clock.now()) / max(each, 1e-6))))
+        if len(allocations) > most:
             for keep in range(len(ranked), 0, -1):
                 allowed = {start} | required
                 for notable in ranked[:keep]:
@@ -1790,9 +1810,20 @@ class Tree:
                     allowed |= set(self.path_from(start, node, core))
                 narrowed = {i: [j for j in core[i] if j in allowed] for i in core if i in allowed}
                 allocations = self.allocations(start, narrowed, options, required, adjacency)
-                if len(allocations) <= ASCENDANCY_CASES:
+                if len(allocations) <= most:
                     break
         return allocations
+
+    def cases_until(self) -> float | None:
+        """(U330 B) By when an ascendancy round's allocations must be read: CASES_SHARE of the time to the stop it runs under;
+        None without the quick turn's switch or without a stop."""
+        from builder.search import quick_turn
+
+        stop = getattr(self.build, "stop_at", None)
+        if stop is None or not quick_turn.on():
+            return None
+        now = clock.now()
+        return now + CASES_SHARE * max(0.0, stop - now)
 
     def granted_trial(self, skill: str, beat: float, allocations: list[list[int]], current: list[int]) -> bool:
         """Take the best allocation with the notable granting this meta skill, fill the skill's group (fill_granted:
