@@ -1,4 +1,4 @@
-"""(OLD1, U604) Goldshaper's Molten Gold: a share of each Physical, Cold and Lightning Hit is taken as Fire. Pure."""
+"""(OLD1, U482) Goldshaper's Molten Gold: a share of each Physical, Cold and Lightning Hit is taken as Fire. Pure."""
 import pytest
 
 from builder.search import mechr1

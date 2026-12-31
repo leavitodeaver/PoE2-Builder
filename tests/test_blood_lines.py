@@ -1,4 +1,4 @@
-"""(OLD1, U603) Two Bloodforged suffixes that nothing read: "Warcries inflict Blind" and "Inflict Haunted for 6 seconds on Blinding an
+"""(OLD1, U481) Two Bloodforged suffixes that nothing read: "Warcries inflict Blind" and "Inflict Haunted for 6 seconds on Blinding an
 enemy". Pure."""
 import pytest
 

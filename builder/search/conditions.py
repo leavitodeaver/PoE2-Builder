@@ -165,8 +165,8 @@ def blocked_recently_share(stats: dict) -> float:
 # 1988's Condition:ActiveBlockedRecently). A Blocking Skill blocks actively: a raised shield (Raise Shield and the held
 # shield channels: every Blockable hit Blocked while raised, recovery.raised_block_taken's reading) and Parry. Per boss
 # hit (one a boss skill use, bosses.benefit_skill_time, as _blocked_recently) the chance it is actively Blocked:
-# q = 1 - (1 - blockable x raised) (1 - min(1, parries x every)), blockable = the hits that aren't red-flash or evaded
-# (boss_hits.shares / evade_block; red flash can't be Blocked), raised = stats['_raised_share'] (1 for a held channel
+# q = 1 - (1 - blockable x raised) (1 - min(1, parries x every)), blockable = the hits that aren't red-flash (boss_hits.
+# raised_share: red flash can't be Blocked, and with the shield up nothing is Evaded, U483), raised = stats['_raised_share'] (1 for a held channel
 # main, else Raise Shield taps x 0.55 s, else 0: the build's own presses, no flat rate), parries the parry plan's
 # successful Parries a second (Parry chosen as play). The box's share: 1 - (1 - q)^(4 s / every). No Blocking skill: 0.
 def active_blocked_recently_share(stats: dict) -> float:
@@ -179,7 +179,7 @@ def active_blocked_recently_share(stats: dict) -> float:
     raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
     plan = stats.get("_parry_plan")
     parries = max(number(getattr(plan, "parries", 0.0)), 0.0) if plan is not None else 0.0
-    q = 1 - (1 - max(1 - u - e, 0.0) * (1 - evade) * raised) * (1 - min(1.0, parries * every))
+    q = 1 - (1 - boss_hits.raised_share(stats, max(1 - u - e, 0.0) * (1 - evade)) * raised) * (1 - min(1.0, parries * every))
     return 1 - (1 - q) ** (RECENTLY / every) if q > 0 else 0.0
 
 
@@ -2412,7 +2412,8 @@ MAGMA_CHARGE_UP = 8.0  # igneous_shield_charge_up_time_ms 8000 (PoB act_str.lua;
 def magma_barrier_rate(stats: dict, boss: float) -> tuple[float, str]:
     """(Endurance Charges a second from Magma Barrier, how): `boss` the boss's hits a second (the "when hit" pace)."""
     raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
-    blocks = boss * raised
+    can = boss_hits.raised_share(stats, 1.0)  # (U483: no red-flash hit)
+    blocks = boss * raised * can
     if blocks <= 0:
         return 0.0, ("0: Magma Barrier's lava is spent by a Block with your shield RAISED, and the build never raises "
                      "it (no channelled shield skill, no Raise Shield taps); before, every Block counted")
@@ -2421,7 +2422,7 @@ def magma_barrier_rate(stats: dict, boss: float) -> tuple[float, str]:
     cycle = charge_up + 1 / blocks
     return 1 / cycle, (f"one per {cycle:.1f} s: the lava's {charge_up:g} s charge-up{charge_how}, then the next of "
                        f"{blocks:.2f} raised-shield Blocks/s (the boss's {boss:.2f} hits/s x the shield raised "
-                       f"{raised:.0%} of the fight; MEDIUM)")
+                       f"{raised:.0%} of the fight" + (f" x the {can:.0%} of them that can be Blocked" if can < 1 else "") + "; MEDIUM)")
 
 
 # "Gain a Power Charge every Second if you haven't lost Power Charges Recently" (MECHC33; RESEARCH28 R28-5, the manager's
@@ -7756,7 +7757,7 @@ def herald_hinder_box(share_of, quality: float, stats: dict, texts: list[str], k
     return up, (f"Herald of Plague's quality: {quality:g}% chance to Hinder on each Poison spread onto the boss, "
                 f"{kills:.3f} add kills a second x {chance:.0%} Poison chance = {rate:.3f} Hinders a second, "
                 f"{getattr(models, 'HINDER_SECONDS', 4.0) * scale:g} s each: {up:.0%} (BEAST11's reading; a lone boss: 0)")
-# "Warcries Debilitate Enemies" (PoB: DebilitateChance 100): the trigger is the line's subject, before the verb. (OLD1, U603; an
+# "Warcries Debilitate Enemies" (PoB: DebilitateChance 100): the trigger is the line's subject, before the verb. (OLD1, U481; an
 # UNDERCOUNT) "Warcries inflict Blind" too, an amulet's Bloodforged suffix (warcries_inflict_blind): it read 0, its rate "not
 # modelled". POE2_BLOOD_LINES=0: as before
 BLOOD_LINES = os.environ.get("POE2_BLOOD_LINES", "1") != "0"
@@ -9512,7 +9513,7 @@ def dazing_blocks(lines: list[str], stats: dict) -> list[tuple[str, tuple[float,
 
     raised = min(max(number(stats.get("_raised_share")), 0.0), 1.0)
     every = bosses.benefit_skill_time(stats, stand=False)  # (MISSING13, U272: a raised shield costs no Life)
-    blocks = raised / every if every > 0 else 0.0
+    blocks = raised * boss_hits.raised_share(stats, 1.0) / every if every > 0 else 0.0  # (U483: no red-flash hit)
     return [(f"Dazing Blocks: {chance:g}% chance on Blocks with your shield raised",
              (min(chance, 100.0) / 100, blocks, "raised-shield Blocks" if blocks > 0 else
               "raised-shield Blocks: 0, the build never raises its shield (raise it to feed the Daze)"))]
@@ -21106,6 +21107,7 @@ class Conditions:
         return {**self.build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | set(poba4.LOW_FIELDS))),
                 **(added() if callable(added) else {}),
                 mana_curve.LIFE_KEY: getattr(self.build, "life_flow", None),  # (U820)
+                mana_curve.LIFE_COST_KEY: getattr(self.build, "life_curve", None),  # (U425)
                 mana_curve.KEY: getattr(self.build, "mana_curve", None)}  # (FIX3, U286: mana_cap's, a round behind)
 
     def _leeching(self, texts: list[str], gems: set[str]) -> dict[str, tuple[float, str]]:

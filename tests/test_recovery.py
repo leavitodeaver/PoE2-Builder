@@ -1134,6 +1134,9 @@ def test_charges_from_an_event_named_before_the_gain_read_that_event_not_one_per
     from builder.search import bosses
 
     boss = 1 / bosses.benefit_skill_time(stats)  # (the "when hit" pace the charge readers use)
+    from builder.search import boss_hits
+    red, evade_only = boss_hits.shares(stats)
+    boss *= 1 - red - evade_only  # (U483: only the hits that can be Blocked)
     rate, how = _charge_rate(magma, "Endurance", {**stats, "_raised_share": 1.0})
     assert rate == pytest.approx(1 / (8.0 + 1 / boss)) and "8 s charge-up" in how
     rate, how = _charge_rate(magma, "Endurance", {**stats, "_raised_share": 0.25})

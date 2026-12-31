@@ -1,4 +1,4 @@
-"""(OLD1, U602) Buffs that only one animal form carries: builder/search/form_buffs.py and the bridge's FORM_BUFFS. Pure."""
+"""(OLD1, U480) Buffs that only one animal form carries: builder/search/form_buffs.py and the bridge's FORM_BUFFS. Pure."""
 from pathlib import Path
 from types import SimpleNamespace
 

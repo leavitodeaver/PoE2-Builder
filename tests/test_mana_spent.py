@@ -106,6 +106,19 @@ def test_a_pool_kept_full_misses_half_a_cast_and_is_never_low():
     assert mana_curve.low_share(held, 0.35)[0] == 0.0 < mana_curve.low_share(FLOW, 0.35)[0]
 
 
+def test_low_life_reads_the_curve_of_the_life_that_skills_cost(monkeypatch):
+    """(U425) Skill costs beyond what comes back held Low Life all fight; the curve says when it gets there."""
+    from builder.search import poba4
+    pools = {"Life": FLOW["top"], "LifeUnreserved": FLOW["free"], "LifePerSecondCost": FLOW["asks"], "LifeRegenRecovery": 0.0, "Speed": 1.0}
+    monkeypatch.setattr("builder.search.recovery.refill_rate", lambda read, pool: (0.0, "nothing comes back"))
+    before, how = poba4.pool_low_share({poba4.POOLS_KEY: pools}, "Life", 0.35)
+    assert before == 1.0 and "all fight" in how
+    share, how = poba4.pool_low_share({poba4.POOLS_KEY: {**pools, mana_curve.LIFE_COST_KEY: FLOW}}, "Life", 0.35)
+    assert share == mana_curve.low_share(FLOW, 0.35)[0] < 1.0 and " Life the casts take" in how and "Mana" not in how
+    monkeypatch.setattr(mana_curve, "SPENT", False)
+    assert poba4.pool_low_share({poba4.POOLS_KEY: {**pools, mana_curve.LIFE_COST_KEY: FLOW}}, "Life", 0.35)[0] == 1.0
+
+
 def _search(scores, offered=True, mana=True):
     from builder.search.inner import Search
 

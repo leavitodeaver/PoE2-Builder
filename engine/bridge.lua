@@ -721,7 +721,7 @@ function bridge.lastBoltBleed(activeSkill, ailment, chance)
 	return chance + (100 - chance) * used / math.max(list:Sum("BASE", cfg, "CrossbowBoltCount"), 1)
 end
 
--- (OLD1, U602; an OVERCOUNT in Bear and Wyvern form) Lunar Blessing's damage gained as Cold (the ledger's gem-lunar-blessing-cold)
+-- (OLD1, U480; an OVERCOUNT in Bear and Wyvern form) Lunar Blessing's damage gained as Cold (the ledger's gem-lunar-blessing-cold)
 -- counted for every skill used while Shapeshifted. It is a Werewolf's: a talisman's Bloodforged suffix sells "Lunar Blessing remains
 -- active in Bear and Wyvern Forms" (builder/search/form_buffs.py has the game's words). PoB knows the three forms by the main skill
 -- (CalcPerform: BearForm, WolfForm, WyvernForm) but has no line that asks for one. POE2_FORM_BUFFS=0: any form, as before.
@@ -2216,7 +2216,7 @@ end
 -- anything wraps calcs.offence. The vendor file stays as PoB wrote it. A piece that isn't there once keeps PoB's reading and says so
 -- in engineLog (tests/test_fix3_offence.py fails then). `env` set to 0: PoB's, as before.
 bridge.OFFENCE_MENDS = {
-	-- (OLD1, U604; both ways) Goldshaper's Molten Gold: "Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits
+	-- (OLD1, U482; both ways) Goldshaper's Molten Gold: "Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits
 	-- as Fire Damage" (KeywordPopups MoltenGold, 27643583). PoB has no "taken as" for the enemy: that part of each Hit meets his Fire
 	-- Resistance instead of his Armour or his other resistance (bridge.takenAsFire; the share: models.molten_gold_mods).
 	{ name = "Hits taken as Fire", env = "POE2_MOLTEN_GOLD",
@@ -2389,7 +2389,7 @@ function bridge.critOwnMagnitude(list, cfg, ailment, output)
 	return byPlain + byCrit > 0 and (plain * byPlain + crit * byCrit) / (byPlain + byCrit) or plain
 end
 
--- (U604) what the boss lets through of a Hit's `kind` (`eff`) where a share of it is taken as Fire: that share by his Fire Resistance,
+-- (U482) what the boss lets through of a Hit's `kind` (`eff`) where a share of it is taken as Fire: that share by his Fire Resistance,
 -- with your penetration of it, and what raises the Fire damage he takes (as PoB's own lines for a Fire Hit).
 function bridge.takenAsFire(eff, kind, list, enemyDB, cfg, flags, resistFor, counts)
 	if kind ~= "Physical" and kind ~= "Cold" and kind ~= "Lightning" then

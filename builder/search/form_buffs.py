@@ -1,4 +1,4 @@
-"""(OLD1, U602; an OVERCOUNT in the wrong form, an UNDERCOUNT with the item lines) Buffs that only one animal form carries.
+"""(OLD1, U480; an OVERCOUNT in the wrong form, an UNDERCOUNT with the item lines) Buffs that only one animal form carries.
 
 The game (27643583): Walking Calamity, "This Skill's effects are suppressed if you leave Bear form, but will resume if you return to
 Bear form before the duration expires" (ActiveSkills walking_calamity; poe2db's Walking_Calamity page, 31 Dec 2026, the same words).

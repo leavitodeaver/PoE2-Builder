@@ -53,7 +53,7 @@ from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothin
 from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
 from builder.search import block_main  # (U419: a blow only a Block releases, as the main skill)
 from builder.search import rain_lands  # (U424: Rain of Arrows over its circle)
-from builder.search import form_buffs  # (U602: Buffs that one animal form carries)
+from builder.search import form_buffs  # (U480: Buffs that one animal form carries)
 from builder.search import near_death  # (U362: skills that only hurt a target under the Cull threshold)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -7423,9 +7423,13 @@ def retaliate_taps_of(build: Build, found: list[models.Skill], main: models.Skil
         two_mark = getattr(support10, "RETALIATE_II_MARK", "")
     except ImportError:
         two_mark = ""
-    readers = [s for s in found if any(models.number(s.support_stats.get(t)) for t in models.STUN_BAR_READERS)]
+    readers = [s for s in found if any(models.number(s.support_stats.get(t)) for t in models.RETALIATE_STATS)]
+    if not readers:  # (U610: Spar alone; the taps are weighed by Retaliate's more Attack Damage)
+        return None
     two = any(two_mark and models.number(s.support_stats.get(two_mark)) > 0 for s in readers)
     more = models.RETALIATE_MORE_10[1 if two else 0]
+    if (live := max(models.number(s.support_stats.get(models.RETALIATE_STATS[1])) for s in readers)) > 0:
+        more = live / 100  # (U610: the 1.0 stat says it itself, 35 or 40; Retaliate I beside Spar isn't II)
     stats, _, texts = recovery._heavy_stun_reads(build, models.RAISE_SHIELD)
     stats = {**stats, "_skills": found}
     planned = number(((getattr(build, models.ITEM_PRESSES, None) or {}).get(models.RAISE_SHIELD) or (0.0, ""))[0])
@@ -12328,11 +12332,11 @@ class Assumptions:
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
                 line_texts, number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))
             stat_mods, stat_notes = stat_mods + mr31sf_mods, stat_notes + mr31sf_notes
-        if any(mechr1.MOLTEN_GOLD.match(t.strip()) for t in line_texts):  # (U604: Goldshaper)
+        if any(mechr1.MOLTEN_GOLD.match(t.strip()) for t in line_texts):  # (U482: Goldshaper)
             gold_mods, gold_notes = mechr1.molten_gold_mods(line_texts, main, models.heavy_stun_rate(
                 {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}))
             stat_mods, stat_notes = stat_mods + gold_mods, stat_notes + gold_notes
-        haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U603: Haunted from your own Blinds)
+        haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U481: Haunted from your own Blinds)
             line_texts, number((getattr(build, "enemy_shares", None) or {}).get("Blinded")), number(getattr(build, "haunted_shades", 0.0)))
         stat_mods, stat_notes = stat_mods + haunt_mods, stat_notes + haunt_notes
         if any(mechr1.BLINDED_PRESENCE.match(t.strip()) for t in line_texts):  # (MECHR31: Blistering Sandstorm)
@@ -14300,7 +14304,8 @@ class Assumptions:
             # share is weighed by the not-stunned share (heavy_stunned_self's channel share, last pass's: a round behind)
             fo_heavy = getattr(build, "heavy_stunned_self", None)
             fo_heavy = min(max(models.number(fo_heavy[0]), 0.0), 1.0) if fo_heavy else 0.0
-            fo_q = max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0]) * fo_raised * (1 - fo_heavy)
+            fo_q = fo_hits.raised_share(light_read, max(1 - fo_u - fo_e, 0.0) * (1 - fo_hits.evade_block(light_read)[0])) * fo_raised
+            fo_q *= 1 - fo_heavy
             fo_mods, fo_notes = models.fortified_model(texts, fo_every, fo_q, (
                 (f"the shield raised {fo_raised:.0%} of the fight (Raise Shield taps / a held channel)"
                  + (f", {1 - fo_heavy:.0%} of it not Heavily Stunned (no Block while stunned)" if fo_heavy > 0 else ""))
@@ -16895,7 +16900,7 @@ class Assumptions:
                 main, main_types, wc_gain, wc_up, wc_how, forbidden,
                 form_buffs.forms(form_buffs.CALAMITY, [e["text"] for e in source_lines]))
             hand_mods, hand_notes = hand_mods + wc_mods, hand_notes + wc_notes
-        for form_buff in form_buffs.HOME:  # (U602: suppressed in the main skill's form, or kept up by the talisman's line)
+        for form_buff in form_buffs.HOME:  # (U480: suppressed in the main skill's form, or kept up by the talisman's line)
             if main is not None and any(s.name == form_buff and s.group is not None for s in found):
                 hand_notes = hand_notes + form_buffs.note(form_buff, main.name, main_types, [e["text"] for e in source_lines])
         side_meteors, side_meteor_notes = self.side_meteors(skills, group, forbidden)  # (MECHB47: a side group's too)
@@ -21774,7 +21779,7 @@ class Assumptions:
         # (MECHR59, A67-517: at the presses the build makes, press_share)
         calm_share, calm_why = self.press_share("Walking Calamity", calamity[0]) if calamity else (1.0, "")
         if calamity and not self.buff_in_form("Walking Calamity", texts)[0]:
-            calm_share, calm_why = 0.0, "; " + self.buff_in_form("Walking Calamity", texts)[1]  # (U602: no Rage outside Bear form)
+            calm_share, calm_why = 0.0, "; " + self.buff_in_form("Walking Calamity", texts)[1]  # (U480: no Rage outside Bear form)
         build.calamity_up = ((min(1.0, calamity[0] * calm_share * held),
                               f"{calamity[0] * calm_share:.3f} uses/s x its {held:.2f} s, from its Glory{calm_why}")
                              if calamity else None)
@@ -33381,7 +33386,7 @@ class Assumptions:
                            + ". Other entries of the same name (another group's) keep their damage")}]
 
     def buff_in_form(self, buff: str, texts: list[str] | None = None) -> tuple[bool, str]:
-        """(U602) form_buffs.stays for the build's main skill and its lines."""
+        """(U480) form_buffs.stays for the build's main skill and its lines."""
         name = self.main_skill()
         if texts is None:
             texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
@@ -33428,7 +33433,7 @@ class Assumptions:
                 held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
-                in_form, why_not = self.buff_in_form(buff)  # (U602: suppressed outside Bear form)
+                in_form, why_not = self.buff_in_form(buff)  # (U480: suppressed outside Bear form)
                 if not in_form:
                     up, up_how = 0.0, why_not
             from builder.search import bosses as meteor_bosses

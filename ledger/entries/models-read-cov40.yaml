@@ -75,8 +75,11 @@
     resolver's Condition multiplierFragileRegrowth (conditions.py's condition list): the stacks climb at the gain line's
     rate to the maximum line's cap and are all lost on each landed boss hit (boss_hits.landing_hits), the Poisson mean
     g (1 - e^(-h M / g)) / h (MEDIUM, the model's label). All three lines feed that number. Dustbloom and its
-    unique-only mod UniqueFragileRegrowth1. The per-stack lines are PoB's own (parsed).
-  sources: [builder/search/conditions.py (FRAGILE_GAIN, FRAGILE_MAX, FRAGILE_LOSE, fragile_regrowth, multiplierFragileRegrowth)]
+    unique-only mod UniqueFragileRegrowth1. The per-stack lines are PoB's own (parsed). (OLD1, U448) 1.0: no per-stack
+    line is left; each landed hit takes the stacks and gives back 10% of maximum Life and Mana a stack over 4 s
+    (KeywordPopups FragileRegrowth, 27643583): recovery.fragile_recovery, one recovery at a time (UNVERIFIED; the lower).
+  sources: [builder/search/conditions.py (FRAGILE_GAIN, FRAGILE_MAX, FRAGILE_LOSE, fragile_regrowth, multiplierFragileRegrowth),
+            builder/search/recovery.py (FRAGILE_REGROWTH, fragile_recovery)]
   status: proposed
 
 - id: model-read-anaemia

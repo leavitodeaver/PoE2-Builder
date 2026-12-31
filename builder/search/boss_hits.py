@@ -227,6 +227,22 @@ def evade_block(stats: dict) -> tuple[float, float]:
     return min(max(number(stats.get("EvadeChance")), 0.0), 100) / 100, block
 
 
+# (OLD1, U483; both ways) A raised shield Blocks "all incoming Blockable hits", and "You cannot Evade while your Shield is raised"
+# (ActiveSkills shield_block, 27643583; patch 0.2.0 line 153 the same: Evasion only gives a chance to avoid the Heavy Stun buildup). Four
+# readers of raised Blocks said it differently: "Blocked with Active Block Recently" and The Celestial Brace's Fortified took the hits
+# you'd Evade off (too low: Evasion does nothing then), Magma Barrier and Dazing Blocks counted the red-flash hits, which can't be Blocked
+# (too high). Now all four ask here; energy_gain and recovery.raised_block_taken read it so already. POE2_RAISED_BLOCKS=0: as before.
+RAISED_BLOCKS = os.environ.get("POE2_RAISED_BLOCKS", "1") != "0"
+
+
+def raised_share(stats: dict, before: float) -> float:
+    """(U483, above) The share of the boss's hits that a raised shield Blocks; `before` what the caller counted without the rule."""
+    if not RAISED_BLOCKS:
+        return before
+    u, e = shares(stats)
+    return max(1 - u - e, 0.0)
+
+
 def land_share(stats: dict) -> float:
     """The share of the boss's hits that land: red-flash hits always do; the rest are evaded and blocked as PoB rolls them;
     then whole hits avoided (hit_avoid_kept)."""

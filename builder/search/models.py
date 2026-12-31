@@ -10456,7 +10456,13 @@ def corpses_per_use_share(skill: Skill, stats: dict, main: Skill | None = None, 
 # model will give from the boss's hits; 0 with a note while it's missing (no flat guess).
 STUN_BAR_STAT = "PlayerStunBarAverage"
 STUN_BAR_HOW = "_stun_bar_how"  # (MECHC94: Assumptions sets both from recovery.stun_bar_of)
-STUN_BAR_READERS = ("support_max_attack_damage_+%_final_from_current_poise",)  # (MECHC94: who needs the fill)
+# (OLD1, U610, AUD2's find of 31 Dec; an UNDERCOUNT) The live game renamed Retaliate's stat (27643583 sup_str: SupportRetaliatePlayer 35 and
+# ...PlayerTwo 40 hold ..._if_current_poise_is_nonzero; the old name is on neither), so under 1.0 no skill passed this gate: the Raise Shield
+# taps that Retaliate may ask for were never planned, and Spar's and Retaliate II's Stun Buildup (..._stun_multiplier_..., 100) read a bar
+# that nobody had worked out. Spar alone never passed it in 0.5 either.
+RETALIATE_STATS = ("support_max_attack_damage_+%_final_from_current_poise",
+                   "support_max_attack_damage_+%_final_if_current_poise_is_nonzero")
+STUN_BAR_READERS = (*RETALIATE_STATS, "support_hit_damage_stun_multiplier_+%_final_from_current_poise")  # (MECHC94: who needs the fill)
 
 
 def stun_bar_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
@@ -15050,7 +15056,7 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
 # MEDIUM-LOW). Which hits it covers isn't spelled out: the
 # headline is the lower reading, the main skill's own Bear-form hits only, and not the meteors or other skills; the wider
 # reading (the meteors too) is a row. A BASE gain of gain x uptime is exactly the time-weighted hit (linear in the gain).
-# Off outside Bear form: a main skill without the game's Bear type gets nothing, but for the forms a talisman's line adds (U602).
+# Off outside Bear form: a main skill without the game's Bear type gets nothing, but for the forms a talisman's line adds (U480).
 WALKING_CALAMITY = "Walking Calamity"
 WALKING_CALAMITY_ENTRY = "model-gem38-walking-calamity-fire-buff"
 WALKING_CALAMITY_STAT = "walking_calamity_non_skill_base_all_damage_%_to_gain_as_fire"
@@ -15064,7 +15070,7 @@ WALKING_CALAMITY_BEAR_NAMES = ("Maul", "Molten Crash")
 def walking_calamity_buff_model(main: Skill | None, main_types: set[str], gain: float, uptime: float, how: str,
                                 forbidden: set[str] = frozenset(), forms: set[str] = frozenset({"Bear"})) -> tuple[list[dict], list[dict]]:
     """Walking Calamity's Buff of damage gained as Fire (see above): `gain` the gem's %, `uptime` its share of the fight; `forms` the
-    forms it stays up in (U602: form_buffs.forms, a talisman's line)."""
+    forms it stays up in (U480: form_buffs.forms, a talisman's line)."""
     if main is None or WALKING_CALAMITY_ENTRY in forbidden:
         return [], []
     meteors = main.name in WALKING_CALAMITY_OWN

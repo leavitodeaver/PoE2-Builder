@@ -58,6 +58,7 @@ STANDS = os.environ.get("POE2_LIFE_STANDS", "1") != "0"
 KEEP = "pool_keep"
 LIFE_KEY = "_life_flow"  # (U820: the same of the Life that your skills Sacrifice; build.life_flow)
 KEY = "_mana_curve"  # (in poba4.POOLS_KEY's dict; on the build: build.mana_curve, carried with the snapshot)
+LIFE_COST_KEY = "_life_curve"  # (U425: the same of the Life that skill costs take; build.life_curve)
 
 
 def time_to(level: float, x: float, line: float, off: float, on: float) -> float:
@@ -325,19 +326,20 @@ def stand(free: float, back: float, taken: float, asks: float, fixed: float, pul
             "empty": empty, "seconds": whole}
 
 
-def low_share(flow: dict, at: float) -> tuple[float, str]:
-    """(the share of the fight your Mana is at or under `at` of its maximum, how): PoB's conditionLowMana box, off the curve."""
+def low_share(flow: dict, at: float, pool: str = "Mana") -> tuple[float, str]:
+    """(the share of the fight your Mana (`pool`) is at or under `at` of its maximum, how): PoB's conditionLowMana box, off the curve."""
     top, free, line = flow["top"], flow["free"], at * flow["top"]
     if top <= 0:
-        return 0.0, "no Mana pool"
+        return 0.0, f"no {pool} pool"
     if free <= line:
-        return 0.0, (f"unreserved Mana {free:,.0f} is at or below {at:.0%} of {top:,.0f}: reserved there all fight, PoB's own LowMana "
+        return 0.0, (f"unreserved {pool} {free:,.0f} is at or below {at:.0%} of {top:,.0f}: reserved there all fight, PoB's own Low{pool} "
                      "(CalcDefence 338-352) and LOWLIFE1's (not counted here)")
     got = walk(flow, at)
     share = min(max(got["low"] / got["seconds"], 0.0), 1.0) if got["seconds"] > 0 else 0.0
     paid = got["casts"] / got["seconds"] if got["seconds"] > 0 else 1.0
-    takes = (f"of {free:,.0f} Mana the casts take {flow['asks']:,.1f} a second at their full pace"
-             + (f", the boss's hits and the damage over time {flow['taken']:,.1f} (Mind over Matter)" if flow["taken"] > 0 else "")
+    takes = (f"of {free:,.0f} {pool} the casts take {flow['asks']:,.1f} a second at their full pace"
+             + (f", the boss's hits and the damage over time {flow['taken']:,.1f}{' (Mind over Matter)' if pool == 'Mana' else ''}"
+                if flow["taken"] > 0 else "")
              + f", and {flow['back']:,.1f} comes back (regeneration, Leech, on hit, flasks, recoup, less your other skills' costs)")
     if flow["on"] != flow["off"]:
         takes += (f"; under {flow['low']:.0%} it changes by {-flow['on']:+,.1f} a second, above it by {-flow['off']:+,.1f} (your own lines "
