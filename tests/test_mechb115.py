@@ -15,6 +15,7 @@ def _on(monkeypatch):
     monkeypatch.setattr(models, "STAMPEDE_RUNUP", True)
     monkeypatch.setattr(models, "STAMPEDE_USE_TIME", True)
     monkeypatch.setattr(models, "stampede_start_by_move", lambda: False)  # (0.5's text; 1.0's: the test at the end)
+    monkeypatch.setattr(models, "STAMPEDE_WINDUP", False)  # (U422: and 0.5's start)
 
 
 def _time(mods):
@@ -218,12 +219,12 @@ def test_umbral_correction_never_takes_more_than_pob_counted():
 
 def test_no_attack_speed_shortens_stampede_in_1_0(monkeypatch):
     """MECHR65, A67-557: "The speed of this Skill is affected by movement speed instead of Attack speed", and "This Skill's
-    Attack Speed cannot be modified": the 0.5 s start goes by movement speed too."""
+    Attack Speed cannot be modified": the start goes by movement speed too. (U422) It is 0.5 x 0.27 s since patch 1.0.0."""
     monkeypatch.undo()
     monkeypatch.setenv("POE2_RULES", "1.0")
     assert models.stampede_start_by_move()
     for pob in (1.0, 1 / 1.5, 1 / 8):
-        assert models.stampede_use_time(pob, 1.3, 0.0) == pytest.approx((0.5 + 0.54) / 1.3)
+        assert models.stampede_use_time(pob, 1.3, 0.0) == pytest.approx((0.135 + 0.54) / 1.3)
     rates = set()
     for speed in (1.0, 2.0, 8.0):  # (PoB's DPS and rate both follow Attack Speed: the game's use rate does not)
         sets = [dict(x, Speed=speed, TotalDPS=x["TotalDPS"] * speed) for x in SETS]
@@ -240,3 +241,40 @@ def test_the_added_time_is_the_games_seconds_at_any_action_speed():
     plain = _time(models.multi_set_model("Stampede", "Slam", SETS, 1.0, False)[0])
     slowed = _time(models.multi_set_model("Stampede", "Slam", SETS, 1.0, False, 0.9)[0])
     assert plain > 0 and slowed == pytest.approx(0.9 * plain, abs=1e-4)
+
+
+def test_the_windup_is_short_since_patch_1_0_0(monkeypatch):
+    """U422: 1.0.0 cut "the windup time before beginning to run ... by approximately 70%"; the skill's own time went from 1 s to
+    0.27 s in the data. The start is half of it, as before; the Slam and the run stand."""
+    monkeypatch.undo()
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert models.stampede_start() == pytest.approx(0.135)
+    assert 1 - models.stampede_start() / models.STAMPEDE_START == pytest.approx(0.7, abs=0.05)
+    assert models.stampede_use_time(1.0, 1.0, 0.0) == pytest.approx(0.675)
+    assert models.stampede_use_time(1.0, 1.0, 1.4) == pytest.approx(0.875)
+    note = models.multi_set_model("Stampede", "Slam", SETS, 1.0, False)[1][0]
+    assert "a use takes 0.135 s to start (patch 1.0.0" in note["basis"] and "a 0.5 s start (as before patch 1.0.0) x" in note["basis"]
+    monkeypatch.setattr(models, "STAMPEDE_WINDUP", False)
+    assert models.stampede_start() == 0.5
+    old = models.multi_set_model("Stampede", "Slam", SETS, 1.0, False)[1][0]
+    assert "a use takes 0.5 s to start + the charge" in old["basis"] and "as before patch 1.0.0" not in old["basis"]
+    monkeypatch.setattr(models, "STAMPEDE_WINDUP", True)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.stampede_start() == 0.5
+
+
+def test_the_games_data_has_the_short_time():
+    """The number the start is worked out from, in the live game's own table (skipped without the tables)."""
+    import json
+    from pathlib import Path
+
+    tables = Path(__file__).parents[1] / "data" / "game-27643583" / "tables"
+    if not (tables / "GrantedEffectStatSets.json").exists():
+        pytest.skip("no game tables here")
+    names = [row["Id"] for row in json.loads((tables / "Stats.json").read_text(encoding="utf-8"))]
+    effects = json.loads((tables / "GrantedEffects.json").read_text(encoding="utf-8"))
+    sets = json.loads((tables / "GrantedEffectStatSets.json").read_text(encoding="utf-8"))
+    own = sets[next(e["StatSet"] for e in effects if e["Id"] == "StampedePlayer")]
+    constants = {names[k]: v for k, v in zip(own["ConstantStats"], own["ConstantStatsValues"])}
+    assert constants["active_skill_base_attack_time_override"] == 1000 * models.STAMPEDE_TIME_10
+    assert "attack_speed_cannot_be_modified" in [names[k] for k in own["ImplicitStats"]]

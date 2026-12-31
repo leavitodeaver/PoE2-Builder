@@ -51919,8 +51919,17 @@ STAMPEDE_POB_TIME = 1.0  # s: PoB's castTime for Stampede (act_str.lua), all at 
 # says "The speed of this Skill is affected by movement speed instead of Attack speed", without the older "Once you begin
 # your charge", and each of its sets carries "This Skill's Attack Speed cannot be modified" (attack_speed_cannot_be_modified;
 # the 27491293 overlay's StampedePlayer). So Attack Speed shortens nothing of it (stampede_start_by_move); the row keeps the
-# older reading. Its active_skill_base_attack_time_override 270 (ms) is read by nothing here: which part it times is UNVERIFIED.
+# older reading.
+# (U422, AUD1; an UNDERCOUNT under 1.0) That start is short now. Patch 1.0.0, line 968: "Stampede: The windup time before
+# beginning to run has been reduced by approximately 70%. The windup time no longer scales with attack speed, matching the rest of
+# the skill." The data agrees: StampedePlayer had no attack time of its own up to 26650308 (its use time 1,000 ms), and from
+# 27312575 to 27643583 it has active_skill_base_attack_time_override 270 (ms), 73% less (read in the 12 builds we hold). The
+# start is the half of that time it was before (stampede.atl: start_charge at 0.5 s of the 1 s): 0.135 s (MEDIUM; 0.15 s by the
+# note's 70%). The Slam's 0.54 s is the older timeline's (UNVERIFIED under 1.0; the note names only the windup).
+# POE2_STAMPEDE_WINDUP=0: the 0.5 s of before.
 STAMPEDE_START = 0.5  # s: the start animation (stampede.atl start_charge 0.5 s)
+STAMPEDE_WINDUP = os.environ.get("POE2_STAMPEDE_WINDUP", "1") != "0"
+STAMPEDE_TIME_10 = 0.27  # s: active_skill_base_attack_time_override (GrantedEffectStatSets StampedePlayer, 27643583)
 STAMPEDE_SLAM = 0.54  # s: the leaping Slam until the next action (stampede.atl lock_cancelling to 0.543 s; hit 0.498 s)
 STAMPEDE_SLAM_FULL = 1.25  # s: the Slam's whole end animation (the slow row)
 
@@ -51930,16 +51939,21 @@ def stampede_start_by_move() -> bool:
     return rules10.on() and os.environ.get("POE2_FIXED_ATTACK_TIME", "1") != "0"
 
 
+def stampede_start() -> float:
+    """(U422: STAMPEDE_WINDUP's note) Seconds of Stampede's start before any speed: its half of the skill's own time."""
+    return STAMPEDE_START * (STAMPEDE_TIME_10 / STAMPEDE_POB_TIME if STAMPEDE_WINDUP and rules10.on() else 1.0)
+
+
 def stampede_use_time(pob_use: float, movement: float, run: float, start_by_move: bool | None = None,
-                      slam: float = STAMPEDE_SLAM) -> float:
+                      slam: float = STAMPEDE_SLAM, start: float | None = None) -> float:
     """(MECHB115, R97) Seconds a Stampede use takes in game: its start, the charge of `run` m and the Slam at movement speed
     (`movement`, the multiplier). `start_by_move` (None: stampede_start_by_move): False times the start by attack speed (read
-    back from PoB's `pob_use`, its castTime 1 s / attack speed), 0.5's reading."""
+    back from PoB's `pob_use`, its castTime 1 s / attack speed), 0.5's reading. `start` (None: stampede_start): its seconds."""
     start_by_move = stampede_start_by_move() if start_by_move is None else start_by_move
     move = movement if movement > 0 else 1.0
     attack = STAMPEDE_POB_TIME / pob_use if pob_use > 0 else 1.0
-    start = STAMPEDE_START / (move if start_by_move else attack)
-    return start + (max(run, 0.0) / STAMPEDE_CHARGE_SPEED + slam) / move
+    windup = (stampede_start() if start is None else start) / (move if start_by_move else attack)
+    return windup + (max(run, 0.0) / STAMPEDE_CHARGE_SPEED + slam) / move
 
 
 def stampede_hits(radius: float, step: float = STAMPEDE_STEP, short: float = 0.0) -> float:
@@ -52057,13 +52071,17 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
             f"a {run:.2f} m run-up x{ran:.3f} ({run_t:.3f} s a use with the walk back)",
             f"the run-up with no walk back (the boss coming to you) x{no_back:.3f}"]
     if STAMPEDE_USE_TIME:
-        by_move = stampede_start_by_move()  # (MECHR65: the row is the other reading)
-        start_move = (game(0.0, start_by_move=not by_move), game(run, start_by_move=not by_move) + back)
+        by_move, windup = stampede_start_by_move(), stampede_start()  # (MECHR65: the row is the other reading, with 0.5's start)
+        start_move = (game(0.0, start_by_move=not by_move, start=STAMPEDE_START),
+                      game(run, start_by_move=not by_move, start=STAMPEDE_START) + back)
+        longer = (game(0.0, start=STAMPEDE_START), game(run, start=STAMPEDE_START) + back)
         full = (game(0.0, slam=STAMPEDE_SLAM_FULL), game(run, slam=STAMPEDE_SLAM_FULL) + back)
         old = (use, use + charge + back)
         rows += [("the 0.5 s start timed by attack speed (0.5's text) " if by_move else
                   "the 0.5 s start timed by movement speed too (UNVERIFIED either way) ") +
                  f"x{best(rate(slam, start_move[0]), rate(with_run, start_move[1])):.3f}",
+                 *([f"a {STAMPEDE_START:g} s start (as before patch 1.0.0) "
+                    f"x{best(rate(slam, longer[0]), rate(with_run, longer[1])):.3f}"] if windup != STAMPEDE_START else []),
                  f"the Slam's whole {STAMPEDE_SLAM_FULL:g} s end animation (no cancel at 0.54 s) "
                  f"x{best(rate(slam, full[0]), rate(with_run, full[1])):.3f}",
                  f"PoB's use time ({use:.3f} s = 1 s / attack speed, MECHB104's reading) "
@@ -52072,10 +52090,13 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
     rows += [f"footsteps {step:g} m apart, the run-up charged x{rate(factor(stampede_counts(sets, step)[0]), run_t):.3f}"
              for step in STAMPEDE_STEP_ROWS]
     parts = " + ".join(f"{counts[k]:.2f} x {k} {dps.get(k, 0.0):,.0f}" for k in MULTI_SET_SKILLS[STAMPEDE])
-    timing = ((f"a use takes {STAMPEDE_START:g} s to start + the charge at {STAMPEDE_CHARGE_SPEED:g} m/s + {STAMPEDE_SLAM:g} s "
+    timing = ((f"a use takes {stampede_start():g} s to start" + (
+                   f" (patch 1.0.0: 'reduced by approximately 70%'; the skill's own time is {STAMPEDE_TIME_10:g} s now)"
+                   if stampede_start() != STAMPEDE_START else "") +
+               f" + the charge at {STAMPEDE_CHARGE_SPEED:g} m/s + {STAMPEDE_SLAM:g} s "
                f"of Slam, all at movement speed x{move:.3f} ('The speed of this Skill is affected by movement speed instead "
                f"of Attack speed', the 1.0 gem; RESEARCH97 R96-3's timeline): {alone_t:.3f} s from " if stampede_start_by_move()
-               else f"a use takes {STAMPEDE_START:g} s to start at attack speed x{attack:.3f} (read from PoB's {use:.3f} s) "
+               else f"a use takes {stampede_start():g} s to start at attack speed x{attack:.3f} (read from PoB's {use:.3f} s) "
                f"+ the charge at {STAMPEDE_CHARGE_SPEED:g} m/s + {STAMPEDE_SLAM:g} s of Slam, the charge and the Slam at "
                f"movement speed x{move:.3f} ('Once you begin your charge, the use speed of this Skill is affected by "
                f"movement speed instead of Attack speed', the gem; RESEARCH97 R96-3's timeline): {alone_t:.3f} s from ") +

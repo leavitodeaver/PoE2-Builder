@@ -242,16 +242,17 @@ def test_a_shield_charge_takes_its_shortest_channel(monkeypatch):
 @pytest.mark.parametrize("move", [1.0, 1.3])
 def test_his_stampede_takes_as_long_as_yours(monkeypatch, move):
     monkeypatch.setattr(models, "stampede_start_by_move", lambda: True)
-    strong = _sets(Footsteps=40.0, Slam=100.0, Explosion=60.0)
+    strong = _sets(Footsteps=80.0, Slam=100.0, Explosion=120.0)  # (U422: a use takes less, so a run-up has to bring more)
     counts, _ = models.stampede_counts(strong)
     run = max(models.stampede_radii(strong)[:2])
-    whole = 100 + 40 * counts["Footsteps"] + 60 * counts["Explosion"]
+    whole = 100 + 80 * counts["Footsteps"] + 120 * counts["Explosion"]
     ran = _alone("Stampede", strong, move=move)
     there = models.stampede_use_time(0.6, move, run)
     assert ran["hit"] == pytest.approx(whole) and ran["time"] == pytest.approx(there + run / (models.STAMPEDE_WALK_SPEED * move))
     assert ran["other"][0][1]["time"] == pytest.approx(there) and "run-up" in ran["how"]
     weak = _alone("Stampede", _sets(Footsteps=2.0, Slam=100.0, Explosion=5.0), move=move)
-    assert weak["hit"] == pytest.approx(100) and weak["time"] == pytest.approx(1.04 / move)  # (AUDIT112: 1.04 s without a run)
+    alone = models.stampede_start() + models.STAMPEDE_SLAM  # (AUDIT112: 1.04 s without a run; U422: 0.675 s since patch 1.0.0)
+    assert weak["hit"] == pytest.approx(100) and weak["time"] == pytest.approx(alone / move)
     for m in (ran, weak):  # PoB's attack speed changes nothing of it; the note says how he uses it
         _, (note,), got = squire.rotation_model("Summon Squire", 2, [{**m, "counted": 100.0}])
         assert got["dps"] == pytest.approx(m["hit"] / m["time"], rel=0.02) and f"Stampede: {m['how']}." in note["basis"]
