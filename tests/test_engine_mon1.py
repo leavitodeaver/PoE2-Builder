@@ -144,3 +144,33 @@ def test_the_engine_says_whether_the_chosen_skill_is_melee(engine):
         assert engine.call("setMonster", index=index, id=mid)["ok"] is True
         row = next(s for s in engine.call("activeSkills", supportStats=[models.RAGE_SUPPORT_STAT])["skills"] if s.get("summon"))
         assert row["supportStats"][models.RAGE_SUPPORT_STAT] == 5 and row["summon"]["spellTypes"]["melee"] is want, mid
+
+
+def test_the_searchs_trial_of_a_rage_support_counts_the_spectres_rage(engine):
+    """(U327) A what-if reads Rage III on a Spectre as its Attack Speed alone; the real trial counts the Rage too."""
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump for the data in force")
+    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    index = build.set_group(gems=[{"name": "Summon Spectre"}], fullDPS=True)["index"]
+    build.call("setMonster", index=index, id="Metadata/Monsters/Wolves/Wolf1")  # (its bite: a Melee attack)
+    search.settle()
+    cases = [{"group": index, "slot": 2, "gem": name} for name in ("Rage II", "Rage III")]
+    real = [score for score, _ in build.gem_deltas(cases)]
+    settle, build.gem_settle = build.gem_settle, None  # (the what-ifs alone)
+    plain = [score for score, _ in build.gem_deltas(cases)]
+    build.gem_settle = settle
+    print("PROBE rage", build.score, plain, real, flush=True)
+    assert real[0] == pytest.approx(plain[0], abs=1e-6)  # (one trial a group: the better tier's)
+    assert real[1] > plain[1] + 1e-4 and real[1] > build.score

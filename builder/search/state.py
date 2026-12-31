@@ -139,8 +139,14 @@ MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
     # (MISSING2 U12) its worth is Assumptions.mana_cap's cut, which a what-if doesn't run again: _hooked_picks asks for it
     # only while that cut binds (models.mana_cap_scale < 1): with every use paid it can add nothing
     "SupportAtmosphericManaPlayer": ("Persistent", "Buff"),
+    # (MON1, U327: an UNDERCOUNT) a minion's Rage is Assumptions.minion_rage_supports' alone (PoB's Minion Rage box stays 0), so a
+    # what-if read Rage I and II on a Spectre, a tamed beast or a Squire as no change, and Rage III as its 10% Attack Speed
+    "SupportRagePlayer": ("Minion",), "SupportRagePlayerTwo": ("Minion",), "SupportRagePlayerThree": ("Minion",),
 }
 ANY_ACTIVE = ("*",)
+# Of these, one real trial a group between them: a skill takes one of a family, and each gives at least what the one before
+# gives (Rage on Melee Hit 3 / 5 / 5, the last with its Attack Speed)
+MODEL_TIERS = {"SupportRagePlayer": ("Rage", 1), "SupportRagePlayerTwo": ("Rage", 2), "SupportRagePlayerThree": ("Rage", 3)}
 
 
 def self_made(gem: dict | None) -> bool:
@@ -1283,7 +1289,7 @@ class Build:
                 return bool(actives)
             return any(set(need) <= set(a.get("skillTypes") or ()) for a in actives)
 
-        adds: dict[tuple[str, int], int] = {}
+        adds: dict[tuple[str, int], tuple[tuple[int, float], int]] = {}
         removes: list[int] = []
         capped = Build.capped_supports(self)
         waits: dict[tuple[str, int], int] = {}
@@ -1304,11 +1310,12 @@ class Build:
             if cases[i].get("remove"):
                 removes.append(i)
             else:
-                key = (name, group["index"])
-                if key not in adds or scored[i][0] > scored[adds[key]][0]:
-                    adds[key] = i
+                family, tier = MODEL_TIERS.get((self.ctx.gems.get(name) or {}).get("grantedEffectId") or "", (name, 0))
+                key, worth = (family, group["index"]), (tier, scored[i][0])
+                if key not in adds or worth > adds[key][0]:
+                    adds[key] = (worth, i)
         best = sorted(waits.values(), key=lambda i: -scored[i][0])[:CAPPED_GEMS]
-        hooked = [*adds.values(), *removes][:HOOKED_GEMS]
+        hooked = [*(i for _, i in adds.values()), *removes][:HOOKED_GEMS]
         made = sorted((i for i in own.values() if i not in hooked), key=lambda i: -scored[i][0])[:OWN_SKILL_GEMS]
         return [*out, *best, *hooked, *made]
 
