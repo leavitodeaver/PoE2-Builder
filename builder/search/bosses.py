@@ -412,6 +412,8 @@ def _gain_pace(stats: dict) -> float:
         # (R10 MAP2: packs.with_map_packs' stats, a mapping request: one map monster hit before avoidance, the packs'
         # pace at the build's clear; the callers that pass PoB's own stats still read the pinnacle, named)
         return float(stats["enemySkillTime"])
+    if float((stats or {}).get("_map_hit_every") or 0.0) > 0:  # (FIX2, U342: packs.HIT_EVERY, the packs' pace beside PoB's own)
+        return float(stats["_map_hit_every"])
     from builder.search import packs  # (R10 MAP3: stats that carry a mapping request's level, built from build.stats or
     # dazed_stats, read the packs' pace too, when they hold the build's clear; else the pinnacle's, as before)
 

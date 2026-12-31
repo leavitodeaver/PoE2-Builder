@@ -20836,6 +20836,9 @@ class Conditions:
         stats = self.build.call("stats", fields=EVIDENCE_FIELDS)
         stats.update(models.map_keys(self.build))  # (R10 MAP3: a mapping request's map monsters for the Frozen /
         # Electrocuted / Heavy Stunned boxes: their Poise, stun length and per-monster bars; {} otherwise)
+        from builder.search import packs as map_pace
+
+        stats.update(map_pace.hit_every(self.build, stats))  # (FIX2, U342: how often the packs hit you, for every gain from hits)
         if fresh := self._fresh_chances(lines, stats):  # (FIX1, U332)
             stats[FRESH_CHANCE] = fresh
         if self.main_skill in models.STUN_SETS:

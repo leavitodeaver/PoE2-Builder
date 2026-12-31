@@ -76,6 +76,7 @@ RARITY_SHARES = {"Normal": 5 / 8, "Magic": 2 / 8, "Rare": 1 / 8}  # (LOW) the PL
 APPLIED = "_map_packs"  # stats key: the pack reading (a dict) once with_map_packs has rewritten the hit fields
 ALL_TYPES = "_map_all_types"  # stats key: on_you_view's, each {Type}TakenHit a map monster's WHOLE part (R10 MAP2)
 PINNACLE_SKILL_TIME = "_pinnacle_enemySkillTime"  # stats key: PoB's own enemySkillTime before the rewrite (the row)
+HIT_EVERY = "_map_hit_every"  # stats key (hit_every): seconds between two map monsters' hits at you, before avoidance (U342)
 JUICE_KEY = "_map_juice"  # stats key: the request's map_juice (inner.boss_stats); absent = the default
 SOURCE = "1.0 export snapshot-27340507 (MonsterPacks, MonsterVarieties, Mods MonsterMagic / MonsterRare / Tower / Map)"
 
@@ -413,6 +414,17 @@ def when_hit_view(build, seen: dict) -> dict:
     if is_mapping_build(build) and (seen or {}).get("_boss"):
         seen = {k: v for k, v in seen.items() if k != "_boss"}
     return taken_view(build, seen)
+
+
+def hit_every(build, seen: dict) -> dict:
+    """(FIX2, U342) {HIT_EVERY: seconds between two hits at you} for a reader of its own PoB stats (`seen`) that can't take the
+    whole when_hit_view, on a mapping build: the packs' pace at the build's clear, as the defences read it. The states'
+    evidence (conditions.Conditions.evidence) has the request's level but not the build's damage, so "Been Hit Recently",
+    "Blocked Recently" and every other gain from hits there took the pinnacle boss's pace on a map. {} otherwise. (Averaged
+    over the fight and the walk to the next pack, as every reader of the packs' pace: MEDIUM)"""
+    read = when_hit_view(build, seen)
+    every = _num(read.get("enemySkillTime"))
+    return {HIT_EVERY: every} if read.get(APPLIED) and every > 0 else {}
 
 
 def on_you_view(build, seen: dict) -> dict:

@@ -52,3 +52,33 @@ def test_the_hits_on_you_come_at_the_clear_with_the_chains():
     assert fast[packs.APPLIED]["targets"] > slow[packs.APPLIED]["targets"]
 
 
+# --- U342
+
+def test_the_states_read_the_packs_pace_on_a_map():
+    build = Build()
+    asked = {**SEEN, **MAPPING}  # (what the states' evidence holds: the level, not the build's damage)
+    boss_pace = bosses.benefit_skill_time(asked)
+    stats = {**asked, **packs.hit_every(build, asked)}
+    every = stats[packs.HIT_EVERY]
+    assert every == pytest.approx(packs.when_hit_view(build, asked)["enemySkillTime"])
+    assert bosses.benefit_skill_time(stats) == pytest.approx(every) and every < boss_pace
+    # as every reader with the packs' whole view has it
+    whole = packs.when_hit_view(build, asked)
+    assert boss_hits.shares(stats) == boss_hits.shares(whole) == (0.0, 0.0)  # (no red flash read on a map monster)
+    assert boss_hits.landing_hits(stats) == pytest.approx(boss_hits.landing_hits(whole))
+    assert boss_hits.gain_hits(stats)[0] == pytest.approx(boss_hits.gain_hits(whole)[0])
+    for share in (conditions.hit_recently_share, conditions.blocked_recently_share):
+        assert share(stats) == pytest.approx(share(whole)) and share(stats) > share(asked)
+    # PoB's own reading of the enemy's pace stays what it was for who asks for that
+    assert stats["enemySkillTime"] == SEEN["enemySkillTime"]
+
+
+def test_a_boss_request_keeps_the_boss_pace():
+    build = Build(mapping=False)
+    assert packs.hit_every(build, {**SEEN, "_boss": bosses.DEFAULT}) == {}
+
+
+def test_no_clear_read_keeps_the_boss_pace():
+    assert packs.hit_every(Build(clear={"CombinedDPS": 0.0}), {**SEEN, **MAPPING}) == {}
+
+

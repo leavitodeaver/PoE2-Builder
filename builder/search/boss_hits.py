@@ -178,7 +178,8 @@ def _worst() -> str | None:
 
 def shares(stats: dict) -> tuple[float, float]:
     """(share of the boss's hits with no evade / block, share with evade but no block)."""
-    if "_map_packs" in (stats or {}):  # (R10 MAP1: packs.APPLIED: no unavoidable share read for map monsters, UNVERIFIED)
+    if "_map_packs" in (stats or {}) or "_map_hit_every" in (stats or {}):  # (R10 MAP1: packs.APPLIED: no unavoidable
+        # share read for map monsters, UNVERIFIED; FIX2, U342: packs.HIT_EVERY, the packs' pace alone)
         return 0.0, 0.0
     name = boss_name(stats)
     worst = _worst()
@@ -286,9 +287,15 @@ def block_share(stats: dict, evaded_first: bool = True) -> float:
     return (1 - u - e) * (1 - evade if evaded_first else 1.0) * block
 
 
+def scored_every(stats: dict) -> float:
+    """Seconds between two hits at you as the defences count them: PoB's enemySkillTime (the boss preset's), or where the
+    stats carry it the map packs' pace beside it (packs.HIT_EVERY; FIX2, U342)."""
+    return number(stats.get("_map_hit_every")) or number(stats.get("enemySkillTime")) or 0.7
+
+
 def landing_hits(stats: dict) -> float:
-    """The boss's hits per second that land (one every enemySkillTime, PoB's boss preset)."""
-    return land_share(stats) / (number(stats.get("enemySkillTime")) or 0.7)
+    """The boss's hits per second that land (one every enemySkillTime, PoB's boss preset; on a map the packs': scored_every)."""
+    return land_share(stats) / scored_every(stats)
 
 
 def red_kept(stats: dict) -> float:
@@ -2805,7 +2812,7 @@ def hit_recently_share(stats: dict, seconds: float) -> float:
     from builder.search import lived_hits
 
     def one(read: dict) -> tuple[float, str]:
-        every = lived_hits.capped(number(read.get("enemySkillTime")) or 0.7, read)
+        every = lived_hits.capped(scored_every(read), read)
         return lived_hits.recently(land_share(read), seconds, every), ""
 
     return gain_floor(stats, one)[0]
