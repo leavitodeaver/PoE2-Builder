@@ -5688,8 +5688,9 @@ def dark_effigy(build: Build) -> tuple[list[dict], list[dict]]:
                        for s2 in g.get("skills") or []))
     config = build.call("getConfig")["input"]
     poisoned = bool(config.get("conditionEnemyPoisoned"))
-    # (PoB's own k: the skills, Decaying Hex, and Vile Effusion's Poison line, which reads the PLAYER's Poisoned box)
-    pob = len(seen) + (1 if hexed else 0) + (1 if config.get("conditionPoisoned") else 0)
+    # (PoB's own k: the skills, Decaying Hex, and Vile Effusion's Poison line. That line is a Debuff's: PoB lays it on the
+    # boss (CalcPerform 2422, 3157), so its Condition Poisoned is the BOSS's box, not yours: U355)
+    pob = len(seen) + (1 if hexed else 0) + (1 if poisoned else 0)
     return models.dark_effigy_model(debuffs, pob, 1.0 if hexed else 0.0, 1.0 if poisoned else 0.0)
 
 

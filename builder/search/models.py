@@ -43694,8 +43694,9 @@ def creeping_chill_dot_model(dots: list[tuple[str, float]], share: float, share_
 # stacks add none, MEDIUM; forum 3626927 / 3773666 / 3775944), 0 with none. PoB (act_int.lua 4920): DPS MORE 100 per the
 # enemy's Multiplier:ChaosDebuff, which Contagion, Essence Drain, Profane Ritual, Soulrend (each skill's GlobalEffect
 # Debuff, act_int.lua 4008 / 6657 / 16053 / 19825), Decaying Hex (sup_int.lua 2861) and Vile Effusion's own Poison line
-# (under the PLAYER's Condition Poisoned, not the boss's: counted in PoB's k when that box is on) each set to 1: x (1 + k), one more
-# projectile than the game's k, always on (probe POE2T4635: Essence Drain alone, PoB's TotalDPS / AverageHit / Speed = 2).
+# (act_int.lua 4921, under the BOSS's Condition Poisoned: a Debuff's lines are laid on the enemy, CalcPerform 2422 and
+# 3157. Until U355 this read your own Poisoned box, so a Poisoned boss counted one Projectile too many: two for one with
+# Poison alone) each set to 1: x (1 + k), one more projectile than the game's k, always on (probe POE2T4635: Essence Drain alone, PoB's TotalDPS / AverageHit / Speed = 2).
 # Here: k' = the sum, over the debuff types the build keeps on the boss, of each one's uptime: a skill's min(1, its uses
 # a second (PoB's use rate x the press model's share) x its Duration) (MEDIUM); Poison 1 while the resolver has the boss
 # Poisoned (MEDIUM); Decaying Hex 1 when a curse it supports is in the build (curses are kept up: MECH33's curse_uses;
