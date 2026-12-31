@@ -1,5 +1,5 @@
 """OLD1 on real PoB (the newest 1.0 overlay): old codes, the Wand at loading, share lines on scaled items, the trap's mark, the
-shield of the other weapon set."""
+shield of the other weapon set, its lasting skills, the anoints with a shared name, tattooed Runes."""
 from __future__ import annotations
 
 import faulthandler
@@ -157,3 +157,51 @@ def test_a_shield_skill_is_used_from_the_set_with_the_shield(engine):
     print("PROBE shield", got)
     assert got["tower"] > 0 and not got["buckler"]
     assert got["both"] == pytest.approx(got["tower"], rel=0.01)
+
+
+def test_a_lasting_skill_of_the_second_set_does_nothing_for_the_bow(engine):
+    """(U293) a Chronal Sceptre's Transience, in the second set beside a Bow (MISSING13: 69.3 against 66.5 before)."""
+    sceptre = item("Chronal Sceptre").replace("Implicits: 0\n", "Implicits: 1\nGrants Skill: Level 18 Transience\n")
+    got = {}
+    for name, slot in (("alone", None), ("second set", "Weapon 1 Swap")):
+        start(engine, "Ranger", BOW, *([(slot, sceptre)] if slot else []), text="Lightning Arrow 20/0 1")
+        got[name] = (stat(engine, "Speed"), stat(engine, "TotalDPS"))
+        names = [s["name"] for g in engine.call("groups")["groups"] for s in g.get("skills") or []]
+        assert ("Transience" in names) == bool(slot)
+    print("PROBE idle set", got)
+    assert got["alone"][0] > 0 and got["second set"] == pytest.approx(got["alone"])
+
+
+@pytest.mark.parametrize("name,line", [("Devastation", "15% increased Attack Area Damage"), ("Strike True", "+10 to Dexterity")])
+def test_an_anoint_with_a_shared_name_grants_the_passive_that_is_priced(engine, name, line):
+    """(U278 (5)) two notables of the 1.0 tree have each name."""
+    start(engine, "Ranger", ("Amulet", item("Crimson Amulet").replace("Implicits: 0\n", f"Implicits: 1\n{{enchant}}Allocates {name}\n")))
+    lines = [e["text"] for e in engine.call("sourceLines")["lines"] if e["source"] == f"passive:{name}"]
+    print("PROBE shared name", name, lines)
+    assert line in lines and len(lines) == 2
+
+
+def test_a_tattooed_rune_counts_as_a_socketed_one(engine):
+    """(U278 (12)) Stone Rune's both Thresholds, Emergent Possibility's damage per Rune, and the lines that our models read."""
+    from builder.ledger.items import tattoo_corrections
+
+    engine.call("newBuild")
+    engine.call("setClass", className="Monk", ascendancy="Martial Artist")
+    engine.call("setLevel", level=90)
+    engine.call("allocate", add=[39552])
+    engine.call("addSkillGroup", text="Fireball 20/0 1", main=True, fullDPS=True)
+    fields = ["StunThreshold", "AilmentThreshold", "AverageDamage"]
+
+    def tried(slot, rune):
+        return engine.call("characterRuneDeltas", cases=[{"slot": slot, "rune": rune}], fields=fields)["results"][0]
+
+    plain = engine.call("stats", fields=fields)
+    before = {r: tried(s, r) for s, r in (("Boots Rune #1", "Stone Rune"), ("Gloves Rune #1", "Emergent Possibility"))}
+    engine.call("applyPassiveCorrections", nodes=[], runes=tattoo_corrections())
+    after = {r: tried(s, r) for s, r in (("Boots Rune #1", "Stone Rune"), ("Gloves Rune #1", "Emergent Possibility"))}
+    print("PROBE tattoo", {k: plain.get(k) for k in fields}, before, after)
+    assert after["Stone Rune"]["StunThreshold"] >= plain["StunThreshold"] + 80
+    assert after["Emergent Possibility"]["AverageDamage"] > plain["AverageDamage"] * 1.005
+    engine.call("setCharacterRune", slot="Body Armour Rune #1", rune="Emergent Vigour", fields=[])
+    lines = {e["text"] for e in engine.call("sourceLines")["lines"] if e["source"] == "tattoo:Body Armour Rune #1"}
+    assert "Strength Requirements of Equipped Armour Items" in lines
