@@ -8951,6 +8951,36 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 # (U413, r10_gemr1.pact_for) in build.recovery_sources: the main skill's own part of LifeSacrificed, and the Life it keeps you short of
 MAIN_SACRIFICED, MAIN_LIFE_MISSING = "LifeSacrificedMain", "LifeMissingMain"
 WARD_MISSING = "WardMissing"  # (U412, recovery.ward_missing: the Runic Ward your skills have spent, on average)
+# (U425, mana_curve.spent) the Mana your casts keep you short of, on average and by the fight's end; with ":<damage type>" behind the
+# first, the share of that type taken from Mana before Life (carried beside them: a score doesn't always read PoB's shares)
+MANA_MISSING, MANA_SPENT = "ManaMissing", "ManaSpentInFight"
+
+
+def mana_missing(stats: dict, kind: str, field: str) -> float:
+    """(U425) What `kind`'s hit pool loses with stats[field] of the Mana gone: PoB's Mind over Matter pool (CalcDefence 2767-2845: Mana
+    pays its share m of each hit until it is empty, Life the rest) with all of the unreserved Mana less the same pool without that part.
+    0 without such a share, and 0 where the Mana left still pays the whole share. With a part of Energy Shield bypassed PoB weighs what
+    lies under it more: the smaller cut here."""
+    gone = number(stats.get(field))
+    if gone <= 0:
+        return 0.0
+    share = (number(stats.get("sharedMindOverMatter")) + number(stats.get(f"{kind}MindOverMatter")) if "sharedMindOverMatter" in stats
+             else number(stats.get(f"{MANA_MISSING}:{kind}")))
+    share = min(max(share, 0.0), 100.0) / 100
+    if share <= 0:
+        return 0.0
+    life, mana = (max(number(stats.get(pool) if stats.get(f"{pool}Unreserved") is None else stats.get(f"{pool}Unreserved")), 0.0)
+                  for pool in ("Life", "Mana"))
+    if number(stats.get("EnergyShieldProtectsMana")):
+        mana += number(stats.get("EnergyShield"))
+
+    def held(source: float) -> float:
+        if share >= 1:
+            return life + source
+        guarded = source / share * (1 - share)  # (the Life that this Mana stands beside)
+        return max(life - guarded, 0.0) + min(life, guarded) / (1 - share)
+
+    return held(mana) - held(max(mana - gone, 0.0))
 
 
 def pool_missing(stats: dict) -> float:
@@ -8969,7 +8999,7 @@ def with_darkness(stats: dict) -> dict:
     how much of the fight a Life flask holds it higher, said in its note)."""
     darkness = number(stats.get("Darkness"))
     lost = pool_missing(stats)
-    if darkness <= 0 and lost <= 0:
+    if darkness <= 0 and lost <= 0 and number(stats.get(MANA_MISSING)) <= 0:
         return stats
     for kind in DAMAGE_TYPES:
         key, raw_key = f"{kind}MaximumHitTaken", f"PoB{kind}MaximumHitTaken"
@@ -8977,7 +9007,7 @@ def with_darkness(stats: dict) -> dict:
         pool = number(stats.get(f"{kind}TotalHitPool"))
         if isinstance(raw, (int, float)) and math.isfinite(raw) and pool > 0:
             stats[raw_key] = raw
-            stats[key] = raw * max(pool + darkness - lost, 0.0) / pool
+            stats[key] = raw * max(pool + darkness - lost - mana_missing(stats, kind, MANA_MISSING), 0.0) / pool  # (U425: the Mana)
     return stats
 
 

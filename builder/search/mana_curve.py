@@ -30,6 +30,16 @@ import math
 import os
 
 ON = os.environ.get("POE2_MANA_CURVE", "1") != "0"
+# (U425, AUD1, 31 Dec: an OVERCOUNT of survival) The Mana that has paid for your casts protects you no more. Under Mind over Matter and
+# the "Damage is taken from Mana before Life" lines PoB's hit pools hold all of your unreserved Mana, while the casts above are paid out
+# of the same Mana. `spent` reads off this curve what the casts have taken: on average over the fight (off the biggest hit you survive,
+# models.with_darkness), and by its end, less what the hits themselves took (off what you can lose in a fight, lived_hits.pool).
+# models.mana_missing turns it into the part of each damage type's pool that the Mana really held. The sister of U412's Runic Ward.
+# Or you cast only as fast as your Mana comes back, and the full pool stands between you and each hit: a way to play, so the search
+# tries both (inner.choose_pool_keep, KEEP on the objective) and keeps what scores better, its survival counted.
+# POE2_MANA_SPENT=0: the full Mana, as before.
+SPENT = os.environ.get("POE2_MANA_SPENT", "1") != "0"
+KEEP = "pool_keep"
 KEY = "_mana_curve"  # (in poba4.POOLS_KEY's dict; on the build: build.mana_curve, carried with the snapshot)
 
 
@@ -94,7 +104,9 @@ def walk(flow: dict, at: float) -> dict:
     # (at the bottom you cast as soon as a use is paid: the level runs from 0 to one use's cost and back)
     bottom = min(1.0, x / flow["low_cost"]) if flow["low_cost"] > x else 1.0
     phases = [(w, rest) for w, rest in flow["phases"] or [(1.0, None)] if w > 0]
-    level, out = free, {"seconds": 0.0, "low": 0.0, "casts": 0.0, "low_casts": 0.0, "kind": kind, "down": time_to(free, x, line, off, on)}
+    parts: list[tuple[float, float, float]] = []  # (U425: each stretch's level at its start, its seconds, the rest after it)
+    level, out = free, {"seconds": 0.0, "low": 0.0, "casts": 0.0, "low_casts": 0.0, "kind": kind, "down": time_to(free, x, line, off, on),
+                        "parts": parts}
     if ratio <= 0:  # (no length of the fight read: the state it settles in)
         low = dips(flow, x) if kind == "full" else bottom if kind == "empty" else (
             1.0 if x > line + 1e-9 else 0.0 if x < line - 1e-9 else off / (off - on))
@@ -107,7 +119,8 @@ def walk(flow: dict, at: float) -> dict:
         speed = fight_speed(pace, main)
         seconds = w / (ratio * speed) if speed > 0 else math.inf
         if not math.isfinite(seconds):  # (never finished: the state at the bottom)
-            return {**out, "seconds": 1.0, "low": bottom, "casts": steady, "low_casts": bottom * steady}
+            return {**out, "seconds": 1.0, "low": bottom, "casts": steady, "low_casts": bottom * steady, "parts": []}
+        parts.append((level, seconds, float(rest or 0.0)))
         down = time_to(level, x, line, off, on)
         if kind == "full":
             low = low_casts = dips(flow, x) * seconds
@@ -127,6 +140,48 @@ def walk(flow: dict, at: float) -> dict:
         if rest:
             level = min(free, max(0.0, level + flow["regen"] * rest))
     return out
+
+
+def area(level: float, seconds: float, top: float, line: float, off: float, on: float) -> float:
+    """Mana x seconds under the curve from `level` on (level_after's straight pieces)."""
+    marks = [0.0, seconds, time_to(level, line, line, off, on), time_to(level, 0.0, line, off, on)]
+    marks += [(to - level) / -by for to, by in ((line, on), (top, on), (top, off)) if by < 0 and to > level]
+    marks = sorted(t for t in marks if t <= seconds)
+    heights = [level_after(level, t, top, line, off, on) for t in marks]
+    return sum((b - a) * (x + y) / 2 for a, b, x, y in zip(marks, marks[1:], heights, heights[1:]))
+
+
+def spent(flow: dict) -> tuple[float, float, str]:
+    """(U425) (the Mana your casts keep you short of on average over the fight, what they have taken of the full pool by its end that the
+    boss's hits didn't get, how). Average: the curve without your casts less the curve with them. The end: the pool's fall less the hits'
+    own part. The pool filling up in the breaks of an unphased fight isn't in the average (a little too much missing there)."""
+    free, line, off, on = flow["free"], flow["low"] * flow["top"], flow["off"], flow["on"]
+    if free <= 0 or not SPENT:
+        return 0.0, 0.0, ""
+    if off <= 0:  # (it refills in time: each cast's own dip)
+        refill = flow["cost"] * flow["uses"] - off
+        dip = min(free, flow["cost"] ** 2 * flow["uses"] / (2 * refill)) if refill > 0 else 0.0
+        return dip, 0.0, f"it refills between your casts: {dip:,.0f} of {free:,.0f} missing on average"
+    alone = max(flow["taken"] - flow["back"], 0.0)  # (how fast the hits would drain it without your casts)
+    bottom = min(max(flow["low_cost"], 0.0), free) / 2  # (at the bottom it runs from nothing to one use's cost and back)
+    parts = walk(flow, 0.0)["parts"]
+    if not parts:  # (no length of the fight: the state it settles in)
+        gone = max((free if alone <= 0 else bottom) - (line if on <= 0 else bottom), 0.0)
+        return gone, gone, f"your casts hold it {gone:,.0f} under its {free:,.0f} (the settled state, no length of the fight read)"
+    without, end, short, whole, took, back = free, free, 0.0, 0.0, 0.0, flow["breaks"]
+    for level, seconds, rest in parts:
+        dry = min(time_to(level, 0.0, line, off, on), seconds)
+        mine = area(level, seconds, free, line, off, on) + (seconds - dry) * bottom
+        short += max(area(without, seconds, free, 0.0, alone, alone) - mine, 0.0)
+        whole += seconds
+        took += flow["taken"] * dry + min(flow["taken"], max(flow["back"] - flow["income"], 0.0)) * (seconds - dry)
+        end, without = level_after(level, seconds, free, line, off, on), max(without - alone * seconds, 0.0)
+        if rest:
+            filled = min(free, max(0.0, end + flow["regen"] * rest))
+            back, end, without = back + filled - end, filled, min(free, max(0.0, without + flow["regen"] * rest))
+    mean, last = min(short / whole, free), min(max(free + back - end - took, 0.0), free)
+    return mean, last, (f"over the {whole:,.1f} s that you fight your casts keep you {mean:,.0f} of {free:,.0f} Mana short on average, and take "
+                        f"{last:,.0f} of the full pool by the end")
 
 
 def low_share(flow: dict, at: float) -> tuple[float, str]:
@@ -239,6 +294,12 @@ def make(build, lines: list[str], stats: dict, pools: dict, own: float, fed: flo
             "ratio": fight[0] if fight else 0.0, "main": main_share, "regen": regen, "phases": [tuple(p) for p in phases[0]] if phases else [],
             "breaks": sum(max(-free, min(regen * t, free)) for t in breaks) if fight and not phases else 0.0}
     return flow, (below["income"], below["asks"] - fed) if other is not None and flow["off"] > 0 else None
+
+
+def kept(flow: dict, held: float) -> dict:
+    """(U425) The curve with the skill used only as fast as Mana comes back (`held` of its full pace): it stays full."""
+    flow = at_pace(flow, held)
+    return {**flow, "off": min(flow["off"], 0.0), "on": min(flow["on"], 0.0)}
 
 
 def at_pace(flow: dict, held: float) -> dict:

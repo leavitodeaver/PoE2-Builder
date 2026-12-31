@@ -52,6 +52,7 @@ FIELDS: dict[str, tuple[Any, Any, Any]] = {
     "roll_pace": (None, lambda v: v, lambda v: v),  # (choose_roll_pace)
     "remnant_skip": (False, bool, bool),  # (choose_remnant_walk)
     "communion_feed": (False, bool, bool),  # (choose_communion_feed)
+    "pool_keep": (False, bool, bool),  # (choose_pool_keep)
     "remnant_press": ({}, _rates, _rates),  # (choose_remnant_press)
     "raised_taps": (True, bool, bool),  # (fit_buttons: Raise Shield tapped for its raised-shield lines)
     "barrier_parry": (False, bool, bool),  # (barrier_round: parrying for Magic Barriers)
@@ -172,6 +173,8 @@ def words(play: dict) -> str:
         parts.append("don't tap Raise Shield")
     if play.get("barrier_parry"):
         parts.append("parry the boss's telegraphed hits for Magic Barriers")
+    if play.get("pool_keep"):
+        parts.append("cast only as fast as your Mana comes back, so that a full pool takes its part of each hit")
     if play.get("moving"):
         parts.append("walk while using skills")
     if play.get("curse_lapse"):

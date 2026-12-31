@@ -24794,8 +24794,34 @@ class Assumptions:
                     "label": "Runic Ward your skills have spent protects you no more*", "value": f"-{ward_gone:,.0f} of {ward_pool:,.0f}",
                     "confidence": "MEDIUM", "basis": (f"{recovery.ward_current(ward_pool, build.ward_sustain)[1]}. Off the biggest hit you survive "
                                                       "and off what you can lose in a fight; full Ward, right before a use: the rest back")})
+        guard_rows += self.mana_spent_rows()  # (U425)
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
+
+    def mana_spent_rows(self) -> list[dict]:
+        """(U425: mana_curve.SPENT's note) the Mana that has paid for your casts protects you no more: into build.recovery_sources, and
+        its row. The curve is the cost cap's (mana_cap), of this pass or the one before."""
+        from builder.search import objective, recovery
+
+        build, curve = self.build, getattr(self.build, "mana_curve", None)
+        if not curve or not mana_curve.SPENT:
+            return []
+        kinds = objective.RECOVERY_DAMAGE_TYPES
+        shares = build.call("stats", fields=["sharedMindOverMatter", *(f"{t}MindOverMatter" for t in kinds)]) or {}
+        most = {t: s for t, s in recovery.mom_shares(shares).items() if t and s > 0}
+        mean, whole, how = mana_curve.spent(curve) if most else (0.0, 0.0, "")
+        if mean <= 0:
+            return []
+        build.recovery_sources.update({models.MANA_MISSING: mean, models.MANA_SPENT: whole,
+                                       **{f"{models.MANA_MISSING}:{t}": 100 * s for t, s in most.items()}})
+        return [{"label": "Mana your casts have spent protects you no more*", "value": f"-{mean:,.0f} of {curve['free']:,.0f}",
+                 "confidence": "MEDIUM",
+                 "basis": (f"{how}. Up to {max(most.values()):.0%} of the damage past Energy Shield is taken from Mana before Life"
+                           + ("" if len(most) == len(kinds) else f" ({', '.join(most)})")
+                           + ": the average off the biggest hit you survive, the end of the fight off what you can lose in it; no cut where "
+                             "the Mana left still pays its share of a hit. Full Mana, before your first casts: the rest back"),
+                 **({"play": "Your Mana pays for your casts and takes part of each hit: before a big hit, stop casting until it is back"}
+                    if curve["off"] > 0 else {})}]
 
     def es_clock_starts(self, skills: list[dict], main: str | None, texts: list[str], income) -> tuple[float, float]:
         """(COVU2; flasks.ES_START_SPEND's note) (seconds between Jiquani's Mana-spending recharge starts, Quipolatl's
@@ -29948,6 +29974,7 @@ class Assumptions:
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
         self.build.cost_cap_drain_flow = {}  # (MISSING11, U205: objective.DRAIN_FLOW, set with it)
         self.build.mana_curve = None  # (FIX3, U286: your Mana over the fight, mana_curve.py; set below)
+        self.build.pool_keep_offered = False  # (U425: whether the casts take more Mana than comes back; inner.choose_pool_keep)
         self.build.pays_life = False  # (FIX3, U287: whether something of yours costs Life, for the next pass's Ignites by boss)
         ignites_by_boss = getattr(self.build, "boss_ignite_headline", None) or {}
         mana_taken: dict = {}  # (its hits' part)
@@ -30644,6 +30671,14 @@ class Assumptions:
                                 f"damage over time take {mana_flow['taken']:,.1f}/s of the same pool, which lasts {empty_after:,.1f} s"
                                 + mom_pool_how[mana_words:])
                 starts["Mana"] = got_start
+        pool_kept = False
+        if mana_flow is not None and mana_flow["off"] > 0 and number(starts.get("Mana")) > 0 and mana_curve.SPENT:  # (U425)
+            self.build.pool_keep_offered = True
+            pool_kept = bool(getattr(getattr(self.build, "objective", None), mana_curve.KEEP, False))
+            if pool_kept:
+                starts["Mana"] = 0.0
+                mom_pool_how = ("; cast only as fast as Mana comes back, so that the full pool takes its part of each hit (the search's "
+                                "choice)" + mom_pool_how[mana_words:])
         if main.name == "Shadow Extraction" and "Mana" in pools and number(stats.get("Speed")) > 0:  # (MECHR65)
             from builder.preview import duplicity
 
@@ -30672,8 +30707,9 @@ class Assumptions:
             rest_of = {p: v for p, v in pools.items() if p != "Mana"}
             other_pace = models.mana_cap_row(rest_of, main.name, fed, bool(main.triggered), starts, fight, breaks, phases, regens, hits,
                                              main_share, main_share_how)[0] if rest_of else 1.0
-            self.build.mana_curve = mana_curve.at_pace(
-                {**mana_flow, "pace_income": number(pools["Mana"][0]), "pace_own": number(hits.get("Mana"))}, other_pace)
+            mana_flow = {**mana_flow, "pace_income": number(pools["Mana"][0]), "pace_own": number(hits.get("Mana"))}
+            self.build.mana_curve = (mana_curve.kept(mana_flow, min(scale, other_pace)) if pool_kept  # (U425)
+                                     else mana_curve.at_pace(mana_flow, other_pace))
         if atmos_paid < 1.0:  # (the Mana those uses really take: models.mana_cap_paid_spend's readers)
             self.build.mana_cap_pace *= atmos_paid
         if row is not None and regen_shift_how:

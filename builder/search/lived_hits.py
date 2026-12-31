@@ -63,7 +63,8 @@ def pool(stats: dict) -> float:
     if total <= 0:
         return plain
     extra = _number(stats.get("Darkness")) - models.pool_missing(stats)
-    return sum(value * max((_number(stats.get(f"{kind}TotalHitPool")) or plain) + extra, 0.0) for kind, value in taken.items()) / total
+    return sum(value * max((_number(stats.get(f"{kind}TotalHitPool")) or plain) + extra
+                           - models.mana_missing(stats, kind, models.MANA_SPENT), 0.0) for kind, value in taken.items()) / total  # (U425)
 
 
 def loss(stats: dict, uses: float, ward: float = 0.0) -> float:
