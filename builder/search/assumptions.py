@@ -15085,12 +15085,16 @@ class Assumptions:
             cr_stats = build.call("stats", fields=["Speed", "HitSpeed"])
             # (MECHB86) its use rate before a Cooldown's cap (Excise's 8 s on b5c415b25e: PoB's Speed is the Cooldown's)
             cr_spot = self.skill_spot(main.group, main.name) if main.group is not None else None
-            cr_rate = number(next(iter(build.call("useRates", indices=[cr_spot[0]], actives=[cr_spot[1]])["rates"]),
-                                  {}).get("castRate")) if cr_spot and main.name in {
-                                      *models.CHANNEL_CHARGED, *models.PERFECT_NO_COOLDOWN} else 0.0
+            cr_row = next(iter(build.call("useRates", indices=[cr_spot[0]], actives=[cr_spot[1]])["rates"]),
+                          None) or {} if cr_spot and main.name in {
+                              *models.CHANNEL_CHARGED, *models.PERFECT_NO_COOLDOWN} else {}
+            cr_rate = number(cr_row.get("castRate"))
+            cr_reload = (models.charge_reload(cr_row, number(cr_stats.get("Speed")))  # (U433: its crossbow's, no Cooldown)
+                         if main.name in models.CHANNEL_CHARGED else None)
             cr_mods, cr_notes = models.channel_release_model(  # (no HitSpeed: PoB's DPS uses Speed, MECHB53's probe)
                 main, cr_level, number(cr_stats.get("Speed")),
-                number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden, cr_rate, number(main.cooldown))
+                number(cr_stats.get("HitSpeed")) or number(cr_stats.get("Speed")), forbidden, cr_rate, number(main.cooldown),
+                cr_reload)
             hand_mods, hand_notes = hand_mods + cr_mods, hand_notes + cr_notes
             hit_cut(build, cr_mods, main.name)
             if main.name in models.CHANNEL_CHARGED:  # (MECHB85: a charge the fight's moves break, GEM55's A48-3 finding)
@@ -15099,7 +15103,7 @@ class Assumptions:
                     pc_run, [e["text"] for e in source_lines], action_support_stats(build, main))[0]
                 pc_mods, pc_notes = models.plasma_charge_model(main, cr_level, number(cr_stats.get("Speed")), pc_moves,
                                                                pc_how, forbidden, plasma_move_parts(build, pc_walk),
-                                                               cr_rate)
+                                                               cr_rate, cr_reload, number(cr_row.get("cooldown")))
                 hand_mods, hand_notes = hand_mods + pc_mods, hand_notes + pc_notes
                 hit_cut(build, pc_mods, main.name)
         if getattr(build, "channelling_share", None) is not None:  # (MECHB53: PoB's "while Channelling" lines)
