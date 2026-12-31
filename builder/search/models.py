@@ -40,7 +40,7 @@ from builder.search import press_charge  # (MECHR59: who charges a pressed skill
 from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 from builder.search import missing2  # (MISSING2: MISSING_LIST rows U4-U15)
-from builder.search.traced import Traced, followed, like, number_cache  # (MISSING11, U182)
+from builder.search.traced import Traced, followed, like, number_cache, steps as whole_steps  # (MISSING11, U182)
 
 def hand_chance(stats: dict, name: str) -> float:
     """(FIXUP2, an UNDERCOUNT on every Attack) an ailment chance field (IgniteChanceOnHit, ShockChanceOnCrit, ...): PoB's
@@ -229,6 +229,30 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
         mod["skill"] = skill
     if tag:
         mod["tag"] = tag
+    return mod
+
+
+# (U434, AUD1's find of 31 Dec, an UNDERCOUNT up to 29% of a Totem's own damage) The time YOU lose (rolling out of the boss's big attacks,
+# Light Stuns on you, casting Time Freeze, walking to Remnants) went into PoB as a plain "Speed" MORE, which every skill of yours reads, a
+# Totem's too. The game: "Totems are allied constructs which use skills for you" (KeywordPopups Totem): they attack on while you do any of
+# that, as PoB keeps your action speed off them (CalcOffence 2850 to 2863: a Totem has its TotemActionSpeed) and as main_free says of them.
+# So such a line leaves out the skills that a Totem uses and those that place one, whose Speed in PoB is the Totem's. Not under Cannons,
+# Ready! ("Totems only use Skills when you fire an Attack Projectile"), where they wait for you. Only in a build with a Totem: elsewhere the
+# lines are what they were. The walk to a target's Remnants (TARGET_WALK_TAG) stays on them too: they stand where you left them (LOW). POE2_TOTEM_OWN_PACE=0: as before.
+TOTEM_OWN_PACE = os.environ.get("POE2_TOTEM_OWN_PACE", "1") != "0"
+TOTEM_SKILL_TYPES = ("SummonsTotem", "SummonsAttackTotem", "UsedByTotem")
+
+
+def totems_own_pace(found: list["Skill"], cannons: bool) -> bool:
+    """(U434) whether this build has a Totem that acts while you don't."""
+    return TOTEM_OWN_PACE and not cannons and any(s.by_totem or number(s.totem_limit) > 0 for s in found or ())
+
+
+def your_time(share: float, tag: str, own_pace: bool = False) -> dict:
+    """(U434) The line for a `share` of the fight in which you use no skill; with `own_pace` a Totem's own skills go on."""
+    mod = raw_mod("Speed", "MORE", -100.0 * share, tag=tag)
+    if own_pace:
+        mod["notSkillTypes"] = list(TOTEM_SKILL_TYPES)
     return mod
 
 
@@ -1933,6 +1957,67 @@ def copy_label(key) -> str:
         key[0] if isinstance(key, tuple) else str(key))
 
 
+# (U437, an OVERCOUNT of the main skill's damage and of the deaths) What Minion Pact asks of a minion. The gem's own text (GemEffects of
+# 26650308, 27491293 and 27643583, the same words on the PoE2 wiki's Minion_Pact page): it "drain[s] the life from one of your Minions on
+# use in order to boost the Skill's damage. Only takes effect if you have a Minion with enough Life to drain the full amount." So:
+#  - a minion with less Life than the amount (100% / 150% of YOUR maximum Life) gives a use nothing: ours let any living one pay;
+#  - no use takes a minion's last Life: the Kills pact_uses_per_kill counted (one a use for a minion under the amount, one every so many
+#    for a bigger one) aren't there, nor what they fed (Cast on Minion Death, Kills, revivals). OPEN: a Steam player's word of Dec 2024,
+#    "consumes 1 of your minions" (RESEARCH89), reads otherwise (UNVERIFIED in game); the need of enough Life stands either way.
+# The uses a second that do take effect (pact_supply): each able minion pays floor(its Life / the amount) of them a life, and again what
+# comes back to it: its regeneration, your heals on it, and the quick heal of a Reviving Minion (REVIVING_HEAL's note) in the time it has
+# gone REVIVING_CALM s without damage. A drain is no damage (KeywordPopups Sacrifice: "does not count as taking damage"), so only the
+# boss's uses that land on it hold that heal up: exp(-8 x those a second), Assumptions.minion_hit_rates. Not counted: a drained minion
+# dies to a smaller hit of the boss (an overcount of the minions alive); the fight's first Life beyond that of a revival (an undercount).
+# POE2_PACT_FULL=0: as before.
+PACT_FULL = os.environ.get("POE2_PACT_FULL", "1") != "0"
+MINION_BOSS_HITS_STAT = "_minion_boss_hits"  # {(skill, group): the boss's uses that land on one of its minions a second}
+MINION_HEALS_STAT = "_minion_heals"  # {(skill, group): Life a second your heals give one of its minions}
+PACT_KILLS_NONE = ("it takes effect only with a minion that has the Life for the whole amount, and leaves it alive (the gem's text), so it "
+                   "Kills none")
+
+
+def pact_main_uses(stats: dict) -> float:
+    """The main skill's uses a second as its Minion Pact drains by them: at its share of the fight where that is set, else at what it pays."""
+    share = stats.get(SACRIFICE_SHARE_STAT)
+    share = stats.get("_main_share") if share is None else share
+    if share is not None:  # (MECHR3, AUDIT99 A67-378's rest: the share holds the cost cut)
+        return number(stats.get("Speed")) * max(0.0, min(1.0, number(share)))
+    return number(stats.get("Speed")) * main_paid_of(stats)  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY)
+
+
+def pact_supply(drained: list[Skill], pact: float, stats: dict, alive: float = 1.0, deaths: float = 0.0
+                ) -> tuple[float, str, float] | None:
+    """(U437) (the uses of Minion Pact a second that the Life of your minions `drained` pays in full, how, the Life one use takes), `alive`
+    the share of them alive and `deaths` each one's a second (it comes back with full Life). None where no Life is read."""
+    amount = number(stats.get("Life")) * pact / 100
+    lives, regens = stats.get("_minion_lives") or {}, stats.get("_minion_regens") or {}
+    heals, hits = stats.get(MINION_HEALS_STAT) or {}, stats.get(MINION_BOSS_HITS_STAT) or {}
+    total, paying, short = 0.0, [], []
+    for s in drained:
+        life = number(copy_get(lives, s.name, s.group))
+        if life <= 0 or amount <= 0:
+            continue
+        label = copy_label((s.name, s.group)) if sum(x.name == s.name for x in drained) > 1 else s.name
+        if life < amount * (1 - 1e-9):
+            short.append(f"{label} {life:,.0f}")
+            continue
+        count, full = number(s.summon.get("limit")) if s.summon else 1.0, math.floor(life / amount + 1e-9)
+        steady = max(0.0, number(copy_get(regens, s.name, s.group)) + number(copy_get(heals, s.name, s.group)))
+        landed = copy_get(hits, s.name, s.group)
+        calm = 0.0 if landed is None else math.exp(-REVIVING_CALM * max(0.0, number(landed)))
+        back = steady + calm * REVIVING_HEAL * life
+        uses = count * (alive * back / amount + deaths * full)
+        total += uses
+        paying.append(f"{count:g} x {label} ({life:,.0f} Life: {full:g} use{'s' if full != 1 else ''} a life, {back:,.0f} Life a second "
+                      f"back" + (f", {calm:.0%} of the time {REVIVING_CALM:g} s without damage" if landed is not None else "")
+                      + f"): {uses:.2f} a second")
+    if not paying and not short:
+        return None
+    return total, ("; ".join(paying) + ("; " if paying and short else "")
+                   + (f"without the Life for it: {', '.join(short)}" if short else "")), amount
+
+
 def pact_uses_per_kill(reviving: list[Skill], pact: float, stats: dict) -> tuple[float, str]:
     lives = stats.get("_minion_lives") or {}
     regens = stats.get("_minion_regens") or {}
@@ -2213,13 +2298,10 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                          f"({uses:.2f} uses/s, {source}; one corpse per use; RESEARCH26 R26-68: a living minion, consumed, "
                          "that revives later, MEDIUM-HIGH)")
     pact = number(main.support_stats.get(MINION_PACT_STAT)) if main is not None else 0.0
-    pact_share = stats.get(SACRIFICE_SHARE_STAT)
-    pact_share = stats.get("_main_share") if pact_share is None else pact_share
-    if pact_share is not None:  # (MECHR3, AUDIT99 A67-378's rest, an OVERCOUNT: the main's uses over the whole fight)
-        pact_uses = number(stats.get("Speed")) * max(0.0, min(1.0, number(pact_share)))  # (the share holds the cost cut)
-    else:
-        pact_uses = number(stats.get("Speed")) * main_paid_of(stats)
-    if pact > 0 and pact_uses > 0:
+    pact_uses = pact_main_uses(stats)
+    if pact > 0 and pact_uses > 0 and PACT_FULL:  # (U437)
+        parts.append(f"Minion Pact with {main.name}: {PACT_KILLS_NONE}")
+    elif pact > 0 and pact_uses > 0:
         uses = pact_uses  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY; MECHR3: at the main's share when set)
         without = kills
         drained = [s for s in reviving if not undamageable(s)]  # (U420)
@@ -2240,6 +2322,9 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     for side_name, _, side_uses, side_pact, side_how in (stats.get(SIDE_PACT_STAT) or ()) if SIDE_PACT else ():
         # (MECHB106: SIDE_PACT's note) a Minion Pact with a side skill you press, at its own uses
         if side_uses <= 0 or side_pact <= 0 or (main is not None and side_name == main.name):
+            continue
+        if PACT_FULL:  # (U437)
+            parts.append(f"Minion Pact with {side_name} (a side skill): {PACT_KILLS_NONE}")
             continue
         side_per, side_per_how = pact_uses_per_kill([s for s in reviving if not undamageable(s)], side_pact,
                                                     {**stats, "Speed": side_uses})
@@ -3492,7 +3577,7 @@ def archon_on_revive_share(seconds: float, period: float, alive: float) -> float
     if seconds <= 0 or period <= 0 or alive <= 0:
         return 0.0
     held = min(seconds, alive)
-    every = max(1, math.ceil((held + ARCHON_RECOVERY) / period - 1e-9))
+    every = whole_steps((held + ARCHON_RECOVERY) / period)
     return min(1.0, held / (every * alive))
 
 
@@ -4122,7 +4207,7 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             up = min(1.0, duration / period)
             # (at least one shot a Mirage: a rate settled down to nearly nothing, 1e-12 a second, rounded to 0 shots and the division ended
             # the search; a Deadeye's Lightning Arrow, POE2T38625)
-            spread = min(1.0, duration * rate / max(1, math.ceil(MIRAGE_COOLDOWN * rate - 1e-9)))
+            spread = min(1.0, duration * rate / whole_steps(MIRAGE_COOLDOWN * rate))
             starved = 1.0 / rate > MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0)
             best = min(1.0, duration / MIRAGE_COOLDOWN)
             fed = MIRAGE_COOLDOWN + (0.5 / speed if speed > 0 else 0.0) + (free_time or 0.0)  # (MISSING3: by a free shot)
@@ -5261,16 +5346,24 @@ def flame_training_model(texts: list[str], keeper_hits: float, main: Skill | Non
 # Cooldown Recovery), each hitting 1 / 0.2 s: hits a second = up x 5. No limit stat sits on the tornado (checked: every
 # "max_number_of_storms" / "storm_skill_limit" stat in game 27340507 sits on other storms, Morgana's Tempest's support
 # and Byrnabas' own UniqueStormLimit1 "+1 to Limit of Storm Skills"; statuse.py): uncapped overlap (UNVERIFIED).
-# The boss is in the tornado's area each hit (it chases the boss; the area radius 2.5 m: MEDIUM); no stay cut.
+# (U702, an OVERCOUNT) It was taken to be on the boss for its whole life, "it chases the boss"; but the stat noted above says for how long:
+# archon_of_chayula_chase_enemies_for_ms 1000 of base_skill_effect_duration 6000 (both tornadoes, 27643583), at half a tornado's speed. So
+# every hit of its first second lands, and for the rest of its life it is a storm left where it is: the boss stays in its 2.5 m
+# (active_skill_base_area_of_effect_radius 25, PoB's radius with the build's Area) by the one rule for such storms (storm_stay). What it does
+# after its chase is in no stat (it may drift on, or happen to follow: LOW), so "it follows all the way" is a row. Archon of Chayula's own
+# tornadoes aren't touched: their row holds no such limit (checked: ArchonOfChayulaTornadoPlayer's whole stat row, RCK1). POE2_STORM_CASTER_CHASE=0: before.
+STORM_CASTER_CHASE = 1.0 if os.environ.get("POE2_STORM_CASTER_CHASE", "1") != "0" else math.inf
+STORM_CASTER_RADIUS = 2.5
 STORM_CASTER = "Storm Caster"
 STORM_CASTER_INTERVAL = 6.0  # base_cooldown_modifiable_repeat_interval_ms 6000 (ByrnabasLightningPlayer)
 STORM_CASTER_HIT_INTERVAL = 0.2  # archon_of_chayula_tornado_attack_interval_ms 200 (the tornado)
 STORM_CASTER_DURATION = 6.0  # base_skill_effect_duration 6000 (the tornado), where PoB gives none
 
 
-def storm_caster_model(found: list[Skill], main: Skill | None, duration: float | None, hit: float = 0.0
-                       ) -> tuple[list[dict], list[dict], set[int]]:
-    """(mods, notes, groups to count in Full DPS): the Storm Caster tornado's hits a second (see above)."""
+def storm_caster_model(found: list[Skill], main: Skill | None, duration: float | None, hit: float = 0.0,
+                       stay: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict], set[int]]:
+    """(mods, notes, groups to count in Full DPS): the Storm Caster tornado's hits a second (see above). `stay` (U702): storm_stay's
+    answer for the part of its life after its chase (None: it is on the boss all its life)."""
     tornado = next((s for s in found if s.name == STORM_CASTER and s.spell and s.group is not None), None)
     if tornado is None or (main is not None and main.group == tornado.group):
         return [], [], set()
@@ -5279,12 +5372,19 @@ def storm_caster_model(found: list[Skill], main: Skill | None, duration: float |
     every = STORM_CASTER_INTERVAL / recovery
     lasts = number(duration) or STORM_CASTER_DURATION
     up = lasts / every
-    rate = up / STORM_CASTER_HIT_INTERVAL
-    note = {"label": "Storm Caster: the tornado's hits a second*", "value": round(rate, 3), "confidence": "MEDIUM",
+    whole = up / STORM_CASTER_HIT_INTERVAL
+    chase = min(STORM_CASTER_CHASE, lasts)
+    share = lambda kept: (chase + (lasts - chase) * kept) / lasts
+    rate = whole * (share(stay[0]) if stay else 1.0)
+    where = (f"It chases for {chase:g} s, when every hit lands, then the boss stays in it for {stay[0]:.0%} of the other "
+             f"{lasts - chase:.2f} s ({stay[2]}): {share(stay[0]):.0%} of its hits. Rows: it follows all the way {whole:.2f} a second, "
+             f"every move of the boss its mean length {whole * share(stay[1]):.2f} (LOW: what it does after its chase is in no stat)"
+             if stay else "It chases the boss: every hit lands (MEDIUM)")
+    note = {"label": "Storm Caster: the tornado's hits a second*", "value": round(rate, 3), "confidence": "LOW" if stay else "MEDIUM",
             "basis": (f"a tornado every {every:.2f} s ({STORM_CASTER_INTERVAL:g} s / Cooldown Recovery x{recovery:.2f}), "
                       f"each lasting {lasts:.2f} s (PoB's duration), so {up:.2f} up at once, each hitting every "
-                      f"{STORM_CASTER_HIT_INTERVAL:g} s: {rate:.2f} hits a second"
-                      + (f" of {hit:,.1f}" if hit > 0 else "") + ". It chases the boss: every hit lands (MEDIUM); no "
+                      f"{STORM_CASTER_HIT_INTERVAL:g} s: {whole:.2f} hits a second"
+                      + (f" of {hit:,.1f}" if hit > 0 else "") + f". {where}; no "
                       "limit on overlapping tornadoes (no limit stat on it: UNVERIFIED). PoB gave it no rate (0 before)")}
     return trigger_rate(STORM_CASTER, rate), [note], {tornado.group}
 
@@ -6367,8 +6467,7 @@ CURSE_DELAY = 1.5
 CURSE_RANGES_1_0 = {"Elemental Weakness": ((6.4, 7.4), (8.4, 9.0)), "Temporal Chains": ((6.4, 7.4), (8.4, 9.0)),
                     "Vulnerability": ((6.4, 7.4), (8.4, 9.0)), "Enfeeble": ((6.2, 7.4), (8.0, 9.0)),
                     # (R10 MECHBB3; 1.0.0 line 1046, the notes file's 1037: "a Duration of 8-9 seconds at Gem levels 3-20
-                    # (previously 6.2-7.4)"; its Runic Ward cost ~66% less and per Explosion: the Ward gate only, not
-                    # read further)
+                    # (previously 6.2-7.4)"; its Runic Ward cost ~66% less, and one per Explosion: REPULSION_WARD's note)
                     "Repulsion": ((6.2, 7.4), (8.0, 9.0))}
 CURSE_DURATION_1_0 = 9.0
 
@@ -7895,7 +7994,7 @@ def energy_lost(fed: float, crits: float) -> float:
     unchanged without crits (a meta whose hits aren't counted one by one)."""
     if fed <= 0 or crits <= 0:
         return fed
-    return crits / max(1, math.ceil(crits / fed - 1e-9))  # (MECHB78: cooldown_trigger_rate's twin; at least one hit a round)
+    return crits / whole_steps(crits / fed)  # (MECHB78: cooldown_trigger_rate's twin; at least one hit a round)
 
 
 def energy_overflow_row(fed: float, crits: float, rate: float) -> str:
@@ -9310,6 +9409,7 @@ class IronWardStore:
     hits: float  # boss hits taken per second
     use_time: float  # seconds one use takes
     physical: float = 1.0  # share of the boss's hits that are Physical (boss_hits.type_shares; MECHB9, MECHC6)
+    who: str = "the boss"  # whose hits (U438: on the worst case the real boss that fills it slowest)
 
     @property
     def fill(self) -> float:
@@ -9334,6 +9434,12 @@ def iron_ward_store(skill: Skill, stats: dict) -> IronWardStore:
     skill_time = bosses.benefit_skill_time(stats) if number(stats.get("enemySkillTime")) > 0 else 0.0
     # (MECHB6: red-flash hits land; MECHC20: a gain, so the worst case reads the lowest real boss's landed hits)
     hits = boss_hits.gain_hits(stats)[0] if skill_time > 0 else 0.0
+    if skill_time > 0 and boss_hits.GAIN_HIT_SIZES:  # (U438: each real boss's own hit, share and pace; the least of them)
+        given = number(stats.get("PhysicalEnemyDamage"))
+        stores = [IronWardStore(number(skill.level_stats.get(STORE_CAP)), number(skill.level_stats.get(STORE_GAIN)) / 100, given * ratio,
+                                100 * boss_hits.physical_prevented(stats, ratio), landed, skill.cast_time or 1.0, share, who)
+                  for who, ratio, share, landed in boss_hits.gain_rows(stats, "Physical")]
+        return min(stores, key=lambda s: s.fill)
     return IronWardStore(number(skill.level_stats.get(STORE_CAP)), number(skill.level_stats.get(STORE_GAIN)) / 100,
                          number(stats.get("PhysicalEnemyDamage")), number(stats.get("PhysicalDamageReduction")), hits,
                          skill.cast_time or 1.0,
@@ -9381,7 +9487,8 @@ def iron_ward_model(skills: list[Skill], stats: dict, enabled: bool = True) -> t
     # "more" factor per stat, 1 at the current build, so what-ifs adding Armour see the gain
     reduction = max(store.reduction, MIN_REDUCTION)
     if uses > 0 and not store.use_capped:
-        for stat, slope in zip(("Armour", "BasePhysicalDamageReductionWhenHit"), reduction_slopes(stats)):
+        own = {**stats, "PhysicalEnemyDamage": store.hit, "PhysicalDamageReduction": store.reduction}  # (U438: at that boss's hit)
+        for stat, slope in zip(("Armour", "BasePhysicalDamageReductionWhenHit"), reduction_slopes(own)):
             h = slope / reduction
             if abs(h) > 1e-12:
                 mods.append(line("1% more Damage", 100 * h, stat=stat, base=-100 * h * number(stats.get(stat)),
@@ -9391,10 +9498,13 @@ def iron_ward_model(skills: list[Skill], stats: dict, enabled: bool = True) -> t
         "label": "Iron Ward nova (released full)",
         "value": f"{uses:.2f} per second for {base:,.0f} base Physical damage",
         "basis": f"stores {store.gain:.0%} of the Physical damage your Armour and damage reduction prevent "
-                 f"({reduction:.0f}% of the boss's {store.hit:,.0f} per hit = {store.hit * reduction / 100:,.0f}), up to "
-                 f"{store.cap:,.0f}; the boss hits you {store.hits:.2f} times per second (every "
-                 f"{bosses.benefit_skill_time(stats):.2f}s, one per boss skill use (MECH-D's per-boss figure, LOW), "
-                 "less evaded and blocked hits), "
+                 f"({reduction:.0f}% of the {store.hit:,.0f} per hit of {store.who} = {store.hit * reduction / 100:,.0f}), up to "
+                 f"{store.cap:,.0f}; {store.who} hits you {store.hits:.2f} times per second ("
+                 + (f"every {bosses.benefit_skill_time(stats):.2f}s, one per boss skill use (MECH-D's per-boss figure, LOW), "
+                    if store.who == boss_hits.boss_name(stats) or not boss_hits.GAIN_HIT_SIZES else
+                    "a map's packs, " if store.who == "a map monster" else
+                    "the real boss whose hits fill it slowest, as every gain on the worst case (AUDIT29 A29-1), ")
+                 + "less evaded and blocked hits), "
                  f"{store.physical:.0%} of them Physical (its Physical skills' share, LOW), so it refills in {refill:.1f}s"
                  + (f", faster than one use every {store.use_time:g}s" if store.use_capped else "")
                  + (f"; {area:.0f}% more area released full" if area else "")
@@ -14670,7 +14780,7 @@ def freezing_mark_primed(hits: float, mark_rate: float, window: float = 14.0) ->
                           f"Consumes it; MEDIUM)")
 
 
-# (GEM72; RESEARCH96 R95-19, researchncestral-warrior-totem-conjure-rate-r96.md, HIGH: an OVERCOUNT) Ancestral Warrior
+# (GEM72; RESEARCH96 R95-19, research/ancestral-warrior-totem-conjure-rate-r96.md, HIGH: an OVERCOUNT) Ancestral Warrior
 # Totem "Conjures a spirit warrior every 150% of socketed Attack time" (poe2db, 5 Dec 2026; skill_stat_descriptions.csd
 # 15298 prints ancestral_warrior_totem_total_use_time_%_as_idle_after_animation 50 through multiplicative_damage_modifier,
 # 100 + 50; patch 0.5.0: "No longer has a hidden 0.6 second delay between skill uses. Instead, this delay is now 50% of
@@ -16281,7 +16391,7 @@ def limited_landings(impacts: float, p: float, limit: float = FIRESTORM_LIMIT) -
     if impacts <= 0 or p <= 0:
         return 0.0
     p = min(p, 1.0)
-    k = max(1, math.ceil(limit * impacts - 1e-9))
+    k = whole_steps(limit * impacts)
     return impacts * p / (1 + (k - 1) * p)
 
 
@@ -23086,17 +23196,42 @@ REPULSION = "Repulsion"
 REPULSION_WAVE = "Repulsion Wave"
 REPULSION_WAVE_ENTRY = "model-gem26-repulsion-wave"
 REPULSION_BLOCK = 1.0  # repulsion_curse_when_detonated_prevent_curse_for_X_ms 1000 (GrantedEffectStatSets, 26650308)
+# (U432, AUD1's find of 31 Dec, an OVERCOUNT x1.4 to x1.5 of the wave wherever Runic Ward holds it) 1.0.0 line 1050: "Repulsion: Runic
+# Ward Cost has been reduced by approximately 66%, and now has a Runic Ward cost per Explosion". The game's rows of 27643583: the Curse
+# 6 to 32 Runic Ward a cast (levels 1 to 20), CurseOfRepulsionShockwavePlayer 3 to 15 an explosion. Only the cast's was charged, and
+# nothing at all under an Aura or a meta gem's Aura (no cast is paid there, MECH93: a reading of 0.5). Now a wave's price is the cast's
+# (0 under an Aura) and the explosion's own, and what pays is every source of Runic Ward (ward_income, not PoB's regeneration alone: a
+# small UNDERCOUNT before) less what the build's other Ward-cost skills spend by ward_plan (repulsion_ward): you cast it by hand with
+# what they leave. The waves' Blind and buildup come no faster than the same Ward pays for (Build.repulsion_paid). Under the 0.5 rules, or
+# with POE2_REPULSION_WARD=0: as before.
+REPULSION_WARD = os.environ.get("POE2_REPULSION_WARD", "1") != "0"
+
+
+def repulsion_ward(sustain: dict | None, regen: float) -> tuple[float, str]:
+    """(U432) (Runic Ward a second left for Repulsion, how): `sustain` Build.ward_sustain of the last round ({skill: (planned uses, paid
+    uses, Ward a use)}, "WardRecoveryPerSecond"), `regen` PoB's regeneration alone, taken where no round has run yet."""
+    sustain = sustain or {}
+    if "WardRecoveryPerSecond" not in sustain:
+        return max(number(regen), 0.0), "PoB's regeneration"
+    others = {name: number(use[1]) * number(use[2]) for name, use in sustain.items()
+              if isinstance(use, (tuple, list)) and not name.startswith(REPULSION)}
+    spent = {name: ward for name, ward in others.items() if ward > 0}
+    income = max(number(sustain["WardRecoveryPerSecond"]), 0.0)
+    return max(income - sum(spent.values()), 0.0), (
+        f"{income:.1f} recovered a second" + (" less " + ", ".join(f"{ward:.1f} for {name}" for name, ward in sorted(spent.items()))
+                                              if spent else ""))
 
 
 def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, duration: float, ward_regen: float,
                          ward_cost: float, main_dps: float, landings: float | None = None,
-                         how: str = "", hits_how: str = "") -> tuple[float, float, list[dict]]:
+                         how: str = "", hits_how: str = "", ward_how: str = "") -> tuple[float, float, list[dict]]:
     """(added DPS, the main skill's extra time lost to recasts (a share), notes) for Repulsion Wave (see above): `wave`
     one wave's hit on the boss, `hits` the main skill's hits a second, `cast` / `delay` / `duration` Repulsion's cast time,
     curse delay and duration (s), `ward_regen` Runic Ward a second, `ward_cost` Ward a cast, `main_dps` the main skill's
     damage a second; `landings`: a meta's / Aura's landings a second (not cast by hand), else None. (MECH125) `hits` are
     all your hits on the boss a second (the main skill's, minions', other groups': any Hit removes the curse), `hits_how`
-    how they were read."""
+    how they were read. (U432) `ward_how`: how `ward_cost`, then the price of a wave (its cast and its explosion), and `ward_regen`
+    were read."""
     wave, hits = max(number(wave), 0.0), max(number(hits), 0.0)
     if wave <= 0:
         return 0.0, 0.0, []
@@ -23104,6 +23239,8 @@ def repulsion_wave_model(wave: float, hits: float, cast: float, delay: float, du
     pays = number(ward_regen) / number(ward_cost) if number(ward_cost) > 0 else float("inf")
     ward = (f"Runic Ward pays {pays:.3f} casts a second ({number(ward_regen):.1f}/s over {number(ward_cost):g} a cast)"
             if number(ward_cost) > 0 else "no Ward cost read")
+    if ward_how and number(ward_cost) > 0:
+        ward = f"Runic Ward pays for {pays:.3f} waves a second ({number(ward_regen):.1f}/s over {ward_how})"
     if hits <= 0:
         return 0.0, 0.0, [{"label": label, "value": "0 DPS", "confidence": "LOW", "entry": REPULSION_WAVE_ENTRY,
                            "basis": ("nothing of yours hits the boss (the main skill, its minions, the other groups' "
@@ -39348,7 +39485,7 @@ def glory_gains(events: float, uses: float) -> float:
     if uses <= 0:
         return events / (1.0 + GLORY_GAIN_EVERY * events)
     p = min(1.0, events / uses)
-    k = max(1, math.ceil(GLORY_GAIN_EVERY * uses - 1e-9))
+    k = whole_steps(GLORY_GAIN_EVERY * uses)
     return uses / (k + (1.0 - p) / p)
 # Same popup: "You cannot gain Glory for a Skill while any instance of that Skill is active unless that Skill is a Banner"
 # (MECHC4; RESEARCH12, absorbed-rage-and-glory.md 4, HIGH for the rule: the three banners carry
@@ -41380,6 +41517,8 @@ class TimeAsks:
     # (MECHR49: LEDGER_FED_PIECES' note) {group: (the part of its adds only its first N asked uses a second make, N)}
     fed_adds: dict[int, tuple[float, float]] = field(default_factory=dict)
     paced: bool = False  # (MECHR65: LEDGER_PACED_MAIN's note, the main's uses are held by its Glory)
+    flat: float = 1.0  # (U435: time_factors' two)
+    speed: float = 1.0
 
     @property
     def lines(self) -> float:
@@ -41484,6 +41623,53 @@ def time_cuts(mods: list[dict], main: str | None) -> list[tuple[str, float]]:
             share = number(m[PLAYER_TIME_SHARE]) if PLAYER_TIME_SHARE in m else -number(m["value"]) / 100
             out.append((str(m[PLAYER_TIME_KEY]), min(max(share, 0.0), 1.0)))  # (PARSE21 r7: a converted line's share)
     return out
+
+
+# (U435, an UNDERCOUNT up to 44% of the main's own number, a lesson of the Master at Arms x2.7 to x3.1) The ledger knows two mains that lose
+# nothing by the time your other buttons take: one that waits for its Cooldown anyway (main_need: it takes its uses' time first) and one that
+# acts without you (free: a Totem, a triggered skill). But the lines of that time stand on the main all the same, and the ordinary main's
+# scale divides them out (its share of the time over their product) where those two branches did not: Seismic Cry with an 8 s Cooldown got
+# "11.0% of the 11.0% its own uses need" and still read x0.693 of its hit times its uses. How a line lands on such a main:
+#  - a "DPS" MORE or a "less Damage" line cuts its number whatever its pace: divided out (time_factors' first);
+#  - "less Attack and Cast Speed" does no harm where the Cooldown or the trigger sets the pace, but PoB lets it slow a Totem's own Attacks
+#    and casts (U434's measure on the real PoB: Shockwave Totem 1.667 -> 1.167 a second under a 30% line): divided out for a Totem only.
+# scales[MAIN_GIVEN] says how much of the main's scale is that give-back, for the readers that take the scale as a share of its uses
+# (Assumptions.main_time_share, main_press_scale). POE2_LEDGER_HELD_PACE=0: before.
+LEDGER_HELD_PACE = os.environ.get("POE2_LEDGER_HELD_PACE", "1") != "0"
+MAIN_GIVEN = "_main_given"  # (press_scales' key, no SkillDPS name)
+
+
+def time_factors(mods: list[dict], main: str | None) -> tuple[float, float]:
+    """(U435) (what the "DPS" and "less Damage" lines among time_cuts' leave of the main's number, what its "Attack and Cast Speed" lines
+    leave of its speed), as PoB multiplies them."""
+    flat = speed = 1.0
+    for m in mods or []:
+        if not main or not time_cuts([m], main):
+            continue
+        if m.get("kind") == "Raw":
+            flat *= max(1.0 + number(m.get("value")) / 100, 0.0)
+        elif m.get("line") == TIME_LESS_LINE:
+            flat *= max(1.0 - number(m.get("scale")) / 100, 0.0)
+        else:
+            speed *= max(1.0 + number(m.get("scale")) / 100, 0.0)
+    return flat, speed
+
+
+def held_pace_factor(asks: "TimeAsks", main_rate: dict | None, needs: bool, free: bool) -> float:
+    """(U435) What the lines of your time left of a main's number that loses nothing by them (`needs`: it waits for its Cooldown or its Glory;
+    `free`: it acts without you); 1 for any other main, and where they left nothing to divide."""
+    if not LEDGER_HELD_PACE or not main_rate or not (needs or free):
+        return 1.0
+    left = asks.flat
+    if not needs and "totem" in (asks.free or "") and number(main_rate.get("cooldown")) <= 0 and not main_rate.get("triggered"):
+        left *= asks.speed
+    return left if left > 1e-3 else 1.0
+
+
+def hits_part(main_rate: dict | None) -> float:
+    """(U435) The share of the main's own damage that its hits deal (its row's), which is what a "DPS" line cuts."""
+    full = full_dps(main_rate) if main_rate else 0.0
+    return min(max(number(main_rate.get("totalDPS")), 0.0) / full, 1.0) if full > 0 else 1.0
 
 
 def _stack_share(rate: dict, ailment: str, share: float) -> float | None:
@@ -41860,8 +42046,11 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         # models took off their own adds; PoB's product of its own lines is left as PoB has it: UNVERIFIED whether a
         # totem's or a triggered main's speed lines reach its damage)
         main_share = 0.0
-        scales[main] = scales.get(main, 1.0) * (1.0 + objective + paid)
-        scales[MAIN_TIME] = 1.0 + paid
+        back = 0.0 if minion_main else 1.0 / held_pace_factor(asks, main_rate, False, True) - 1.0  # (U435)
+        scales[main] = scales.get(main, 1.0) * (1.0 + back + objective + paid)
+        scales[MAIN_TIME] = 1.0 + back * hits_part(main_rate) + paid
+        if back > 0:
+            scales[MAIN_GIVEN] = back
         scales[MAIN_SHARE] = 1.0
         # (TIME6; RAMP10's note on 37c4038d1c, a triggered Comet main at 100% busy) Objective.dps subtracts main_dps x
         # busy, and main_dps is PoB's CombinedDPS: the main's hits AND its ailments. The line above gave back its hits
@@ -41870,16 +42059,20 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         if FREE_AILMENTS:
             for entry in PRESS_AILMENTS:
                 key = press_key(entry, main)
-                scales[key] = scales.get(key, 1.0) * (1.0 + objective + paid)
+                more = _stack_share(main_rate, PRESS_AILMENTS[entry], 1.0 + back) if back > 0 else None  # (U435)
+                scales[key] = scales.get(key, 1.0) * ((more if more is not None else 1.0) + objective + paid)
     if main is not None and not triggered_main and not free_main:
         # (+ paid: the deduction models already took main DPS x their share off their own added DPS, TIME2)
         # (MECHR47) a cooldown-gated main: the share of its need it gets (its idle time isn't its loss)
         base = (min(1.0, main_share / need) if need is not None
                 else main_share / product if product > 1e-9 else 0.0)
-        own = base + objective + paid
+        back = base * (1.0 / held_pace_factor(asks, main_rate, True, False) - 1.0) if need is not None else 0.0  # (U435)
+        own = base + back + objective + paid
         scales[main] = scales.get(main, 1.0) * own
         # (main-skill scoring, Objective.dps outside Full DPS: the main skill's share over what PoB's lines already took)
-        scales[MAIN_TIME] = base + paid
+        scales[MAIN_TIME] = base + back * hits_part(main_rate) + paid
+        if back > 0:
+            scales[MAIN_GIVEN] = back
         scales[MAIN_SHARE] = base
         for entry, ailment in PRESS_AILMENTS.items():
             share = _stack_share(main_rate, ailment, own)
@@ -41896,7 +42089,9 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
         "value": f"{who} {'its whole rate' if free_main and not triggered_main else f'{main_share:.1%}'}",
         "basis": (f"one budget for the fight: {who}'s own time lines {lines:.1%} ("
                   + ("; ".join(f"{what} {share:.1%}" for what, share in asks.cuts) or "none")
-                  + (f"; PoB applies none of them to its minions' damage, the ledger charges them" if minion_main
+                  + (f"; {who} loses nothing by them, so the x{1 / (1 + scales[MAIN_GIVEN]):.3f} they leave of its damage is given back"
+                     if scales.get(MAIN_GIVEN) and (need is None or main_share >= need - 1e-9) else
+                     f"; PoB applies none of them to its minions' damage, the ledger charges them" if minion_main
                      else f"; PoB multiplies them to x{product:.3f}, the ledger adds them")
                   + "), the search's other presses, Glory "
                   f"and kept-up skills {objective:.1%}"
@@ -45012,6 +45207,14 @@ FREEZING_EFFECTIVENESS = (0.6, 0.10, 0.04)
 # 3-5 m, 3 a second on a big boss in melee, 0.45 a second (the files' one-shard-per-cast reading). Each shard is one
 # MPSShrineColdPlayer hit. Replaces COVU1's one cast per 2.5 s with 1 shard on the boss.
 FREEZING_ON_BOSS = 2.0       # shards a second hitting the boss at melee range (RULED, LOW)
+# (U439, an OVERCOUNT up to x2: the three recorded builds that carry one of these two stand 5 m off) R92-1 counted both shrines at two
+# distances, and the headline took the melee count wherever the build stands. The strikes and shards start round YOU, so what reaches the
+# boss falls with your distance: the shards fly straight out in a spiral (a boss twice as far fills half the angle), 2 a second in melee and
+# 1 at 3-5 m; the bolts 1 in melee, 0.5-0.8 at 3-5 m. Read as SHRINE_MELEE's count up to 2 m, then 4 / metres shards and 2.6 / metres bolts
+# a second (LOW: each fits the two counts; the shards were seen to reach 6 m at least). No distance read: the melee count, as before.
+# POE2_SHRINE_DISTANCE=0: before.
+SHRINE_DISTANCE = os.environ.get("POE2_SHRINE_DISTANCE", "1") != "0"
+SHRINE_REACH = {"Freezing": 4.0, "Tempest": 2.6}  # (hits a second x metres)
 FREEZING_ON_BOSS_ROWS = ((1.0, "at 3-5 m"), (3.0, "a big boss in melee"),
                          (0.45, "the files' one shard a 0.45 s cast"))
 
@@ -45031,24 +45234,34 @@ def tempest_hits_per_second(boss_radius: float, zone: float = TEMPEST_ZONE, bolt
     return bolts * min(1.0, reach ** 2 / zone ** 2) if zone > 0 else 0.0
 
 
+def shrine_on_boss(kind: str, metres: float | None) -> tuple[float, str]:
+    """(U439) (the hits of the Guided `kind` Shrine on the boss a second, what to say of your distance) with you `metres` from the boss."""
+    melee = FREEZING_ON_BOSS if kind == "Freezing" else TEMPEST_ON_BOSS
+    if not SHRINE_DISTANCE or not number(metres):
+        return melee, " at melee range"
+    rate = min(melee, SHRINE_REACH[kind] / number(metres))
+    return rate, f" from {number(metres):g} m away" + (f" ({melee:g} in melee)" if rate < melee else "")
+
+
 def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict | None,
-                                  boss_radius: tuple[float, str] = (1.0, "1 m (not read)")) -> tuple[list[dict], list[dict]]:
+                                  boss_radius: tuple[float, str] = (1.0, "1 m (not read)"),
+                                  metres: float | None = None) -> tuple[list[dict], list[dict]]:
     """(COVU1) The Guided Tempest / Freezing Shrines' hits on the boss as fixed added sources (see above). `resists`: the
     boss's resistances by element ("Lightning", "Cold"), None if not read (0 taken); `boss_radius`: (m, how),
-    bosses.hit_radius."""
+    bosses.hit_radius; `metres`: your distance from the boss (U439), None if not read."""
     kinds = {m.group(1).title() for t in texts if (m := GUIDED_SHRINE.search(t.strip()))}
     mods, notes = [], []
     r, r_how = boss_radius
     if "Tempest" in kinds:
         resist = number((resists or {}).get("Lightning", 0))
         hit = shrine_hit(TEMPEST_EFFECTIVENESS, level) * (1 - resist / 100)
-        rate = TEMPEST_ON_BOSS
+        rate, far = shrine_on_boss("Tempest", metres)
         dps = hit * rate
         rows = ", ".join(f"{b:g} a second {hit * b:,.1f}" for b in TEMPEST_ON_BOSS_ROWS)
         disc = tempest_hits_per_second(r)
         mods.append(added_input("GuidedTempest", dps))
         notes.append({"label": "Guided Tempest Shrine's bolts on the boss*", "value": round(dps, 1), "confidence": "LOW",
-                      "basis": (f"~{rate:g} bolt a second hitting the boss (RESEARCH92 R92-1: counted on the boss in "
+                      "basis": (f"~{rate:.2g} bolt a second hitting the boss{far} (RESEARCH92 R92-1: counted on the boss in "
                                 f"two clips, 1.5-2/s on a big boss in melee, 0.5-0.8/s on a man-sized one 3-5 m away; "
                                 f"LOW-MEDIUM), {shrine_hit(TEMPEST_EFFECTIVENESS, level):,.0f} Lightning a "
                                 f"bolt at character level {level:g} (the game files' effectiveness, GSShrineLightningPlayer; "
@@ -45059,15 +45272,17 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
                                 f"predict {disc:.2f} hits a second (R92-1: the clips hit ~3x that). Not counted: its "
                                 "Shock (+1000% chance), the boss's damage-taken modifiers (undercounts). PoB has no skill "
                                 "for it (0 before)"),
-                      "play": "Fight near the boss: the bolts strike around you while enemies are in range"})
+                      "play": "Fight near the boss: the bolts strike around you while enemies are in range"
+                              + (f" (in melee range {hit * TEMPEST_ON_BOSS:,.0f} DPS)" if rate < TEMPEST_ON_BOSS else "")})
     if "Freezing" in kinds:
         resist = number((resists or {}).get("Cold", 0))
         hit = shrine_hit(FREEZING_EFFECTIVENESS, level) * (1 - resist / 100)
-        dps = hit * FREEZING_ON_BOSS
+        rate, far = shrine_on_boss("Freezing", metres)
+        dps = hit * rate
         rows = ", ".join(f"{b:g} a second ({why}) {hit * b:,.1f}" for b, why in FREEZING_ON_BOSS_ROWS)
         mods.append(added_input("GuidedFreezing", dps))
         notes.append({"label": "Guided Freezing Shrine's shards on the boss*", "value": round(dps, 1), "confidence": "LOW",
-                      "basis": (f"~{FREEZING_ON_BOSS:g} shards a second hitting the boss at melee range (the manager's "
+                      "basis": (f"~{rate:.2g} shards a second hitting the boss{far} (the manager's "
                                 f"ruling on RESEARCH92 R92-1 (b), LOW: one video, ~10 shards a turn every ~0.5 s, 15-25 "
                                 f"a second in all; the game files' one 0.45 s cast per contact allow ~2.2 a second at "
                                 f"most: both written), {shrine_hit(FREEZING_EFFECTIVENESS, level):,.0f} Cold a shard at character level "
@@ -45076,7 +45291,8 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
                                 + f": {dps:,.1f} DPS. Rows: {rows}. Not counted: its Freeze buildup (+350% Freeze "
                                 "multiplier), the boss's damage-taken modifiers (undercounts). PoB has no skill for it "
                                 "(0 before)"),
-                      "play": "Fight near the boss: the shards spiral out from you while enemies are in range"})
+                      "play": "Fight near the boss: the shards spiral out from you while enemies are in range"
+                              + (f" (in melee range {hit * FREEZING_ON_BOSS:,.0f} DPS)" if rate < FREEZING_ON_BOSS else "")})
     return mods, notes
 
 
@@ -47144,14 +47360,14 @@ def valako_rate(stats: dict, threshold: float, pob_rate: float, cooldown: float)
             return 0.0, f"{name}: no Lightning damage reaches you from its hits"
         hit = sum(weights[t] * sizes.get(t, 0.0) * parts.get(t, 0.0) for t in weights) * mult / share
         u = land * share
-        k = max(1, math.ceil(threshold / hit - 1e-9)) if hit > 0 else 0
-        rate = u / max(k, math.ceil(cooldown * u - 1e-9)) if k and cooldown > 0 else (u / k if k else 0.0)
+        k = whole_steps(threshold / hit) if hit > 0 else 0
+        rate = u / max(k, whole_steps(cooldown * u)) if k and cooldown > 0 else (u / k if k else 0.0)
         smooth = min(u * hit / threshold, 1 / cooldown if cooldown > 0 else math.inf)
         # (RESEARCH31 R31-7: charge building during the Cooldown leans yes, MEDIUM-LOW: the headline; the row without it:
         # the k hits only after the Cooldown ends)
-        row = u / (k + math.ceil(cooldown * u - 1e-9)) if k and cooldown > 0 else rate
+        row = u / (k + whole_steps(cooldown * u)) if k and cooldown > 0 else rate
         return rate, (f"{name}: {u:.2f} landed hits a second carry Lightning ({share:.0%} of its hits, at the \"when "
-                      f"hit\" pace), each {hit:,.0f} Lightning taken: {k} a charge, charge past full lost (MEDIUM, "
+                      f"hit\" pace), each {hit:,.0f} Lightning taken: {k:g} a charge, charge past full lost (MEDIUM, "
                       f"RESEARCH31 R31-7) and building during the Cooldown (MEDIUM-LOW); if it doesn't build then: "
                       f"{row:.3f} a second; the smooth reading, damage a second / threshold: {smooth:.3f} a second)")
 
@@ -51140,6 +51356,32 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
     revive = dead_wait(found, reviving, count, rate, stats)  # (MECHR60)
     share = number(found.get("found", 1.0))  # (MECHR60: any living minion will do)
+    paid = pact_supply([s for s in reviving if not undamageable(s)], pact, stats, max(0.0, 1.0 - rate * revive / count),
+                       rate / count) if PACT_FULL else None  # (U437)
+    if paid is not None:
+        supply, paid_how, amount = paid
+        wanted = pact_main_uses(stats)
+        side_wanted = sum(number(u) * number(p) / pact for n, _, u, p, _ in (stats.get(SIDE_PACT_STAT) or ())
+                          if number(u) > 0 and n != main.name)  # (a side skill's own Pact drinks from the same minions)
+        demand = wanted + side_wanted
+        share = min(share, supply / demand) if demand > 0 else share
+        if share >= 0.999:
+            return [], []
+        scale = (1 + more / 100 * share) / (1 + more / 100)
+        return main_group_only([raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], main), [{
+            "label": "Minion Pact: a minion with the Life for it*",
+            "value": f"{share:.0%} of uses" if share > 0 else f"x{scale:.3f} (its {more:g}% more out)",
+            "basis": f"Each use drains {amount:,.0f} Life ({pact:g}% of your maximum) and 'only takes effect if you have a Minion with "
+                     f"enough Life to drain the full amount' (the gem's text). Your minions: {paid_how}. {main.name} is used {wanted:.2f} "
+                     f"times a second" + (f", a side skill with Minion Pact asks for {side_wanted:.2f} more" if side_wanted > 0 else "")
+                     + f", so {share:.0%} of its uses get the {more:g}% more, which PoB counts on every one: x{scale:.3f}. "
+                     f"{rate:.2f} of your {count:g} minions are Killed a second (none by the Pact), each dead about {revive:.3g} s and back with "
+                     "full Life. Not counted: a drained minion dies to a smaller hit",
+            "confidence": "HIGH (the gem's text, the minions' Life read)" if share <= 0 else
+                          f"MEDIUM (the gem's text; how fast a minion's Life comes back: {REVIVING_HEAL:.0%} a second after "
+                          f"{REVIVING_CALM:g} s without damage is LOW)",
+            "play": f"Minion Pact needs a minion with at least {amount:,.0f} Life: a Companion or another big minion, not a pack of small "
+                    "ones"}]
     why = (f"{count:g} Reviving minions, {rate:.2f} a second Killed and each dead about {revive:.3g} s: a minion is there "
            f"for {share:.0%} of uses")
     if share >= 0.999:
@@ -59562,6 +59804,29 @@ PERFECT_NO_COOLDOWN = {"Stormhunt": None, "Perfect Draw": "Perfect Dash"} if PER
 RELEASE_ENDS = {"Perfect Strike": 0.35, "Gathering Storm": 0.85, "Snipe": 1.33 * 0.25, "Plasma Blast": 0.35,
                 "Perfect Squall": 1.33 * 0.25, "Stormhunt": 1.0, "Perfect Draw": 0.61} if PERFECT_RELEASE else {}
 CHANNEL_CHARGED = {"Plasma Blast"}  # (a full charge, then the end: R44-14)
+# (U433, AUD1's find of 31 Dec, an UNDERCOUNT x2.3) "PoB's CastRate is above its Speed" was read as a Cooldown (Excise's). But Plasma
+# Blast is a Crossbow skill: PoB's Speed is 1 / (firing time + reload) a bolt (CalcOffence 2880 to 2897, the reload added after the
+# Cooldown's cap), its CastRate the firing time alone, so its reload was taken for a Cooldown that each broken charge spends again. Now
+# the Cooldown is the useRates row's own (none without Excise's kind) and the reload what PoB's shot takes past its charge or Cooldown
+# (charge_reload: the bolts a clip, the chance to keep one and to reload at once are in it). A shot is then its charge, its fire
+# animation and its reload, one after the other, as PoB adds a reload to a bolt's whole attack time (MEDIUM-LOW; row: the reload running
+# during the animation); a broken charge fires nothing, so it spends no bolt and no reload.
+# 1.0.0 line 926: "Plasma Blast cannot be cancelled if you were already 90% charged up. It will continue charging until 100% charged and
+# then release the bolt": only the first nine tenths of a charge can be broken (CHARGE_LOCKED), a move due in the last tenth made after
+# it (a warning is about 1 s, R77-3). POE2_PLASMA_RELOAD=0: all as before.
+PLASMA_RELOAD = os.environ.get("POE2_PLASMA_RELOAD", "1") != "0"
+CHARGE_LOCKED = 0.1
+
+
+def charge_reload(row: dict | None, speed: float) -> float | None:
+    """(U433) the seconds of reload in one shot of a charged Crossbow skill: `row` its useRates row, `speed` PoB's Speed. None: not known
+    (the switch is off, no row): the old reading."""
+    cast = number((row or {}).get("castRate"))
+    if not PLASMA_RELOAD or cast <= 0 or speed <= 0:
+        return None
+    if number(row.get("reloadTime")) <= 0:
+        return 0.0
+    return max(0.0, 1 / speed - max(1 / cast, number(row.get("cooldown"))))
 CHANNEL_RELEASE_ENTRY = "model-mechb52-channel-plus-end"
 CHANNEL_END_STAT = "channel_end_duration_as_%_of_attack_time"
 # (GAP3, GAP2 numbers.tsv rows OIL_* / CHANNEL_WINDUP_END: LOOKUP FAILED = a rename) the installed 1.0 (27312575) names
@@ -59589,13 +59854,13 @@ def perfect_free(main: Skill | None) -> bool:
 
 def channel_release_model(main: Skill | None, level_stats: dict, speed: float, hit_speed: float,
                           forbidden: set[str] = frozenset(), cast_rate: float = 0.0,
-                          cooldown: float = 0.0) -> tuple[list[dict], list[dict]]:
+                          cooldown: float = 0.0, reload: float | None = None) -> tuple[list[dict], list[dict]]:
     """A Snipe / Gathering Storm / Perfect Strike use as channel + end (see above). `speed` PoB's Speed (1 / attack time),
     `hit_speed` its HitSpeed (the uses it scores); `level_stats` the gem's stats. (MECHB86) `cast_rate` PoB's CastRate,
     its use rate before the cooldown cap (bridge useRates castRate): where a Cooldown caps Speed below it (Excise), the
     attack time is 1 / CastRate and a use is the larger of PoB's Cooldown-capped time and the channel plus its end (the
     end played within the Cooldown; when the Cooldown starts: UNVERIFIED). (MECHR65) `cooldown`: a PERFECT_NO_COOLDOWN
-    skill's, for the row of missed releases."""
+    skill's, for the row of missed releases. (U433) `reload`: a charged Crossbow skill's reload a shot (charge_reload)."""
     if main is None or main.name not in CHANNEL_RELEASE or CHANNEL_RELEASE_ENTRY in forbidden or main.triggered:
         return [], []
     end = channel_end_pct(level_stats) / 100
@@ -59612,6 +59877,9 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
     capped = main.name in {*CHANNEL_CHARGED, *PERFECT_NO_COOLDOWN} and cast_rate > speed * (1 + 1e-6)
     if capped:
         at = 1 / cast_rate
+    wait = number(reload) if main.name in CHANNEL_CHARGED else 0.0
+    if wait > 0:
+        capped = pob_time - wait > at * (1 + 1e-6)  # (U433: a Cooldown holds it only past its charge and its reload)
     free = perfect_free(main) and cast_rate > 0  # (MECHR65: no cooldown on a Perfect release: PoB's Speed is 1 / AT then)
     if free:
         at = pob_time = seen = 1 / cast_rate
@@ -59621,7 +59889,7 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
 
     def factor(time: float) -> float:
         return min(1.0, pob_time / max(time, least, 1e-9))
-    head_time = at * (1 + end * mult)
+    head_time = at * (1 + end * mult) + wait
     head = factor(head_time)
     rows = []
     if mult != 1.0:
@@ -59635,6 +59903,8 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
     charged = main.name in CHANNEL_CHARGED
     if charged:
         rows.append(f"the end cut by a dodge roll the build makes anyway ({pob_time / at:.2f} AT, PoB's): x1.000")
+        if wait > 0:
+            rows.append(f"the {wait:.2f} s reload running during the fire animation: x{factor(at + max(at * end * mult, wait)):.3f}")
     mods = [raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, main.name, tag=CHANNEL_RELEASE_ENTRY)] if free else []
     if head < 1 - 1e-9:
         mod = raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=CHANNEL_RELEASE_ENTRY)
@@ -59645,17 +59915,22 @@ def channel_release_model(main: Skill | None, level_stats: dict, speed: float, h
         mod["hit_cut"] = min(1.0, seen / max(head_time, least, 1e-9))
         mods.append(mod)
     return mods, [{
-        "label": f"{main.name}: a use is its channel plus its end ({head_time / at:.2f} attack times)*",
+        "label": (f"{main.name}: a use is its channel plus its end" + (" and its reload" if wait > 0 else "")
+                  + f" ({head_time / at:.2f} attack times)*"),
         "value": f"x{head:.3f}", "confidence": CHANNEL_RELEASE[main.name], "entry": CHANNEL_RELEASE_ENTRY,
         "basis": ((f"PoB's Speed is capped by its Cooldown: a use every {pob_time:.3f} s, the charge {at:.3f} s "
                    f"(1 / its CastRate, the attack time with its +2 s) and its {end:.0%} end inside it: x{head:.3f} "
                    "(when the Cooldown starts, at the channel or at the shot: UNVERIFIED). ") if capped and charged else
                   (f"Failing to Perfectly Time {main.name} puts it on cooldown, so with every release Perfect its "
                    f"{number(cooldown):.2f} s cooldown never holds it (PoB held it to one use a cooldown). ") if free else ""
-                  ) + (f"PoB charges a use its attack time, {pob_time:.3f} s (the charge, with its +2 s), nothing for the "
+                  ) + (f"PoB charges a use its attack time, {pob_time:.3f} s (the charge, with its +2 s"
+                  + (f", {at:.3f} s, and the crossbow's reload, {wait:.3f} s" if wait > 0 else "") + "), nothing for the "
                   f"{end:.0%} end. The game files (RESEARCH44 R44-14): the charge runs the whole attack time (it can't fire "
-                  f"until fully charged), then the fire animation, {end:.0%} of it: {head_time:.3f} s a use: x{head:.3f}. "
-                  "Rows: " + "; ".join(rows) + ". UNVERIFIED: any reload time between uses (not counted), the fire "
+                  f"until fully charged), then the fire animation, {end:.0%} of it"
+                  + (", then the reload" if wait > 0 else "") + f": {head_time:.3f} s a use: x{head:.3f}. "
+                  "Rows: " + "; ".join(rows) + ". UNVERIFIED: "
+                  + ("whether the reload waits for the fire animation's end" if wait > 0 else
+                     "any reload time between uses (not counted)") + ", the fire "
                   "animation's true length (the stat's share taken), anything besides a dodge roll cutting the end"
                   ) if charged else
                  (f"PoB charges a use only the end, {pob_time:.3f} s ({end:.0%} of the {at:.3f} s attack time"
@@ -62203,34 +62478,39 @@ def plasma_walk_speed(run: float, texts: list[str], support_stats: dict) -> tupl
                                  + (f": {'; '.join(used)}" if used else ": no reducer") + ")")
 
 
-def plasma_best_play(charge: float, end: float, forced: float, attacks: float, dodge: float) -> tuple[float, float, float]:
+def plasma_best_play(charge: float, end: float, forced: float, attacks: float, dodge: float, locked: float = 0.0,
+                     wait: float = 0.0) -> tuple[float, float, float]:
     """(MECHB86, the note above) A main Plasma Blast played to feed it: (factor on PoB's shots, the charge age in s from
     which the player tanks the boss's dodgeable attacks instead of rolling, the share of those attacks tanked). `charge`
     the full charge (s), `end` the fire animation as a share of it, `forced` the boss's forced moves a second (always
     avoided by a roll, THE USER's 21 Nov ruling), `attacks` its other damaging uses a second, `dodge` the share of those
     dodged (THE USER's 2 in 3). Both at random (Poisson). The player dodges every attack while the charge is younger
     than the threshold and during the fire animation, and tanks the later ones: the threshold set so 1 - `dodge` of all
-    the attacks are tanked."""
+    the attacks are tanked. (U433) `locked` the last share of a charge that no move breaks (its attacks tanked), `wait`
+    the reload after the shot, s."""
+    last = charge * locked
+    open_ = charge - last
+
     def cycle(theta: float) -> tuple[float, float]:
         l1, l2 = forced + attacks, forced
         p1 = math.exp(-min(l1 * theta, 50.0))
         f1 = (1 - p1) / l1 if l1 > 0 else theta
-        p2 = math.exp(-min(l2 * (charge - theta), 50.0))
-        f2 = (1 - p2) / l2 if l2 > 0 else charge - theta
-        charging = (f1 + p1 * f2) / (p1 * p2)
-        return charging, (f2 / p2) / (charging + end * charge)
+        p2 = math.exp(-min(l2 * (open_ - theta), 50.0))
+        f2 = (1 - p2) / l2 if l2 > 0 else open_ - theta
+        charging = (f1 + p1 * f2) / (p1 * p2) + last
+        return charging, (f2 / p2 + last) / (charging + end * charge + wait)
 
     keep = max(0.0, 1.0 - dodge)
     if attacks <= 0 or cycle(0.0)[1] <= keep:
         theta = 0.0
     else:
-        lo, hi = 0.0, charge
+        lo, hi = 0.0, open_
         for _ in range(60):
             mid = (lo + hi) / 2
             lo, hi = (mid, hi) if cycle(mid)[1] > keep else (lo, mid)
         theta = hi
     charging, tanked = cycle(theta)
-    return (1 + end) * charge / (charging + end * charge), theta, tanked
+    return ((1 + end) * charge + wait) / (charging + end * charge + wait), theta, tanked
 
 
 # (MECHB88, the manager 1 Dec; RESEARCH79 R79-1 / R79-2, AUDIT50 A50-1) Plasma Blast's Cooldown and its held windows:
@@ -62256,12 +62536,16 @@ def plasma_best_play(charge: float, end: float, forced: float, attacks: float, d
 #   spends the Cooldown the free time then waits out; the cap keeps that from counting twice, LOW-MEDIUM).
 
 
-def plasma_window_shots(window: float, charge: float, cycle: float, cool: float, waiting: float) -> float:
+def plasma_window_shots(window: float, charge: float, cycle: float, cool: float, waiting: float,
+                        locked: float = 0.0) -> float:
     """(MECHB88) The whole shots a held window of `window` s gives: each needs a full `charge` from zero, the next one
     starts `cycle` s after the last started (charge + the Cooldown or the fire animation); `waiting` the chance the
-    Cooldown is still running when the hold starts (its wait left uniform over `cool` s)."""
+    Cooldown is still running when the hold starts (its wait left uniform over `cool` s). (U433) `locked`: the last share
+    of a charge that finishes by itself, the hold over."""
+    need = charge * (1 - locked)
+
     def whole(left: float) -> float:
-        return 0.0 if left < charge else 1.0 + math.floor((left - charge) / cycle + 1e-9)
+        return 0.0 if left < need else 1.0 + math.floor((left - need) / cycle + 1e-9)
     ready = whole(window)
     if cool <= 0 or waiting <= 0:
         return ready
@@ -62271,15 +62555,16 @@ def plasma_window_shots(window: float, charge: float, cycle: float, cool: float,
 
 
 def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, moves: float, moves_how: str,
-                        forbidden: set[str] = frozenset(), parts: dict | None = None, cast_rate: float = 0.0
-                        ) -> tuple[list[dict], list[dict]]:
+                        forbidden: set[str] = frozenset(), parts: dict | None = None, cast_rate: float = 0.0,
+                        reload: float | None = None, cooldown: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(MECHB85, MECHB86, MECHB88, above) A main Plasma Blast's charges lost to the fight's moves: `speed` PoB's Speed
     (1 / the charge, or 1 / the Cooldown where one caps it), `moves` the fight's moves a second
     (assumptions.fight_moves), `moves_how` its words; `parts` (assumptions.plasma_move_parts): the boss's forced moves
     and other damaging uses a second after the build's hold on it, the share dodged, the held windows ("stops": [(what,
     share, seconds)]), the walking speed while charging and the other presets, for the headline and the rows; `cast_rate` PoB's CastRate (its use rate before a Cooldown's cap, bridge
     useRates castRate): where a Cooldown caps Speed (Excise), the charge is 1 / CastRate and the Cooldown 1 / Speed,
-    spent at the channel's start and restarted at its end (R79-1)."""
+    spent at the channel's start and restarted at its end (R79-1). (U433, PLASMA_RELOAD's note) `reload` (charge_reload):
+    the reload a shot takes, so the Cooldown is the row's own, `cooldown`; None: as before."""
     if (main is None or main.name not in CHANNEL_CHARGED or main.triggered or main.by_totem
             or PLASMA_CHARGE_ENTRY in forbidden or speed <= 0):
         return [], []
@@ -62287,9 +62572,15 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
     charge = 1 / cast_rate if capped else 1 / speed
     mult = number(level_stats.get(CHANNEL_END_MULT_STAT)) / 10000 or 1.0
     end = channel_end_pct(level_stats) / 100 * mult
-    base = max(1 / speed, (1 + end) * charge)  # (a use as channel_release_model reads it: what PoB's DPS counts)
     cool = 1 / speed if capped else 0.0
-    anim = end * charge
+    wait, locked = 0.0, 0.0
+    if reload is not None:  # (U433: PoB's CastRate is above its Speed for the reload alone)
+        wait, cool = max(number(reload), 0.0), max(number(cooldown), 0.0)
+        capped = cool > 0
+        locked = CHARGE_LOCKED if rules10.on() else 0.0
+    base = max(1 / speed, (1 + end) * charge + wait)  # (a use as channel_release_model reads it: what PoB's DPS counts)
+    anim = end * charge + wait  # (the fire animation, then the reload)
+    open_ = charge * (1 - locked)  # (the part of a charge that a move breaks)
     unbroken = charge + max(cool, anim)  # (R79-1: the Cooldown restarts when the channel ends)
     label = f"{main.name}: charges lost to the fight's moves*"
     parts = parts or {}
@@ -62301,8 +62592,8 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
         """Seconds a shot takes at `m` moves a second (Poisson): the charging with its broken tries ((e^(mT) - 1) / m),
         a Cooldown for each broken try (none if `refund`), then the Cooldown or the animation after the shot; `old`:
         the Cooldown running from the channel's start (MECHB86's headline)."""
-        broken = math.expm1(min(m * charge, 50.0)) if m > 0 else 0.0
-        charging = broken / m if m > 0 else charge
+        broken = math.expm1(min(m * open_, 50.0)) if m > 0 else 0.0
+        charging = broken / m + charge - open_ if m > 0 else charge
         if old:
             return base + charging - charge
         return charging + broken * (0.0 if refund else cool) + max(cool, anim)
@@ -62321,13 +62612,22 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
             shots = (stopped / base if held else 0.0) + free
             return min(1.0, base * shots)
         free_cycle = cycle(m, refund)
-        broken = math.expm1(min(m * charge, 50.0)) if m > 0 else 0.0
+        broken = math.expm1(min(m * open_, 50.0)) if m > 0 else 0.0
         waiting = min(1.0, (broken * (0.0 if refund else cool) + cool) / free_cycle) if cool > 0 else 0.0
         shots = (1 - stopped) / free_cycle if held else 1 / cycle(m, refund)
         if held:
-            shots += sum(s * scale * plasma_window_shots(d, charge, unbroken, cool, waiting) / d
+            shots += sum(s * scale * plasma_window_shots(d, charge, unbroken, cool, waiting, locked) / d
                          for _, s, d in stops if d > 0)
         return min(base / unbroken, base * shots)
+
+    def unlocked(m: float) -> float:
+        """(U433's row) The factor in the free time with the whole charge open to a move, the held windows' shots kept."""
+        nonlocal open_, locked
+        kept, open_, locked = (open_, locked), charge, 0.0
+        try:
+            return total(m)
+        finally:
+            open_, locked = kept
 
     if rate <= 0:
         value = min(1.0, base / unbroken)
@@ -62341,10 +62641,10 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
         rows.append(f"no shot from the held windows (the moves spread over the whole fight): "
                     f"x{total(plain_rate, held=False):.3f}")
     if parts and not own and parts.get("attacks", 0.0) > 0:
-        chosen = plasma_best_play(charge, end, parts["forced"], parts["attacks"], parts["dodge"])
+        chosen = plasma_best_play(charge, end, parts["forced"], parts["attacks"], parts["dodge"], locked, wait)
         l1, l2 = parts["forced"] + parts["attacks"], parts["forced"]
-        p_ok = math.exp(-min(l1 * chosen[1], 50.0)) * math.exp(-min(l2 * (charge - chosen[1]), 50.0))
-        charging = (1 + end) * charge / chosen[0] - end * charge
+        p_ok = math.exp(-min(l1 * chosen[1], 50.0)) * math.exp(-min(l2 * (open_ - chosen[1]), 50.0))
+        charging = ((1 + end) * charge + wait) / chosen[0] - anim
         tank_cycle = charging + (1 / p_ok - 1) * cool + max(cool, anim)
         rows.append(f"the boss's ordinary hits tanked once the charge is {chosen[1]:.2f} s old and dodged before it, "
                     f"{chosen[2]:.0%} of them tanked (THE USER's 1 in 3 landing, only chosen; no source shows players "
@@ -62366,9 +62666,11 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
                     f"x{total(free_rate, refund=True):.3f}")
         rows.append(f"the Cooldown running from the channel's start, every held second charging (MECHB86's reading; "
                     f"R79-1 / R79-2 against it): x{total(free_rate, old=True):.3f}")
+    if locked > 0:
+        rows.append(f"a move breaking the last tenth of a charge too (0.5's rule): x{unlocked(free_rate):.3f}")
     if rate > 0:
         every = 1 / rate
-        fits = (math.floor((every - charge) / unbroken + 1e-9) + 1) if charge <= every else 0
+        fits = (math.floor((every - open_) / unbroken + 1e-9) + 1) if open_ <= every else 0
         rows.append(f"moves at a fixed {every:.2f} s gap: " + (
             "x0 (the charge never fits)" if not fits else f"x{min(base / unbroken, fits * base / every):.3f}"))
     mod = raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=PLASMA_CHARGE_ENTRY)
@@ -62379,21 +62681,24 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
                  f", after your hold on the boss (x{parts['thin']:.3f}: {parts.get('thin_how')})"
                  if number(parts.get("thin", 1.0)) < 1 else ""))
     held_words = ", ".join(f"{w} {s * scale:.1%} in {d:.2f} s windows "
-                           f"({plasma_window_shots(d, charge, unbroken, cool, 0.0):.0f} whole shot(s) each from a ready "
+                           f"({plasma_window_shots(d, charge, unbroken, cool, 0.0, locked):.0f} whole shot(s) each from a ready "
                            f"Cooldown)" for w, s, d in stops)
     basis = (("" if not capped else
-              f"PoB's Speed is its Cooldown's ({cool:.2f} s a use, Excise's kind): the Cooldown is spent when the "
+              f"its Cooldown is {cool:.2f} s (Excise's kind): it is spent when the "
               f"channel starts and restarts when it ends (R79-1, MEDIUM-HIGH), so a shot takes the {charge:.2f} s "
               f"charge + the {cool:.2f} s Cooldown = {unbroken:.2f} s unbroken, and a broken charge spends the Cooldown "
               f"too (R79-1, MEDIUM: its timer from the break); ")
              + f"a shot needs a full {charge:.2f} s charge (PoB's attack time with its +2 s; it 'cannot be fired at all "
              f"unless fully charged': no stage or partial shot in its stat sets, so releasing early fires nothing, "
-             f"R78-1 HIGH), and each move ends it (a dodge roll ends a channel: THE USER's ruling, R77-3): "
+             f"R78-1 HIGH), and each move ends it (a dodge roll ends a channel: THE USER's ruling, R77-3"
+             + (f"; under 1.0 only in its first {open_:.2f} s: from 90% on it can't be cancelled, 1.0.0 line 926, and a move "
+                "due then comes after it" if locked > 0 else "") + "): "
              f"{rate * 60:.1f} moves a minute ({where}). Telegraphs warn ~1 s ahead, shorter than a charge, so the "
              f"moves come at random for a charge (R78-1 (c), MEDIUM-LOW): a charge completes after "
-             f"{(math.expm1(min(rate * charge, 50.0)) / rate if rate > 0 else charge):.2f} s of charging on average "
-             f"((e^(mT) - 1) / m), then "
+             f"{(math.expm1(min(rate * open_, 50.0)) / rate + charge - open_ if rate > 0 else charge):.2f} s of charging on "
+             f"average ((e^(mT) - 1) / m), then "
              + ("waits out the Cooldown" if capped else f"fires ({end:.0%} of the charge)")
+             + (f" and reloads ({wait:.2f} s; a broken charge fires no bolt, so it reloads none)" if wait > 0 and not capped else "")
              + (" (your own dodge rolls rule the moves: not timed around the charge, LOW)" if own else "")
              + (f"; the boss is held {stopped:.0%} of the fight ({stopped_how}): no move then, and each hold gives only "
                 f"the WHOLE charges that fit in it from zero (R79-2; a charge under way when it starts not credited: "
@@ -62404,9 +62709,14 @@ def plasma_charge_model(main: Skill | None, level_stats: dict, speed: float, mov
                "counted here"
              + f"; at most one shot per {unbroken:.2f} s unbroken cycle: x{factor:.3f} in all. Rows: " + "; ".join(rows)
              + ". Not read: your own Heavy Stuns' breaks, side Plasma Blast copies (a Mirage Archer's: the mirage "
-               "model's)")
+               "model's)"
+             + (f", and what a broken charge costs: the Mana is PoB's, one cost each {1 / speed:.2f} s; if a broken charge has "
+                f"paid already it's one each {cycle(free_rate) / math.exp(min(free_rate * open_, 50.0)):.2f} s of the free time, "
+                f"if not one each {cycle(free_rate):.2f} s (UNVERIFIED)" if reload is not None and rate > 0 else ""))
     play = (f"Charge {main.name} as the boss is Frozen or Heavy Stunned and right after you dodge; a faster charge loses "
-            "fewer shots (Attack Speed shortens only the weapon's part, not the +2 s)"
+            + ("fewer shots (Attack Speed shortens all of it: the +2 s are Added Attack Time in 1.0); once it's nine tenths "
+               "full it finishes and fires whatever you do" if locked > 0 else
+               "fewer shots (Attack Speed shortens only the weapon's part, not the +2 s)")
             + ("; with Excise the Cooldown restarts when the charge ends, so don't start a charge you expect to break"
                if capped else "") + ".")
     return [mod], [{"label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-LOW", "entry": PLASMA_CHARGE_ENTRY,

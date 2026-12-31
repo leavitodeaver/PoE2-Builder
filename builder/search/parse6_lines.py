@@ -16,6 +16,7 @@ import math
 import re
 
 from builder.search.models import raw_mod
+from builder.search.traced import steps as whole_steps
 
 # --- Redblade Ferocity -------------------------------------------------------------------------------------------------
 # The trigger: a Warcry use that counts >= 20 Power. A Unique monster "always has 20 Power" (KeywordPopups Power,
@@ -57,7 +58,7 @@ def redblade_uptime(texts: list[str], uses: float, boss_power: float, how: str) 
     if uses <= 0:
         return 0.0, f"no Warcry use reaches the boss ({how}): 0"
     gap = 1.0 / uses
-    up = min(1.0, seconds / (gap * math.ceil(seconds / gap - 1e-9)))
+    up = min(1.0, seconds / (gap * whole_steps(seconds / gap)))
     return up, (f"{uses:.3g} Warcry uses a second reaching the boss ({how}), {boss_power:g} Power counted (a Unique has "
                 f"20, KeywordPopups Power): each {seconds:g} s buff, not refreshed while active, starts at the first use "
                 f"after the last ends: up {up:.0%} of the fight")

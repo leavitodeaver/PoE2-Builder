@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import pytest
 
-from builder.search import assumptions, missing8, models, recovery, traced
+from builder.search import assumptions, boss_hits, conditions, missing8, models, recovery, traced
 from builder.search.traced import Traced, number_cache, terms_of
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,6 +191,9 @@ SHARES = (("Normal", 0.7), ("Magic", 0.25), ("Rare", 0.05))
 LEAST = {
     "builder.preview.new_nodes._explode_at": [(1.0,)],
     "builder.search.assumptions.mote_fight_average": [(0.001, 0.001, 1, 1.0, 0), (5.0, 9.0, 8, 0.05, 8)],
+    "builder.search.assumptions.infusion_found": [(0.001, 0.001), (5.0, 0.05, 0.9, 3, 20.0), (2.0, 1.5, 0.0, 3)],
+    "builder.search.boss_hits.poisson_held": [(0.001, 1), (900.0, 50), (12.0, 10)],
+    "builder.search.conditions.poisson_at_least": [(0.001, 1), (900.0, 50), (40.0, 50)],
     "builder.search.conditions._held_chain": [(0.001, 0.001, 0.05, 1, 0.1), (5.0, 1.0, 1.0, 4, 20.0)],
     "builder.search.conditions.affinity_steady": [(0.001, 10), (0.05, 10)],
     "builder.search.missing3.ambush_space": [
@@ -280,3 +283,26 @@ def test_a_function_that_raises_under_its_least_is_held_fixed():
         return b * (1 + math.sqrt(a - 4.0))
     out = rooted(_read(4.0, "a"), _read(2.0, "b"))
     assert out == 2.0 and _slope(out, "a") == 0.0 and _slope(out, "b") == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("function, args", [(conditions.poisson_at_least, (8.0, 10)), (boss_hits.poisson_held, (5.0, 8)), (boss_hits.poisson_held, (12.0, 10)),
+                                            (assumptions.infusion_found, (1.0, 1.0, 0.0, 3, math.inf))])
+def test_a_share_by_chance_rises_with_its_mean(function, args):
+    """E6C, 30 Dec 2026: math.exp of a traced number is a plain one, so the played-out sums fell in the what-ifs as their mean rose."""
+    mean, *rest = args
+    by_hand = math.log(function(mean * 1.01, *rest) / function(mean / 1.01, *rest)) / math.log(1.01 ** 2)
+    assert by_hand > 0 and _slope(function(_read(mean, "x"), *rest), "x") == pytest.approx(by_hand, rel=0.2)
+
+
+def test_a_kept_answer_belongs_to_the_readings_it_was_asked_with(monkeypatch):
+    """U398: boss_kills kept its answers by the numbers alone, so the same number of another skill got the first one's what-ifs."""
+    asked = []
+    monkeypatch.setattr(models, "minion_boss_kills", lambda life, place, regen=0.0: (asked.append(life), (life * place["melee"] + regen, ""))[1])
+    monkeypatch.setattr(assumptions, "_BOSS_KILLS", {})
+    first, again = (assumptions.boss_kills(_read(4.0, "a"), {"melee": 2.0}, regen=1.0)[0] for _ in range(2))
+    other = assumptions.boss_kills(_read(4.0, "b"), {"melee": 2.0}, regen=1.0)[0]
+    assert len(asked) == 2 and first == again == other == 9.0
+    assert _slope(again, "a") > 0 and _slope(other, "a") == 0.0 and _slope(other, "b") > 0
+    assert _slope(assumptions.boss_kills(4.0, {"melee": _read(2.0, "c")}, regen=1.0)[0], "c") > 0  # (inside a dictionary, too)
+    assumptions.boss_kills(4.0, {"melee": 2.0}, regen=1.0), assumptions.boss_kills(4.0, {"melee": 2.0}, regen=1.0)
+    assert len(asked) == 4  # (plain numbers: asked once)

@@ -15,7 +15,9 @@ What is written per set: the game's label (the GrantedEffectStatSets Label row, 
 gives another set with the same row), its implicit and constant stats, its effectiveness, and per gem level its
 BaseMultiplier as PoB's exporter writes it for a set after the first with UseSetAttackMulti (Export/Scripts/skills.lua
 549-551: BaseMultiplier / 10000 + 1). Like the exporter (skills.lua 557-566), the Lua side builds each set on a copy
-of the skill's first set (its stats, constants and per-level values), then adds these.
+of the skill's first set (its stats, constants and per-level values), then adds these. `ignored` (U399): the constants of the first
+set that the game's row leaves out of this one (GrantedEffectStatSets IgnoredStats): Acidic Concoction's cloud and its Explosion
+haven't the flask's 1.8 m.
 """
 from __future__ import annotations
 
@@ -82,12 +84,14 @@ def main() -> int:
                              for p in rows if p["BaseMultiplier"])
             const = ", ".join(f"{{ {lua_str(stats[i]['Id'])}, {v} }}"
                               for i, v in zip(s["ConstantStats"], s["ConstantStatsValues"]))
+            ignored = ", ".join(lua_str(stats[i]["Id"]) for i in s.get("IgnoredStats") or [])
             implicit = ", ".join(lua_str(stats[i]["Id"]) for i in s["ImplicitStats"])
             out += [f"\t\t\t{{ id = {lua_str(set_id)}, label = {lua_str(label_of[s['Label']])},",
                     f"\t\t\t\tbaseEffectiveness = {s['BaseEffectiveness']:g}, "
                     f"incrementalEffectiveness = {s['IncrementalEffectiveness']:.15g},",
                     "\t\t\t\tbaseFlags = { " + ", ".join(f"{f} = true" for f in flags) + " },",
                     f"\t\t\t\tconstantStats = {{ {const} }},", f"\t\t\t\tstats = {{ {implicit} }},",
+                    f"\t\t\t\tignored = {{ {ignored} }},",
                     f"\t\t\t\tbaseMultiplier = {{ {mult} }} }},"]
         out.append("\t\t} },")
     out += ["\t},", "}", ""]

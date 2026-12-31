@@ -707,6 +707,22 @@ def lesson_throws(lesson: str, fans: list[str], tags: set[str], uses: float, bas
     return min(1 / LESSON_COOLDOWN, max([1 / seconds] + each))
 
 
+def throw_seconds(build: Any, main: Any, uses: float) -> float:
+    """(U435) The time one throw takes you: an attack at the main's own speed. A main that waits for its Cooldown is used less often than it
+    could be: its use time then (models.press_action), not the Cooldown (6 s a throw were charged for about 1)."""
+    from builder.search import models
+
+    if uses <= 0:
+        return 0.0
+    group = getattr(main, "group", None)
+    if not models.LEDGER_HELD_PACE or group is None:
+        return 1 / uses
+    row = next((r for r in build.call("useRates", indices=[group])["rates"] if r.get("index") == group), None) or {}
+    if models.number(row.get("cooldown")) <= 0 or models.number(row.get("speed")) <= 0:
+        return 1 / uses
+    return min(models.press_action(row), 1 / uses)
+
+
 def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float,
                 base_rate: float | None = None) -> tuple[float, str]:
     """(hits on the boss a second, how): thrown_parts' rates summed."""
@@ -1148,7 +1164,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         lesson = None
     if lesson:
         # (a throw at the main's attack time; RECHECK5B: as often as lesson_throws says, was one a 10 s)
-        share = ((1 / uses) * lesson_throws(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
+        share = (throw_seconds(build, main, uses)  # (U435)
+                 * lesson_throws(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
                  if uses > 0 and not half else 0.0)
         if share > 0:
             mods.append({**models.raw_mod("DPS", "MORE", -100 * share, main.name),

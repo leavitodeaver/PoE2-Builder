@@ -828,6 +828,7 @@ def test_minion_pacts_deaths_read_the_mains_uses_at_its_share(monkeypatch):
     """(MECHR3, AUDIT99 A67-378's rest) the main's Minion Pact drains a minion per use only while it is used: its uses at
     the main's share (SACRIFICE_SHARE_STAT / "_main_share", the cost cut once); unset: the whole fight, as before."""
     from builder.search import models
+    monkeypatch.setattr(models, "PACT_FULL", False)  # (U437: a Pact Kills none now; here it is the killer, as before)
     zombies = models.Skill("Raise Zombie", group=2, summon={"limit": 10, "persistent": True, "duration": 0,
                                                             "undead": True})
     main = models.Skill("Frost Darts", 1, support_stats={models.MINION_PACT_STAT: 150})

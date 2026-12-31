@@ -388,9 +388,9 @@ def test_elemental_conflux_1_0_numbers(monkeypatch):
 
 
 def test_imported_penetration_supports_score_as_elemental_penetration_in_1_0(monkeypatch):
-    """AUDIT66 A66-7, 1.0.0 lines 1209 / 1250 / 1251 / 1281: existing Fire / Cold / Lightning Penetration copies become
+    """AUDIT66 A66-7, 1.0.0 lines 1209 / 1250 / 1281: existing Fire / Cold / Lightning Penetration copies become
     Elemental Penetration (30% of every Elemental Resistance, poe2db 1.0): each supported skill's three Penetrations are
-    brought to 30; Fire Penetration II's ignore-Fire flag stays (labelled); deleted gems get a row; 0.5 keeps all."""
+    brought to 30; Fire Penetration II is no such gem (U701); deleted gems get a row; 0.5 keeps all."""
     from builder.search import assumptions
 
     groups = [{"index": 0, "enabled": True, "gems": [{"name": "Spark"}, {"name": "Lightning Penetration"},
@@ -402,10 +402,14 @@ def test_imported_penetration_supports_score_as_elemental_penetration_in_1_0(mon
             {"group": 2, "name": "Ice Nova", "supportStats": {}}]
     monkeypatch.delenv("POE2_RULES", raising=False)
     mods, notes = assumptions.converted_gems_10(_ChainBuild(groups, rows))
-    # (Spark: Fire + Cold, its Lightning already 30; Fireball: Cold + Lightning, its ignore-Fire flag kept)
-    assert sorted((m["name"], m["value"], m.get("skill") or str(m)) [:2] for m in mods) == [
+    # (Spark: Fire + Cold, its Lightning already 30; Fireball: Fire Penetration II wasn't converted, U701)
+    assert sorted((m["name"], m["value"]) for m in mods) == [("ColdPenetration", 30.0), ("FirePenetration", 30.0)]
+    assert "Fireball" not in notes[0]["value"] and "1.0.0 lines 1209" in notes[0]["basis"]
+    monkeypatch.setattr(assumptions, "FIRE_PENETRATION_II_KEPT", False)  # (before: Cold and Lightning on top of the ignored Fire)
+    before, _ = assumptions.converted_gems_10(_ChainBuild(groups, rows))
+    assert sorted((m["name"], m["value"]) for m in before) == [
         ("ColdPenetration", 30.0), ("ColdPenetration", 30.0), ("FirePenetration", 30.0), ("LightningPenetration", 30.0)]
-    assert "labelled OVERCOUNT" in notes[0]["value"] and "1.0.0 lines 1209" in notes[0]["basis"]
+    monkeypatch.setattr(assumptions, "FIRE_PENETRATION_II_KEPT", True)
     assert notes[1]["value"] == "Volatility"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.converted_gems_10(_ChainBuild(groups, rows)) == ([], [])
