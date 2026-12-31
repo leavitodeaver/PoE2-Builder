@@ -694,7 +694,7 @@ COPIES_DOT_ENTRY = "model-missing10-copies-dots"
 CARRIED_DOTS = ("Contagion", "Essence Drain", "Soulrend")  # (on the enemy, not on the ground)
 
 
-def copies_up(spells: int, interval: float, seconds: float) -> float:
+def copies_up(spells: float, interval: float, seconds: float) -> float:
     """The share of the fight one Spell's `seconds`-long effect is on, when each `interval` one of `spells` Spells is cast at random."""
     if spells <= 0 or interval <= 0 or seconds <= 0:
         return 0.0
@@ -703,21 +703,21 @@ def copies_up(spells: int, interval: float, seconds: float) -> float:
 
 
 def copies_dots(search: Any, build: Any, main: Any, found: list, owner: str, valid: list[str], level: dict, recovery: float,
-                forbidden=frozenset(), counted: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                forbidden=frozenset(), counted: dict[str, float] | None = None,
+                shares: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the damage over time `owner`'s copies of you leave on the boss (the note above); `valid`, `level` and `recovery`
     from missing6.copies_cast. `counted` {Spell: the share of the fight its debuff is on already}, filled here: Idle Hands' and Align
-    Fate's copies put ONE debuff on him, 1 - (1 - a) x (1 - b) of the fight (A67-620, an OVERCOUNT)."""
+    Fate's copies put ONE debuff on him, 1 - (1 - a) x (1 - b) of the fight (A67-620, an OVERCOUNT). `shares`:
+    missing6.copies_share."""
     from builder import rules10
     from builder.preview import soul
-    from builder.search import bosses, fight_ramp, live_stats, missing6, models
+    from builder.search import bosses, fight_ramp, missing6, models
     from builder.search.context import skill_types_of
 
     if not rules10.on() or COPIES_DOT_ENTRY in forbidden or main is None or not valid:
         return [], []
     if owner == missing6.IDLE_HANDS:  # (its own numbers where the skill's stats aren't read, as idle_hands)
-        level = {models.ALIGN_INTERVAL_STAT: live_stats.value(missing6.IDLE_SET, models.ALIGN_INTERVAL_STAT, missing6.IDLE_INTERVAL, 20),
-                 models.ALIGN_PER_SPELL_STAT: live_stats.value(missing6.IDLE_SET, models.ALIGN_PER_SPELL_STAT, missing6.IDLE_PER_SPELL),
-                 **{k: v for k, v in level.items() if models.number(v)}}
+        level = missing6.idle_level(level)
     interval = models.align_fate_rate(level, len(valid), recovery)[1]
     groups = {g["index"]: g for g in build.groups() or []}
     full = bool(getattr(getattr(build, "objective", None), "full", False))
@@ -726,16 +726,20 @@ def copies_dots(search: Any, build: Any, main: Any, found: list, owner: str, val
         if spell.name not in valid or spell.name in seen or "DamageOverTime" not in skill_types_of(build.ctx, spell.name):
             continue
         seen.add(spell.name)
+        part, why = (shares or {}).get(spell.name, (1.0, ""))
+        if part <= 0:
+            parts.append(f"{spell.name}: 0 ({why})")
+            continue
         spot = (search.skill_spot(spell.group, spell.name) or (None, 1))[1]
         sets = build.call("setRates", index=spell.group, active=spot)["sets"]
         used = {spell.stat_set, "Damage over Time", *fight_ramp.BANK_USE_SETS.get(spell.name, ())}
         row = max([x for x in sets if x.get("label") in used] or sets[:1], key=lambda x: models.number(x.get("TotalDot")), default={})
         dot, seconds = models.number(row.get("TotalDot")), models.number(row.get("Duration"))
-        up, stays = copies_up(len(valid), interval, seconds), ""
+        up, stays = copies_up(len(valid) / part, interval, seconds), f" ({why})" if why else ""
         if counted is not None:
             was = counted.get(spell.name, 0.0)
             counted[spell.name] = 1 - (1 - was) * (1 - up)
-            up, stays = up * (1 - was), f" beside the {was:.0%} your other clones keep it on" if was > 0 else ""
+            up, stays = up * (1 - was), stays + f" beside the {was:.0%} your other clones keep it on" * (was > 0)
         if spell.name not in CARRIED_DOTS and up > 0:
             share = bosses.stay_share(build.call("stats", fields=list(models.MODEL_FIELDS)),
                                       models.number(row.get("AreaOfEffectRadius")) / 10, seconds)[0]

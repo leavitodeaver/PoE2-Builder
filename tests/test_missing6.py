@@ -687,7 +687,7 @@ def test_puppets_beside_an_attack_and_with_nothing_to_cast():
 
 def test_the_copies_cast_only_what_the_text_allows():
     S = models.Skill
-    kinds = {"Comet": ["Spell", "Cooldown"], "Arc": ["Spell"], "Incinerate": ["Spell", "Channel"], "Spark": ["Spell"]}
+    kinds = {"Comet": ["Spell", "Damage", "Cooldown"], "Arc": ["Spell", "Damage"], "Incinerate": ["Spell", "Damage", "Channel"], "Spark": ["Spell", "Damage"]}
     ctx = SimpleNamespace(skill_types=lambda name: kinds.get(name, []), gems={k: {"skillTypes": v} for k, v in kinds.items()})
     found = [S("Spark", group=1, spell=True), S("Arc", group=2, spell=True), S("Comet", group=3, spell=True, cooldown=4.0),
              S("Incinerate", group=4, spell=True), S("Idle Hands", group=5, spell=True, cooldown_recovery=1.3)]

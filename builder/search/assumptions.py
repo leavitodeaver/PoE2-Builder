@@ -15035,23 +15035,28 @@ class Assumptions:
                 gem_name if main.name not in build.ctx.gems else None)
         # (MECHB51: R41-9; MECHB57, R49-8: any main skill, the visages' free casts of every valid Spell)
         m10_copied: dict[str, float] = {}  # (MISSING10, A67-620: one debuff a Spell, whichever clones cast it)
+        copies_spent: dict[str, float] = {}  # (OLD1, U402: the Corpses and the Glory the first clones took)
         if main is not None and any(s.name == missing6.IDLE_HANDS for s in found):  # (MISSING6, U53: Align Fate's machine)
             ih_spells, ih_level, ih_hits, ih_recovery = missing6.copies_cast(self, build, main, found, missing6.IDLE_HANDS)
+            ih_share = missing6.copies_share(self, build, main, found, missing6.IDLE_HANDS, ih_spells, ih_level, ih_recovery, stats,
+                                             copies_spent)  # (OLD1, U402)
             ih_mods, ih_notes = missing6.idle_hands(main, ih_spells, ih_level, number(stats.get("Speed")), ih_hits, ih_recovery,
-                                                    forbidden)
+                                                    forbidden, ih_share)
             hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
             hit_cut(build, ih_mods, main.name)
             ih_mods, ih_notes = missing10.copies_dots(self, build, main, found, missing6.IDLE_HANDS, ih_spells, ih_level, ih_recovery,
-                                                      forbidden, m10_copied)  # (MISSING10 U164: their Contagion, Essence Drain ...)
+                                                      forbidden, m10_copied, ih_share)  # (MISSING10 U164: their Contagion ...)
             hand_mods, hand_notes = hand_mods + ih_mods, hand_notes + ih_notes
         if main is not None and any(s.name == models.ALIGN_FATE for s in found):
             valid, align_level, al_hits, al_recovery = missing6.copies_cast(self, build, main, found, models.ALIGN_FATE)
+            al_share = missing6.copies_share(self, build, main, found, models.ALIGN_FATE, valid, align_level, al_recovery, stats,
+                                             copies_spent)  # (OLD1, U402)
             al_mods, al_notes = models.align_fate_model(main, valid, align_level, number(stats.get("Speed")), forbidden,
-                                                        al_recovery, al_hits)
+                                                        al_recovery, al_hits, al_share)
             hand_mods, hand_notes = hand_mods + al_mods, hand_notes + al_notes
             hit_cut(build, al_mods, main.name)  # (MECHB57: the main Spell's free visage casts, models.USES_RAISE)
             m10_dots, m10_dot_notes = missing10.copies_dots(self, build, main, found, models.ALIGN_FATE, valid, align_level, al_recovery,
-                                                            forbidden, m10_copied)  # (MISSING10 U164)
+                                                            forbidden, m10_copied, al_share)  # (MISSING10 U164)
             hand_mods, hand_notes = hand_mods + m10_dots, hand_notes + m10_dot_notes
             # (GEM36: the Empowered casts carry the strongest Ignite / Bleed; the share from the mod. MECHB57: only when
             # the first mod is the main Spell's Empower, a "DPS" MORE: an Attack main skill gets only the Spells'

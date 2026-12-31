@@ -58270,13 +58270,15 @@ def align_fate_rate(level: dict, n: int, recovery: float = 1.0, stacked: bool = 
 
 def align_fate_model(main: Skill | None, valid: list[str], level: dict, speed: float,
                      forbidden: set[str] = frozenset(), recovery: float = 1.0,
-                     hits: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                     hits: dict[str, float] | None = None,
+                     shares: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """Align Fate's visages (see above; MECHB57, the manager 01:15 23 Nov, RESEARCH49 R49-8). `valid` the build's
     Spells a
     visage may cast, `level` Align Fate's level stats, `speed` the main skill's uses a second, `recovery` Align Fate's
     Cooldown Recovery Rate (PoB's multiplier), `hits` each valid Spell's PoB hit a cast (AverageDamage of its scored
     set). Mods: [the main Spell's Empower (a "DPS" MORE), its free visage casts (a "DPS" MORE tagged USES_RAISE), each
-    other valid Spell's free visage casts (an added source)]; the Empower mod first when there is one."""
+    other valid Spell's free visage casts (an added source)]; the Empower mod first when there is one. `shares`
+    (missing6.copies_share) {Spell: (the share of its turns a visage really casts it, why)}."""
     if ALIGN_FATE_ENTRY in forbidden or main is None:
         return [], []
     n = len(valid)
@@ -58286,7 +58288,8 @@ def align_fate_model(main: Skill | None, valid: list[str], level: dict, speed: f
                      "basis": ("visages cast only damaging, non-Channelling, non-Buff Spells with no cooldown, and the "
                                "build has none: no visage casts anything (0)"),
                      "play": "Align Fate needs a damaging Spell with no cooldown in the build to do anything."}]
-    hits = hits or {}
+    hits, shares = hits or {}, shares or {}
+    mine = shares.get(main.name, (1.0, ""))[0]
     rate, interval = align_fate_rate(level, n, recovery)
     stacked_rate = align_fate_rate(level, n, recovery, stacked=True)[0]
     more = number(level.get(ALIGN_MORE_STAT)) or 30.0
@@ -58296,15 +58299,16 @@ def align_fate_model(main: Skill | None, valid: list[str], level: dict, speed: f
     parts = []
     head = 1.0
     if own:
-        empowered = min(each, speed) / speed
-        free = each / speed
+        empowered = min(each * mine, speed) / speed
+        free = each * mine / speed
         # (its hit part 1: the Empower is damage, not hits, for hit_cut_of)
         mods.append({**raw_mod("DPS", "MORE", 100 * more / 100 * empowered, main.name, tag=ALIGN_FATE_ENTRY),
                      "hit_cut": 1.0})
         mods.append({**raw_mod("DPS", "MORE", 100 * free, main.name, tag=ALIGN_FATE_ENTRY), USES_RAISE: 1 + free})
         head = (1 + more / 100 * empowered) * (1 + free)
-        parts.append(f"{main.name}: {each:.3f} visage casts a second of your {speed:.2f} (x{1 + free:.3f}), each "
-                     f"Empowering your next cast ({more:g}% more: x{1 + more / 100 * empowered:.3f})")
+        parts.append(f"{main.name}: {each * mine:.3f} visage casts a second of your {speed:.2f} (x{1 + free:.3f}), each "
+                     f"Empowering your next cast ({more:g}% more: x{1 + more / 100 * empowered:.3f})"
+                     + (f" ({shares[main.name][1]})" if main.name in shares else ""))
     added = 0.0
     for name in valid:
         if own and name == main.name:
@@ -58313,14 +58317,18 @@ def align_fate_model(main: Skill | None, valid: list[str], level: dict, speed: f
         if hit <= 0:
             parts.append(f"{name}: its hit not read, 0")
             continue
-        dps = each * hit
+        part, why = shares.get(name, (1.0, ""))
+        if part <= 0:
+            parts.append(f"{name}: 0 ({why})")
+            continue
+        dps = each * part * hit
         added += dps
         mods.append(added_input(f"AlignFate{re.sub(r'[^A-Za-z]', '', name)}", dps))
-        parts.append(f"{name}: {each:.3f} free casts a second x its {hit:,.1f} hit = {dps:,.1f} DPS (its Empower needs "
-                     "your own casts of it: not counted)")
+        parts.append(f"{name}: {each * part:.3f} free casts a second x its {hit:,.1f} hit = {dps:,.1f} DPS (its Empower needs "
+                     f"your own casts of it: not counted){f' ({why})' if why else ''}")
     if own:
-        always_e = min(rate, speed) / speed
-        always = (1 + more / 100 * always_e) * (1 + rate / speed)
+        always_e = min(rate * mine, speed) / speed
+        always = (1 + more / 100 * always_e) * (1 + rate * mine / speed)
         always_row = f"every visage casting {main.name}: x{always:.3f} on it and nothing from the others"
     else:
         always_row = (f"{main.name} isn't a Spell a visage casts (a cooldown, Channelling or Buff Spell): only the "
@@ -58339,7 +58347,7 @@ def align_fate_model(main: Skill | None, valid: list[str], level: dict, speed: f
                   f"(MEDIUM-LOW: no file says whose stats it uses). " + "; ".join(parts)
                   + f". Rows: {always_row}; the per-Spell more stacked (1.25^{n}, UNVERIFIED): {stacked_rate:.3f} "
                   f"visages a second; without the visages' own casts (Empowers only): "
-                  + (f"x{1 + more / 100 * min(each, speed) / speed:.3f}" if own else "0")
+                  + (f"x{1 + more / 100 * min(each * mine, speed) / speed:.3f}" if own else "0")
                   + f". By the number of valid Spells (for adding filler Spells): {by_s}"),
         "play": (f"Keep Align Fate up with {n} valid Spell{'s' if n != 1 else ''} in the build: each visage casts one "
                  "for free, and your next cast of that Spell is Empowered. More Spells mean more visages but fewer of "

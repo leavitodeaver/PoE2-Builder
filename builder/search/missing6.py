@@ -10,6 +10,7 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
+import os
 import random
 import re
 from types import SimpleNamespace
@@ -1262,15 +1263,90 @@ IDLE_SPEED_STAT = "skill_speed_+%_from_idle_hands_per_number_of_different_spells
 IDLE_WINDOW_STAT = "gain_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone"
 
 
+# (OLD1, U402, AUD1's find; mostly an OVERCOUNT) WHAT A COPY'S SPELL NEEDS. Both texts end "Puppets / Visages can only cast damaging
+# ... Spells you could cast": each copy cast counted as a whole hit, whatever the Spell asks for.
+# - A Spell that needs a Corpse (Decompose, Detonate Dead, Volatile Dead, Bitter Dead, Profane Ritual: Skill.corpses, the game's
+#   own skill types, less models.CORPSE_OPTIONAL) is cast as often as a Corpse is left: models.corpse_supply less what your own
+#   casts take (corpse_model's shares: the main skill's at its Speed, a side skill's in Full DPS whole). A lone boss leaves none.
+# - A Glory skill (Skyfall) can't be cast before its Glory is full: the casts its Glory pays for, less your own (you press it, or
+#   it is the main skill: none left). LOW: no source says whether a copy's cast spends the Glory (UNVERIFIED), named in the note.
+# - A Spell with neither the type Damage nor DamageOverTime isn't "damaging": it isn't picked, and makes nothing come sooner (an
+#   UNDERCOUNT of the others). The game's own type is the reading of "damaging" (MEDIUM: that the game asks this type is in no
+#   data). Of the Spells of the 27643583 gem list that pass the other tests these have neither type: Conductivity, Consecrate,
+#   Despair, Detonate, Dominate, Elemental Weakness, Enfeeble, Flammability, Hypothermia, Mana Drain, Reflection, Repulsion,
+#   Temporal Chains, Vulnerability, Wardbound Minions. (Repulsion's Curse triggers an explosion when YOU hit; that isn't its cast.)
+# A turn that finds its Spell short is lost: whether the copy picks another Spell then is in no source (UNVERIFIED); if it does, the
+# other Spells are cast more often (an UNDERCOUNT of them). POE2_COPIES_NEEDS=0: as before.
+COPIES_NEEDS = os.environ.get("POE2_COPIES_NEEDS", "1") != "0"
+
+
+def idle_level(level: dict) -> dict:
+    """Idle Hands' level stats, its own numbers where the skill's aren't read."""
+    from builder.search import models
+
+    return {models.ALIGN_INTERVAL_STAT: live_stats.value(IDLE_SET, models.ALIGN_INTERVAL_STAT, IDLE_INTERVAL, 20),
+            models.ALIGN_PER_SPELL_STAT: live_stats.value(IDLE_SET, models.ALIGN_PER_SPELL_STAT, IDLE_PER_SPELL),
+            **{k: v for k, v in level.items() if models.number(v)}}
+
+
+def copies_share(search: Any, build: Any, main: Any, found: list, owner: str, valid: list[str], level: dict, recovery: float,
+                 stats: dict, spent: dict[str, float] | None = None) -> dict[str, tuple[float, str]]:
+    """{Spell: (the share of its turns one of `owner`'s copies really casts it, why)} for the `valid` Spells that need something at
+    each cast (the note above); a Spell that isn't in it: every turn. `spent` {"corpses" / a Glory skill: a second}, filled here:
+    what the other owner's copies took."""
+    from builder.search import models
+
+    if not COPIES_NEEDS or not valid:
+        return {}
+    spent = {} if spent is None else spent
+    each = models.align_fate_rate(idle_level(level) if owner == IDLE_HANDS else level, len(valid), recovery)[0] / len(valid)
+    needy = {s.name: s for s in found if s.name in valid and s.corpses and s.name not in models.CORPSE_OPTIONAL}
+    glory = [name for name in valid if name in models.GLORY_SKILLS or name in models.GLORY_FROM_LIFE]
+    if each <= 0 or not (needy or glory):
+        return {}
+    groups = {g["index"]: g for g in build.groups() or []}
+    pressed = {s.name for s in found if s.group is not None and (groups.get(s.group) or {}).get("fullDPS")
+               and (groups.get(s.group) or {}).get("enabled", True)} - {main.name if main is not None else None}
+    out = {}
+    if needy:
+        users = {s.name for s in found if s.corpses and not s.wrong_weapon} - set(models.CORPSE_OPTIONAL)
+        unearth = any(s.name == models.UNEARTH and s.corpses for s in found)
+        supply = models.corpse_supply({s.name for s in found}, stats)
+        part = supply / max(len(users) + unearth, 1)  # (corpse_model's even split)
+        own = part * (len(users & pressed) + unearth)
+        if main is not None and main.name in users:
+            own += min(part, max(models.number(stats.get("Speed")), 1 / main.cast_time if main.cast_time > 0 else 0.0))
+        spare = max(supply - own - spent.get("corpses", 0.0), 0.0)
+        for name, skill in sorted(needy.items()):
+            uses = spare / len(needy) * models.corpse_keep_support(stats, skill)
+            share = min(1.0, uses / each)
+            spent["corpses"] = spent.get("corpses", 0.0) + min(spare / len(needy), each)
+            out[name] = (share, f"it needs a Corpse each time: {supply:.3g} a second here ({models.add_corpses_note(stats)}), "
+                                f"{min(own, supply):.3g} of them for your own casts, so {share:.0%} of its turns")
+    if glory:
+        pays = search.glory_caps()
+        for name in glory:
+            uses = models.number((pays.get(name) or (0.0,))[0])
+            mine = name in pressed or (main is not None and main.name == name)
+            left = 0.0 if mine else max(uses - spent.get(name, 0.0), 0.0)
+            spent[name] = spent.get(name, 0.0) + min(left, each)
+            out[name] = (min(1.0, left / each), f"it needs full Glory each time: {uses:.3g} casts a second"
+                         + (", which your own casts use" if mine else "") + f", so {min(1.0, left / each):.0%} of its turns (whether a "
+                         "copy's cast spends the Glory isn't known; if it doesn't, up to every turn)")
+    return out
+
+
 def copies_cast(search: Any, build: Any, main: Any, found: list, owner: str) -> tuple[list[str], dict, dict[str, float], float]:
     """(the Spells `owner`'s copies of you may cast, `owner`'s level stats, each other Spell's hit, its cooldown recovery): a
-    Spell that isn't triggered, Channelling, a Buff or on a cooldown. Shared by Align Fate and Idle Hands (their texts agree)."""
+    damaging Spell that isn't triggered, Channelling, a Buff or on a cooldown. Shared by Align Fate and Idle Hands (their texts
+    agree). What a Spell needs at each cast: copies_share."""
     from builder.search.context import skill_types_of
     from builder.search.models import number
 
     def can(s: Any) -> bool:
+        kinds = set(skill_types_of(build.ctx, s.name))
         return (s.spell and not s.triggered and not s.cooldown and s.group is not None and s.name != owner
-                and not set(skill_types_of(build.ctx, s.name)) & {"Channel", "Buff", "Cooldown"})
+                and not kinds & {"Channel", "Buff", "Cooldown"} and bool(kinds & {"Damage", "DamageOverTime"} or not COPIES_NEEDS))
     valid = sorted({s.name for s in found if can(s)})
     level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[owner])["skills"]
                   if x["name"] == owner), {})
@@ -1290,9 +1366,9 @@ def different_spells(spells: int, casts: float) -> float:
 
 
 def idle_hands(main: Any, valid: list[str], level: dict, speed: float, hits: dict[str, float], recovery: float = 1.0,
-               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+               forbidden=frozenset(), shares: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) of Idle Hands' Puppets: [the main Spell's free casts, a MORE that is also uses], each other Spell's free
-    casts, then the Skill Speed."""
+    casts, then the Skill Speed. `shares`: copies_share."""
     from builder.search import models
     from builder.search.models import number
 
@@ -1303,33 +1379,35 @@ def idle_hands(main: Any, valid: list[str], level: dict, speed: float, hits: dic
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": IDLE_ENTRY,
                      "basis": "Puppets cast only damaging, non-Channelling, non-Buff Spells with no cooldown; the build has none",
                      "play": "Idle Hands needs a damaging Spell with no cooldown in the build to do anything."}]
-    level = {models.ALIGN_INTERVAL_STAT: live_stats.value(IDLE_SET, models.ALIGN_INTERVAL_STAT, IDLE_INTERVAL, 20),
-             models.ALIGN_PER_SPELL_STAT: live_stats.value(IDLE_SET, models.ALIGN_PER_SPELL_STAT, IDLE_PER_SPELL),
-             **{k: v for k, v in level.items() if number(v)}}
-    rate, interval = models.align_fate_rate(level, n, recovery)
-    each = rate / n
+    rate, interval = models.align_fate_rate(idle_level(level), n, recovery)
+    each, shares = rate / n, shares or {}
+    part = {name: shares.get(name, (1.0, ""))[0] for name in valid}
     window = live_stats.value(IDLE_SET, IDLE_WINDOW_STAT, IDLE_WINDOW)
-    kinds = different_spells(n, window * rate)
+    kinds = (different_spells(n, window * rate) if not shares else
+             min(sum(1 - (1 - part[name] / n) ** (window * rate) for name in valid), window * each * sum(part.values())))
     quick = kinds * live_stats.value(IDLE_SET, IDLE_SPEED_STAT, IDLE_SPEED)
     mods, parts, added = [], [], 0.0
     own = bool(main.spell and main.name in valid and speed > 0)
+    mine = each * part.get(main.name, 1.0)
     if own:
-        mods.append({**models.raw_mod("DPS", "MORE", 100 * each / speed, main.name, tag=IDLE_ENTRY),
-                     models.USES_RAISE: 1 + each / speed})
-        parts.append(f"{main.name}: {each:.3f} free casts a second beside your {speed:.2f} (x{1 + each / speed:.3f})")
+        mods.append({**models.raw_mod("DPS", "MORE", 100 * mine / speed, main.name, tag=IDLE_ENTRY),
+                     models.USES_RAISE: 1 + mine / speed})
+        parts.append(f"{main.name}: {mine:.3f} free casts a second beside your {speed:.2f} (x{1 + mine / speed:.3f})"
+                     + (f" ({shares[main.name][1]})" if main.name in shares else ""))
     for name in valid:
         if own and name == main.name:
             continue
-        dps = each * number(hits.get(name))
-        parts.append(f"{name}: {each:.3f} a second x its {number(hits.get(name)):,.0f} hit = {dps:,.0f} DPS" if dps > 0 else
-                     f"{name}: its hit not read, 0")
+        dps = each * part[name] * number(hits.get(name))
+        parts.append((f"{name}: {each * part[name]:.3f} a second x its {number(hits.get(name)):,.0f} hit = {dps:,.0f} DPS" if dps > 0 else
+                      f"{name}: 0" if part[name] <= 0 else f"{name}: its hit not read, 0")
+                     + (f" ({shares[name][1]})" if name in shares else ""))
         if dps > 0:
             added += dps
             mods.append(models.added_input(f"IdleHands{re.sub(r'[^A-Za-z]', '', name)}", dps))
     mods.append(models.line("1% increased Skill Speed", quick))
     return mods, [{
         "label": label, "confidence": "LOW", "entry": IDLE_ENTRY,
-        "value": ((f"x{1 + each / speed:.3f} + " if own else "") + (f"{added:,.0f} DPS + " if added else "")
+        "value": ((f"x{1 + mine / speed:.3f} + " if own else "") + (f"{added:,.0f} DPS + " if added else "")
                   + f"{quick:.1f}% Skill Speed"),
         "basis": (f"a Puppet every {interval:.1f} s ({n} Spell{'s' if n != 1 else ''} it may cast: {', '.join(valid)}; Cooldown "
                   f"Recovery Rate x{recovery:.2f}), casting one of them at random at your damage (both LOW). " + "; ".join(parts)
