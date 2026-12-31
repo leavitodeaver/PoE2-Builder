@@ -11015,7 +11015,10 @@ class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
         self.mods: list[dict] = []
-        if build is not None:  # (FIX2, sample 1499: the lines PoB holds now, whoever put them back: conditions.rage_wait_held)
+        # (FIX2, sample 1499: the lines PoB holds now, whoever put them back: conditions.rage_wait_held) The build's own Assumptions, its
+        # first: conditions makes throwaway ones to ask a question (press_caps, shock_set_share, other_shocks), and each of those took this
+        # over with no line at all, so the wait for Rage was forgotten once more (FIX3).
+        if build is not None and getattr(build, "installed_lines", None) is None:
             build.installed_lines = lambda: self.mods
         self.count_held = 1.0  # (MECHD30: mana_cap's cut through a totem main's kept totems, Search.ASSUMPTION_FIELDS)
         self.active: list[dict] = []  # what the result shows
