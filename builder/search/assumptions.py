@@ -35280,8 +35280,16 @@ class Assumptions:
         pressRate, presses a second for the kind; None: at its cooldown, the default until chosen); a new choice due
         (Search.command_round, which scores each rate for real: the conditions' readers, Intimidate and Shocked Ground,
         come a settle behind, so a models-pass trial can't see them) when the build's skills, main skill, minion counts
-        or the read kinds (the last models pass's) changed."""
+        or the read kinds (the last models pass's) changed.
+        (U350, an UNDERCOUNT of such a change: 9 of 120 recorded builds, all nine choosing not to press, up to 35-40% off)
+        Until that new choice, each Command goes on at the pace chosen last (`kept`: its share of the most), as the player
+        plays on: before, a change that brought a skill or took one away was scored with every Command at its cooldown, all
+        its presses off your own time, and lost whatever it brought."""
         state = self.commands
+        kept = state.setdefault("kept", {})
+        for m, rate in state["rates"].items():  # (read before the most of this pass, and before a build without Commands)
+            if rate is None or state["most"].get(m, 0.0) > 0:
+                kept[m] = 1.0 if rate is None else min(1.0, rate / state["most"][m])
         kinds = [m for m in models.COMMAND_CHOOSABLE if m in state["read"]
                  and any(m in s.name and s.summon for s in found)]
         if not kinds:
@@ -35298,9 +35306,11 @@ class Assumptions:
                                                              for _, c, t in models.COMMANDS[m])
         state["most"] = most
         if key != state["key"]:
-            rates, trials = state["memo"].get(key, ({}, {}))
+            going_on = {m: None if kept[m] >= 1.0 else kept[m] * most[m] for m in kinds if m in kept}  # (U350)
+            rates, trials = state["memo"].get(key, (going_on, {}))
             state.update(key=key, rates=dict(rates), trials=dict(trials),
-                         chosen_key=key if key in state["memo"] else None)
+                         chosen_key=key if key in state["memo"] else None,
+                         carried=[] if key in state["memo"] else sorted(going_on))
         out = []
         for s in found:
             m = next((k for k in kinds if s.summon and k in s.name), None)
@@ -35319,7 +35329,7 @@ class Assumptions:
         at cooldown / chosen, from the trials)."""
         state, mods, notes = self.commands, [], []
         for m in state.get("untried") or ():  # (AUDIT68 A67-53: the search's time ran out before this one)
-            if m in (state.get("trials") or {}):
+            if m in (state.get("trials") or {}) or state["rates"].get(m) is not None:  # (U350: its earlier pace, said below)
                 continue
             notes.append({"label": f"{m}: Command press rate (not chosen: the search's time ran out)*",
                           "value": "at its cooldown", "confidence": "LOW",
@@ -35338,6 +35348,16 @@ class Assumptions:
             if rate is not None:
                 mods += [models.raw_mod(models.COMMAND_PRESS, "OVERRIDE", rate, skill=n, tag=models.COMMAND_CHOICE_TAG)
                          for n in sorted({s.name for s in found if s.summon and m in s.name})]
+        for m in state.get("carried") or ():  # (U350)
+            rate = state["rates"].get(m)
+            if rate is None or state["trials"].get(m) or state["most"].get(m, 0.0) <= 0:
+                continue
+            notes.append({"label": f"{m}: Command press rate (chosen before the last change)*",
+                          "value": f"{rate:.3g} a second" if rate > 0 else "not pressed", "confidence": "LOW",
+                          "basis": ("the pace the search chose for this Command before a skill came or went, the same "
+                                    "share of the most you could press; not weighed anew for this build (U350)"),
+                          "play": (f"Press your {m}s' Commands about {rate:.3g} times a second" if rate > 0 else
+                                   f"Don't press your {m}s' Commands") + ", as before the last change"})
         for m, trials in sorted(state["trials"].items()):
             rate = state["rates"].get(m)
             most = state["most"].get(m, 0.0)
