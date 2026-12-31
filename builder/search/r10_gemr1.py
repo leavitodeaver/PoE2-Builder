@@ -7451,7 +7451,7 @@ def worldcutter_for(assumptions, main, forbidden=frozenset()) -> tuple[list[dict
     return mods, [{
         "label": f"{WORLDCUTTER}: {stages} Stage{'s' if stages != 1 else ''} a channel*",
         "value": f"x{gain:.3f}", "confidence": "MEDIUM", "entry": WORLDCUTTER_ENTRY,
-        "basis": (f"PoB scores one 1-Stage Strike each {pob:.2f} s (the weapon's rate; no Stage stat mapped). The game: "
+        "basis": (f"PoB scores one 1-Stage Strike each {pob:.2f} s (its own Attack time, U365; no Stage stat mapped). The game: "
                   f"{more * 100:g}% more Damage per additional Stage, up to {top}; its own Attack time {use:.2f} s after "
                   f"Attack Speed (MEDIUM), read as {reading} (UNSETTLED: no stat gives a time per Stage; RE-CHECK at "
                   f"1.0), the release's end {end:.0%} of it. Held to {stages} of {top}: x{1 + more * (stages - 1):.2f} "

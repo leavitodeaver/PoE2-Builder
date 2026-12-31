@@ -2118,6 +2118,10 @@ bridge.OFFENCE_MENDS = {
 	{ name = "a Critical Hit's own conditions", env = "POE2_CRIT_LINES_OWN",
 		find = 'critCfg.skillCond.CriticalStrike = val == "OnCrit"',
 		put = 'critCfg.skillCond = setmetatable({ CriticalStrike = val == "OnCrit" }, { __index = cfg.skillCond })' },
+	-- (U365) a skill's own attack time, with the main hand too (bridge.ownAttackTime)
+	{ name = "the main hand's own attack time", env = "POE2_OWN_ATTACK_TIME",
+		find = 'label = "Main Hand",',
+		put = 'label = "Main Hand", ownAttackTime = bridge.ownAttackTime(activeSkill, source),' },
 	-- (U363) "The final bolt of Crossbow Attacks inflicts Bleeding on Hit" (bridge.lastBoltBleed)
 	{ name = "the final bolt's Bleeding", env = "POE2_WORDS_10",
 		find = 'output[flatAilment.."Chance" .. val] = chance',
@@ -4389,6 +4393,10 @@ end
 -- Action Speed (MEDIUM, UNVERIFIED): a bonus isn't counted ("cannot be modified", as GEMR21 reads Supercharged Slam), a Slow on
 -- you still slows it: the lower reading of each. Stampede carries the stat with no attackTime: its use is timed by movement
 -- speed (models.stampede_use_time). POE2_FIXED_ATTACK_TIME=0: PoB's, as before.
+-- (FIX3, U365) Liberator's Chariot too: "The speed of this Skill is affected by movement speed instead of Attack speed"
+-- (display_charge_speed_is_move_speed; poe2db Liberators_Chariot, 31 Dec 2026: 0.50 s), and its shortest channel (0.5 s) is its whole
+-- attack time, so more Movement Speed can't shorten it either. Not where the shortest channel is longer than the attack time (Shield
+-- Charge: 1.3 s over 0.6 s). Not counted: a slower charge than at the base Movement Speed.
 function bridge.fixedAttackTime(activeSkill)
 	local known = bridge.fixedAttackTimeKnown or { }
 	bridge.fixedAttackTimeKnown = known
@@ -4398,14 +4406,38 @@ function bridge.fixedAttackTime(activeSkill)
 	end
 	if known[effect] == nil then
 		known[effect] = false
+		local shortest, byMovement = 0, false
 		for _, set in ipairs(effect.statSets or { }) do
 			for _, stat in ipairs(set.stats or { }) do
-				known[effect] = known[effect] or stat == "attack_speed_cannot_be_modified"
+				known[effect] = known[effect] or stat == "attack_speed_cannot_be_modified" and 0
+				byMovement = byMovement or stat == "display_charge_speed_is_move_speed"
 			end
+			for _, row in ipairs(set.constantStats or { }) do
+				if row[1] == "base_minimum_channel_time_ms" then
+					shortest = math.max(shortest, tonumber(row[2]) or 0)
+				end
+			end
+		end
+		if not known[effect] and byMovement and shortest > 0 and bridge_env("POE2_OWN_ATTACK_TIME") ~= "0" then
+			known[effect] = shortest
 		end
 	end
 	local own = known[effect] and activeSkill.skillData and tonumber(activeSkill.skillData.attackTime)
-	return own and own > 0 and own or nil
+	return own and own > 0 and own >= known[effect] and own or nil
+end
+
+-- (FIX3, U365: CalcOffence 2579 reads a skill's own attack time on the off-hand pass alone) "This Skill has its own Attack time" (poe2db
+-- Worldcutter: 2.67 s; GrantedEffectsPerLevel.AttackTime 2666 at every level): the main hand timed it by the sword, 0.8 s, so its
+-- uses and their Mana cost were counted 3.33 times too often. So Voltaic Barrier, Redirection (0.75 s each; an UNDERCOUNT with a slow
+-- weapon), Dreamer's Wrath (0.6 s) and the Chariot (poe2db, the same day, has each time); Attack Speed still counts where the skill
+-- lets it. Not a triggered skill's: Caltrops' 1 ms is no use of yours. OFFENCE_MENDS' row calls it as the main hand's pass is made.
+function bridge.ownAttackTime(activeSkill, source)
+	local skillData, types = activeSkill.skillData or { }, activeSkill.skillTypes or { }
+	local own = tonumber(skillData.attackTime)
+	if own and own > 0 and not skillData.triggered and not types[SkillType.Triggered] then
+		source.AttackRate = 1000 / own
+		return own
+	end
 end
 
 function bridge.installFixedAttackTime()

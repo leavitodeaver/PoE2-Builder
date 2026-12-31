@@ -86,7 +86,9 @@ def _run(code: str) -> str:
     bridge = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
     words = bridge.index("bridge.WORDS_10 = {")
     start = bridge.index("bridge.OFFENCE_MENDS = {")
+    own = bridge.index("function bridge.fixedAttackTime(activeSkill)")
     block = (READER + bridge[words:bridge.index("-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes", words)]
+             + bridge[own:bridge.index("function bridge.installFixedAttackTime()", own)]
              + bridge[start:bridge.index("-- (as installCharmCap does with calcs.perform", start)])
     lua = LuaState(runtime)
     try:
@@ -246,3 +248,31 @@ def test_an_ignite_that_does_nothing_burns_nothing():
         assert any("Unaffected by Ignite" in note["play"] for note in after["notes"])
         assert any(what == "Ignite" for _, _, what in boss_hits.es_dot(plain, land=1.0))
         assert not any(what == "Ignite" for _, _, what in boss_hits.es_dot(safe, land=1.0))
+
+
+TIMES = """
+local function rate(text, time, types, data)
+    local piece = cut(text, "local source = copyTable(actor.weaponData1)", 'output = output.MainHand,') .. " }) end return passList[1].source.AttackRate"
+    local skillData = data or { }
+    skillData.attackTime = time
+    local skill = { skillData = skillData, skillTypes = types or { }, weapon1Cfg = { }, activeEffect = { grantedEffect = { } } }
+    return string.format("%.4f", assert(loadstring([[local actor, activeSkill, skillData, output, skillFlags = ...
+        local passList, t_insert = { }, table.insert
+        do ]] .. piece, "=piece"))({ weaponData1 = { AttackRate = 1.25 } }, skill, skillData, { }, { }))
+end
+local function fixed(time, shortest, ...)
+    return tostring(bridge.fixedAttackTime({ skillData = { attackTime = time }, activeEffect = { grantedEffect = { statSets = {
+        { stats = { ... }, constantStats = { shortest and { "base_minimum_channel_time_ms", shortest } or { "other", 1 } } } } } } }))
+end
+return rate(source, 2666), rate(mended, 2666), rate(mended, nil), rate(mended, 1, { [8] = true }), rate(mended, 600, { }, { triggered = true }),
+    fixed(500, 500, "display_charge_speed_is_move_speed"), fixed(600, 1300, "display_charge_speed_is_move_speed"),
+    fixed(2666, 100), fixed(1500, 3000, "attack_speed_cannot_be_modified")
+"""
+
+
+def test_a_skill_with_its_own_attack_time_keeps_it_with_the_main_hand():
+    """U365: Worldcutter takes 2.67 s, not the sword's 0.8 s; what isn't used by you keeps the weapon's. No Attack Speed on the Chariot,
+    whose shortest channel is its attack time; Shield Charge's is longer, so it stays as it was."""
+    said = _run(TIMES).split(";")
+    assert said[:5] == ["1.2500", "0.3751", "1.2500", "1.2500", "1.2500"]
+    assert said[5:] == ["500", "nil", "nil", "1500"]
