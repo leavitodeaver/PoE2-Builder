@@ -51,6 +51,7 @@ from builder.search import squire  # (SQUIRE2: the Squire, and what reaches any 
 from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted too high, or not at all)
 from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothing read)
 from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
+from builder.search import block_main  # (U419: a blow only a Block releases, as the main skill)
 from builder.search import near_death  # (U362: skills that only hurt a target under the Cull threshold)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -16002,6 +16003,9 @@ class Assumptions:
             hit_cut(build, shock_mods, main.name)  # (MECHB57: the Aftershocks' hits a slam, models.HIT_CUT_PER_USE)
             slam_hits = next((number(m.get(models.HIT_CUT_PER_USE)) for m in shock_mods
                               if m.get("name") == "DPS" and m.get(models.HIT_CUT_PER_USE)), 1.0)
+        if main is not None and group:  # (U419: Raise Shield, Parry ... as the main skill wait for a hit to Block)
+            blow_mods, blow_notes = block_main.lines(self, main, group, forbidden)
+            hand_mods, hand_notes = hand_mods + blow_mods, hand_notes + blow_notes
         if main is not None and group and main.name in models.MULTI_SET_SKILLS:  # (MECH-B: Rolling Slam's two slams)
             stampede_main = main.name == models.STAMPEDE  # (MECHB104: the run-up's inputs, Stampede only)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,

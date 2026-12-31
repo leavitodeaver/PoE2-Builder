@@ -1,0 +1,20 @@
+# OLD1 (31 Dec 2026): models of the fix-4 branch that a request can ban by id.
+
+- id: model-old1-block-main
+  title: "Raise Shield, Parry, Redirection and Kinetic Overload as the main skill: each blow waits for a boss hit you Block (PoB strikes at will)"
+  kind: model
+  model: block_main
+  skill: ["Raise Shield", "Parry", "Redirection", "Kinetic Overload"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    builder/search/block_main.py (U419, AUD1's find; an OVERCOUNT of about x8 on a recorded build), hooked in Assumptions before
+    the multi-set hook. Game: ActiveSkills shield_block "Release immediately after Blocking when an enemy is close to perform a
+    Shield Bash", parry "Ready your Buckler or Targe to parry the next Hit you would take ... retaliating with a quick sweep",
+    redirection, kinetic_overload the same way. A use takes the wait for the next hit that can be Blocked (the boss's damaging uses,
+    bosses.benefit_skill_time, less the red-flash share) + PoB's own use time, as Total Attack Time. 0 past the bash's reach or
+    under "Cannot Block". Row: one a telegraphed hit (models.PARRY_EVERY).
+  sources: ["builder/search/block_main.py", "data/game-27643583/tables/ActiveSkills.json (shield_block, parry, redirection, kinetic_overload)",
+            "data/pob-data-1_0/game-27643583/Data/Skills/other.lua (Raise Shield, Parry)", "https://poe2db.tw/us/Raise_Shield (31 Dec 2026: the same words)",
+            "https://poe2db.tw/us/Parry", "https://poe2db.tw/us/Redirection", "https://poe2db.tw/us/Kinetic_Overload"]
+  test_in_game: "Optional: hold Raise Shield in front of a boss for a minute and count the bashes."
+  status: proposed
