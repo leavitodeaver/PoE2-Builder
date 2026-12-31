@@ -1112,7 +1112,8 @@ def test_two_handovers_in_a_row_each_take_the_free_server_lock(tmp_path, queue_d
         assert _wait(lambda: len(accepting()) == 1, 60)
         first = accepting()[0]
         assert ps.free_server_lock(spool) == "server-beside.lock"  # the keeper's server holds server.lock
-        slow = _in_thread(argv=[sys.executable, "-c", TICKER, "16"], job="POE2T0", minutes=2, cwd=tmp_path, spool=spool)
+        go = tmp_path / "go"  # (31 Dec 2026: 8 s of ticks were over before the refused handover on a full PC)
+        slow = _in_thread(argv=[sys.executable, "-c", UNTIL_GO, str(go)], job="POE2T0", minutes=2, cwd=tmp_path, spool=spool)
         assert _wait(lambda: any(len(b.get("running") or []) == 1 for b in ps.servers(spool)), 30)
         out = run("handover")
         assert out.returncode == 0, out.stderr
@@ -1120,6 +1121,7 @@ def test_two_handovers_in_a_row_each_take_the_free_server_lock(tmp_path, queue_d
         refused = run("handover")  # the first server still drains its probe: both locks are held
         assert refused.returncode == 2 and "both server locks" in refused.stderr
         assert sorted(b["job"] for b in ps.servers(spool) if b.get("state") != "gone") == sorted([first, second])
+        go.write_text("go", encoding="utf-8")
         _finish(slow[0])
         assert slow[1]["r"].via == f"server {first}" and slow[1]["r"].code == 0  # finished on the old server
         assert _wait(lambda: not (spool / "STOP").exists(), 60) and _wait(lambda: accepting() == [second], 30)
