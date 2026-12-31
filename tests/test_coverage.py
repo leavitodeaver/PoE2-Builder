@@ -2020,7 +2020,8 @@ def test_cov52_cov53_readers_are_model_read():
     assert assumptions.TOXIC_HEAL_STAT == "toxic_domain_healing_per_minute_+"
     assert assumptions.IMPATIENCE_STAT == "lose_%_of_life_es_and_mana_when_skill_is_used"
     assert (models.SHIELD_WAVE_PER, models.SHIELD_WAVE_CAP) == (5.0, 50.0)
-    assert set(models.ICE_BREAKERS) == {"Fragmentation Rounds", "Glacial Cascade", "Gelid Palm", "Embrace The Fall"}
+    assert set(models.ICE_BREAKERS) == {"Fragmentation Rounds", "Glacial Cascade", "Gelid Palm", "Embrace The Fall",
+                                        "Fangs of Agnar"}  # (U211)
     assert models.WING_BLAST_POWER_CHANCE == 0.15
     covered = coverage.stat_entries()
     for stat, skill, entry_id in (

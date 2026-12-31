@@ -70,6 +70,27 @@ def test_r51_4_breakers_segments():
     assert set(models.ICE_BREAKERS) <= set(seg) and models.VERGLAS_SEGMENT_ROWS == (1, 3, 5, 9)
 
 
+def test_every_player_skill_whose_hits_destroy_ice_crystals_is_a_breaker():
+    """(OLD1, U211) The live data's own list of skills with "Hits destroy Ice Crystals": every player skill on it is one of
+    the breakers and says how much of a wall it takes. Fangs of Agnar came with 1.0 and was missing."""
+    import pathlib
+    import re
+    from builder.search import models
+    skills = pathlib.Path(__file__).resolve().parent.parent / "data/pob-data-1_0/game-27643583/Data/Skills"
+    if not skills.is_dir():
+        import pytest
+        pytest.skip("the game data isn't here")
+    named = set()
+    for path in sorted(skills.glob("*.lua")):
+        if path.stem in ("minion", "spectre"):
+            continue
+        for block in re.split(r'(?m)^skills\["', path.read_text(encoding="utf-8"))[1:]:
+            if '"destroy_frost_wall_segment_on_hit"' in block:
+                named.add(re.search(r'name = "([^"]+)"', block).group(1))
+    assert "Fangs of Agnar" in named and named == set(models.ICE_BREAKERS)
+    assert models.BREAK_SEGMENTS["Fangs of Agnar"] == models.WALL_SEGMENTS  # (a 5 m Slam on the boss: the whole wall)
+
+
 def test_rend_buff_mods_multiply_to_the_mix():
     """Rend's buff (GEM37): on either scored set, the DPS MORE and the gain multiply to s x C x (1 + 0.5 k) + (1 - s) x N
     for any Lightning scaling k (C, N PoB's set DPS: POE2T7283's 79.7 / 74.6); with no buff a scored Lightning-Charged

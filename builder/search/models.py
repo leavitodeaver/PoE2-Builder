@@ -18190,7 +18190,8 @@ VERGLAS_SEGMENT_ROWS = (1, 3, 5, 9)  # (segments a break, the rows: R49-4's 1 / 
 # wall: WALL_SEGMENTS, LOW; rows 5 / 9); GEM36 took them at 1. The build's breaker breaking the most sets the headline.
 WALL_SEGMENTS = 7.0
 BREAK_SEGMENTS = {"Glacial Cascade": 2.0, "Vruun's Aftermath Warcries": WALL_SEGMENTS, "Fragmentation Rounds": 2.0,
-                  "Gelid Palm": 4.0, "Embrace The Fall": WALL_SEGMENTS}
+                  "Gelid Palm": 4.0, "Embrace The Fall": WALL_SEGMENTS,
+                  "Fangs of Agnar": WALL_SEGMENTS}  # (U211: a 5 m Slam, wider than Embrace The Fall's 3.7 m)
 GLACIAL_BOLT, GLACIAL_BOLT_WALLS, GLACIAL_BOLT_WALL_SECONDS = "Glacial Bolt", 2, 8.0  # ("creates two walls"; 8000 ms)
 
 
@@ -20916,7 +20917,13 @@ def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets:
 FROZEN_LOCUS = "Frozen Locus"
 FROZEN_LOCUS_ENTRY = "model-gem20-frozen-locus-crystal-breaks"
 FROZEN_LOCUS_SECONDS = 10.0  # (FrozenLocusPlayer base_skill_effect_duration 10000)
-ICE_BREAKERS = ("Fragmentation Rounds", "Glacial Cascade", "Gelid Palm", "Embrace The Fall")  # (destroy_frost_wall_segment_on_hit)
+ICE_BREAKERS = ("Fragmentation Rounds", "Glacial Cascade", "Gelid Palm", "Embrace The Fall",  # (destroy_frost_wall_segment_on_hit)
+                "Fangs of Agnar")
+# (OLD1, U211, 31 Dec; an UNDERCOUNT) The fifth: the unique Agnar's skill (FangsOfAgnarDividePlayer, 1.0) carries the same stat on its
+# Slam and on its Crystal set (27643583; poe2db /us/Fangs_of_Agnar: "Hits destroy Ice Crystals"), and the GEM20 search above was made
+# on 26650308, before the skill was in the game. Its Slam reaches 5 m, so round a boss it takes a whole wall (BREAK_SEGMENTS). The
+# crystals of its OWN two walls are r10_gemr1.fangs_of_agnar_model's; this is for the walls another skill makes (Frost Wall, Glacial
+# Bolt, Frozen Locus, Grim Pillars, Midnight Zenith). Size: none of the 912 recorded builds has both (4 name the skill).
 # (MISSING12, A67-649) the two of them that Consume Freeze by their game type (SkillConsumesFreeze; the 1.0.1 data): KeywordPopups
 # IceCrystals Shatters a crystal by "Skills which Consume Freeze". Gelid Palm's and Embrace The Fall's texts say "destroy"
 ICE_SHATTERERS = ("Fragmentation Rounds", "Glacial Cascade")
@@ -68164,6 +68171,13 @@ def penance_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
 # THE UPTIME (no flat rate): one self-stab before the fight (its 5 s cast and 20% Life paid outside it), lasting the
 # skill's own duration (PoB's row for it, the build's duration modifiers in), over the build's own fight length (the boss
 # pool / Full DPS): min(1, duration / fight). Row: re-stab in the fight for full uptime, at its cast time per duration.
+# (U223, too high and too low) The press model keeps it up once per its duration (duration_press_rate: its time is charged there) and
+# the press round may try more; each of those stabs "removes 20% of maximum Life" (ritual_sacrifice.csd 27643583, on yourself),
+# "replacing any previous Modifier gained this way". Its Life was charged nowhere, so twice a second looked free, and the Modifier
+# counted as run out after the first stab. Now every stab in the fight (the first comes before it) costs its Life
+# (build.sacrifice_life, so the Life that stands: mana_curve.STANDS) and renews the Modifier. POE2_SELF_STAB=0: as before.
+SELF_STAB = os.environ.get("POE2_SELF_STAB", "1") != "0"
+WHISPERS_LIFE = 20.0  # (head_hunt_%_life_to_remove_on_self_stab)
 WHISPERS_SOURCE = "passive:As the Whispers Demand"
 WHISPERS_GRANT = "Grants Skill: Ritual Sacrifice"
 WHISPERS_ENTRY = "model-covu8-whispers-random-modifier"
@@ -68226,8 +68240,9 @@ def whispers_average(pool: list[str], kinds: set[str], catalog: dict | None = No
 
 
 def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fight: float | None,
-                            catalog: dict | None = None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(COVU8, above) (mods, notes) for As the Whispers Demand's self-stab. `lines` the build's sourceLines; `duration`
+                            catalog: dict | None = None, forbidden: set[str] = frozenset(), again: float = 0.0
+                            ) -> tuple[list[dict], list[dict]]:
+    """(COVU8, above) (mods, notes) for As the Whispers Demand's self-stab. `again`: the stabs a second in the fight (U223). `lines` the build's sourceLines; `duration`
     Ritual Sacrifice's buff duration in s (PoB's row), `cast` its cast time, `fight` the build's fight length in s (None:
     not known, full uptime said)."""
     if WHISPERS_ENTRY in forbidden or not any(
@@ -68244,8 +68259,9 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
     elif fight is None or fight <= 0:
         uptime, up_how = 1.0, f"one self-stab before the fight lasts {duration:g} s (the fight's length not known: all of it)"
     else:
-        uptime = min(1.0, duration / fight)
-        up_how = f"one self-stab before the fight lasts {duration:g} s of the build's {fight:,.0f} s fight: {uptime:.0%}"
+        uptime = min(1.0, duration / fight + max(again, 0.0) * duration)
+        up_how = f"one self-stab before the fight lasts {duration:g} s of the build's {fight:,.0f} s fight"
+        up_how += (f", and {again:.3g} a second in it renew it, each for {WHISPERS_LIFE:g}% of your maximum Life" if again > 0 else "") + f": {uptime:.0%}"
 
     def show(values: dict) -> str:
         return ", ".join(f"{name} {kind} {v * uptime:+.2f}" for (name, kind), v in sorted(values.items())) or "none"

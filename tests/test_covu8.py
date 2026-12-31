@@ -100,6 +100,18 @@ def test_whispers_uptime_from_the_build(duration, fight, uptime):
     assert notes[0]["entry"] == models.WHISPERS_ENTRY and "without it 0" in notes[0]["play"]
 
 
+def test_every_stab_in_the_fight_renews_the_modifier():
+    """(U223) Kept up once per its duration: up all fight, not run out after the first stab."""
+    def speed(**kw):
+        mods, notes = models.whispers_modifier_model(WHISPERS, 82, 5, 328, **kw)
+        return sum(m["value"] for m in mods if m["name"] == "Speed"), notes[0]["basis"]
+    once, words = speed()
+    assert once == pytest.approx(55 / 67 * 0.25, abs=1e-4) and "renew it" not in words
+    kept, words = speed(again=1 / 82 - 1 / 328)  # (three stabs in the fight after the one before it)
+    assert kept == pytest.approx(55 / 67, abs=1e-4) and "20% of your maximum Life" in words
+    assert speed(again=2.0)[0] == pytest.approx(kept)  # (more only replace it)
+
+
 def test_whispers_ledger_entry():
     text = (ROOT / "ledger" / "entries" / "items-covu8.yaml").read_text(encoding="utf-8")
     assert f"id: {models.WHISPERS_ENTRY}" in text

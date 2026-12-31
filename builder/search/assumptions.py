@@ -16914,7 +16914,7 @@ class Assumptions:
                 number((build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0].get("castRate")), duration)
             hand_mods, hand_notes = hand_mods + storm_mods, hand_notes + storm_notes
             hit_cut(build, storm_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
-        rain_mods, rain_notes = rain_lands.lines(self, main, skills, stats, forbidden)  # (U424: the arrows that land on the boss)
+        rain_mods, rain_notes = rain_lands.lines(self, main, found, stats, forbidden)  # (U424: the arrows that land on the boss)
         hand_mods, hand_notes = hand_mods + rain_mods, hand_notes + rain_notes
         if main is not None and main.name == models.RAIN_SKILL:
             hit_cut(build, rain_mods, main.name)
@@ -20017,9 +20017,17 @@ class Assumptions:
                             if r.get("name") == models.WHISPERS_SKILL), {}) if wd_skill is not None else {})
             wd_full = models.number(stats.get("FullDPS"))
             wd_fight = conditions_mod.boss_pool(bosses.of(stats).name) / wd_full if wd_full > 0 else None
+            wd_again = 0.0
+            if models.SELF_STAB and wd_row and wd_fight:  # (U223: the stabs in the fight, the first comes before it)
+                wd_again = max(conditions_mod.skill_use_rate(wd_row, models.press_choices(build))[0] - 1 / wd_fight, 0.0)
             wd_mods, wd_notes = models.whispers_modifier_model(
                 source_lines, models.number(wd_row.get("duration")), models.number(wd_row.get("castTime")) or 5.0,
-                wd_fight, forbidden=forbidden)
+                wd_fight, forbidden=forbidden, again=wd_again)
+            if wd_again > 0 and wd_notes and not packs_mod.is_mapping_build(build):  # (on maps a Rare's Corpse pays instead)
+                wd_life = wd_again * models.WHISPERS_LIFE / 100 * models.number(build.call("stats", fields=["Life"]).get("Life"))
+                wd_held, wd_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
+                build.sacrifice_life = (models.number(wd_held) + wd_life, "; ".join(x for x in (
+                    wd_how, f"Ritual Sacrifice on yourself {wd_again:.3g} times a second = {wd_life:,.1f}/s") if x))
             mods, notes = mods + wd_mods, notes + wd_notes
         reload_mods, reload_notes = ([], []) if main is not None and main.name == models.HAILSTORM_ROUNDS else (
             models.reloaded_recently_model([e["text"] for e in source_lines], stats))  # (MECHB31, MB-6; MECHB59: Hailstorm's row)
