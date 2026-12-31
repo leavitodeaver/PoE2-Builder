@@ -66,6 +66,9 @@
   }
  },
  "missing": {
+  "Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__": {
+   "CGECarrierAntPounce": "no Animation of its own (a triggered sub-skill)"
+  },
   "Metadata/Monsters/AsalasGuardEliteWorshipper": {
    "GSAsalasEliteGuardWorshipperIceSpikeExplode": "no Animation of its own (a triggered sub-skill)",
    "GSAsalasEliteGuardWorshipperIceSpikeSmallExplode": "no Animation of its own (a triggered sub-skill)",
@@ -84,8 +87,18 @@
   "Metadata/Monsters/BoneCultists/BoneCultist_Necromancer/BoneCultistNecromancer": {
    "MPSBoneCultistNecromancerLightning": "its action SpellProjectileLightning (and its fallbacks) is in no block of the .act"
   },
+  "Metadata/Monsters/BoneCultists/BoneCultist_Zealots/LocustMaster/LocustMasterofLelagLengLANDMARK": {
+   "GSLocustMasterBugBombImpact": "no Animation of its own (a triggered sub-skill)",
+   "GSLocustMasterLocustSwarm": "no Animation of its own (a triggered sub-skill)"
+  },
   "Metadata/Monsters/BoneCultists/BoneCultists_Beast/BoneCultistBeast": {
    "CultistBeastSunder": "GroundSlam -> mining_01: no length in Art/Models/MONSTERS/BoneCultists/BoneCultists_Beast/rig.amd"
+  },
+  "Metadata/Monsters/BoneCultists/BoneCultists_Savage/BoneCultistSavageLANDMARK": {
+   "GABoneCultistWhipRashida": "OffFrenzy -> @Frenzy: no length in Art/Models/MONSTERS/BoneCultists/BoneCultists_Savage/rig.amd"
+  },
+  "Metadata/Monsters/BoneCultists/OgTheMangler/OgTheManglerLandmarkRare": {
+   "CGEOgTheBonewallFlameChargeGround": "no Animation of its own (a triggered sub-skill)"
   },
   "Metadata/Monsters/CaveDweller/CaveDweller": {
    "GSCaveDwellerSuperProjectile": "no Animation of its own (a triggered sub-skill)"
@@ -104,6 +117,14 @@
    "GSChimeraCreatureTailExplosionImpactTerrain": "no Animation of its own (a triggered sub-skill)",
    "GSChimeraDownwardFlamebreathNova": "no Animation of its own (a triggered sub-skill)",
    "TriggerIgniteOilGroundChimeraCreature": "no Animation of its own (a triggered sub-skill)"
+  },
+  "Metadata/Monsters/CockroachMan/CockroachManRare": {
+   "MeleeAtAnimationSpeed": "its action Melee (and its fallbacks) is in no block of the .act"
+  },
+  "Metadata/Monsters/Conquerors/Vampire/AssassinConquerorsRARE": {
+   "GSVampireAssassinConquerorsBatPillarDown": "no Animation of its own (a triggered sub-skill)",
+   "GSVampireAssassinConquerorsBatPillarUp": "no Animation of its own (a triggered sub-skill)",
+   "MAASVampireAssassinConquerorsBatPhaseIn": "its action DodgeForward (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/Conquerors/Vampire/WingedCreatureConquerorsWILDWOOD": {
    "MPSWingedCreatureConquerorsBarrage": "no Animation of its own (a triggered sub-skill)"
@@ -158,6 +179,9 @@
   },
   "Metadata/Monsters/FallenGods/FallenSolarisMonster": {
    "GSFallenSolarisVomitImpact": "no Animation of its own (a triggered sub-skill)"
+  },
+  "Metadata/Monsters/FarudinMiniboss/FarudinCorpseStriderEmergeLANDMARK_": {
+   "GSCorpseStriderLighting": "no Animation of its own (a triggered sub-skill)"
   },
   "Metadata/Monsters/FungusZombie/FungusZombieLarge": {
    "FungusZombieCausticOnDeathLarge": "no Animation of its own (a triggered sub-skill)",
@@ -310,6 +334,16 @@
    "GSFleshOvermindChargeBeamImpact": "no Animation of its own (a triggered sub-skill)",
    "GSFleshOvermindEyeBlastBeamDamage": "no Animation of its own (a triggered sub-skill)",
    "GSFleshOvermindEyeBlastExplosion": "no Animation of its own (a triggered sub-skill)"
+  },
+  "Metadata/Monsters/Painter/PainterRARE": {
+   "GSPainterColdProjExplode": "no Animation of its own (a triggered sub-skill)",
+   "GSPainterFireProjExplode": "no Animation of its own (a triggered sub-skill)",
+   "GSPainterLightningProjExplode": "no Animation of its own (a triggered sub-skill)",
+   "GSPainterTriSlamFirstCascade": "no Animation of its own (a triggered sub-skill)",
+   "GSPainterTriSlamSecondCascade": "no Animation of its own (a triggered sub-skill)",
+   "MPSPainterBasicProjectileCold": "SpellAreaOfEffectCold -> spellcast_cold: no length in Art/Models/MONSTERS/Hags/Animations/painter_hag/rig.amd",
+   "MPSPainterBasicProjectileFire": "SpellAreaOfEffectFire -> spellcast_fire: no length in Art/Models/MONSTERS/Hags/Animations/painter_hag/rig.amd",
+   "MPSPainterBasicProjectileLightning": "SpellAreaOfEffectLightning -> spellcast_lightning: no length in Art/Models/MONSTERS/Hags/Animations/painter_hag/rig.amd"
   },
   "Metadata/Monsters/ParasiteMonsters/ParasiteMonster01": {
    "DTTParasiteSwarmLeap": "its action LeapSlam (and its fallbacks) is in no block of the .act",
@@ -485,6 +519,9 @@
   "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpiderBeast": {
    "GSTumourSpiderBeastDeathExplode": "no Animation of its own (a triggered sub-skill)"
   },
+  "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpiderUndercroftRARE": {
+   "GSBigTumourSpiderSpit": "no Animation of its own (a triggered sub-skill)"
+  },
   "Metadata/Monsters/TumourMonsters/Statue07/TumourStatue7_Beast": {
    "GSTumourStatueBeastMortarImpact": "no Animation of its own (a triggered sub-skill)"
   },
@@ -495,6 +532,9 @@
   },
   "Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Sceptre/ExcavatorSceptre": {
    "TBExcavatorSceptreErraticBeam": "its action Melee (and its fallbacks) is in no block of the .act"
+  },
+  "Metadata/Monsters/TwilightOrderCleric/TwilightOrderClericRainSquareLandmark": {
+   "GSTwilightOrderClericSquareLandmarkHolyRain": "no Animation of its own (a triggered sub-skill)"
   },
   "Metadata/Monsters/TwilightOrderCultists/TwilightOrderRuneTracer": {
    "GSTwilightRuneTracerRuneExplode": "no Animation of its own (a triggered sub-skill)",
@@ -551,6 +591,12 @@
   },
   "Metadata/Monsters/Wraith/WraithSpookyColdSpectre": {
    "SpookyWraithProjectileExplosionCold": "no Animation of its own (a triggered sub-skill)"
+  },
+  "Metadata/Monsters/Wraith/WraithSpookyFireLANDMARK": {
+   "CGEFireWraithDashGround": "no Animation of its own (a triggered sub-skill)",
+   "CGEFireWraithGeyser": "no Animation of its own (a triggered sub-skill)",
+   "GSSpookyGhostFireProj": "no Animation of its own (a triggered sub-skill)",
+   "TBFireWraithGeyser": "its action Melee (and its fallbacks) is in no block of the .act"
   },
   "Metadata/Monsters/Wraith/WraithSpookyLightningSpectre": {
    "SpookyGhostLightningBounce": "SpellProjectileLightning -> @SpellProjectile: no length in Art/Models/MONSTERS/FrostLightningWraith/rig.amd"
@@ -621,6 +667,44 @@
     "kind": "attack",
     "loop": false,
     "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__": {
+   "GAAntCarrierCharge": {
+    "action": "Melee",
+    "anim": "attack_01,attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1200,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAAntCarrierLeapImpact": {
+    "action": "Melee",
+    "anim": "attack_01,attack_02",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1200,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01,attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1200,
     "stance": "",
     "table_ms": 1500
    }
@@ -1536,6 +1620,20 @@
     "table_ms": 1000
    }
   },
+  "Metadata/Monsters/BoneCultists/BoneCultist_Zealots/LocustMaster/LocustMasterofLelagLengLANDMARK": {
+   "LocustMasterBugRend": {
+    "action": "SpellProjectileChaos",
+    "anim": "spellcast_projectile_01, spellcast_projectile_02",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1000
+   }
+  },
   "Metadata/Monsters/BoneCultists/BoneCultists_Beast/BoneCultistBeast": {
    "MeleeAtAnimationSpeedComboTEMP": {
     "action": "MeleeCombo",
@@ -1548,6 +1646,46 @@
     "ms": 3133,
     "stance": "",
     "table_ms": 1665
+   }
+  },
+  "Metadata/Monsters/BoneCultists/BoneCultists_Beast/BoneCultistBeastRashidaLM": {
+   "CultistBeastSunder": {
+    "action": "GroundSlam",
+    "anim": "rage_attack_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3133,
+    "stance": "",
+    "table_ms": 1665
+   },
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo",
+    "anim": "rage_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3133,
+    "stance": "",
+    "table_ms": 1665
+   }
+  },
+  "Metadata/Monsters/BoneCultists/BoneCultists_Savage/BoneCultistSavageLANDMARK": {
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1500
    }
   },
   "Metadata/Monsters/BoneCultists/BoneCultists_Savage/BoneCultists_Savage__": {
@@ -1574,6 +1712,44 @@
     "kind": "attack",
     "loop": false,
     "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/BoneCultists/OgTheMangler/OgTheManglerLandmarkRare": {
+   "GAOgTheManglerChargeSlam": {
+    "action": "Melee",
+    "anim": "og_attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "og_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "TCOgTheBonewallFlameCharge": {
+    "action": "Charge",
+    "anim": "charge_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": true,
+    "ms": 666,
     "stance": "",
     "table_ms": 1500
    }
@@ -2644,6 +2820,118 @@
     "kind": "attack",
     "loop": false,
     "ms": 400,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/CockroachMan/CockroachManRare": {
+   "GSCockroachManBugRelease": {
+    "action": "SpellAreaOfEffect",
+    "anim": "swarm_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 2066,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1766,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "TCCockroachManCharge": {
+    "action": "ChargeStart",
+    "anim": "swoop_start_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 400,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Conquerors/Vampire/AssassinConquerorsRARE": {
+   "GAVampireAssassinConquerorsBloodTwirl": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAVampireAssassinConquerorsBloodWave": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAVampireAssassinConquerorsTeleportCleave": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GTVampireAssassinConquerorsBloodTwirl": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MAASVampireAssassinConquerorsTeleportCleave": {
+    "action": "MeleeDagger",
+    "anim": "vorici_teleport_attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
     "stance": "",
     "table_ms": 1500
    }
@@ -4309,6 +4597,44 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/FarudinMiniboss/FarudinCorpseStriderEmergeLANDMARK_": {
+   "GACorpseStrideSlams": {
+    "action": "GroundSlam",
+    "anim": "lightning_barrage_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 4666,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GACorpseStrideSlamsPB": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/FleshEater": {
    "MAASFleshEaterBloodyChomp": {
     "action": "HeavyStrike",
@@ -4991,7 +5317,131 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/GinsengWhipPapa/GinsengWhipPapaRARE": {
+   "GinsengTurnAttack": {
+    "action": "GroundSlam",
+    "anim": "attack_turn_180_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1866,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01, attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1483,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/GladiatorPitbullRemake/GladiatorPitbull": {
+   "GAGladiatorPitbullComboSlam": {
+    "action": "Melee",
+    "anim": "attack_01, attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1266,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAGladiatorPitbullLungeSlam": {
+    "action": "LeapSlam",
+    "anim": "lunge_attack_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAGladiatorPitbullSandToss": {
+    "action": "SpellAreaOfEffect",
+    "anim": "dirt_kickup_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 866,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAPitbullDashDamage": {
+    "action": "Melee",
+    "anim": "attack_01, attack_02",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1266,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GladiatorPitbullComboAttack": {
+    "action": "Frenzy",
+    "anim": "combo_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2866,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GladiatorPitbullHeadbutt": {
+    "action": "OffMelee",
+    "anim": "headbutt_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1066,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01, attack_02",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1266,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "TCGladiatorPitbull": {
+    "action": "ChargeStart",
+    "anim": "charge_start_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 966,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/GladiatorPitbullRemake/GladiatorPitbullRARE": {
    "GAGladiatorPitbullComboSlam": {
     "action": "Melee",
     "anim": "attack_01, attack_02",
@@ -5315,6 +5765,68 @@
     "kind": "attack",
     "loop": false,
     "ms": 1544,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/GoatmanGladiators/GoatmanGladiatorRARE": {
+   "DATTGoatmanGladiatorLeapSlam": {
+    "action": "LeapSlam",
+    "anim": "leap_slam_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1733,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAGoatmanRareLacerate": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1800,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MAASGoatmanRareCleave": {
+    "action": "OffMelee",
+    "anim": "cleave_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3333,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MAASGoatmanRareLacerate": {
+    "action": "Flurry",
+    "anim": "attack_02, attack_03",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2166,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1800,
     "stance": "",
     "table_ms": 1500
    }
@@ -10678,6 +11190,68 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/OrgeMinotaurBoss/GladiatorMinotaurRARE": {
+   "GAGladiatorMinotaurLeapSlam": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1600,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAMinotaurRareDonutInner": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1600,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAMinotaurRareDonutSlam": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1600,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1600,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeedComboTEMP": {
+    "action": "MeleeCombo -> Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1600,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/Overmind/FleshOvermind": {
    "GAFleshOvermindMeleeImpact": {
     "action": "Melee",
@@ -10716,6 +11290,68 @@
     "ms": 2666,
     "stance": "",
     "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/Painter/PainterRARE": {
+   "GSPainterTriSlam": {
+    "action": "GroundSlam",
+    "anim": "raise_freeze_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 4200,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MPSPainterTriElementProjectile": {
+    "action": "SpellProjectile",
+    "anim": "charged_cleave_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 2200,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MPSPainterTriggerProjectileCold": {
+    "action": "SpellProjectile",
+    "anim": "charged_cleave_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 2200,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MPSPainterTriggerProjectileFire": {
+    "action": "SpellProjectile",
+    "anim": "charged_cleave_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 2200,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1695
    }
   },
   "Metadata/Monsters/PaleFishman/PaleFisherman": {
@@ -10854,6 +11490,44 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/ParasiteMonsters/OctopusParasiteRareEncounter": {
+   "GAOctopusParasiteInkSpray": {
+    "action": "SpellProjectile",
+    "anim": "attack_03",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAOctopusParasiteSpammableSlam": {
+    "action": "GroundSlam",
+    "anim": "attack_02",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1400,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1266,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/ParasiteMonsters/ParasiteMonster01": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
@@ -10934,6 +11608,32 @@
     "kind": "attack",
     "loop": false,
     "ms": 2133,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
+  "Metadata/Monsters/Pirates/Oriath/PirateCannonRARE": {
+   "GAPirateCannonballImpactGhostflame": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3133,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MPWPirateCannonballGhostflame": {
+    "action": "SpellProjectile",
+    "anim": "attack_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3133,
     "stance": "",
     "table_ms": 1500
    }
@@ -13460,6 +14160,20 @@
     "table_ms": 1500
    }
   },
+  "Metadata/Monsters/SlumsNun/SlumsNunLandmark": {
+   "MPSSlumsNunBasic": {
+    "action": "SpellProjectile",
+    "anim": "attack_02",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1833,
+    "stance": "",
+    "table_ms": 1000
+   }
+  },
   "Metadata/Monsters/SnakeFlowerMan/BloomSerpent1": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
@@ -14412,6 +15126,44 @@
     "table_ms": 1466
    }
   },
+  "Metadata/Monsters/TumourMonsters/Spiders/BabyTumourSpiderUndercroftRARE": {
+   "CGEUndercroftSpiderCaustic": {
+    "action": "SpellProjectile",
+    "anim": "spit_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1733,
+    "stance": "",
+    "table_ms": 1000
+   },
+   "MAASBigTumourSpider": {
+    "action": "Melee",
+    "anim": "attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1433,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MAASBigTumourSpiderFlicker": {
+    "action": "BossAttack1",
+    "anim": "flicker_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1700,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/TumourMonsters/Spiders/TumourSpider": {
    "MeleeAtAnimationSpeed": {
     "action": "Melee",
@@ -14694,6 +15446,92 @@
     "table_ms": 1000
    }
   },
+  "Metadata/Monsters/TwilightOrder/TwilightOrderNighthawkAssassin/ProcessionAssassinRare": {
+   "GAProcessionAssassinDaggerExplode": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GAProcessionAssassinTeleportSlam": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": false,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "GPAProcessionAssassinDaggerBarrage": {
+    "action": "SpellProjectile",
+    "anim": "vorici_clone_strike_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 2500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MAASProcessionAssassinTeleportAttack": {
+    "action": "MeleeDagger",
+    "anim": "vorici_teleport_attack_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MAASProcessionAssassinTeleportSlam": {
+    "action": "GroundSlam",
+    "anim": "vorici_teleport_slam_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 3666,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MPAProcessionAssassinDaggerExplode": {
+    "action": "SpellProjectileUpward",
+    "anim": "vorici_spin_attack_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "attack",
+    "loop": false,
+    "ms": 1500,
+    "stance": "",
+    "table_ms": 1500
+   },
+   "MeleeAtAnimationSpeed": {
+    "action": "Melee",
+    "anim": "attack_dagger_dagger_right_01",
+    "basic": true,
+    "carries_stat": true,
+    "default_action": true,
+    "kind": "attack",
+    "loop": false,
+    "ms": 833,
+    "stance": "",
+    "table_ms": 1500
+   }
+  },
   "Metadata/Monsters/TwilightOrderBellBearer/TwilightOrderBellBearer": {
    "GABellBearerRingYourBell": {
     "action": "GroundSlam",
@@ -14721,6 +15559,32 @@
    }
   },
   "Metadata/Monsters/TwilightOrderCleric/TwilightOrderCleric": {
+   "MPSTwilightClericProjectile": {
+    "action": "SpellProjectile",
+    "anim": "attack_02, attack_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1000
+   }
+  },
+  "Metadata/Monsters/TwilightOrderCleric/TwilightOrderClericSquareLandmark": {
+   "EDSTwilightClericDelayedBlastSpam": {
+    "action": "SpellAreaOfEffect",
+    "anim": "delayed_blast_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 4166,
+    "stance": "",
+    "table_ms": 1000
+   },
    "MPSTwilightClericProjectile": {
     "action": "SpellProjectile",
     "anim": "attack_02, attack_01",
@@ -17352,6 +18216,32 @@
     "ms": 2100,
     "stance": "",
     "table_ms": 2500
+   }
+  },
+  "Metadata/Monsters/Wraith/WraithSpookyFireLANDMARK": {
+   "GraveyardGhostDashToTarget": {
+    "action": "DodgeForward",
+    "anim": "dash_01",
+    "basic": false,
+    "carries_stat": true,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 866,
+    "stance": "",
+    "table_ms": 930
+   },
+   "MPSSpookyGhostFireProj": {
+    "action": "SpellProjectile",
+    "anim": "spellcast_01",
+    "basic": false,
+    "carries_stat": false,
+    "default_action": false,
+    "kind": "spell",
+    "loop": false,
+    "ms": 1333,
+    "stance": "",
+    "table_ms": 1000
    }
   },
   "Metadata/Monsters/Wretches/CoffinWretch1": {

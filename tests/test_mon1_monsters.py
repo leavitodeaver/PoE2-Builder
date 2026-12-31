@@ -75,6 +75,7 @@ def test_the_exports_evidence_file_and_the_searchs_lists_name_the_same_monsters(
     assert len(rows) >= 5 and all(len(r) == 4 and r[2] in ("HIGH", "MEDIUM", "LOW") and len(r[3]) > 40 for r in rows)
     for pattern, place, _, _ in rows:
         path = pattern.replace("%a+", "Chimera").replace("^", "").replace("$", "")  # (one id the pattern matches)
+        path = path.replace("_*", "").replace("%d?", "2").replace("[a-z]", "n")
         if place == "The Natural Order":
             assert path in models.UNIQUE_BEASTS, path
         else:
@@ -136,7 +137,7 @@ def test_every_monster_the_program_added_is_in_the_list_and_offered():
     monsters = [r for r in rows if r[2] != "skill"]
     added = {r[5] or r[0] for r in monsters if r[3] == "added"}
     cat = models.monster_catalog()
-    assert len(added) >= 200 and added <= set(cat)  # (227 on game 27643583)
+    assert len(added) >= 200 and added <= set(cat)  # (248 on game 27643583)
     offered = set(models.monster_candidates("spectreList")) | set(models.monster_candidates("beastList", True))
     assert added <= offered, sorted(added - offered)[:5]
     assert {SIRO, VERMIN_LORD, CHIMERA, ULVANG} <= added
@@ -153,6 +154,21 @@ def test_a_monsters_own_ban_decides_before_the_form_it_is_raised_as():
     assert len(boxes) >= 150 and {r[3] for r in boxes} == {"no"}  # (196 on game 27643583)
     flagged = {i for i, r in rows.items() if r[3] == "in PoB's list" and "NotSpectre" in r[4]}
     assert flagged == models.MONSTER_BANNED
+
+
+def test_the_campaigns_one_time_rares_are_offered_but_not_their_minions_or_allies():
+    """0.3.0b: "One-time Rare Monsters found in the Campaign ... when used as tamed beasts, or spectres"; 1.0.0c places The
+    Carnivorous Queen in Infested Barrens. The id marks them; Ulvang's wolves and the Maraketh ally carry the mark inside theirs."""
+    rows = {r[0]: r for r in in_force() if r[2] != "skill"}
+    queen = "Metadata/Monsters/AntCarrierMonster/AntCarrierLANDMARK__"
+    assert queen in models.monster_candidates("beastList") and models.monster_source_label(queen)[1] == "HIGH"
+    assert "Infested Barrens" in models.monster_source_label(queen)[0]
+    rares = {i for i, r in rows.items() if r[3] == "added" and r[4].startswith("a one-time Rare")}
+    assert len(rares) >= 15 and rares <= set(models.monster_candidates("spectreList"))
+    assert all("patch notes" in models.monster_source_label(i)[0] for i in rares)
+    for mid in ("Metadata/Monsters/Werewolves/Conquerors/WerewolfProwlerLANDMARKMinion",
+                "Metadata/Monsters/MarakethWarriors/MarakethWarriorSquare_LandmarkAlly"):
+        assert rows[mid][3] == "no known place", rows[mid]
 
 
 def test_no_skill_was_added_that_an_older_monster_has():

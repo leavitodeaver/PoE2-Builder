@@ -56708,7 +56708,7 @@ IGNORED_BY_ENTRY = "model-mechb51-ignored-by-staff-buffs"
 # Their minion varieties are the tamed forms, so Summon Spectre doesn't offer them either (Bind Spectre takes a
 # defeated monster; the boss form has the bar: MEDIUM-LOW, labelled).
 # (MON1, U325) PoB's hand-kept list ends before 1.0. tools/pbexport/stub_new_monsters.lua adds the monsters the game's own
-# tables allow to the overlay's Spectres.lua (227 on game 27643583, with the reasons in its monsters.tsv), and those with a
+# tables allow to the overlay's Spectres.lua (248 on game 27643583, with the reasons in its monsters.tsv), and those with a
 # place are offered as the rest. The ones no pack places have their evidence in tools/pbexport/monster_places.txt: the two
 # Unique beasts 1.0.0 added (Siro; The Vermin Lord, whose tamed form is named The Rabid King) and Siro's map-boss form, the
 # Crimson Wildwood's Sanguar monsters (1.0.1) and Ulvang (1.0.0c names him as a Spectre).
@@ -56718,7 +56718,10 @@ MONSTER_CORE = (("Expedition", r"LeagueExpedition|Expedition2", "MEDIUM"),
                 ("Fate of the Vaal", r"LeagueIncursion", "MEDIUM"), ("Delirium", r"Delirium", "LOW"),
                 ("Trial of Chaos", r"Ultimatium", "MEDIUM"), ("Ritual", r"LeagueRitual", "MEDIUM"))
 MONSTER_NOTED = (("the Crimson Wildwood", r"/Conquerors/Vampire/[A-Za-z]+WILDWOOD$", "MEDIUM"),
-                 ("a landmark of the Atlas", r"/WerewolfProwlerLANDMARK$", "MEDIUM"))  # (MON1: monster_places.txt)
+                 ("a landmark of the Atlas", r"/WerewolfProwlerLANDMARK$", "MEDIUM"),  # (MON1: monster_places.txt)
+                 ("Infested Barrens", r"/AntCarrierLANDMARK__$", "HIGH"),  # (The Carnivorous Queen, 1.0.0c's notes)
+                 # (0.3.0b's notes: one-time Rares of the campaign are "used as tamed beasts, or spectres"; the id is the game's mark)
+                 ("a one-time Rare", r"(?:LANDMARK|RARE|Landmark\d?|[a-z]Rare|RareEncounter|RashidaLM)_*$", "MEDIUM"))
 MONSTER_DEV_PLACES = frozenset({"Design (Lite) (Act 3)"})
 NATURAL_ORDER = "The Natural Order"
 MONSTER_ENTRY = "model-mechb50-monster-choice"
@@ -56781,6 +56784,13 @@ def monster_catalog(text: str | None = None) -> dict[str, dict]:
                                       ("unknown", "UNVERIFIED"))
         found[mid] = {"name": name.group(1) if name else mid, "category": cat.group(1) if cat else "",
                       "source": source, "confidence": confidence, "unique": mid in UNIQUE_BEASTS}
+    # (MON1) PoB's places go by the monster's NAME (Export/Scripts/minions.lua): a Rare that shares its name with an ordinary
+    # form got that form's places, where the player finds the weaker one (Infested Octopus: 145% damage, the Rare 200%)
+    names = [m["name"] for m in found.values()]
+    for mid, m in found.items():
+        noted = next(((n, c) for n, pat, c in MONSTER_NOTED if re.search(pat, mid)), None)
+        if m["source"] == "placed" and noted and names.count(m["name"]) > 1:
+            m["source"], m["confidence"] = noted
     return found
 
 
@@ -56876,7 +56886,7 @@ def monster_source_label(mid: str, catalog: dict | None = None) -> tuple[str, st
     if m["source"] == "placed":
         return "found in the campaign / maps (PoB's spawn places, all current: RESEARCH38 R38-9)", "HIGH"
     if m["source"] in {n for n, _, _ in MONSTER_NOTED}:
-        return f"from {m['source']} (1.0's patch notes; no monster pack of the game's files places it)", m["confidence"]
+        return f"from {m['source']} (the patch notes; no monster pack of the game's files places it)", m["confidence"]
     return f"from {m['source']} (a core mechanic, RESEARCH38 R38-9)", m["confidence"]
 
 
