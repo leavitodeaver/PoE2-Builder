@@ -15043,7 +15043,7 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
 # MEDIUM-LOW). Which hits it covers isn't spelled out: the
 # headline is the lower reading, the main skill's own Bear-form hits only, and not the meteors or other skills; the wider
 # reading (the meteors too) is a row. A BASE gain of gain x uptime is exactly the time-weighted hit (linear in the gain).
-# Off outside Bear form: a main skill without the game's Bear type gets nothing, but for the forms a talisman's line adds (U602).
+# Off outside Bear form: a main skill without the game's Bear type gets nothing, but for the forms a talisman's line adds (U480).
 WALKING_CALAMITY = "Walking Calamity"
 WALKING_CALAMITY_ENTRY = "model-gem38-walking-calamity-fire-buff"
 WALKING_CALAMITY_STAT = "walking_calamity_non_skill_base_all_damage_%_to_gain_as_fire"
@@ -15057,7 +15057,7 @@ WALKING_CALAMITY_BEAR_NAMES = ("Maul", "Molten Crash")
 def walking_calamity_buff_model(main: Skill | None, main_types: set[str], gain: float, uptime: float, how: str,
                                 forbidden: set[str] = frozenset(), forms: set[str] = frozenset({"Bear"})) -> tuple[list[dict], list[dict]]:
     """Walking Calamity's Buff of damage gained as Fire (see above): `gain` the gem's %, `uptime` its share of the fight; `forms` the
-    forms it stays up in (U602: form_buffs.forms, a talisman's line)."""
+    forms it stays up in (U480: form_buffs.forms, a talisman's line)."""
     if main is None or WALKING_CALAMITY_ENTRY in forbidden:
         return [], []
     meteors = main.name in WALKING_CALAMITY_OWN

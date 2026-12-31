@@ -53,7 +53,7 @@ from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothin
 from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
 from builder.search import block_main  # (U419: a blow only a Block releases, as the main skill)
 from builder.search import rain_lands  # (U424: Rain of Arrows over its circle)
-from builder.search import form_buffs  # (U602: Buffs that one animal form carries)
+from builder.search import form_buffs  # (U480: Buffs that one animal form carries)
 from builder.search import near_death  # (U362: skills that only hurt a target under the Cull threshold)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -12156,11 +12156,11 @@ class Assumptions:
             mr31sf_mods, mr31sf_notes = mechr1.shredding_force_mods(
                 line_texts, number((getattr(build, "pin_rate", None) or (0.0, ""))[0]))
             stat_mods, stat_notes = stat_mods + mr31sf_mods, stat_notes + mr31sf_notes
-        if any(mechr1.MOLTEN_GOLD.match(t.strip()) for t in line_texts):  # (U604: Goldshaper)
+        if any(mechr1.MOLTEN_GOLD.match(t.strip()) for t in line_texts):  # (U482: Goldshaper)
             gold_mods, gold_notes = mechr1.molten_gold_mods(line_texts, main, models.heavy_stun_rate(
                 {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}))
             stat_mods, stat_notes = stat_mods + gold_mods, stat_notes + gold_notes
-        haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U603: Haunted from your own Blinds)
+        haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U481: Haunted from your own Blinds)
             line_texts, number((getattr(build, "enemy_shares", None) or {}).get("Blinded")), number(getattr(build, "haunted_shades", 0.0)))
         stat_mods, stat_notes = stat_mods + haunt_mods, stat_notes + haunt_notes
         if any(mechr1.BLINDED_PRESENCE.match(t.strip()) for t in line_texts):  # (MECHR31: Blistering Sandstorm)
@@ -16711,7 +16711,7 @@ class Assumptions:
                 main, main_types, wc_gain, wc_up, wc_how, forbidden,
                 form_buffs.forms(form_buffs.CALAMITY, [e["text"] for e in source_lines]))
             hand_mods, hand_notes = hand_mods + wc_mods, hand_notes + wc_notes
-        for form_buff in form_buffs.HOME:  # (U602: suppressed in the main skill's form, or kept up by the talisman's line)
+        for form_buff in form_buffs.HOME:  # (U480: suppressed in the main skill's form, or kept up by the talisman's line)
             if main is not None and any(s.name == form_buff and s.group is not None for s in found):
                 hand_notes = hand_notes + form_buffs.note(form_buff, main.name, main_types, [e["text"] for e in source_lines])
         side_meteors, side_meteor_notes = self.side_meteors(skills, group, forbidden)  # (MECHB47: a side group's too)
@@ -21589,7 +21589,7 @@ class Assumptions:
         # (MECHR59, A67-517: at the presses the build makes, press_share)
         calm_share, calm_why = self.press_share("Walking Calamity", calamity[0]) if calamity else (1.0, "")
         if calamity and not self.buff_in_form("Walking Calamity", texts)[0]:
-            calm_share, calm_why = 0.0, "; " + self.buff_in_form("Walking Calamity", texts)[1]  # (U602: no Rage outside Bear form)
+            calm_share, calm_why = 0.0, "; " + self.buff_in_form("Walking Calamity", texts)[1]  # (U480: no Rage outside Bear form)
         build.calamity_up = ((min(1.0, calamity[0] * calm_share * held),
                               f"{calamity[0] * calm_share:.3f} uses/s x its {held:.2f} s, from its Glory{calm_why}")
                              if calamity else None)
@@ -33191,7 +33191,7 @@ class Assumptions:
                            + ". Other entries of the same name (another group's) keep their damage")}]
 
     def buff_in_form(self, buff: str, texts: list[str] | None = None) -> tuple[bool, str]:
-        """(U602) form_buffs.stays for the build's main skill and its lines."""
+        """(U480) form_buffs.stays for the build's main skill and its lines."""
         name = self.main_skill()
         if texts is None:
             texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
@@ -33238,7 +33238,7 @@ class Assumptions:
                 held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
-                in_form, why_not = self.buff_in_form(buff)  # (U602: suppressed outside Bear form)
+                in_form, why_not = self.buff_in_form(buff)  # (U480: suppressed outside Bear form)
                 if not in_form:
                     up, up_how = 0.0, why_not
             from builder.search import bosses as meteor_bosses

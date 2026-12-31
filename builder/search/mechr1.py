@@ -670,7 +670,7 @@ def shade_haunted_mods(texts, hit: dict | None, distance: float | None) -> tuple
         "play": f"Fight within {radius:g} m of the boss and keep a Shade standing: without one x1.000"}]
 
 
-# (OLD1, U603; an UNDERCOUNT: nothing read it) The gloves' Bloodforged suffix "Inflict Haunted for 6 seconds on Blinding an enemy"
+# (OLD1, U481; an UNDERCOUNT: nothing read it) The gloves' Bloodforged suffix "Inflict Haunted for 6 seconds on Blinding an enemy"
 # (apply_haunted_for_x_ms_on_blind). Each Blind of yours puts Haunted on for its own seconds, longer than Blind's 4. The boss's Blinded
 # share is the build's own (Build.enemy_shares, a round behind; no Blind source: 0). With b of the fight Blinded and Blinds that come at
 # random, 1 - (1 - b)^(6 s / the Blind's seconds) of it is Haunted. The boss is Haunted once: the Shades' share is taken out, and
@@ -706,7 +706,7 @@ def blind_haunted_mods(texts, blinded: float, shades: float = 0.0) -> tuple[list
         "play": f"Keep Blinding the boss: without a Blind x1.000; here Haunted {up:.0%} of the fight"}], up
 
 
-# --- Goldshaper's Molten Gold (OLD1, U604; both ways: nothing read it) ------------------------------------------------------
+# --- Goldshaper's Molten Gold (OLD1, U482; both ways: nothing read it) ------------------------------------------------------
 # "Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past 10 seconds" (unique_goldshaper_apply_molten_gold_on_hit_
 # if_heavy_stunned_an_enemy_in_past_10_seconds; poe2db Goldshaper). KeywordPopups MoltenGold (27643583): "a Debuff which lasts 8 seconds.
 # Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits as Fire Damage". A weapon's own line: the Hits of an
