@@ -88,8 +88,10 @@ def test_rune_sockets_cut_say_so_and_a_finished_fill_clears_it(search):
     base = search.ctx.bases_by_name.get(option.base) or {}
     gear.fill_sockets(slot, base, option.raw, [], 0, 2, search.build.score, 0.0, [], lambda n: True, clock.now() - 1)
     assert parts(search, "runes")[slot]["done"] == 0
-    gear.fill_sockets(slot, base, option.raw, [], 0, 2, search.build.score, 0.0, [], lambda n: True, clock.now() + 60)
-    assert slot not in parts(search, "runes")  # (finished: nothing qualified, which is not a cut)
+    began = clock.now()
+    gear.fill_sockets(slot, base, option.raw, [], 0, 2, search.build.score, 0.0, [], lambda n: True, clock.now() + 900)
+    took = clock.now() - began  # (31 Dec 2026: this one what-if took about 56 s on a busy PC and 77 s on a full one, the limit was 60)
+    assert slot not in parts(search, "runes"), f"the whole fill took {took:.0f} s"  # (finished: nothing qualified, which is not a cut)
 
 
 def test_a_cut_gear_round_names_its_resume_slot_and_a_whole_round_clears_it(search, monkeypatch):
