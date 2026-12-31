@@ -624,7 +624,7 @@ end
 --     not 1.0's "You are Unaffected by Ignite"; so with Chill, Shock and Freeze.
 -- Left out: "Totems' Action Speed cannot be modified to below base value" (Arohongui's Crescent): nothing PoB or the tool has slows a
 -- Totem (checked: TotemActionSpeed has no writer in PoB's Modules, SkillStatMap, Data/Skills or builder). "Your Totems grant Onslaught
--- ..." (Ramako's Solstice) is missing13's (U217). "increased Skill Speed while in Storm Skills you use yourself" (a Blood ring) is open.
+-- ..." (Ramako's Solstice) is missing13's (U217). "increased Skill Speed while in Storm Skills you use yourself" (a Blood ring): the ledger's (in_storm.py).
 bridge.WORDS_10 = {
 	{ "^([%d%.]+)%% of damage with werewolf and ice fragment skills converted to lightning damage$", function(n)
 		local out = { }

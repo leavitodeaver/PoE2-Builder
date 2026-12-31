@@ -24348,7 +24348,7 @@ def _mana_tempest_spent(skill: Skill) -> float:
     return number(skill.level_stats.get("mana_tempest_mana_cost_%_to_add_to_cost_per_second")) / 100 or MANA_TEMPEST_SPENT
 
 
-def mana_tempest_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
+def mana_tempest_uptime(skill: Skill, stats: dict, inside: bool = False) -> tuple[float, str, str]:
     """Mana Tempest's storm (RESEARCH3, mana-tempest-lunar-blessing.md, game files ManaTempestPlayer and mana_tempest.csd):
     it "Empowers your Mana-costing Spells", so a main skill that costs no Mana (a meta-triggered spell, a Life-cost spell)
     gets nothing: 0 (before, counted in full: an overcount); "30% of Mana and Life spent while in the storm is added to this
@@ -24357,7 +24357,8 @@ def mana_tempest_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
     (0.4.0) plus 0.1 s per 1% quality (HIGH: GrantedEffectQualityStats, mana_tempest_effects_linger_X_ms, read from the
     gem's level stats; 2 s where they aren't read, labelled), so up = min(1, (on + linger) / (on + off)). The linger
     after a storm that ends from running out of Mana is ASSUMED (LOW-MEDIUM: no source says either way); the note gives
-    the figure without it. Before, no linger was counted at all (a zeroed mechanic)."""
+    the figure without it. Before, no linger was counted at all (a zeroed mechanic). (FIX3, U370) `inside`: the share you stand in the
+    storm itself, whatever it Empowers and without what lingers after it."""
     mana, regen, spend = number(stats.get("Mana")), number(stats.get("ManaRegenRecovery")), number(stats.get("ManaPerSecondCost"))
     life_spend = number(stats.get("LifePerSecondCost"))
     spent_share = _mana_tempest_spent(skill)
@@ -24365,7 +24366,7 @@ def mana_tempest_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
     deficit = spend + drain - regen
     if mana <= 0:
         return 0.0, "no Mana", ""
-    if spend <= 0:
+    if spend <= 0 and not inside:
         return 0.0, ("the main skill costs no Mana: Mana Tempest Empowers only Mana-costing Spells (its game description; "
                      "a meta-triggered or Life-cost spell gets nothing)"), ""
     paid = f"30% of the {spend:,.0f} Mana" + (f" and {life_spend:,.0f} Life" if life_spend > 0 else "") + " you spend per second"
@@ -24377,6 +24378,8 @@ def mana_tempest_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
     if refill <= 0:
         return 0.0, f"the main skill alone spends {spend:,.0f} Mana/s against {regen:,.0f}/s regenerated: no Mana left to keep a storm", ""
     off = mana / refill
+    if inside:
+        return on / (on + off), f"the Mana lasts {on:.1f} s of each {on + off:.1f} s", ""
     linger, read = mana_tempest_linger(skill, stats)
     up = min(1.0, (on + linger) / (on + off))
     return up, (f"the storm drains {drain:,.0f} Mana/s (1% of {mana:,.0f} Mana and {paid}) on top of the main skill's "

@@ -27248,6 +27248,7 @@ class Assumptions:
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         dealt = {t for t, count in boss_hits.hit_table(boss)[1].items() if count}
         hit_stats = None  # (MECHC50: PoB's evade / block for boss_hit_recently_share, once)
+        own_storms = None  # (FIX3, U370: in_storm.read's answer, once for both of its conditions)
         for condition in wanted:
             if condition.get("boss_hits"):
                 # the share of the fight the scored boss has hit you with this damage type Recently (4 s): e.g. Adaptive
@@ -27550,6 +27551,20 @@ class Assumptions:
                 notes.append({"label": condition["title"], "value": round(power, 1), "basis": how,
                               "play": "Hit the boss (and any adds) at least once every 20 seconds",
                               "confidence": "MEDIUM (the boss's Power with your Power lines); LOW for the adds"})
+                continue
+            if condition.get("own_storm"):  # (FIX3, U370: in_storm; worked out without the line too, so a ring that has it is seen)
+                from builder.search import in_storm
+
+                kind = condition["own_storm"]
+                if own_storms is None:
+                    own_storms = in_storm.read(self, skills, main, any(self.has_line(p) for p in in_storm.LINES.values()))
+                share, how = own_storms[kind]
+                percent = round(100 * min(max(share, 0.0), 1.0))
+                if percent > 0:
+                    self.ledger_shares[condition["id"]] = percent
+                    found.append(condition["id"])
+                if self.has_line(in_storm.LINES[kind]):
+                    notes.append(in_storm.note(kind, share, how))
                 continue
             if condition["id"] == "JaggedGround":  # (from the build's own sources, not names or text: MECH51)
                 share, how = self.jagged_ground_share(main, main_types, main_group)
