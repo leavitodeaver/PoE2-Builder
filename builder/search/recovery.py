@@ -313,9 +313,31 @@ TOTEM_RECOUP = re.compile(rf"^recoup {NUM}% of damage taken by your totems as li
 # (RECOUP_RATE). Real PoB (POE2T24314, a Spark Search against Arbiter of Ash, scratch/parse1/probe6.py): 979 Fire a
 # hit less the 862 taken, x 71% Fire hits x 0.562 landing/s = 46.8 prevented/s: 4.68 Life/s Recouped; without the line 0.
 FIRE_PREVENTED_LIFE = re.compile(rf"^{NUM}% of fire damage prevented recouped as life$", re.I)
+# (OLD1, U448, LOOP1's find of 31 Dec; an UNDERCOUNT: 0) 1.0's Dustbloom: "When Hit, lose all stacks of Fragile Regrowth to recover 10% of
+# your maximum Life and Mana per stack over 4 seconds. Maximum of 10 stacks" (KeywordPopups FragileRegrowth, 27643583; patch notes 1.0.0
+# line 243 the same). The item itself says "Gain 1 Fragile Regrowth each second" and "Maximum 10 Fragile Regrowth" (UniqueFragileRegrowth1),
+# so that line is the sign. Stacks climb g a second to M and go at each landed hit (`landed` a second, at random): a hit takes
+# m = g (1 - e^(-h M / g)) / h of them (conditions.fragile_regrowth's mean). Whether two recoveries run side by side or the newer replaces
+# the older isn't in the files (UNVERIFIED): the headline is the lower, one at a time, so each runs until the next hit, 4 s at most:
+# m x 10% x (1 - e^(-4 h)) / 4 a second; side by side, h x m x 10%, is said beside it. x the pools' recovery rates. Hits you deal to yourself
+# (Fireflower, Hiltless, ...) set it off too and aren't counted (an undercount, said). 0.5's item had no such recovery.
+FRAGILE_REGROWTH = re.compile(rf"^gain {NUM} fragile regrowth each second$", re.I)
+FRAGILE_REGROWTH_MAX = re.compile(rf"^maximum {NUM} fragile regrowth$", re.I)
+FRAGILE_PCT, FRAGILE_SECONDS, FRAGILE_MOST = 10.0, 4.0, 10.0
 HIT_LINES = (MISSING_BEFORE_HIT, ARMOUR_ON_BLOCK, CAST_REGEN, CAST_LEECH, STUNNED_LIFE, STUNNED_ES, PREVENTED_ES,
              PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP,
-             FIRE_PREVENTED_LIFE)
+             FIRE_PREVENTED_LIFE, FRAGILE_REGROWTH)
+
+
+def fragile_recovery(gain: float, most: float, landed: float) -> tuple[float, float, float]:
+    """(U448, above) (share of the pool recovered a second one at a time, side by side, the stacks a hit takes)."""
+    if gain <= 0 or most <= 0 or landed <= 0:
+        return 0.0, 0.0, 0.0
+    lost = min(most, gain * (1 - math.exp(-landed * most / gain)) / landed)
+    each = lost * FRAGILE_PCT / 100
+    return each * (1 - math.exp(-FRAGILE_SECONDS * landed)) / FRAGILE_SECONDS, each * landed, lost
+
+
 # The game's Light Stun rule (KeywordPopups LightStun, build 26476662): "up to 100% base chance for Hits that deal 100%
 # of the target's maximum Life" (StunThreshold: "A Hit that deals damage equal to or greater than your Stun Threshold
 # is guaranteed to Stun you, and the chance scales down linearly"), "Chances lower than 15% are treated as 0%" (the
@@ -1175,6 +1197,19 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         else:
             income.parts.append(f"{pct:g}% of damage taken by your Totems Recouped as Life: 0, "
                                 + (totem_how or "no totem the boss hits"))
+    from builder import rules10
+    if (gain := _sum(FRAGILE_REGROWTH, texts)) > 0 and rules10.on():  # (U448: FRAGILE_REGROWTH's note)
+        most = max((float(m.group(1)) for t in texts if (m := FRAGILE_REGROWTH_MAX.match(t.strip()))), default=FRAGILE_MOST)
+        share, beside, lost = fragile_recovery(gain, most, landed)
+        if share > 0:
+            for pool in ("Life", "Mana"):
+                whole = _num(stats.get(pool)) * rm(pool)
+                income.add(f"{pool}OnEventRecovery", share * whole,
+                           f"Fragile Regrowth: {lost:.1f} stacks lost a landed boss hit ({landed:.2f}/s) x {FRAGILE_PCT:g}% of maximum {pool} "
+                           f"over {FRAGILE_SECONDS:g} s, one recovery at a time (UNVERIFIED; side by side {beside * whole:,.1f}/s; hits you "
+                           f"deal to yourself not counted) x {rm(pool):.2f} {pool} Recovery rate")
+        else:
+            income.parts.append("Fragile Regrowth: 0, no boss hit lands, so no stack is lost")
     pct = _sum(MISSING_BEFORE_HIT, texts)
     if pct > 0:
         if landed > 0 and life_per_hit > 0:
