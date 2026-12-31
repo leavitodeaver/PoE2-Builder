@@ -2768,8 +2768,9 @@ def real_readings(stats: dict) -> list[tuple[str, dict]]:
 
 def gain_floor(stats: dict, read) -> tuple[float, str]:
     """(rate, how) of a gain the boss triggers: read(stats) on a named boss; on the worst-case pinnacle the lowest of
-    read(each real preset's stats) (real_readings), naming that preset and the highest."""
-    if _worst() is None or boss_name(stats) != _worst():
+    read(each real preset's stats) (real_readings), naming that preset and the highest. (FIX2, U342: an UNDERCOUNT) On a map
+    there is no boss to look for: the packs' hits as they are (they were cut by the slowest boss's pace over the fastest's, x0.73)."""
+    if _worst() is None or boss_name(stats) != _worst() or "_map_packs" in stats or "_map_hit_every" in stats:
         return read(stats)
     rows = [(name, *read(s)) for name, s in real_readings(stats)]
     low = min(rows, key=lambda r: r[1])

@@ -67,6 +67,7 @@ def test_the_states_read_the_packs_pace_on_a_map():
     assert boss_hits.shares(stats) == boss_hits.shares(whole) == (0.0, 0.0)  # (no red flash read on a map monster)
     assert boss_hits.landing_hits(stats) == pytest.approx(boss_hits.landing_hits(whole))
     assert boss_hits.gain_hits(stats)[0] == pytest.approx(boss_hits.gain_hits(whole)[0])
+    assert boss_hits.gain_hits(whole)[0] == pytest.approx(whole[packs.APPLIED]["landed"])  # (not cut to the slowest boss's pace)
     for share in (conditions.hit_recently_share, conditions.blocked_recently_share):
         assert share(stats) == pytest.approx(share(whole)) and share(stats) > share(asked)
     # PoB's own reading of the enemy's pace stays what it was for who asks for that
