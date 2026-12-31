@@ -9143,7 +9143,7 @@ def expression_model(skills: list[Skill], stats: dict, main: Skill | None) -> tu
     """Trigger rate, note and {group: stat set} for Elemental Expression next to the main skill."""
     expression = next((s for s in skills if s.name == EXPRESSION), None)
     if expression is None or (main is not None and main.name == EXPRESSION):
-        return [], [], {}  # as the main skill, the cooldown fallback covers it
+        return [], [], {}  # as the main skill, set_off_main_model rates it
     rate, basis = expression_rate(main, stats, expression)
     stat_set, effect, chance = expression_effect(stats)
     if rate > 0:
@@ -62026,6 +62026,96 @@ def granted_main_model(main: Skill | None, texts: list[str], feeders: list[dict]
                       + (f"; per weapon: the {hand} hand's copy" if hand else "") + storm),
             "play": play}
     return mods, [note]
+
+
+# EVERY OTHER TRIGGERED MAIN SKILL (FIX2, U357; an OVERCOUNT). The last resort for a main skill that something else sets off and
+# that has a Cooldown was "fires whenever its cooldown allows": a flat rate where the build decides it (CLAUDE.md). Two mistakes:
+#   - it also ran where a rule of ours had rated the skill and said 0, as a rate of 0 looks like "PoB has no trigger for it". Of 592
+#     sample builds three stood on it: Falling Blade 4 a second with no Projectile Attack to call a blade, and twice Doom Blast 6.67 a
+#     second, which since 1.0 takes the death of a Cursed enemy (1.0.0.md 1273), on a boss without adds (2,677 and 4,970 DPS). Now a
+#     rate that a rule laid on the main skill stands (rated_main).
+#   - it took the source for granted. Now the build's own sources feed it (set_off_main_model): its other skills' hits, Poisons, crits or
+#     Slams as granted_main_feed takes them (pressed, triggered, and the best one pressed in the time that is left), the kills, the Heavy
+#     Stuns, the Power Charges, the flask uses or the boss's hits on you. No source: 0, said. Seven more of the samples stood on it.
+# SET_OFF_BY: what sets the skill off, by its granted effect's id (their lines: r10_gemr1's Bloodforged note; PoB's skill data and the
+# game's descriptions, 27643583). One that isn't listed: every hit of the build's other skills is taken to do it (LOW, the upper side).
+SET_OFF_BY = {
+    "TriggeredToxicPustuleOnPoisonPlayer": "poison",  # "when you Poison an enemy"
+    "TriggeredSkitteringStoneOnSlamPlayer": "slam",  # "on Slam"
+    "WeaponmasterTriggeredBladePillarPlayer": "slam",  # "Your Slams Trigger Blades of the Blackguard"
+    "ElementalExpressionTriggeredPlayer": "melee crit",  # "on Melee Critical Hit"
+    "TriggeredFleshChunksOnKillPlayer": "kill",  # "on kill"
+    "DoomBlastPlayer": "kill",
+    "TriggeredImpalingBladeOnStunPlayer": "heavy stun",  # "when you Heavy Stun an enemy"
+    "SmashToSmithereensPlayer": "heavy stun",
+    "AnchorDropPlayer": "heavy stun",
+    "TriggeredMoonbeamFromPowerChargePlayer": "Power Charge",  # "Spend a Power Charge if able when you Hit an enemy"
+    "TriggeredBloodNovaFromLifeFlaskPlayer": "Life Flask",  # "when you use a Life Flask"
+    "EternalManaTempestPlayer": "Mana Flask",  # "Using a Mana Flask Triggers a storm"
+    "BlazingGlarePlayer": "hit taken",  # "When Hit"
+    "IntoTheShadowsPlayer": "hit taken",  # "automatically Triggered when you are Hit"
+    "TriggeredWindDancerPlayer": "hit taken",  # chance_to_trigger_wind_dancer_on_taken_hit_%
+    "TriggeredArcticTombPlayer": "hit taken",  # chance_to_trigger_arctic_tomb_on_taken_hit_%
+    "ValakosChargePlayer": "hit taken",  # "taking Lightning damage builds up charge on you"
+}
+SET_OFF_WHAT = {"hit": "the hits of your other skills", "poison": "the Poisons your other skills inflict", "slam": "your Slams",
+                "melee crit": "your Melee Critical Hits", "kill": "kills", "heavy stun": "the boss's Heavy Stuns",
+                "Power Charge": "the Power Charges your build makes", "Life Flask": "your Life Flask's uses",
+                "Mana Flask": "your Mana Flask's uses", "hit taken": "the boss's hits on you"}
+SET_OFF_EACH = ("hit", "poison", "slam", "melee crit")  # (the kinds that each other skill feeds by itself)
+
+
+def rated_main(mods: list[dict], name: str | None, group: int | None) -> bool:
+    """(U357) Whether a rule laid a trigger rate on the main skill `name` in this pass, 0 included."""
+    return any(m.get("key") == "triggerRate" and m.get("skill") == name and m.get("group") in (None, group) for m in mods)
+
+
+def set_off_feed(kind: str, feeders: list[dict]) -> list[dict]:
+    """(U357) `feeders` (granted_main_feed's, with "hit" 0-1 and "poison" %) each with the "events" a second it makes of `kind`."""
+    out = []
+    for f in feeders:
+        uses, types = max(number(f.get("uses")), 0.0), set(f.get("types") or ())
+        hit = min(max(number(f.get("hit", 1.0)), 0.0), 1.0)
+        share = {"hit": hit, "poison": hit * min(max(number(f.get("poison")), 0.0), 100.0) / 100,
+                 "slam": 1.0 if "Slam" in types else 0.0,
+                 "melee crit": hit * min(max(number(f.get("crit")), 0.0), 100.0) / 100 if {"Melee", "Attack"} <= types else 0.0}[kind]
+        out.append({**f, "events": uses * share})
+    return out
+
+
+def set_off_main_model(main: Skill, kind: str, feeders: list[dict], free: float, wait: float,
+                       events: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(U357, the note above) (mods, notes): the main skill's rate from what sets it off: `events` (a second, how) where one number says
+    it, else its `feeders`, with the best of the free ones pressed in the `free` share of the fight; one a `wait` (its Cooldown)."""
+    fed = set_off_feed(kind, feeders) if events is None else []
+    counted = [f for f in fed if f.get("how") != "free" and f["events"] > 0]
+    spare = sorted((f for f in fed if f.get("how") == "free" and f["events"] > 0), key=lambda f: -f["events"])
+    best = spare[0] if spare and free > 0 else None
+    stored = trigger_stored(main.skill_id, main.gem_level)
+
+    def rate_of(parts: list[tuple[float, float]]) -> float:
+        uses, made = sum(u for u, _ in parts), sum(e for _, e in parts)
+        return cooldown_trigger_rate(uses, made / uses, wait, stored) if uses > 0 and made > 0 else 0.0
+
+    base = [(number(f["uses"]), f["events"]) for f in counted] if events is None else [(max(number(events[0]), 0.0),) * 2]
+    without = rate_of(base)
+    rate = rate_of(base + ([(number(best["uses"]) * free, best["events"] * free)] if best else []))
+    what = SET_OFF_WHAT[kind]
+    parts = events[1] if events is not None else ", ".join(f"{f['name']} {f['events']:.2f}/s ({f['how']})" for f in counted) or "none"
+    listed = main.skill_id in SET_OFF_BY
+    return in_group(trigger_rate(main.name, rate), main.group, {main.name}), [{
+        "label": f"{main.name} (the main skill) is set off a second*", "value": round(rate, 3), "entry": GRANTED_MAIN_ENTRY,
+        "confidence": "MEDIUM-LOW" if listed else "LOW",
+        "basis": (f"it fires when something sets it off: {what}: {parts}"
+                  + (f"; and {best['name']} pressed in the {free:.0%} of the fight that is left ({best['events']:.2f} a second at full use)"
+                     if best else "") + f"; at most one a {wait:.2f} s Cooldown"
+                  + ("" if listed else ". What sets this skill off isn't read here: every hit of your other skills is taken to do it (the "
+                                       "upper side)")
+                  + ("" if rate > 0 else ". Nothing in the build sets it off: 0")
+                  + (" (only the main skill's own hits' Stun Buildup is read: too low where your other skills Stun the boss)"
+                     if kind == "heavy stun" else "")),
+        "play": (f"Press {best['name']} in the time your other skills leave: without it {main.name} fires {without:.2f} times a second, "
+                 f"with it {rate:.2f}" if best else f"{main.name} fires on {what}" + ("" if rate > 0 else ": add something that makes them"))}]
 
 
 # THE BOSS KILLING YOUR MINIONS (MECHB87; MECH124's (1), the manager 1 Dec: "side and main minion rows count ALL minions

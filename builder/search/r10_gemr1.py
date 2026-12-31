@@ -4896,6 +4896,11 @@ def blood_nova_flask(build, uses_of=None) -> tuple[float, list[dict]]:
         part = (f"Blood Nova on Life Flask use {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at full "
                 f"Life ({life:,.0f}) = {lost:,.1f}/s")
         build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
+    own = (build.main_group() if callable(getattr(build, "main_group", None)) else None) or {}
+    if own.get("index") == spot[0]["index"] and (own.get("mainActiveSkill") or 1) == spot[1]:  # (FIX2, U357: PoB's own entry has it)
+        return 0.0, [{"label": label, "value": f"{rate:.3f} novas/s", "confidence": "MEDIUM-LOW",
+                      "basis": f"the main skill itself, set off by your Life Flask ({life_uses:.3f} uses/s: {how}); its damage is the "
+                               "main skill's"}]
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
                   "basis": (f"{rate:.3f} novas/s = min(Life Flask uses {life_uses:.3f}/s ({how}), one each {cooldown:g} s "
                             f"cooldown) x {hit:,.1f} a nova (PoB's; PoB itself doesn't count it); the boss taken within its "
@@ -7226,6 +7231,10 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
     total, notes, owned = 0.0, [], []
     hits = models.hits_per_second(models.at_main_share(stats, raise_hits=True))
     for group, spot, sid in spots:
+        # (FIX2, U357) as the main skill, PoB's own entry counts at the rate Assumptions.set_off_main gives it: not a second time here
+        if (sid == getattr(main, "skill_id", None) and main.group == group["index"] and sid in models.SET_OFF_BY
+                and sid != BF_SKITTER_ID):
+            continue
         owned.append((group["index"], spot))
         name = next((s.get("name") for s in (group.get("skills") or [])[spot - 1:spot]), sid)
         if sid in (BF_SKITTER_ID, BF_BURIED_ID):

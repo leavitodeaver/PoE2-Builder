@@ -22187,7 +22187,7 @@ class Assumptions:
                 "confidence": "game files' rates; assumed cadences as labelled (launch-test the pickup rate)",
             })
         # Fallback for any other triggered main skill with a cooldown whose trigger PoB doesn't
-        # model (it calculates 0 uses per second): assume it fires whenever the cooldown allows
+        # model (it calculates 0 uses per second): what the build sets it off with (FIX2, U357: set_off_main)
         main = self.main_skill()
         # (MECHB87 / MECHB89; 67daeb5342: the gem Lightning Bolt in group 2 and Choir of the Storm's granted one, the MAIN,
         # in group 9 share a name: the first by name was the gem, not triggered, so the granted-main model never ran for the
@@ -22234,20 +22234,12 @@ class Assumptions:
                 # (MECHB78: a main Hollow Resonance is rated from the other skills' crits, Assumptions.hollow_main:
                 # not at its Cooldown cap, which overrode that rate, even its 0 with nothing else pressed, POE2T0611)
                 and not (main == models.HOLLOW_RESONANCE and getattr(self, "hollow_main_rated", False))
+                and not models.rated_main(mods, main, info.get("group"))  # (FIX2, U357: a rule's rate stands, 0 too)
                 and (main in self.cooldown_fallback
                      or not self.build.call("stats", fields=["Speed"]).get("Speed"))):
             self.cooldown_fallback.add(main)
-            rate = (info.get("cooldownRecovery") or 1.0) / info["cooldown"]
-            mods += [
-                {"kind": "SkillData", "skill": main, "key": "triggerRate", "value": rate},
-                {"kind": "SkillData", "skill": main, "key": "triggered", "value": True},
-            ]
-            notes.append({
-                "label": f"{main} uses per second", "value": round(rate, 3),
-                "basis": f"fires whenever its {info['cooldown']:g}s cooldown allows (its trigger isn't modeled in PoB; "
-                         "assumes the build provides the trigger often enough)",
-                "confidence": "theory",
-            })
+            set_mods, set_notes = self.set_off_main(info)
+            mods, notes = mods + set_mods, notes + set_notes
         group = self.build.main_group()
         infused = sorted({label for skill in (group or {}).get("skills", []) for label in skill.get("statSets") or []
                           if INFUSED_SET.search(label)})
@@ -35616,32 +35608,7 @@ class Assumptions:
             slot = group.get("slot") or (slotted[loose.index(own)].get("slot")
                                          if own in loose and loose.index(own) < len(slotted) else None)
             hand = "off" if str(slot or "").startswith("Weapon 2") else "main" if slot else None
-        scales = getattr(build.objective, "press_scales", None) or {}
-        misses = self.escape_misses()
-        feeders = []
-        for g in groups:
-            if g["index"] == own or not g.get("enabled", True):
-                continue
-            pressed = pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))
-            for pos, skill in enumerate(g.get("skills") or [], start=1):
-                if skill.get("id") == skill_id:  # (the granted skill itself: its own crits / hits not counted)
-                    continue
-                row = next(iter(build.call("useRates", indices=[g["index"]], actives=[pos])["rates"]), {})
-                rname = str(row.get("name") or skill.get("name"))
-                if number(row.get("speed")) <= 0 or (g["index"] in misses and rname == models.ESCAPE_SHOT):
-                    continue
-                if row.get("triggered"):
-                    if not g.get("fullDPS"):
-                        continue
-                    how, uses = "triggered", number(row.get("speed"))
-                elif pressed:
-                    how, uses = "pressed", number(row.get("speed")) * number(scales.get(rname, 1.0))
-                else:
-                    how, uses = "free", number(row.get("speed"))
-                sets = build.call("setRates", index=g["index"], active=pos).get("sets") or []
-                crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
-                feeders.append({"name": rname, "group": g["index"], "uses": uses, "crit": crit, "how": how,
-                                "types": set(skill_types_of(build.ctx, rname)), "weapons": row.get("weapons")})
+        feeders = self.main_feeders(groups, own, skill_id)
         free = main_time_share(build, main, hits=False)
         gm_stay = None
         if skill_id == "ElementalStormPlayer":  # (MECHB116: the one rule, each storm at its radius and life)
@@ -35659,6 +35626,73 @@ class Assumptions:
                                                  gm_stay[0] if gm_stay else 1.0)
             setattr(build, models.STORM_RATES_ATTR, rates)
         return got
+
+    def main_feeders(self, groups: list[dict], own: int, skill_id: str | None, siblings: bool = False) -> list[dict]:
+        """(MECHB86) What can set off the main skill `skill_id` of group `own`: every other group's skills with their uses a second,
+        crit and Poison chances, hit chance, types and weapons (models.granted_main_feed's feeders). `siblings` (FIX2, U357): the other
+        skills of its own group too, used by hand in the time that is left."""
+        build = self.build
+        scales = getattr(build.objective, "press_scales", None) or {}
+        misses = self.escape_misses()
+        feeders = []
+        for g in groups:
+            if (g["index"] == own and not siblings) or not g.get("enabled", True):
+                continue
+            pressed = g["index"] != own and pressed_group(g, build.ctx.gems, getattr(build.ctx, "all_gems", None))
+            for pos, skill in enumerate(g.get("skills") or [], start=1):
+                if skill.get("id") == skill_id:  # (the granted skill itself: its own crits / hits not counted)
+                    continue
+                row = next(iter(build.call("useRates", indices=[g["index"]], actives=[pos])["rates"]), {})
+                rname = str(row.get("name") or skill.get("name"))
+                if number(row.get("speed")) <= 0 or (g["index"] in misses and rname == models.ESCAPE_SHOT):
+                    continue
+                if row.get("triggered"):
+                    if not g.get("fullDPS") or g["index"] == own:
+                        continue
+                    how, uses = "triggered", number(row.get("speed"))
+                elif pressed:
+                    how, uses = "pressed", number(row.get("speed")) * number(scales.get(rname, 1.0))
+                else:
+                    how, uses = "free", number(row.get("speed"))
+                sets = build.call("setRates", index=g["index"], active=pos).get("sets") or []
+                crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
+                feeders.append({"name": rname, "group": g["index"], "uses": uses, "crit": crit, "how": how,
+                                "types": set(skill_types_of(build.ctx, rname)), "weapons": row.get("weapons"),
+                                "hit": models.hit_fraction(row), "poison": number(row.get("PoisonChanceOnHit"))})
+        return feeders
+
+    def set_off_main(self, info: dict) -> tuple[list[dict], list[dict]]:
+        """(FIX2, U357: models.SET_OFF_BY's note) the rate of a triggered main skill that no rule of ours rates, from what sets it off
+        in this build. `info`: its activeSkills row."""
+        from builder.search import bosses, objective, passive_models, r10_gemr1
+
+        build = self.build
+        main = models.Skill.of(info)
+        kind = models.SET_OFF_BY.get(main.skill_id or "", "hit")
+        wait = number(info.get("cooldown")) / (number(info.get("cooldownRecovery")) or 1.0)
+        if kind in models.SET_OFF_EACH:
+            feeders = self.main_feeders(build.groups(), info.get("group"), main.skill_id, siblings=True)
+            if kind == "poison":  # (one Pustule on the boss at a time: the next Poison after it burst)
+                wait = r10_gemr1.BF_PUSTULE_FUSE
+            return models.set_off_main_model(main, kind, feeders, main_time_share(build, main, hits=False), wait)
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        if kind == "kill":
+            kills = packs_mod.kill_stats(build, boss)
+            events = (number(kills.get(bosses.KILLS_STAT)), str(kills.get("_map_kills_how") or bosses.kills_per_second(boss)[1]))
+            if main.skill_id == r10_gemr1.BF_CHUNKS_ID:  # (a chunk lands 0.1-2.5 m off: r10_gemr1.chunk_reach)
+                reach = r10_gemr1.chunk_reach(bosses.hit_radius({"_boss": boss})[0], 1.5)
+                events = (events[0] * reach, f"{events[1]}, {reach:.0%} of the chunks landing within reach")
+        elif kind == "heavy stun":
+            events = r10_gemr1.bf_heavy_stuns(build, None, {**build.call("stats", fields=models.MODEL_FIELDS), "_boss": boss})
+        elif kind == "Power Charge":
+            events = (getattr(build, "charge_flow", None) or {}).get("Power") or (0.0, "no Power Charge source")
+        elif kind in ("Life Flask", "Mana Flask"):
+            events = (passive_models.flask_uses(build) or {}).get(kind.split()[0]) or (0.0, f"no {kind} read")
+        else:  # (hit taken)
+            seen = packs_mod.when_hit_view(build, {**Assumptions.cap_stats(build), "_boss": boss})  # (on a map the packs')
+            hits = number(objective.boss_taken(seen)[1])
+            events = (hits, f"{hits:.2f} of them land a second")
+        return models.set_off_main_model(main, kind, [], 0.0, wait, events)
 
     def side_crits(self) -> tuple[float, str]:
         """(MECHB79; the manager 30 Nov 00:20, an OVERCOUNT) Critical Hits a second the boss takes from the build's

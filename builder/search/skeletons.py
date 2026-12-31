@@ -1266,9 +1266,9 @@ def dear_candidates(ctx: Context) -> dict[str, str]:
 
 # (SEARCHD7) Granted skills PoB types Triggered whose open-screen main rating would be a flat rate: something else
 # triggers them (a Cast-on, an ascendancy's or an item's condition), and with no model for that trigger a main triggered
-# skill falls to Assumptions' cooldown fallback, "fires whenever its cooldown allows (its trigger isn't modeled in PoB;
-# assumes the build provides the trigger often enough)" (assumptions.py, confidence "theory"): a FLAT RATE where the build
-# decides the rate (CLAUDE.md). No socketable gem is Triggered (checked: candidate_skills on a level 99 Stormweaver /
+# skill fell to Assumptions' cooldown fallback, "fires whenever its cooldown allows": a FLAT RATE where the build decides
+# the rate (CLAUDE.md; FIX2, U357: since then what the build sets it off with, models.SET_OFF_BY, LOW where the skill isn't
+# listed there). No socketable gem is Triggered (checked: candidate_skills on a level 99 Stormweaver /
 # Titan, none), so the open screen never reached that fallback before A49-7; these stay out of the OPEN screen (a request
 # that names one still gets it) until a model rates each one's trigger. TRIGGER_RATED: the ones a model rates as the main
 # skill, by the granted effect's id (SEARCHD10; names clash: Choir of the Storm's Lightning Bolt is
