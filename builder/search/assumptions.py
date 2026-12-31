@@ -36900,9 +36900,20 @@ def model_press_rates(build) -> dict[str, float]:
             if not str(k).startswith("Command: ") and isinstance(v, (tuple, list)) and v}
 
 
+# (U361, an OVERCOUNT of the cost) Arctic Armour is never cast: it is toggled on and reserves Spirit, and its 0.25 s cooldown is how often
+# a melee hit on you sets its burst off (poe2db Arctic_Armour, 31 Dec 2026: "Reservation: 30 Spirit", "Cast Time: Instant", "Melee Attacks
+# that hit you will remove a stage to cause a burst"). It was charged as a cast each 0.25 s, so where a line gives Spells a Mana cost
+# (Archmage) it took all the Mana: 273 a second in one recorded build, whose main skill then dealt nothing. (checked: the ten Persistent
+# Spells of the 1.0 overlay, game 27643583: three have a cooldown; the two others, Temporal Rift and Dancing Mirages, say "Cast the
+# Spell to return ...", carry the game's type PersistentShowsCastTime and are used by models of ours: their casts are paid)
+NEVER_CAST = frozenset({"Arctic Armour"})
+
+
 def side_uses(rate: dict, choices: dict | None, granted: dict | None, owned: dict | None, mine: dict) -> tuple[float, str]:
     """(uses a second, how) side_mana_spend charges a side skill's useRates row at (its docstring's `granted` and `owned`;
     `mine`: press_charge.rates)."""
+    if rate.get("name") in NEVER_CAST:
+        return 0.0, "0: it is always on, never cast"
     key = models.press_uses_key(rate.get("index"), rate.get("name"))
     if granted is not None and key in granted:  # (MECHD33: the ledger's granted presses, press_mana)
         each, why = number(granted[key]), "the presses the player-time ledger grants it"
