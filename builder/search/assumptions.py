@@ -19341,13 +19341,14 @@ class Assumptions:
                 hm_rare = hm_packs.mix(build.boss_stats)[0]["Rare"]
                 hm_rate = models.number(hm_kills.get(bosses.KILLS_STAT)) * hm_rare
                 hm_how = f"{hm_rare:.0%} of {models.number(hm_kills.get(bosses.KILLS_STAT)):.2f} kills/s Rare"
-            hm_links = {}
+            hm_there = squire.lasting_copies(found)
             if main is not None and main.summon:
                 hm_count = models.minion_alive_count(main)[0]
-                hm_links = squire.linked_copies(build, {**squire.lasting_copies(found), (main.name, main.group): hm_count})  # (FIX1 U334)
+                hm_there = {**hm_there, (main.name, main.group): hm_count}
             hm_mods, hm_notes = models.hallowed_monarch_model(
                 [e["text"] for e in source_lines], hm_map, hm_rate, hm_count, hm_how, forbidden=forbidden,
-                links=(hm_links.get((main.name, main.group), 1), sum(hm_links.values())) if hm_links else (1, 1))
+                copies={c: (n, max(models.number(hm_there[c]), 1.0))  # (FIX1 U334; FIX2 U339: each Linked summon's own part)
+                        for c, n in squire.linked_copies(build, {c: v for c, v in hm_there.items() if models.number(v) > 0}).items()})
             mods, notes = mods + hm_mods, notes + hm_notes
         from builder.search import missing8 as m8_more, objective as m8_objective  # (MISSING8 sections 4, 5, 6)
 

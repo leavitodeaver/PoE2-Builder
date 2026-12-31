@@ -172,3 +172,20 @@ def test_the_probe_keeps_the_joint_value_beside_the_share():
     assert me.build.open_weakness_joint > 1
     Conditions._open_weakness(me, [], inherent=0.0)
     assert me.build.open_weakness_joint == pytest.approx(1.0)
+
+
+# --- U339: The Hallowed Monarch's Modifiers go to each Linked minion, whoever the main skill is
+
+def test_the_monarch_counts_for_a_linked_squire_beside_any_main_skill():
+    from builder.search import models
+
+    line = ["On Killing a Rare monster, a random Linked Minion gains its Modifiers for 60 seconds"]
+    old, _ = models.hallowed_monarch_model(line, True, 0.05, 1, "test")
+    alone, notes = models.hallowed_monarch_model(line, True, 0.05, 0, "test", copies={("Summon Squire", 3): (1, 1.0)})
+    assert [(m["name"], m["value"]) for m in alone] == [(m["name"], m["value"]) for m in old]
+    assert all(m["skill"] == "Summon Squire" and m["group"] == 3 and m["minion"] for m in alone)
+    assert "Summon Squire" in notes[0]["basis"]
+    both, _ = models.hallowed_monarch_model(line, True, 0.05, 4, "test", copies={("Skeletal Arsonist", 1): (1, 4.0), ("Summon Squire", 3): (1, 1.0)})
+    of = lambda name: [m["value"] for m in both if m["skill"] == name]
+    assert of("Skeletal Arsonist") == pytest.approx([v / 4 for v in of("Summon Squire")], rel=0.02, abs=0.02)
+    assert models.hallowed_monarch_model(line, True, 0.05, 0, "test", copies={})[0] == []
