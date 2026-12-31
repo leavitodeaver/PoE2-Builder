@@ -308,18 +308,18 @@ CALCS_PASS_VARIABLE = "POE2_CALCS_PASS"
 
 
 def calcs_pass_mode() -> str:
-    """When PoB's second calculation pass (the Calcs tab's own, CalcsTab.lua 486) runs (PERF18, 14 Nov 2026): "now"
-    (the default: on every recalculation, PoB untouched), "late" (POE2_CALCS_PASS=late: its setup at once, the rest
-    when an export next reads its result; at once whenever a gem's Calcs-tab choice differs from its main one:
-    engine/bridge.lua's last section) or "check" (POE2_CALCS_PASS=check: a "late" PoB and a "now" PoB side by side
+    """When PoB's second calculation pass (the Calcs tab's own, CalcsTab.lua 486) runs (PERF18, 14 Nov 2026): "late" (the
+    default since 31 Dec 2026: its setup at once, the rest when an export next reads its result; at once whenever a gem's
+    Calcs-tab choice differs from its main one: engine/bridge.lua's last section), "now" (POE2_CALCS_PASS=now: on every
+    recalculation, PoB untouched) or "check" (POE2_CALCS_PASS=check: a "late" PoB and a "now" PoB side by side
     in this process, every call made on both, PobError when two answers differ: the equality check for "late",
     which sees whatever the pass leaves behind as soon as any answer shows it; twice the memory and time)."""
-    text = os.environ.get(CALCS_PASS_VARIABLE, "").strip().lower()
-    if text in ("", "0", "now"):
+    text = os.environ.get(CALCS_PASS_VARIABLE, "").strip().lower() or "late"
+    if text in ("0", "now"):
         return "now"
     if text in ("late", "check"):
         return text
-    raise PobError(f"{CALCS_PASS_VARIABLE}={text!r}: unset or now, late or check")
+    raise PobError(f"{CALCS_PASS_VARIABLE}={text!r}: unset or late, now (or 0) or check")
 
 
 MISC_PASS_VARIABLE = "POE2_MISC_PASS"
@@ -327,14 +327,15 @@ MISC_PASS_VARIABLE = "POE2_MISC_PASS"
 
 def misc_pass_mode() -> str:
     """When PoB's third calculation pass (the what-if calculator's base, CalcsTab.lua 525) runs (PERF192, 22 Dec 2026):
-    "now" (on every recalculation, PoB untouched) or "late" (made when a what-if first asks for it, before it changes
-    anything: engine/bridge.lua, BRIDGE_MISC_PASS). POE2_CALCS_PASS=check puts this pass off too in its "late" PoB."""
-    text = os.environ.get(MISC_PASS_VARIABLE, "").strip().lower()
-    if text in ("", "0", "now"):
+    "late" (the default since 31 Dec 2026: made when a what-if first asks for it, before it changes anything:
+    engine/bridge.lua, BRIDGE_MISC_PASS) or "now" (POE2_MISC_PASS=now: on every recalculation, PoB untouched).
+    POE2_CALCS_PASS=check puts this pass off too in its "late" PoB."""
+    text = os.environ.get(MISC_PASS_VARIABLE, "").strip().lower() or "late"
+    if text in ("0", "now"):
         return "now"
     if text == "late":
         return text
-    raise PobError(f"{MISC_PASS_VARIABLE}={text!r}: unset or now, or late")
+    raise PobError(f"{MISC_PASS_VARIABLE}={text!r}: unset or late, or now (or 0)")
 
 
 COST_LOOP_VARIABLE = "POE2_COST_LOOP"
@@ -342,15 +343,18 @@ COST_LOOP_VARIABLE = "POE2_COST_LOOP"
 
 def cost_loop_mode() -> str:
     """How PoB's cost-warning loop (every active skill calculated once more after the main pass, Calcs.lua 533-576) sets its
-    skills up (PERF192, 22 Dec 2026): "own" (an environment from nothing for each, PoB untouched) or "shared" (one, reset
-    between skills as PoB's own calcFullDPS does: engine/bridge.lua, BRIDGE_COST_LOOP). POE2_CALCS_PASS=check shares it too in its
-    "late" PoB."""
-    text = os.environ.get(COST_LOOP_VARIABLE, "").strip().lower()
-    if text in ("", "0", "own"):
+    skills up (PERF192, 22 Dec 2026): "shared" (the default since 31 Dec 2026: one environment, reset between skills as PoB's
+    own calcFullDPS does: engine/bridge.lua, BRIDGE_COST_LOOP) or "own" (POE2_COST_LOOP=own: one from nothing for each, PoB
+    untouched). POE2_CALCS_PASS=check shares it too in its "late" PoB.
+
+    These three together, on five kept builds (31 Dec 2026): 13 to 29 % less processor time for the same settlings, what-ifs and
+    put-backs, every number letter for letter the same."""
+    text = os.environ.get(COST_LOOP_VARIABLE, "").strip().lower() or "shared"
+    if text in ("0", "own"):
         return "own"
     if text == "shared":
         return text
-    raise PobError(f"{COST_LOOP_VARIABLE}={text!r}: unset or own, or shared")
+    raise PobError(f"{COST_LOOP_VARIABLE}={text!r}: unset or shared, or own (or 0)")
 
 
 LEAN_POB_VARIABLE = "POE2_LEAN_POB"

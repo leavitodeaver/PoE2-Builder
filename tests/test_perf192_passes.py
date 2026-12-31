@@ -11,8 +11,10 @@ from builder.pob.engine import PobError, cost_loop_mode, misc_pass_mode
 from builder.search import inner, side_engines
 
 
-def test_the_what_if_pass_runs_at_once_unless_the_variable_says_otherwise(monkeypatch):
-    for text, mode in (("", "now"), ("0", "now"), ("now", "now"), (" Late ", "late")):
+def test_the_what_if_pass_is_put_off_unless_the_variable_says_otherwise(monkeypatch):
+    monkeypatch.delenv(engine_module.MISC_PASS_VARIABLE, raising=False)
+    assert misc_pass_mode() == "late"
+    for text, mode in (("", "late"), ("0", "now"), ("now", "now"), (" Late ", "late")):
         monkeypatch.setenv(engine_module.MISC_PASS_VARIABLE, text)
         assert misc_pass_mode() == mode
     monkeypatch.setenv(engine_module.MISC_PASS_VARIABLE, "check")
@@ -272,8 +274,10 @@ def test_the_promise_keeps_the_pressed_state_only_with_press_rates_first():
     assert src.index('with promise.stop("uptimes")') < at < src.index('promise.go("final choices")')
 
 
-def test_the_cost_loop_is_pobs_own_unless_the_variable_says_otherwise(monkeypatch):
-    for text, mode in (("", "own"), ("0", "own"), ("own", "own"), (" Shared ", "shared")):
+def test_the_cost_loop_shares_one_environment_unless_the_variable_says_otherwise(monkeypatch):
+    monkeypatch.delenv(engine_module.COST_LOOP_VARIABLE, raising=False)
+    assert cost_loop_mode() == "shared"
+    for text, mode in (("", "shared"), ("0", "own"), ("own", "own"), (" Shared ", "shared")):
         monkeypatch.setenv(engine_module.COST_LOOP_VARIABLE, text)
         assert cost_loop_mode() == mode
     monkeypatch.setenv(engine_module.COST_LOOP_VARIABLE, "late")
@@ -309,3 +313,25 @@ def test_pob_is_lean_unless_the_variable_says_otherwise(monkeypatch):
     monkeypatch.setenv(engine_module.LEAN_POB_VARIABLE, "check")
     with pytest.raises(PobError, match="POE2_LEAN_POB"):
         engine_module.lean_pob()
+
+
+def test_an_engine_with_nothing_set_puts_the_unread_passes_off(monkeypatch):
+    """What an engine starts its PoB with: all three savings, unless one is switched off by name."""
+    asked = []
+
+    def boot(self, pob_dir, src, calcs, misc="now", costs="own", lean=True):
+        asked.append((calcs, misc, costs))
+        raise KeyboardInterrupt  # (no PoB here)
+
+    from builder.pob.replay import PobEngine  # (the real class: the tests' own stand-in has engine.PobEngine's name)
+
+    monkeypatch.setattr(PobEngine, "_boot", boot)
+    monkeypatch.setattr(engine_module.slots, "take", lambda: None)
+    monkeypatch.setattr(engine_module.os, "chdir", lambda path: None)
+    names = (engine_module.CALCS_PASS_VARIABLE, engine_module.MISC_PASS_VARIABLE, engine_module.COST_LOOP_VARIABLE)
+    for off in ((), (0,), (1,), (2,), (0, 1, 2)):
+        for at, name in enumerate(names):
+            monkeypatch.setenv(name, "0") if at in off else monkeypatch.delenv(name, raising=False)
+        with pytest.raises(KeyboardInterrupt):
+            PobEngine()
+    assert asked == [("late", "late", "shared"), ("now", "late", "shared"), ("late", "now", "shared"), ("late", "late", "own"), ("now", "now", "own")]

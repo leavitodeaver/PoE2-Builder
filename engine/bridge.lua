@@ -20556,7 +20556,7 @@ end
 -- writes state that lasts: its setup (calcs.initEnv "CALCS") clamps the Calcs tab's selection fields, which the
 -- code saves, and the rest writes a reserving Spectre's / Companion's names from the Calcs tab's minion
 -- (Modules/CalcDefence.lua 205-216), which this bridge and the next pass read.
--- BRIDGE_CALCS_PASS = "late" (POE2_CALCS_PASS, builder/pob/engine.py): the setup still runs at once; the rest runs
+-- BRIDGE_CALCS_PASS = "late" (the default, POE2_CALCS_PASS: builder/pob/engine.py says it): the setup still runs at once; the rest runs
 -- when Build:Save is next called, before it reads the result. The guard: whenever a gem's or group's Calcs-tab
 -- choice differs from its main one after the setup, the whole pass runs at once, as before. "now": PoB untouched.
 BRIDGE_CALCS_PASS = BRIDGE_CALCS_PASS or "now"
