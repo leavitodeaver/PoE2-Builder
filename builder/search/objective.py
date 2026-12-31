@@ -1190,6 +1190,14 @@ def cost_drain(stats: dict, pool: str, back: float) -> float:
                                    burst=(flow["burst"], flow["lit"]) if flow["lit"] > 0 else None)[0]
 
 
+def sacrifice_yields(stats: dict, pool: str) -> float:
+    """(U820: mana_curve.STANDS' note) The Life a second that your skills Sacrifice and your skill costs still get: what has come back since
+    the last cast pays the next one, and a Sacrifice takes from the rest ("cannot reduce you below 1 Life", KeywordPopups Sacrifice)."""
+    from builder.search import mana_curve
+
+    return max(-number(stats.get("LifeSacrificed")), 0.0) if pool == "Life" and mana_curve.STANDS else 0.0
+
+
 def sustain(stats: dict) -> tuple[float, str | None]:
     """The lowest share of a pool's per-second skill cost that recovery covers (1.0 = all), and
     the pool. A pool that pays no Skill cost (cost_replaced) is left out. (MECHBB4) The cost x MAIN_COST_SHARE."""
@@ -1200,7 +1208,7 @@ def sustain(stats: dict) -> tuple[float, str | None]:
         cost = number(stats.get(cost_field)) * paid + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)
         if cost > 0 and not cost_replaced(stats, pool):
             # (SEARCHB35, F43: COST_CAP_DRAIN's note) less what the boss's damage takes from the pool, as the cap reads
-            income = sum(number(stats.get(f)) for f in recovery_fields) + back[pool]
+            income = sum(number(stats.get(f)) for f in recovery_fields) + back[pool] + sacrifice_yields(stats, pool)
             share = max(income - cost_drain(stats, pool, income), 0.0) / cost
             if share < worst:
                 worst, pool_name = share, pool
@@ -1253,7 +1261,7 @@ def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
             have += number(stats.get("EnergyShield"))
         if back is None:
             back = hit_recovery_rates(stats)
-        regained = sum(number(stats.get(f)) for f in SUSTAIN_POOLS[pool][1]) + back[pool]
+        regained = sum(number(stats.get(f)) for f in SUSTAIN_POOLS[pool][1]) + back[pool] + sacrifice_yields(stats, pool)
         if have + regained < cost:
             out.append((pool, (cost - have - regained) / cost))
     return out

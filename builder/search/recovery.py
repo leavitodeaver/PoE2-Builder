@@ -2450,10 +2450,16 @@ def es_hit_loss(stats: dict) -> float:
 def full_life_share(stats: dict) -> tuple[float, str]:
     """(share of the fight on Full Life, how). `stats`: PoB's outputs objective.RECOVERY_INPUTS names, Life,
     LifePerSecondCost, ChaosInoculation, with the search's added recovery fields."""
+    from builder.search import objective
+
     if stats.get("ChaosInoculation") and _num(stats.get("ChaosInoculation")) > 0:
         return 1.0, "Chaos Inoculation: maximum Life 1, so PoB counts you on Full Life all fight"
     back, hit_life, cost, steady, parts = life_flows(stats)
-    dips = hit_life + cost
+    # (U820, an OVERCOUNT: "nothing takes Life off" beside a skill that Sacrifices it) each Sacrifice is a dip as a cost is
+    given = objective.sacrifice_yields(stats, "Life")
+    if given > 0:
+        back, parts = back + given, [*parts, f"{given:,.1f}/s Sacrificed by your own skills"]
+    dips = hit_life + cost + given
     if dips <= 0 and steady <= 0:
         return 1.0, "nothing takes Life off: no landed boss hit reaches Life, no Life cost or loss (on Full Life all fight)"
     net = back - steady

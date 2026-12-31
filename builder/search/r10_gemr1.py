@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 
 from builder import rules10
+from builder.search import mana_curve
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search.models import entry_count, number
 
@@ -2968,11 +2969,11 @@ def seviras_devotion(build, stats: dict) -> tuple[float, list[dict]]:
     rate = impaling_blade_rate(1 / cooldown, hits)
     dps = rate * hit
     life = number(build.call("stats", fields=["Life"]).get("Life"))
-    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    lost, life = mana_curve.share_taken(build, rate * BLOOD_NOVA_LIFE_PCT / 100, life)
     if lost > 0:
         old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
-        part = (f"{SEVIRAS_DEVOTION}'s Blood Nova {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at "
-                f"full Life ({life:,.0f}) = {lost:,.1f}/s")
+        part = (f"{SEVIRAS_DEVOTION}'s Blood Nova {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, at {life:,.0f} Life = "
+                f"{lost:,.1f}/s")
         build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
                   "basis": (f"{rate:.3f} novas/s (one each {cooldown:g} s cooldown, then the next of {hits:.2f} main "
@@ -4458,8 +4459,11 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
         beside = number((getattr(main, "support_stats", None) or {}).get(models.SACRIFICE_STAT)) / 100
         gained, lost_life, flow_how = pact_life_flow(build, stats)
 
+    # (U820) other skills that Sacrifice a share of the Life you have take from the same Life (a pass behind)
+    aside = max(number(getattr(build, "sacrifice_pull", 0.0)) - number(getattr(build, "sacrifice_pull_main", 0.0)), 0.0) if paying else 0.0
+
     def held(minion_share: float) -> float:  # (the Life you stand at with this share of the casts on a minion)
-        return pact_current_life(own, (1 - minion_share) * share + beside, rate, gained - lost_life) if paying else own
+        return pact_current_life(own, (1 - minion_share) * share + beside + aside / rate, rate, gained - lost_life) if paying else own
 
     def drained(minion_share: float) -> str:  # (U413: the Life the self-casts leave, in words)
         at = held(minion_share)
@@ -4986,11 +4990,11 @@ def blood_nova_flask(build, uses_of=None) -> tuple[float, list[dict]]:
                       "play": "Use your Life Flask on the boss to set off Blood Nova: without flask uses, no nova"}]
     dps = round(rate * hit, 2)
     life = number(build.call("stats", fields=["Life"]).get("Life"))
-    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    lost, life = mana_curve.share_taken(build, rate * BLOOD_NOVA_LIFE_PCT / 100, life)
     if lost > 0:
         old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
-        part = (f"Blood Nova on Life Flask use {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at full "
-                f"Life ({life:,.0f}) = {lost:,.1f}/s")
+        part = (f"Blood Nova on Life Flask use {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, at {life:,.0f} Life = "
+                f"{lost:,.1f}/s")
         build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
     own = (build.main_group() if callable(getattr(build, "main_group", None)) else None) or {}
     if own.get("index") == spot[0]["index"] and (own.get("mainActiveSkill") or 1) == spot[1]:  # (FIX2, U357: PoB's own entry has it)

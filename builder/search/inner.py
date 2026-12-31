@@ -2953,6 +2953,7 @@ class Search:
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     "mana_curve",  # (FIX3, U286: your Mana over the fight, read by the Low Mana state a round behind)
                     "life_curve",  # (U425: your Life over the fight, where skills cost Life)
+                    "life_stand", "life_flow", "rift_share",  # (U820: the Life that stands while skills Sacrifice it; Temporal Rift's share)
                     "null_trap_mana_pay", "null_trap_throws",  # (MECHR65: duplicity.MANA_PAY, THROWS, a round behind)
                     "cost_cap_drain",  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, the cap's drains on the paying pools)
                     "cost_cap_drain_flow",  # (MISSING11, U205: objective.DRAIN_FLOW, what each of them was made from)

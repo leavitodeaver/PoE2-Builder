@@ -67,10 +67,13 @@
     models.sacrifice_life_model + assumptions.sacrifice_life (GEM30; plans/kw-sacrifice.md item 1, the gem side). "Supported
     Skills Sacrifice {0}% of Life on use": 10 / 15 / 25, the stat's only carriers (checked: GrantedEffectStatSets and
     PerLevel stat columns, game 26650308). PoB has no statMap for it and no Module reads it (grep), so no cost PoB reports
-    holds it. The Life a second = % x maximum Life x the supported skill's uses a second (main: PoB's Speed; another
-    group: conditions.skill_use_rate), published as build.sacrifice_life and a note; "% of Life" read as of maximum
-    Life (UNVERIFIED: current Life would make it smaller as Life falls). The sustain / recovery floors that should pay for
-    it are MECH-C's and SEARCH's (routed): until they read build.sacrifice_life the drain is shown, not charged.
+    holds it. (U820) The Life a second = % x the Life that stands over the fight (mana_curve.stand: recovery less the hits
+    it pays for, skill costs and every Sacrifice) x the supported skill's uses a second (main: PoB's Speed at its share of
+    the fight and what its costs let it use; another group: conditions.skill_use_rate), published as build.sacrifice_life
+    and a note. "% of Life" read as of the Life you have, one rule with Dark Pact's "% of Minion's life" (UNVERIFIED: of
+    maximum Life it would be more; a row says what then stands). The Life it leaves missing comes off the biggest hit you
+    survive and off what you can lose in a fight; skill costs are paid before it (KeywordPopups Sacrifice: not below 1
+    Life). POE2_LIFE_STANDS=0: at maximum Life, the pool full.
   sources: ["builder/search/models.py (sacrifice_life_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (Extraction, Sacrificial Offering, Guatelitzi's Ablation)",
             "data/game-26650308/tables/GrantedEffectStatSets.json", "C:/PROJECTS/PoE2 Builder/scratch/manager/plans/kw-sacrifice.md"]
   test_in_game: "Extraction on a spell at Full Life: one cast takes 10% of maximum Life; at half Life, does a cast take 10% of maximum or of current?"

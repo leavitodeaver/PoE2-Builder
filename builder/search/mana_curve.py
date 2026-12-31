@@ -40,7 +40,23 @@ ON = os.environ.get("POE2_MANA_CURVE", "1") != "0"
 # Skills that cost Life the same way: the cap hands them the whole starting Life (LIFE_KEY's curve, `plain`), which the floors read full.
 # POE2_MANA_SPENT=0: the full Mana and Life, as before.
 SPENT = os.environ.get("POE2_MANA_SPENT", "1") != "0"
+# (U820, the manager, 31 Dec: an OVERCOUNT of survival) THE LIFE THAT STANDS, one number. Life that your skills Sacrifice (Extraction,
+# Sacrificial Offering, Guatelitzi's Ablation: "Sacrifice N% of Life on use"; the lines on "maximum Life"; Blood Sacrifice ...) drains
+# the pool that skill costs and the boss's hits drain, yet all of it still stood in the hit pool. `stand` follows your Life over the
+# fight: what comes back, less the hits it pays for, the costs and the Sacrifices. Its average is the Life that protects you
+# (models.pool_missing), the Life the supports take their share of (assumptions.sacrifice_life) and the "Life Sacrificed" of every floor.
+# - A SHARE OF WHAT YOU HAVE. The three supports say "N% of Life", as Dark Pact does ("% of Minion's life"); the three item lines that
+#   Sacrifice a share of the maximum say so ("Sacrifice N% of maximum Life to gain ...", stat_descriptions 27643583). So they take less
+#   as Life falls, and it settles where the recovery meets them: the rule of U413's Dark Pact. MEDIUM-LOW (UNVERIFIED: poe2db, the
+#   guides found and the patch notes 0.1.0 to 1.0.1 only repeat the line); the other reading is a row.
+# - A cost comes first: "You cannot Sacrifice a resource you do not have. Sacrificing Life cannot reduce you below 1 Life" (KeywordPopups
+#   Sacrifice). What has come back since the last cast pays the next one's cost, the Sacrifice takes from the rest. So the cost cap and
+#   the sustain check don't take the Sacrifice off the income (objective.sacrifice_yields).
+# - Temporal Rift gives back what the last 4 s took, so it slows the fall; where Life has settled it gives nothing.
+# POE2_LIFE_STANDS=0: the Sacrifices at your maximum Life, off the cost income, and the pool full, as before.
+STANDS = os.environ.get("POE2_LIFE_STANDS", "1") != "0"
 KEEP = "pool_keep"
+LIFE_KEY = "_life_flow"  # (U820: the same of the Life that your skills Sacrifice; build.life_flow)
 KEY = "_mana_curve"  # (in poba4.POOLS_KEY's dict; on the build: build.mana_curve, carried with the snapshot)
 
 
@@ -196,6 +212,117 @@ def spent(flow: dict, pool: str = "Mana") -> tuple[float, float, str]:
     mean, last = min(short / whole, free), min(max(free + back - end - took, 0.0), free)
     return mean, last, (f"over the {whole:,.1f} s that you fight your casts keep you {mean:,.0f} of {free:,.0f} {pool} short on average, and take "
                         f"{last:,.0f} of the full pool by the end")
+
+
+def run_down(level: float, seconds: float, gain: float, pull: float, free: float, slow: float = 1.0) -> tuple[float, float, float]:
+    """(U820) (the level after `seconds`, Life x seconds under the curve, the seconds it is empty) of a pool that gains `gain` a second
+    (below 0: loses) and gives up the share `pull` of what stands a second, between empty and `free`; `slow`: how much of a fall is left
+    with Temporal Rift."""
+    if seconds <= 0:
+        return level, 0.0, 0.0
+    if pull <= 1e-9:
+        rate = gain if gain >= 0 else gain * slow
+        reach = (free - level) / rate if rate > 0 else level / -rate if rate < 0 else math.inf
+        moving = min(reach, seconds)
+        end = min(max(level + rate * moving, 0.0), free)
+        under = (level + end) / 2 * moving
+    else:
+        goal = gain / pull
+        k = pull * (slow if level > goal else 1.0)
+        if k <= 0 or level == goal:
+            return level, level * seconds, 0.0
+        edge = free if goal > level else 0.0  # (the bound on its way, met where the goal lies past it)
+        past = goal > free if goal > level else goal < 0
+        reach = max(math.log((goal - level) / (goal - edge)), 0.0) / k if past else math.inf
+        moving = min(reach, seconds)
+        left = math.exp(-k * moving)
+        end = edge if reach <= seconds else goal + (level - goal) * left
+        under = goal * moving + (level - goal) * (1 - left) / k
+    rest = seconds - moving
+    return end, under + end * rest, rest if end <= 1e-9 else 0.0
+
+
+def under_line(level: float, seconds: float, gain: float, pull: float, free: float, slow: float, line: float) -> float:
+    """(U820) How many of the `seconds` of run_down's stretch the pool is at or under `line` (it moves one way within a stretch)."""
+    end = run_down(level, seconds, gain, pull, free, slow)[0]
+    if (level <= line) == (end <= line):
+        return seconds if level <= line else 0.0
+    if pull <= 1e-9:
+        at = (line - level) / (gain if gain >= 0 else gain * slow)
+    else:
+        goal = gain / pull
+        at = math.log((level - goal) / (line - goal)) / (pull * (slow if level > goal else 1.0)) if line != goal else seconds
+    at = min(max(at, 0.0), seconds)
+    return seconds - at if level > line else at
+
+
+def stand_low_share(flow: dict, at: float) -> tuple[float, str]:
+    """(U820) (the share of the fight that your Life is at or under `at` of its maximum while your skills Sacrifice it, how): `flow` is
+    stand's own numbers with "top", the maximum. PoB's conditionLowLife box."""
+    keys = ("free", "back", "taken", "asks", "fixed", "pull", "seconds", "rift", "parts", "regen", "uses")
+    line, free = at * flow["top"], flow["free"]
+    if free <= line:
+        return 0.0, (f"unreserved Life {free:,.0f} is at or below {at:.0%} of {flow['top']:,.0f}: reserved there all fight, PoB's own LowLife "
+                     "(CalcDefence 338-352) and LOWLIFE1's (not counted here)")
+    now = stand(**{k: flow[k] for k in keys})
+    if flow["seconds"] <= 0:
+        share = 1.0 if now["end"] <= line else 0.0
+    else:
+        gain, slow = flow["back"] - now["hits"] - flow["asks"] - flow["fixed"], 1.0 - min(max(flow["rift"], 0.0), 1.0)
+        level, low = free, 0.0
+        for span, rest in flow["parts"] or [(flow["seconds"], 0.0)]:
+            low += under_line(level, span, gain, flow["pull"], free, slow, line)
+            level = run_down(level, span, gain, flow["pull"], free, slow)[0]
+            if rest:
+                level = min(free, level + max(flow["regen"], 0.0) * rest)
+        share = min(low / now["seconds"], 1.0)
+    return share, (f"your own skills Sacrifice it: of {free:,.0f} Life you stand at {now['mean']:,.0f} on average and {now['end']:,.0f} at the "
+                   f"end of the {now['seconds']:,.1f} s that you fight, at or under {at:.0%} for {share:.0%} of it (MEDIUM-LOW)")
+
+
+def share_taken(build, pull: float, life: float) -> tuple[float, float]:
+    """(U820) (the Life a second that a skill taking the share `pull` a second of the Life you have takes, the Life that stood: a pass
+    behind, your maximum `life` before the first). Noted on the build for the curve."""
+    from builder.search.models import number
+
+    stood = getattr(build, "life_stand", None) if STANDS else None
+    at = life if stood is None else min(max(number(stood), 0.0), life)
+    if STANDS and pull > 0:
+        build.sacrifice_pull = number(getattr(build, "sacrifice_pull", 0.0)) + pull
+        build.sacrifice_share = number(getattr(build, "sacrifice_share", 0.0)) + pull * at
+    return pull * at, at
+
+
+def stand(free: float, back: float, taken: float, asks: float, fixed: float, pull: float, seconds: float, rift: float = 0.0,
+          parts: list | None = None, regen: float = 0.0, uses: float = 0.0) -> dict:
+    """(U820) Your Life over a fight in which your skills Sacrifice it: {mean, end, own (what costs and Sacrifices took of the full pool
+    and the recovery didn't bring back), sacrificed (a second, by the share alone), hits (what the recovery pays of them), empty (the
+    seconds until nothing stands, inf: never)}. `back` comes back a second, `taken` goes to the boss's hits (counted up to `back`: the
+    rest is what the pool is for), `asks` to skill costs, `fixed` to Sacrifices of a set size, `pull` is the share of what stands that
+    the supports Sacrifice a second, `rift` the share of a fall that Temporal Rift gives back; `parts` the fight's stretches (seconds,
+    the rest after it, `regen` a second), `uses` the uses a second (at the bottom Life runs from 1 to what came back between two)."""
+    hits = min(max(taken, 0.0), max(back, 0.0))
+    left, gain, slow = max(back - hits, 0.0), back - hits - asks - fixed, 1.0 - min(max(rift, 0.0), 1.0)
+    bottom = min(left / uses / 2, free) if uses > 0 else 0.0
+    goal = gain / pull if pull > 1e-9 else 0.0
+    empty = math.inf
+    if gain < 0 and slow > 0:
+        empty = (math.log((free - goal) / -goal) / pull if pull > 1e-9 else free / -gain) / slow
+    if seconds <= 0:  # (no length of the fight: the state it settles in)
+        mean = min(max(goal, 0.0), free) if pull > 1e-9 else free if gain >= 0 else 0.0
+        mean = max(mean, bottom) if gain < 0 else mean
+        return {"mean": mean, "end": mean, "own": free - mean, "sacrificed": pull * mean, "hits": hits, "empty": empty, "seconds": 0.0}
+    level, under, dry, spans = free, 0.0, 0.0, parts or [(seconds, 0.0)]
+    for span, rest in spans:
+        level, more, none = run_down(level, span, gain, pull, free, slow)
+        under, dry = under + more, dry + none
+        if rest:
+            level = min(free, level + max(regen, 0.0) * rest)
+    whole = sum(p[0] for p in spans)
+    mean = min((under + bottom * dry) / whole, free)
+    gone = (asks + fixed) * (whole - dry) + min(asks + fixed, left) * dry + pull * under
+    return {"mean": mean, "end": level, "own": min(max(gone - back * whole, 0.0), free), "sacrificed": pull * mean, "hits": hits,
+            "empty": empty, "seconds": whole}
 
 
 def low_share(flow: dict, at: float) -> tuple[float, str]:

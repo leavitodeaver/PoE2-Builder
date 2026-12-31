@@ -13157,7 +13157,8 @@ def mirror_of_refraction_model(skills: list[Skill], main: Skill | None, stats: d
 # Modules/: none), so it is in no cost PoB reports (LifePerSecondCost), and our sustain / recovery floors read only that
 # cost: an Extraction or Offering build paid none of it. The Life a second: sum over the supported skills of the % x
 # maximum Life x its uses a second (the main skill: PoB's Speed; another group: conditions.skill_use_rate, as the other
-# side readers). "% of Life" read as of maximum Life (the cost at Full Life; whether it is of current Life is
+# side readers). "% of Life" read as of maximum Life until U820, since then of the Life that stands (mana_curve.STANDS' note: one rule
+# with Dark Pact; the maximum before the first pass and with POE2_LIFE_STANDS=0; whether it is of current Life is
 # UNVERIFIED, which would make it smaller as Life falls: the lower reading is a row). Published as build.sacrifice_life
 # with a note; the floors (objective.SUSTAIN_POOLS / RECOVERY_POOLS, recovery.py) are MECH-C's and SEARCH's to read it
 # into (routed). Its damage side is PoB's (Extraction's 35% gain as Chaos, Sacrificial Offering's more: counted).
@@ -13179,8 +13180,9 @@ def sacrifice_life_model(rows: list[tuple], life: float) -> tuple[float, list[di
         "label": "Life Sacrificed on use (Extraction, Offerings)*", "value": f"{per_second:,.1f} Life a second",
         "confidence": "MEDIUM", "entry": SACRIFICE_ENTRY,
         "basis": ("; ".join(parts) + ". PoB counts it in no cost (it never reads " + SACRIFICE_STAT + "); \"% of "
-                  "Life\" read as of maximum Life (UNVERIFIED: of current Life, less as Life falls); a Sacrifice can't "
-                  "take you below 1 Life"),
+                  "Life\" read as " + ("of the Life you have (UNVERIFIED: or of maximum Life, more)" if any(r[4] < life - 1e-9 for r in rows)
+                                       else "of maximum Life (UNVERIFIED: of current Life, less as Life falls)")
+                  + "; a Sacrifice can't take you below 1 Life"),
         "play": (f"These supports Sacrifice {per_second:,.0f} Life a second at this pace: your Life recovery has to "
                  "pay for it (it isn't damage, so nothing mitigates it).")}]
 

@@ -21040,6 +21040,7 @@ class Conditions:
         added = getattr(self.build, "added_stats", None)
         return {**self.build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | set(poba4.LOW_FIELDS))),
                 **(added() if callable(added) else {}),
+                mana_curve.LIFE_KEY: getattr(self.build, "life_flow", None),  # (U820)
                 mana_curve.KEY: getattr(self.build, "mana_curve", None)}  # (FIX3, U286: mana_cap's, a round behind)
 
     def _leeching(self, texts: list[str], gems: set[str]) -> dict[str, tuple[float, str]]:

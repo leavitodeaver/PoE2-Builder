@@ -10586,6 +10586,9 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     carriers = [s for s in found if number(s.support_stats.get(models.SACRIFICE_STAT)) > 0]
     build.sacrifice_life = (0.0, "")
     build.sacrifice_main = 0.0  # (U413: the main skill's own part)
+    # (U820: mana_curve.STANDS' note) what takes a share of the Life you have: the share a second, the main skill's part of it, and what
+    # it takes a second of the Life that stood a pass before (mana_curve.share_taken adds the Blood Novas')
+    build.sacrifice_pull = build.sacrifice_pull_main = build.sacrifice_share = 0.0
     from builder.search import r10_gemr1
 
     # (U413, an OVERCOUNT of the recovery) a Dark Pact on your own Life: (the Life you stand at, the share of it a cast takes, casts/s)
@@ -10596,10 +10599,18 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     side = sorted({s.group for s in carriers if s.group is not None and (main is None or s is not main)})
     rates = {r["index"]: r for r in build.call("useRates", indices=side)["rates"]} if side else {}
     rows = []
+    speed, speed_how = number(stats.get("Speed")), "PoB's use rate as the main skill"
+    stood = getattr(build, "life_stand", None) if mana_curve.STANDS else None
+    if mana_curve.STANDS and main is not None and carriers and not pact:  # (its uses, not PoB's nonstop pace)
+        paced = number(models.at_main_share(with_main_share(build, stats, main)).get("Speed")) * main_use_cut(build)
+        if abs(paced - speed) > 1e-9:
+            speed, speed_how = paced, f"PoB's {speed:.2f} as the main skill, at its share of the fight and what its costs let it use"
+    if mana_curve.STANDS and pact:
+        stood = pact[0]
     for skill in carriers:
         pct = number(skill.support_stats.get(models.SACRIFICE_STAT))
         if main is not None and skill is main:
-            rows.append((skill.name, number(stats.get("Speed")), pct, "PoB's use rate as the main skill") if not pact else
+            rows.append((skill.name, speed, pct, speed_how) if not pact else
                         (skill.name, pact[2], pct, "its casts, the supports' part, at the Life you stand at", pact[0]))
             build.sacrifice_main += rows[-1][1] * pct / 100 * pact[0] if pact else 0.0
             continue
@@ -10612,7 +10623,14 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     if pact and pact[1] > 0:
         rows.append((main.name, pact[2], pact[1] * 100, "its casts on your own Life, at the Life you stand at", pact[0]))
         build.sacrifice_main += pact[2] * pact[1] * pact[0]
-    life, notes = models.sacrifice_life_model(rows, number(build.call("stats", fields=["Life"]).get("Life")))
+    top = number(build.call("stats", fields=["Life"]).get("Life"))
+    if mana_curve.STANDS and rows:
+        at = top if stood is None else min(max(number(stood), 0.0), top)
+        rows = [r if len(r) > 4 else (*r, at) for r in rows]
+        build.sacrifice_pull = sum(r[1] * r[2] / 100 for r in rows)
+        build.sacrifice_pull_main = sum(r[1] * r[2] / 100 for r in rows if main is not None and r[0] == main.name)
+        build.sacrifice_share = sum(r[1] * r[2] / 100 * r[4] for r in rows)
+    life, notes = models.sacrifice_life_model(rows, top)
     build.sacrifice_life = (life, notes[0]["basis"] if notes else "")
     return life, notes
 
@@ -24766,7 +24784,9 @@ class Assumptions:
             recovery.flame_income(income, {**stats, **leech_stats}, flames * multiplier,
                                   breach["remnantGain"], texts,
                                   flames_how + (f", {multiplier_how}" if multiplier_how else ""))
+        build.rift_share = 0.0  # (U820: the share of a loss that Temporal Rift gives back)
         if hasattr(build, "groups") and (rift := temporal_rift_uses(build)) is not None and rift[0] > 0:
+            build.rift_share = min(1.0, recovery.RIFT_SECONDS * rift[0])
             # (MECHC29; the manager 13:14) Temporal Rift's reset of Life / Mana / ES to 4 s ago, on the net drains with
             # the sources counted so far
             from builder.search import objective
@@ -24798,6 +24818,8 @@ class Assumptions:
         if (pact_main := number(getattr(build, "sacrifice_main", 0.0))) > 0:  # (U413: r10_gemr1.pact_life_flow puts it back)
             build.recovery_sources[models.MAIN_SACRIFICED] = pact_main
             build.recovery_sources[models.MAIN_LIFE_MISSING] = max(build.pact_life[3] - build.pact_life[0], 0.0)
+        if mana_curve.STANDS and (shares := number(getattr(build, "sacrifice_share", 0.0))) > 0:  # (U820: every share of what you have)
+            build.recovery_sources[models.MAIN_SACRIFICED] = max(shares, pact_main)
         # (U412: recovery.WARD_SPENT's note) the Runic Ward the build's skills have spent, on average; PoB leaves the Ward out of its pools
         # itself with "All damage taken bypasses Runic Ward" (ModParser's WardBypass)
         if ((getattr(build, "ward_sustain", None) or {}).keys() - {"WardRecoveryPerSecond", "_share"}
@@ -24819,7 +24841,10 @@ class Assumptions:
         from builder.search import objective, recovery
 
         build, curve, rows = self.build, getattr(self.build, "mana_curve", None), []
-        if (life := getattr(self.build, "life_curve", None)) and mana_curve.SPENT:
+        stands = Assumptions.life_stands(self)  # (U820: costs and Sacrifices on one curve)
+        if stands is not None:
+            rows.append(stands)
+        elif (life := getattr(self.build, "life_curve", None)) and mana_curve.SPENT:
             mean, whole, how = mana_curve.spent(life, "Life")
             if mean > 0:
                 build.recovery_sources.update({models.LIFE_MISSING: mean, models.LIFE_SPENT: whole})
@@ -24847,6 +24872,58 @@ class Assumptions:
                              "the Mana left still pays its share of a hit. Full Mana, before your first casts: the rest back"),
                  **({"play": "Your Mana pays for your casts and takes part of each hit: before a big hit, stop casting until it is back"}
                     if curve["off"] > 0 else {})}]
+
+    def life_stands(self) -> dict | None:
+        """(U820: mana_curve.STANDS' note) Where skills of yours Sacrifice Life: the Life that stands over the fight (mana_curve.stand), into
+        build.life_stand and build.recovery_sources, and its row; None where none does (then `mana_spent_rows`' own reading holds)."""
+        from builder.search import lived_hits, objective, recovery
+
+        build = self.build
+        build.life_stand = build.life_flow = None
+        sources = build.recovery_sources
+        sacrificed, share = -number(sources.get("LifeSacrificed")), number(getattr(build, "sacrifice_share", 0.0))
+        pull = number(getattr(build, "sacrifice_pull", 0.0))
+        if not mana_curve.STANDS or sacrificed <= 0 and pull <= 0:
+            return None
+        seen = {**(Assumptions.cap_stats(build) or {}), **sources}
+        top = number(seen.get("Life"))
+        free = min(number(seen.get("LifeUnreserved")), top) if seen.get("LifeUnreserved") is not None else top
+        if free <= 1:  # (Chaos Inoculation: 1 Life, none of it a pool)
+            return None
+        back, hits, _, steady, _ = recovery.life_flows(seen)
+        rift, fixed = max(number(seen.get("LifeRiftRecovery")), 0.0), max(sacrificed - share, 0.0)
+        back += sacrificed - rift
+        curve = getattr(build, "life_curve", None)
+        asks = number(curve["asks"]) if curve else objective.cost_paid(seen, "Life")
+        parts = [(p[1], p[2]) for p in mana_curve.walk(curve, 0.0)["parts"]] if curve else []
+        try:
+            seconds = sum(p[0] for p in parts) or lived_hits.fight(build, seen)[0]
+        except Exception:  # (a stand-in build with no objective: the state it settles in)
+            seconds = 0.0
+        uses = number(seen.get("Speed"))
+        flow = {"free": free, "back": back, "taken": hits + steady, "asks": asks, "seconds": seconds, "rift": getattr(build, "rift_share", 0.0),
+                "parts": parts, "regen": number(seen.get("LifeRegenRecovery")), "uses": uses}
+        now = mana_curve.stand(**flow, fixed=fixed, pull=pull)
+        build.life_stand, build.life_flow = now["mean"], {**flow, "fixed": fixed, "pull": pull, "top": top}  # (the Low Life state's)
+        missing = free - now["mean"]
+        if missing <= 0:
+            return None
+        sources.update({models.LIFE_MISSING: missing, models.LIFE_SPENT: now["own"]})
+        whole = mana_curve.stand(**flow, fixed=fixed + pull * top, pull=0.0)["mean"] if pull > 0 else 0.0
+        takes = [*([f"your skills Sacrifice {pull:.1%} of the Life you have a second"] if pull > 0 else []),
+                 *([f"{fixed:,.1f} Life a second in Sacrifices of a set size"] if fixed > 0 else []),
+                 *([f"{asks:,.1f} a second goes to skill costs"] if asks > 0 else [])]
+        length = f"over the {now['seconds']:,.1f} s that you fight" if now["seconds"] > 0 else "in the state it settles in (no length of the fight read)"
+        return {
+            "label": "Life your skills Sacrifice protects you no more*", "value": f"-{missing:,.0f} of {free:,.0f}", "confidence": "MEDIUM-LOW",
+            "basis": (f"{'; '.join(takes)}; {back:,.1f} a second comes back, {now['hits']:,.1f} of it for the boss's hits: {length} you stand at "
+                      f"{now['mean']:,.0f} of {free:,.0f} Life on average, {now['end']:,.0f} at its end. The average is what the biggest hit you "
+                      f"survive counts, and what has gone by the end is missing from what you can lose in it."
+                      + (f" 'Sacrifice N% of Life' is read as a share of the Life you have, as Dark Pact's (UNVERIFIED); row: of your maximum "
+                         f"Life, {whole:,.0f} on average." if pull > 0 else "")
+                      + " A Sacrifice can't take you below 1 Life, and what has come back pays your next cost first. Full Life, before your first "
+                        "casts: the rest back"),
+            "play": "Your own skills run your Life down: before a big hit, stop until it is back"}
 
     def es_clock_starts(self, skills: list[dict], main: str | None, texts: list[str], income) -> tuple[float, float]:
         """(COVU2; flasks.ES_START_SPEND's note) (seconds between Jiquani's Mana-spending recharge starts, Quipolatl's
@@ -30214,6 +30291,8 @@ class Assumptions:
             # recovery.NEGATIVE_FIELDS' drains / sacrifices / Mana lost on kill, recovery.LEECH_RESISTED's boss Leech
             # resistance), so a capped build read more income than it has.
             got = {f: number(stats.get(f)) for f in fields if number(stats.get(f)) != 0}
+            if pool == "Life" and objective.sacrifice_yields(stats, pool) > 0:  # (U820: the next cost is paid before the Sacrifice takes)
+                got.pop("LifeSacrificed")
             extra = number(back.get(pool))
             hits_of = objective.cost_recoup(stats, pool)[1] if extra > 0 else ""  # (FIX3, U423: whose hits)
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (
@@ -30709,6 +30788,14 @@ class Assumptions:
                 life_flow = mana_curve.plain(number(stats.get("Life")), life_free, number(stats.get("LifeCost")), number(life_asks) + life_fed,
                                              number(life_income), number(hits.get("Life")), number(life_back), number(life_taken),
                                              number(regens.get("Life")), fight, main_share, breaks, phases)
+                pull, other = number(getattr(self.build, "sacrifice_pull", 0.0)), max(-number(stats.get("LifeSacrificed"))
+                                                                                      - number(stats.get(models.MAIN_SACRIFICED)), 0.0)
+                if mana_curve.STANDS and pull + other > 0:  # (U820: the Sacrifices drain the pool that the first casts are paid from)
+                    asks_life = number(life_asks) + life_fed
+                    lasts = mana_curve.stand(life_free, number(life_back), number(life_taken), asks_life, other, pull, 0.0,
+                                             getattr(self.build, "rift_share", 0.0))["empty"]
+                    if math.isfinite(lasts):
+                        starts["Life"] = min(number(starts.get("Life")), max(asks_life - number(life_income), 0.0) * lasts)
         short_of = [p for p, flow in (("Mana", mana_flow), ("Life", life_flow))
                     if flow is not None and flow["off"] > 0 and number(starts.get(p)) > 0 and mana_curve.SPENT]
         if short_of:
