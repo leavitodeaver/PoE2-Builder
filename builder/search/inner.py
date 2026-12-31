@@ -721,6 +721,15 @@ CYCLE_GUARD = os.environ.get("POE2_SEARCH_CYCLE_GUARD", "1") != "0"
 # this many passes over its skills, repeating while any chosen rate changed: one pass sets a skill's rate while the skills
 # after it (name order) sit at their old rates, never revisited. 1 = one pass (the old round); OFF until gated
 PRESS_PASSES = max(1, int(os.environ.get("POE2_SEARCH_PRESS_PASSES", "1") or "1"))
+# (U309, an UNDERCOUNT) Where the presses ask more of the fight than is left, the ledger shares it by what each pays, and that is
+# read from the state the last round left: a press that pays once it is used a lot (Graven Stakes: its Explosion grows with the
+# Impales its own uses put on the boss) reads weak while it is used little, so it gets little, for good. The finish tries the other
+# orders (ledger_compare, SEARCH73) on the build it delivers; the press round that chooses the rates never did, so the whole search,
+# and a code without its play line scored afresh, read a grenade build at 1,257 where the same build with its presses first reads
+# 12,035: such a build lost to others before any finish could see it. Now a press round that ends contested makes the same
+# comparison, and where another order wins, the rates are chosen once more in it. A press left at 0 because its trial was
+# contested is tried once with the presses first. POE2_SEARCH_PRESS_ORDER=0: only the finish compares, as before.
+PRESS_ORDER = os.environ.get("POE2_SEARCH_PRESS_ORDER", "1") != "0"
 # (SEARCH60; SYNERGY2's Sunder: 0.5/s read Fully Broken 88% / 433,937 from below, then kept as 0% / 280,108 because the
 # pick was pressed again from its 2/s trial's state) each trial's state is saved and the pick's own saved state is the
 # one kept (the score the choice was made on): 1 = on; OFF (0) until gated
@@ -3195,6 +3204,7 @@ class Search:
         build = self.build
         note = self.ledger_note()
         if not LEDGER_PIN or note is None or not note.get("contested") or not hasattr(build, "snapshot"):
+            (getattr(self, "play_notes", None) or {}).pop("ledgerOrder", None)  # (U309: a row of an earlier build's comparison)
             return None
         start_pin = getattr(build, "ledger_pin", None)
         start = build.snapshot()
@@ -4038,7 +4048,8 @@ class Search:
         build = self.build
         before = build.score
         found = self.press_candidates()
-        self.press_rows = {name: {**self.press_rows.get(name, {}), "row": row} for name, row in found.items()}
+        self.press_rows = {name: {**{k: v for k, v in self.press_rows.get(name, {}).items() if k != "contested"}, "row": row}
+                           for name, row in found.items()}
         if self.press_sync():
             self.settle()
             build.score = build.objective.score(build.stats)
@@ -4068,6 +4079,8 @@ class Search:
                 changed = changed or press_choices(build).get(name, 0.0) != start
             if not changed or clock.now() > deadline:
                 break
+        if PRESS_ORDER and only is None:
+            self.press_order_round(found, deadline)
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
             self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
@@ -4092,6 +4105,36 @@ class Search:
         if only is None:
             self.required_press(found, deadline)
         return build.score > before + EPSILON
+
+    def press_order_round(self, found: dict[str, dict], deadline: float) -> bool:
+        """(U309: PRESS_ORDER's note) The contested time of the rates just chosen given in the best order (ledger_compare), and the
+        rates chosen once more where that is another order. True if the order changed."""
+        from builder.search import models
+
+        build = self.build
+        if getattr(build, "snapshot_state", None) is None:
+            return False
+        # a press at 0 whose trial was contested: once more with the presses first, kept if the build scores higher
+        for name in sorted(n for n in found if self.press_rows.get(n, {}).get("contested") and not press_choices(build).get(n)):
+            if clock.now() > deadline or getattr(build, "ledger_pin", None) == models.LEDGER_PIN_SIDE:
+                break
+            start, rows = build.snapshot(), dict(self.press_rows)
+            build.ledger_pin = models.LEDGER_PIN_SIDE
+            self._press_one(name, found[name], 0.0)
+            if press_choices(build).get(name) and build.score > start["score"] + EPSILON:
+                break
+            build.restore(start)
+            self.press_rows = rows
+        if clock.now() > deadline:
+            return False
+        order = self.ledger_compare()
+        if not order or not order["changed"]:
+            return False
+        for name in sorted(found):
+            if clock.now() > deadline:
+                break
+            self._press_one(name, found[name], press_choices(build).get(name, 0.0))
+        return True
 
     def start_presses(self, meters: bool = False) -> list[str]:
         """(SEARCHB49: START_PRESS's note) The pressed skills no choice was made for yet, put at the lowest trial rate before the
@@ -4567,6 +4610,8 @@ class Search:
             marked = advice.mark(build.objective) if watched and advice.ON else None
             out = self._press(name, rate)
             overs[rate] = number(getattr(self, "last_press_over", 0.0))
+            if PRESS_ORDER and rate > 0 and (Search.ledger_note(self) or {}).get("contested"):
+                self.press_rows[name]["contested"] = True  # (U309: press_order_round)
             if marked is not None and PRESS_FIT and overs[rate] > 1e-6:
                 advice.forget_since(build.objective, marked)  # (ADVICE1: presses past the fight can't be played)
             if named:
