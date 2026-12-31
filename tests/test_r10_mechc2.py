@@ -460,6 +460,8 @@ class _ReservoirBuild:
     def call(self, what, **_):
         if what == "facts":
             return {"passives": [{"name": "Sanguimancy"}] + ([{"name": "Sanguine Tides"}] if self.node else [])}
+        if what == "getConfig":  # (U416: it stands beside the boss)
+            return {"input": {"enemyDistance": 20}}
         return {"LifeLeechRate": self.leech}
 
 

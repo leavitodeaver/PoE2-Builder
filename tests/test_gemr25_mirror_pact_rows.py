@@ -38,7 +38,8 @@ def test_pact_current_life(maximum, share, rate, recovery, want):
 
 
 @pytest.mark.skipif(not rules10.on(), reason="1.0 rules off")
-def test_pact_self_branch_has_current_life_row():
+def test_pact_self_branch_has_current_life_row(monkeypatch):
+    monkeypatch.setattr(g, "PACT_LIFE", False)  # (the reading before U413; since then the row is the headline: test_fix3_pact_life.py)
     build = _Build([], pct=13.0)
     main = SimpleNamespace(name="Dark Pact", group=1)
     group = {"index": 1, "gems": [{"name": "Dark Pact", "quality": 0}]}
@@ -54,3 +55,4 @@ def test_pact_self_branch_has_current_life_row():
 def test_pact_minion_only_no_current_row():
     _, notes = _run(_Build([2000.0], pct=13.0))
     assert "Row (current Life" not in notes[0]["basis"]  # every cast on a minion (f = 1)
+    assert "The Life you cast at" not in notes[0]["basis"]

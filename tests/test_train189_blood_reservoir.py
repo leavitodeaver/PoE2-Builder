@@ -23,7 +23,7 @@ def _wanted(main: dict | None, leech: float = 500.0, node: bool = True):
     class Build:
         def call(self, method, **_):
             return {"activeSkills": {"skills": [main] if main else []}, "sourceLines": {"lines": []},
-                    "stats": {"LifeLeechRate": leech}, "getConfig": {"input": {}}, "useRates": {"rates": []},
+                    "stats": {"LifeLeechRate": leech}, "getConfig": {"input": {"enemyDistance": 20}}, "useRates": {"rates": []},
                     "groups": {"mainSocketGroup": 1, "groups": []},
                     "facts": {"passives": [{"name": r10_mechc2.SANGUINE_TIDES}] if node else []}}[method]
 

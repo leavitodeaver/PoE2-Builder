@@ -549,9 +549,39 @@ def flat_attack_hit(build: Any, skill_id: str, name: str, pct: float, damage: di
                  f"build's global modifiers (PoB's grantedAttackHit; 5% critical chance, LOW)")
 
 
-def standard_model(build: Any, main_name: str, standard: str, have: set,
-                   spend: dict, stats: dict | None = None) -> tuple[list[dict], list[dict], float]:
-    """(mods, notes, added DPS) of the chosen Standard (the note above STANDARD_L1)."""
+# (U409; an OVERCOUNT: the whole number without a Banner, about x9 with one) What a Standard's Banner makes, by its granted effect's id: a
+# Triggered skill without a cooldown, which PoB rates at your weapon's speed, as if you swung it. As the build's main skill its own
+# entry goes at this file's rate (0 without a Banner; Karui: without a Warcry), and the count below isn't added on top of it.
+STANDARD_HALVES = {"CulturalBannerMarakethWhirlwindPlayer": "Maraketh Standard", "CulturalBannerKaruiStonePlayer": "Karui Standard",
+                   "CulturalBannerKalguurRunePlayer": "Kalguuran Standard", "CulturalBannerVaalBloodPoolPlayer": "Vaal Standard"}
+
+
+def standard_half(build: Any, main: Any) -> str | None:
+    """(U409) The Standard whose hidden half is the build's main skill; None for any other main skill."""
+    from builder.search import follow_ups
+
+    standard = STANDARD_HALVES.get(getattr(main, "skill_id", None) or "")
+    return standard if standard and follow_ups.scored(build, main.skill_id) else None
+
+
+def half_mods(main: Any, rate: float, more: float = 1.0, share: float | None = None) -> list[dict]:
+    """(U409) Mods: the main skill `main` goes off `rate` times a second, each at `more` times PoB's hit; with `share` (a damage over
+    time: the Blood Field) for that share of the fight."""
+    from builder.search import follow_ups, models
+
+    if share is not None:
+        cut = 100 * (min(max(share, 0.0), 1.0) - 1)
+        return models.in_group([models.raw_mod("Damage", "MORE", round(cut, 4), main.name, mod_flags=["Dot"])], main.group, {main.name})
+    mods = follow_ups.at_rate(main.name, rate, main.group)
+    if rate > 0 and abs(more - 1) > 1e-6:
+        mods += models.in_group([models.raw_mod("DPS", "MORE", round(100 * (more - 1), 4), main.name)], main.group, {main.name})
+    return mods
+
+
+def standard_model(build: Any, main_name: str, standard: str, have: set, spend: dict, stats: dict | None = None,
+                   half: Any = None) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) of the chosen Standard (the note above STANDARD_L1). `half` (U409): the main skill, where it is what
+    this Standard's Banner makes: its own entry gets the rate, nothing is added."""
     from builder.preview.master_at_arms import granted_weapon_hit
 
     made, every, what = STANDARD_RATES[standard]
@@ -573,6 +603,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
              + "; ".join(how) + f": {rate:.3f} {what} a second")
     added, notes, play = 0.0, [], ""
     ally_mods: list[dict] = []  # (MISSING10 U76: the Runemarks' buff on your minions)
+    half_at: list[dict] = []  # (U409: what the main skill's own entry gets)
     if standard == "Maraketh Standard":
         pct = knight_pct(standard, lvl)
         full = maraketh_factor(spec["stages"])
@@ -584,6 +615,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         full_rate = min(rate, maraketh_stage3_rate(sources, made, every, recovery))
         each_reading = rate * hit
         added = full_rate * hit + (rate - full_rate) * hit / full
+        if half is not None:  # (PoB's Whirlwind is one at stage 1: sandstorm_swipe_max_stages is "Display Only" there)
+            half_at = half_mods(half, rate, (full_rate * full + rate - full_rate) / rate if rate > 0 else 1.0)
         basis = (f"{where}. Collapsed on the boss (you walk into it with the boss inside: best judgment, LOW). The "
                  f"Banner adds ONE stage a second shared by its Whirlwinds (the card's 'add a stage to a Whirlwind ... "
                  f"every second', read like its 'create a Whirlwind every 2.2 s'; AUDIT77 A67-123, LOW): "
@@ -607,6 +640,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
             count, cry_how = 0.0, f"Warcries not read ({type(error).__name__})"
         cries = count / conditions.RECENTLY
         booms = karui_explosions(rate, cries)
+        if half is not None:
+            half_at = half_mods(half, booms)
         pct = knight_pct(standard, lvl)
         hit, hit_how = granted_weapon_hit(build, "KaruiExplosion", standard, pct, ["Melee", "Slam", "Area"]) \
             if booms > 0 else (0.0, "")
@@ -622,6 +657,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
         from builder.search import missing10
 
         ally_mods, ally_how = missing10.runemark_allies(build, rate)
+        if half is not None:
+            half_at = half_mods(half, rate)
         pct = knight_pct(standard, lvl)
         lo, hi = kalguur_base(lvl)
         hit, hit_how = flat_attack_hit(build, "KalguuranRunemark", standard, pct, {"Lightning": [lo, hi]},
@@ -691,6 +728,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                       f"too and only the strongest Blood Ground applies (RESEARCH120 B33, MEDIUM): {added:,.1f} beyond "
                       f"it (alone {alone:,.1f}).")
         scale = added / (up * dot) if up * dot > 0 else 0.0  # (beyond the plunge, the rows below at the same share)
+        if half is not None:
+            half_at = half_mods(half, 0.0, share=up * scale)
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) form in the placed Banner's area, not under "
                  f"enemies (RESEARCH131 Q5, MEDIUM; the spot UNVERIFIED): the Banner planted at the boss, the fields at "
                  f"it (LOW). Each lasts {sec_how}: 2 at placing, then one every {cycle:.1f} s ({every:g} s over "
@@ -716,9 +755,13 @@ def standard_model(build: Any, main_name: str, standard: str, have: set,
                  + f"{beyond} {tail}")
         play = (f"Plant the Banner at the boss so its Blood Fields form under it: without it 0, with it "
                 f"{added:,.0f} DPS{ASTERISK}")
+    if half is not None:
+        nothing = "" if added > 0 else ". Nothing in the build sets it off: 0"
+        basis += (f". {half.name} is the main skill: its own damage counts at this rate, so the number here is the same thing measured "
+                  f"another way and isn't added{nothing}")
     notes.append({"label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "basis": basis + ASTERISK,
                   **({"play": play} if play else {})})
-    return ally_mods, notes, added
+    return ally_mods + half_at, notes, 0.0 if half is not None else added
 
 
 def default_allocation() -> dict:
@@ -1129,9 +1172,10 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"{1 + factor:.2f} then, from {crit:.0%} at x{multi:.2f}); the rest are defence / loot "
                                     f"(rows only); RE-CHECK at 1.0{ASTERISK}")})
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
-    if "Bannerlord" in have and (alloc.get("standard") or not real):  # (R10 NEWD5: 1_0 needs the pick taken)
-        standard = alloc.get("standard") or STANDARDS[0]
-        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend, stats)
+    half = standard_half(build, main)  # (U409: what a Standard makes, as the main skill)
+    if half or "Bannerlord" in have and (alloc.get("standard") or not real):  # (R10 NEWD5: 1_0 needs the pick taken)
+        standard = half or alloc.get("standard") or STANDARDS[0]
+        std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend, stats, main if half else None)
         mods += std_mods
         notes += std_notes
         added += std_added

@@ -219,3 +219,171 @@ def test_a_thrown_weapon_asks_for_a_second_one(monkeypatch):
     label = f"{LESSON}: you need a second weapon"
     assert label in _thrown(monkeypatch, [SNOW, SLAM])[1]
     assert label not in _thrown(monkeypatch, [SNOW, SLAM], swap=SimpleNamespace(type="Two Hand Mace"))[1]
+
+
+# (U409) a Knight's Standard: what its Banner makes, as the main skill ------------------------------------------------------------------
+
+def _standard(monkeypatch, skill_id, sources, cries=0.0):
+    """standard_model for the hidden half `skill_id` as the main skill, its placements `sources`: (mods, the row, the added DPS)."""
+    from builder.preview import knight, master_at_arms as maa
+    from builder.search import missing10
+
+    standard = knight.STANDARD_HALVES[skill_id]
+    group = {"index": 1, "main": True, "mainActiveSkill": 2, "skills": [{"name": standard, "id": "Maker"}, {"name": "Made", "id": skill_id}]}
+    build = Build([group], [])
+    main = models.Skill("Made", 1, attack=True, skill_id=skill_id)
+    assert knight.standard_half(build, main) == standard
+    monkeypatch.setattr(knight, "standard_sources", lambda *a: (sources, ["stub"]))
+    monkeypatch.setattr(knight, "_recovery", lambda b: (1.0, "stub"))
+    monkeypatch.setattr(knight, "knight_level", lambda b: 15)
+    monkeypatch.setattr(maa, "granted_weapon_hit", lambda *a, **k: (100.0, "stub"))
+    monkeypatch.setattr(knight, "flat_attack_hit", lambda *a, **k: (100.0, "stub"))
+    monkeypatch.setattr(missing10, "runemark_allies", lambda b, rate: ([], "none"))
+    monkeypatch.setattr(assumptions, "warcries_used_recently", lambda b: (cries * 4, "stub", None))
+    mods, notes, added = knight.standard_model(build, "Made", standard, {"Bannerlord"}, {}, {}, main)
+    return mods, notes[-1], added
+
+
+BANNER = [{"name": "War Banner", "uses": 0.1, "stands": 10.0, "charging": 0.0, "window": 10.0, "stay": 1.0}]
+RUNE, STONE, WIND = "CulturalBannerKalguurRunePlayer", "CulturalBannerKaruiStonePlayer", "CulturalBannerMarakethWhirlwindPlayer"
+
+
+def test_a_standards_half_as_the_main_skill_goes_at_the_banners_rate(monkeypatch):
+    """An OVERCOUNT of about x9: PoB rates a Runemark at the weapon's speed, and our own count came on top."""
+    from builder.preview import knight
+
+    made, every, _ = knight.STANDARD_RATES["Kalguuran Standard"]
+    mods, row, added = _standard(monkeypatch, RUNE, BANNER)
+    assert added == 0 and _rate(mods, "Made") == pytest.approx(0.1 * (made + 10 / every), abs=1e-3)
+    assert "isn't added" in row["basis"] and row["value"] != "0 DPS"
+
+
+def test_a_standard_without_a_banner_deals_nothing(monkeypatch):
+    for skill in (RUNE, STONE, WIND):
+        mods, row, added = _standard(monkeypatch, skill, [], cries=0.2)
+        assert added == 0 and _rate(mods, "Made") == 0 and "Nothing in the build sets it off" in row["basis"]
+
+
+def test_earthen_protrusions_need_a_warcry(monkeypatch):
+    assert _rate(_standard(monkeypatch, STONE, BANNER, cries=0.0)[0], "Made") == 0
+    assert _rate(_standard(monkeypatch, STONE, BANNER, cries=0.2)[0], "Made") > 0
+
+
+def test_whirlwinds_as_the_main_skill_keep_their_stages(monkeypatch):
+    """PoB's Whirlwind is one at stage 1; those that reach 3 stages deal x4."""
+    from builder.preview import knight
+
+    mods, _, _ = _standard(monkeypatch, WIND, BANNER)
+    made, every, _ = knight.STANDARD_RATES["Maraketh Standard"]
+    rate, full = 0.1 * (made + 10 / every), knight.maraketh_stage3_rate(BANNER, made, every, 1.0)
+    assert 0 < full < rate
+    more = next(m["value"] for m in mods if m.get("name") == "DPS")
+    assert next(m["value"] for m in mods if m.get("key") == "triggerRate") == pytest.approx(rate, abs=1e-3)
+    assert more == pytest.approx(100 * ((full * 4 + rate - full) / rate - 1), abs=0.01)
+
+
+def test_a_blood_field_as_the_main_skill_burns_for_its_share(monkeypatch):
+    field = "CulturalBannerVaalBloodPoolPlayer"
+    mods, _, added = _standard(monkeypatch, field, BANNER)
+    cut = next(m for m in mods if m.get("name") == "Damage" and m.get("type") == "MORE")
+    assert added == 0 and -100 <= cut["value"] < 0 and cut["skill"] == "Made"
+    assert next(m for m in _standard(monkeypatch, field, [])[0] if m.get("name") == "Damage")["value"] == -100
+
+
+def test_the_switch_leaves_a_standard_as_it_was(monkeypatch):
+    from builder.preview import knight
+
+    build = Build([{"index": 1, "main": True, "mainActiveSkill": 1, "skills": [{"name": "Made", "id": RUNE}]}], [])
+    main = models.Skill("Made", 1, attack=True, skill_id=RUNE)
+    assert knight.standard_half(build, main) == "Kalguuran Standard"
+    monkeypatch.setattr(follow_ups, "MAIN_HALF", False)
+    assert knight.standard_half(build, main) is None
+
+
+# (U410) Lunar Blessing's Moonbeams ------------------------------------------------------------------------------------------------------
+
+BLESSING = {"index": 1, "main": True, "enabled": True, "fullDPS": True, "mainActiveSkill": 2, "skills": [
+    {"name": "Lunar Blessing", "id": "WolfLunarBlessingPlayer"}, {"name": "Moonbeam", "id": models.MOONBEAM_ID}]}
+CLAW = {"index": 2, "enabled": True, "fullDPS": True, "skills": [{"name": "Shred", "id": "WolfShredPlayer"}]}
+LUNAR = [{"name": "Lunar Blessing", "group": 1, "skillId": "WolfLunarBlessingPlayer", "cooldown": 22.0, "levelStats": {}},
+         {"name": "Moonbeam", "group": 1, "skillId": models.MOONBEAM_ID, "cooldown": 1.0, "cooldownRecovery": 1.0}]
+
+
+class Moon(Build):
+    def call(self, what, **kw):
+        if what == "setRates":
+            return {"sets": [{"Speed": 1.0, "TotalDPS": 865.0, "AreaOfEffectRadius": 16}]}
+        if what == "stats":
+            return {"MaximumRage": 30.0, "Speed": 1.0, "HitChance": 100.0}
+        return super().call(what, **kw)
+
+
+def _moon(monkeypatch, groups, speed=0.6):
+    from builder.search import bosses
+
+    build = Moon(groups, [], {(2, 1): {"speed": speed, "HitChance": 100.0}, (1, 2): {"speed": 1.0, "TotalDPS": 865.0}, (1, 1): {"speed": 1.0}},
+                 raw=LUNAR)
+    types = {"Shred": {"Attack", "Melee", "Wolf", "Shapeshift"}, "Fireball": {"Spell"}}
+    monkeypatch.setattr(assumptions, "skill_types_of", lambda ctx, name: types.get(name, set()))
+    monkeypatch.setattr(assumptions, "pressed_group", lambda g, gems, granted=None: bool(g.get("fullDPS")))
+    monkeypatch.setattr(models, "lunar_blessing_uptime", lambda skill, stats: (0.5, "stub", ""))
+    monkeypatch.setattr(bosses, "still_there", lambda *a, **k: (0.8, "stub"))
+    main = build.main_group()
+    skill = main["skills"][main["mainActiveSkill"] - 1]
+    return assumptions.moonbeam(build, models.Skill(skill["name"], main["index"], attack=True, skill_id=skill["id"]), {})
+
+
+def test_moonbeams_as_the_main_skill_fall_on_your_werewolf_hits(monkeypatch):
+    added, notes = _moon(monkeypatch, [BLESSING, CLAW])
+    assert added == 0 and _rate(notes[0]["mods"], "Moonbeam") == pytest.approx(0.6 * 0.5 * 0.8, abs=1e-3) and "Shred" in notes[0]["play"]
+    assert _rate(_moon(monkeypatch, [BLESSING, CLAW], speed=3.0)[1][0]["mods"], "Moonbeam") == pytest.approx(0.4, abs=1e-3)  # (one a cooldown)
+
+
+def test_moonbeams_without_a_werewolf_attack_are_none(monkeypatch):
+    """An OVERCOUNT: 865 DPS on a build whose only other skill was a Warcry."""
+    for groups in ([BLESSING], [BLESSING, {**CLAW, "skills": [{"name": "Fireball", "id": "FireballPlayer"}]}], [BLESSING, {**CLAW, "enabled": False}]):
+        assert _rate(_moon(monkeypatch, groups)[1][0]["mods"], "Moonbeam") == 0
+
+
+def test_a_spell_beside_lunar_blessing_takes_its_moonbeams_out(monkeypatch):
+    spell = {"index": 2, "main": True, "enabled": True, "fullDPS": True, "mainActiveSkill": 1, "skills": [{"name": "Fireball", "id": "FireballPlayer"}]}
+    side = {k: v for k, v in BLESSING.items() if k != "main"}
+    monkeypatch.setattr(assumptions, "_child_left", lambda build, group: 1.0)
+    added, notes = _moon(monkeypatch, [side, spell])
+    assert added == 0 and notes[0]["entry_cut"] == {"Moonbeam": 865.0}
+    monkeypatch.setattr(follow_ups, "MAIN_HALF", False)
+    assert not _moon(monkeypatch, [side, spell])[1][0]["entry_cut"]
+
+
+# (U411) a trap weapon's own skill -------------------------------------------------------------------------------------------------------
+
+CONDUIT = {"index": 1, "main": True, "fullDPS": True, "mainActiveSkill": 1, "skills": [{"name": "Conduit", "id": "TrapConduitBeamPlayer"}]}
+TRAP = {"index": 2, "fullDPS": True, "skills": [{"name": "Fire Trap", "id": "FireTrapPlayer"}, {"name": "Fire Trap", "id": "FireTrapThrowPlayer"}]}
+
+
+def _conduit(monkeypatch, groups, base="Conduit Trap", throws=0.4, rearm=0.0):
+    from builder.preview import traps
+
+    build = Build(groups, [], {(2, 2): {"speed": throws}, (2, 1): {"speed": 9.0}},
+                  raw=[{"name": "Conduit", "group": 1, "skillId": "TrapConduitBeamPlayer", "cooldown": 1.0}])
+    build.equipped = {"Weapon 1": SimpleNamespace(base=base)}
+    monkeypatch.setattr(assumptions, "pressed_group", lambda g, gems, granted=None: bool(g.get("fullDPS")))
+    main = models.Skill("Conduit", 1, skill_id="TrapConduitBeamPlayer")
+    mods, notes, added = traps.granted_model(build, main, {"HazardRearmChance": rearm})
+    assert added == 0
+    return _rate(mods, "Conduit"), notes[-1]
+
+
+def test_conduit_as_the_main_skill_fires_when_a_trap_goes_off(monkeypatch):
+    assert _conduit(monkeypatch, [CONDUIT, TRAP])[0] == pytest.approx(0.4)
+    assert _conduit(monkeypatch, [CONDUIT, TRAP], rearm=100.0)[0] == pytest.approx(0.8)
+    assert _conduit(monkeypatch, [CONDUIT, TRAP], throws=5.0)[0] == pytest.approx(1.0)  # (its cooldown)
+
+
+def test_conduit_without_a_trap_or_its_weapon_does_nothing(monkeypatch):
+    """An OVERCOUNT, the whole number: 488 DPS on a build with a staff and no Trap."""
+    rate, note = _conduit(monkeypatch, [CONDUIT])
+    assert rate == 0 and "no Trap skill" in note["basis"]
+    rate, note = _conduit(monkeypatch, [CONDUIT, TRAP], base="Gelid Staff")
+    assert rate == 0 and "Conduit Trap or Voltaic Trap" in note["play"]
+    assert _conduit(monkeypatch, [{**CONDUIT, "fromItem": True}, TRAP], base="Some Unique")[0] == pytest.approx(0.4)

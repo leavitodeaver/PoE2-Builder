@@ -8905,6 +8905,18 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 # Darkness before being taken from Life or Energy Shield", and the reservation lasts 5 seconds.
 # PoB calculates the pool (base 100, +10 per level, increased maximum) but not what it does.
 
+# (U413, r10_gemr1.pact_for) in build.recovery_sources: the main skill's own part of LifeSacrificed, and the Life it keeps you short of
+MAIN_SACRIFICED, MAIN_LIFE_MISSING = "LifeSacrificedMain", "LifeMissingMain"
+WARD_MISSING = "WardMissing"  # (U412, recovery.ward_missing: the Runic Ward your skills have spent, on average)
+
+
+def pool_missing(stats: dict) -> float:
+    """What PoB's hit pools hold and the build doesn't have: the Life Cat O' Nine Tails' cap (LowLifeRecoveryCap, the bridge's) or a Dark
+    Pact on your own Life (U413) keeps empty, and the Runic Ward its skills have spent (U412)."""
+    lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
+    return max(lost, number(stats.get(MAIN_LIFE_MISSING))) + max(number(stats.get(WARD_MISSING)), 0.0)
+
+
 def with_darkness(stats: dict) -> dict:
     """Maximum hit taken with Darkness: the biggest hit comes out of Darkness before Life and
     Energy Shield, so Darkness adds to every pool. PoB's own value is kept as PoB<Type>Maximum-
@@ -8913,7 +8925,7 @@ def with_darkness(stats: dict) -> dict:
     so the build meets the boss's hits at Low Life once its first hits land (LOW_LIFE_SHARE of maximum Life; LOW for
     how much of the fight a Life flask holds it higher, said in its note)."""
     darkness = number(stats.get("Darkness"))
-    lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
+    lost = pool_missing(stats)
     if darkness <= 0 and lost <= 0:
         return stats
     for kind in DAMAGE_TYPES:
@@ -13078,14 +13090,16 @@ SACRIFICE_STAT = "sacrifice_%_life_on_skill_use"
 SACRIFICE_ENTRY = "model-gem30-life-sacrificed-on-use"
 
 
-def sacrifice_life_model(rows: list[tuple[str, float, float, str]], life: float) -> tuple[float, list[dict]]:
-    """(Life Sacrificed a second, notes) from `rows` = (skill, uses a second, % of Life a use, how its uses are known)."""
+def sacrifice_life_model(rows: list[tuple], life: float) -> tuple[float, list[dict]]:
+    """(Life Sacrificed a second, notes) from `rows` = (skill, uses a second, % of Life a use, how its uses are known[, the Life you
+    stand at while using it, where that isn't the maximum: U413])."""
     rows = [r for r in rows if r[2] > 0]
     if not rows:
         return 0.0, []
-    per_second = sum(uses * pct / 100 * life for _, uses, pct, _ in rows)
-    parts = [f"{name} {pct:g}% of {life:,.0f} Life x {uses:.2f} uses/s ({how}) = {uses * pct / 100 * life:,.1f}/s"
-             for name, uses, pct, how in rows]
+    rows = [(*r[:4], r[4] if len(r) > 4 else life) for r in rows]
+    per_second = sum(uses * pct / 100 * at for _, uses, pct, _, at in rows)
+    parts = [f"{name} {pct:g}% of {at:,.0f} Life x {uses:.2f} uses/s ({how}) = {uses * pct / 100 * at:,.1f}/s"
+             for name, uses, pct, how, at in rows]
     return per_second, [{
         "label": "Life Sacrificed on use (Extraction, Offerings)*", "value": f"{per_second:,.1f} Life a second",
         "confidence": "MEDIUM", "entry": SACRIFICE_ENTRY,
@@ -22872,17 +22886,35 @@ def caltrops_life(spread: float = 0.0, controlled: bool = False) -> float:
 # same 20-active cap. The Travel uses' own time is their skills' (the main skill's, or the press model's), not charged here.
 
 
+# (U416, AUD1, 31 Dec: an OVERCOUNT, all of it on a build that fights from 5 m) Where they lie: "Scatters caltrops in your wake" (the skill's
+# text), at 5 / 25 / 45% of the roll (caltrops_on_dodge_first_trigger_at_%_dodge 5, the interval 20), only sideways
+# (caltrops_only_spawn_laterally), so from 5 m the last of a 3.7 m roll straight at the boss still lies 3.3 m from him. Beside him (2 m) all
+# 3 are taken, as before: you choose how you roll past him. Further off: those of a roll at him that touch him. A player on the forum
+# reads them as thrown at where the target was (3852574, no staff reply), which would make the distance not matter: a row, UNVERIFIED.
+CALTROPS_AT = (0.05, 0.25, 0.45)
+CALTROPS_ROLL_METRES = 3.7  # (poe2wiki's dodge roll; "Dodge roll distance enhancements do not modify caltrops drop positions", the same thread)
+
+
+def caltrops_touch(metres: float, radius: float, wide: float) -> float:
+    """(U416) How many of a roll's 3 Caltrops the boss (hit radius `wide`) sets off, each `radius` round itself, when you roll at him from
+    `metres` away; all of them from beside him (2 m)."""
+    if metres <= 2.0 + 1e-9:
+        return CALTROPS_A_ROLL
+    return float(sum(1 for at in CALTROPS_AT if metres - at * CALTROPS_ROLL_METRES <= radius + wide + 1e-9))
+
+
 def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, moving_how: str = "",
                             every: float = DODGE_EVERY, main_dps: float = 0.0, roll_seconds: float = DODGE_ROLL_SECONDS,
                             charged: bool = False, main: str = "",
-                            allowed: float = CALTROPS_MAX, travel: float = 0.0, travel_how: str = ""
-                            ) -> tuple[float, list[dict], list[dict]]:
+                            allowed: float = CALTROPS_MAX, travel: float = 0.0, travel_how: str = "",
+                            touch: float = CALTROPS_A_ROLL, metres: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Trail of Caltrops (see above): `hit` one Caltrop's damage on the boss (PoB's),
     `allowed` the build's active Caltrops (COVP3: caltrops_allowed, the gem's quality line on top of the 20),
     `travel` the build's Travel-skill uses a second (1.0, line 1066; 0 under 0.5), `travel_how` whose,
     `projectiles` its projectile count, `moving` the most of the fight the boss moves (bosses.moving_ceiling); the rolls'
     time comes off `main` (the user, 7 Nov: a build that relies on rolling loses the time its rolls take; `charged`: another
-    model already charges it), and the player rolls for them only when the Caltrops beat that lost time."""
+    model already charges it), and the player rolls for them only when the Caltrops beat that lost time. `touch` (U416: caltrops_touch)
+    how many of a roll's 3 the boss sets off from the `metres` you stand away."""
     hit = max(number(hit), 0.0)
     if hit <= 0:
         return 0.0, [], []
@@ -22890,7 +22922,17 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
     allowed = max(number(allowed), 1.0)
     travel = max(number(travel), 0.0) if rules10.on() else 0.0
     laid = min(per * (1 / every + travel), allowed / caltrops_life(TRAIL_CALTROPS_SPREAD))
-    dps = laid * hit
+    beside, share = laid * hit, min(max(number(touch), 0.0) / CALTROPS_A_ROLL, 1.0)
+    dps = beside * share
+    if share <= 0:
+        return 0.0, [], [{
+            "label": "Trail of Caltrops: none reaches the boss from here*", "value": "0 DPS", "confidence": "LOW", "entry": TRAIL_CALTROPS_ENTRY,
+            "basis": (f"it scatters Caltrops in your wake, at 5, 25 and 45% of a {CALTROPS_ROLL_METRES:g} m roll, and this build fights from "
+                      f"{metres:g} m: rolling straight at the boss, the last one still lies {metres - CALTROPS_AT[-1] * CALTROPS_ROLL_METRES:.1f} m "
+                      f"from him. Row, rolling past him from close by: {beside:,.1f} DPS less the rolls' time (the search tries standing "
+                      "there); row, if they were thrown at the target, as one forum post reads it (UNVERIFIED): the same"),
+            "play": f"Your Caltrops lie where you rolled: roll past the boss, from close by, for {beside:,.1f} DPS of them. From {metres:g} m: 0."}]
+    laid *= share
     moving = min(max(number(moving), 0.0), 1.0)
     busy = 0.0 if charged else min(roll_seconds / every, 0.95)
     if dps <= busy * max(number(main_dps), 0.0):
@@ -22912,7 +22954,9 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
                   f"projectiles), one roll every {every:g} s (the user's default against a boss)"
                   + (f" and each Travel-skill use, {travel:.2f} a second ({travel_how}; 1.0.0 line 1066)" if travel > 0
                      else "") + ", at most "
-                  f"{allowed:g} active for {caltrops_life(TRAIL_CALTROPS_SPREAD):g} s: {laid:.2f} a second, each set off by the boss where "
+                  f"{allowed:g} active for {caltrops_life(TRAIL_CALTROPS_SPREAD):g} s: "
+                  + (f"{number(touch):g} of each 3 lie under the boss from {metres:g} m away, " if share < 1 else "")
+                  + f"{laid:.2f} a second, each set off by the boss where "
                   f"it stood (RESEARCH35 R35-23: they hit a boss that stands still, MEDIUM-LOW), at {hit:,.1f} each"),
         "play": (f"Roll past a boss that's standing still: your Caltrops land where it was. Boss standing still: {dps:,.1f} "
                  f"DPS; moving as much as it can ({moving_how or f'{moving:.0%} of the fight'}): {dps * (1 - moving):,.1f}; "
@@ -59015,6 +59059,30 @@ VIVID_LEAP, VIVID_LEAP_ROW, VIVID_SHOCKWAVE = 2.0, 1.0, 2.0  # metres (R92-8, LO
 # R93's headline 0 landings at 12 m fit 2.0 m leaps (2.75 / 4.75 / 6.75 / 8.75 m; the manager's ~2.25 m would put the
 # 4th at 9.5 m, reaching a 12 m boss at the edge). Was k x 2 m (R92-8).
 VIVID_FIRST = 2.75
+# (FIX3, U415; found by AUD1: an OVERCOUNT) "Up to a maximum of 3" Vivid Wisps (vivid_stag_maximum_stag_wisps_allowed 3), ALL of them
+# expended "when you Attack", one Stag a Wisp: at most 3 Stags an Attack, however far you move between two. Before, each Wisp the
+# movement made became a Stag: Blade Conduit (a use each 6.6 s) let out 0.53 Stags a second where 3 / 6.6 = 0.45 can come. The Attacks are
+# the main skill's uses and those of your other Attacks at their own use rates (follow_ups.side_presses; a triggered one isn't used,
+# KeywordPopups Trigger; a totem's isn't yours), so a side Attack beside a slow main skill, or beside a Spell, lets them out too (before,
+# a Spell as main skill read no Stampede at all). The basic Attack of your weapon pressed only for this isn't counted (one more
+# button: said). POE2_STAG_ATTACKS=0: as before.
+STAG_ATTACKS = os.environ.get("POE2_STAG_ATTACKS", "1") != "0"
+VIVID_MOST = 3
+
+
+def stampede_node(texts: list[str]) -> bool:
+    """Whether The Mórrigan's Guidance gives a Wisp each time a Stampede ends."""
+    return any(MORRIGAN.match(t.strip()) for t in texts)
+
+
+def stampede_ends(attacks: float, end: float = VIVID_END) -> float:
+    """The Mórrigan's Wisps a second: one a Stampede, which takes `end` s and starts again at your next Attack."""
+    return 1.0 / max(VIVID_COOLDOWN, end + 1.0 / attacks) if attacks > 0 else 0.0
+
+
+def stampede_rolls(attacks: float, node: bool) -> float:
+    """(U415) The dodge rolls a second that fill every Attack's 3 Wisps: more of them make Wisps that are lost."""
+    return max(VIVID_MOST * attacks - (stampede_ends(attacks) if node else 0.0), 0.0) * VIVID_METRES_PER_WISP / DODGE_ROLL_METRES
 
 
 def vivid_landings(distance: float | None, radius: float, leap: float = VIVID_LEAP) -> list[int]:
@@ -59041,24 +59109,29 @@ def stag_burst(landings: float, chance: float) -> tuple[float, float, float]:
 
 def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list[str], rolls: float, attack_rate: float,
                          forbidden: set[str] = frozenset(), forced: float = 0.0, distance: float | None = None,
-                         radius: float = 0.0, rolls_how: str = "") -> tuple[list[dict], list[dict]]:
+                         radius: float = 0.0, rolls_how: str = "", others: tuple = ()) -> tuple[list[dict], list[dict]]:
     """Vivid Stampede's Stags a second (see above) as its trigger rate (landings a second) and the per-leap more.
+    `others` (U415): [(name, uses a second)] of your other Attacks, which release Wisps too.
     `rolls` the dodge rolls a second the build makes anyway, `attack_rate` the main skill's uses a second, `forced`
     (MECHB55) the dodge rolls a second out of the boss's forced moves not already among `rolls`; `distance` / `radius`
     (MECHB110, R92-8) your distance to the boss's centre and its hit radius in metres: the landings that reach it
     (vivid_landings; None: all 4, the old reading)."""
     if stampede is None or stampede.group is None or VIVID_ENTRY in forbidden:
         return [], []
-    if main is None or not main.attack or attack_rate <= 0:
+    others = tuple(o for o in others if o[1] > 0) if STAG_ATTACKS else ()
+    attack_rate = (attack_rate if main is not None and main.attack else 0.0) + sum(o[1] for o in others)
+    if main is None or attack_rate <= 0:
         return [], [{"label": f"{VIVID_STAMPEDE}: no Stags (no Attack to trigger it)*", "value": "0",
                      "confidence": "HIGH", "entry": VIVID_ENTRY,
                      "basis": "\"Expend all Vivid Wisps to trigger Vivid Stampede when you Attack\": the main skill isn't "
-                              "an Attack, so no Stampede is counted"}]
-    node = any(MORRIGAN.match(t.strip()) for t in texts)
+                              "an Attack" + (" and no other Attack is used" if STAG_ATTACKS else "") + ", so no Stampede is counted"}]
+    node = stampede_node(texts)
     moved = (max(0.0, rolls) + max(0.0, forced)) * DODGE_ROLL_METRES / VIVID_METRES_PER_WISP
 
+    most = VIVID_MOST * attack_rate if STAG_ATTACKS else math.inf  # (U415: all of them go at each Attack, 3 at most)
+
     def stags(end: float) -> float:
-        return moved + (1.0 / max(VIVID_COOLDOWN, end + 1.0 / attack_rate) if node else 0.0)
+        return min(moved + (stampede_ends(attack_rate, end) if node else 0.0), most)
     head = stags(VIVID_END)
     if head <= 0:
         return [], [{"label": f"{VIVID_STAMPEDE}: no Stags (no Wisps)*", "value": "0", "confidence": "LOW",
@@ -59100,6 +59173,10 @@ def vivid_stampede_model(main: Skill | None, stampede: Skill | None, texts: list
                      f"{VIVID_END:g} s to end (MEDIUM-LOW: RESEARCH45 R45-10, timed on video; no game number) + {1 / attack_rate:.2f} s to the next "
                      f"attack), and 20% more a leap, x{leap:.2f} over the landings that reach (additive, the lower reading)"
                      if node else "")
+                  + (f"; held to {VIVID_MOST} Wisps an Attack: {most:.3f} Stags a second at {attack_rate:.3f} Attacks a second"
+                     + (f" ({', '.join(f'{n} {u:.3f}' for n, u in others)} among them)" if others else "")
+                     + " (the basic Attack of your weapon, pressed only to release them, would add more: one more button, not counted)"
+                     if head >= most else "")
                   + f". Each Stag lands {VIVID_LANDINGS} times along its path; PoB scores one "
                   f"landing and none of the rate{rows}"),
         "play": ("Keep attacking right after each Stampede ends to chain the next one" if node else

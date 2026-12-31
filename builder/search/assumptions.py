@@ -2844,6 +2844,10 @@ def ward_low_shares(sustain: dict, pool: float, overflow: float = 1.0) -> tuple[
     # (MECHC97, recovery.start_overflow's note) with Overflow the Ward sits at `overflow` x the maximum between spends,
     # so the headroom above the maximum takes each spend first
     top = max(number(overflow), 1.0)
+    if emptied := recovery_mod.ward_emptied(pool, sustain):  # (U412: Wardbound Minions spend all of it at each use)
+        rate, left = emptied
+        return (min(1.0, rate * LOW_WARD * pool / left), min(1.0, rate * pool / left),
+                f"Wardbound Minions spend all of it {rate:.2f} times a second and {left:,.1f} a second comes back, {pool:,.0f} maximum")
     missing = min(1.0, sum(paid * max(cost - (top - 1) * pool, 0.0) / income for paid, cost in uses))
     low = min(1.0, sum(paid * max(cost - (top - LOW_WARD) * pool, 0.0) / income for paid, cost in uses))
     return low, missing, (f"spends {spent:,.1f} Ward/s against {income:,.1f} recovered, {pool:,.0f} maximum: below full "
@@ -5085,7 +5089,43 @@ def roll_paces(build) -> list[float]:
     point between 1 s and it; none below the roll time, all below the default."""
     s = roll_seconds(build)
     got = {round(p, 3) for p in (*ROLL_PACES, (1.0 + s) / 2, s) if s - 1e-9 <= p < models.DODGE_EVERY}
+    least = stampede_pace(build)
+    if least > s:  # (U415: no faster than the Stags' Attacks can use; that pace itself is one to try)
+        got = {p for p in got if p > least} | ({round(least, 3)} if least < models.DODGE_EVERY else set())
     return sorted(got, reverse=True)
+
+
+STAMPEDE_PACE = "stampede_pace"  # (the build's attribute, U415: s between rolls that fill every Attack's 3 Wisps; 0: no such bound)
+
+
+def stampede_pace(build) -> float:
+    """(U415) The shortest time between rolls on purpose that Vivid Stampede, the only thing they feed, can use (its rolls
+    past models.stampede_rolls make Wisps past the 3 you hold); 0 where another line or Cast on Dodge is fed too."""
+    return number(getattr(build, STAMPEDE_PACE, 0.0))
+
+
+def note_stampede_pace(build, stampede, texts: list[str], attacks: float) -> None:
+    """Keep stampede_pace for this pass, at `attacks` a second."""
+    rolls = (models.stampede_rolls(attacks, models.stampede_node(texts))
+             if models.STAG_ATTACKS and stampede is not None and not roll_reliant(build, texts, chosen=False) else 0.0)
+    try:
+        setattr(build, STAMPEDE_PACE, 1 / rolls if rolls > 0 else 0.0)
+    except Exception:  # (a stand-in build in a unit test)
+        pass
+
+
+def stampede_attacks(build, main) -> tuple:
+    """(U415) [(name, uses a second)] of the Attacks you use beside the main skill, each of which releases the Wisps held."""
+    from builder.search import follow_ups
+
+    if not models.STAG_ATTACKS:
+        return ()
+
+    def yours(name: str) -> bool:
+        types = set(skill_types_of(build.ctx, name))
+        return "Attack" in types and not types & {"SummonsTotem", "SummonsAttackTotem"} and name != models.VIVID_STAMPEDE
+
+    return tuple((n, u) for n, u, _ in follow_ups.side_presses(build, yours))
 
 
 def roll_pace(build) -> float:
@@ -5093,7 +5133,7 @@ def roll_pace(build) -> float:
     if no_rolls_chosen(build):  # (MECHR43: no rolls on purpose; 1 / pace = 0)
         return math.inf
     pace = number(getattr(getattr(build, "objective", None), ROLL_PACE, None))
-    return pace if pace > 0 else models.DODGE_EVERY
+    return max(pace if pace > 0 else models.DODGE_EVERY, stampede_pace(build))
 
 
 def roll_reliant(build, texts: list[str], chosen: bool = True) -> bool:
@@ -5162,7 +5202,9 @@ def roll_rate(build, texts: list[str], feeds: bool = False, offer: bool = True) 
         out.update(rolls=1 / pace, share=1.0, every=pace, pace=pace,
                    how=(f"a roll every {pace:g} s on purpose: the build relies on rolling (THE USER 12 Dec: 'if a build "
                         f"requires you to dodge roll you're going to do it more often'; "
-                        + (f"the search's play, faster than the {models.DODGE_EVERY:g} s default"
+                        + (f"as often as its Attacks can spend {models.VIVID_MOST} Vivid Wisps each, U415"
+                           if stampede_pace(build) >= pace - 1e-9 else
+                           f"the search's play, faster than the {models.DODGE_EVERY:g} s default"
                            if pace < models.DODGE_EVERY else f"THE USER's {models.DODGE_EVERY:g} s default, 7 Nov")
                         + f"), more often than the fight's rolls ({how})"))
     else:
@@ -8190,6 +8232,45 @@ def lunar_moonbeam(skill: dict) -> bool:
     return sid == LUNAR_MOONBEAM_ID if sid else skill.get("name") == models.MOONBEAM
 
 
+def moonbeam_main(build: Build, main: models.Skill, stats: dict) -> list[dict]:
+    """(U410; AUD1, sample build 1343: 865 DPS with no Werewolf attack in the build; an OVERCOUNT) The note, with its "mods", for Lunar
+    Blessing's Moonbeam as the main skill: PoB lets one fall at each cooldown, the game on the Hits of your Werewolf Melee Attacks while
+    the Buff is active. So: the Hits of the build's own ones beside it (follow_ups.fed_by), one a cooldown at most, x the Buff's share of
+    the fight x the chance that the boss is still there when it lands (as moonbeam, beside another main skill); none: 0."""
+    from builder.search import bosses
+
+    group = build.main_group() or {}
+    raw = build.call("activeSkills", levelStats=[models.LUNAR_BLESSING])["skills"]
+    beam = next((s for s in raw if s.get("group") == group.get("index") and s.get("skillId") == models.MOONBEAM_ID), None) or {}
+    buff = next((s for s in raw if s["name"] == models.LUNAR_BLESSING and not s.get("disabled")), None)
+    _, hits, how, best = follow_ups.fed_by(
+        build, main, lambda s: models.WEREWOLF_MELEE_TYPES <= set(skill_types_of(build.ctx, s["name"])))
+    label = "Lunar Blessing: Moonbeams at the Hits of your Werewolf Melee Attacks*"
+    if hits <= 0 or buff is None:
+        why = "Lunar Blessing can't be used here" if buff is None else "no Werewolf Melee Attack in the build"
+        return [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": models.MOONBEAM_ENTRY,
+                 "mods": follow_ups.at_rate(main.name, 0.0, group.get("index")),
+                 "basis": f"{why}: nothing calls a Moonbeam down, so PoB's own, one a cooldown all fight, are taken out",
+                 "play": "Moonbeams need a Werewolf Melee Attack that Hits while Lunar Blessing is active: put one beside it"}]
+    got = {**stats, **build.call("stats", fields=["MaximumRage"])}
+    up, up_how, _ = models.lunar_blessing_uptime(models.Skill.of(buff), got)
+    cap = (models.number(beam.get("cooldownRecovery")) or 1.0) / (models.number(beam.get("cooldown")) or 1.0)
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    at = max(int(models.number(group.get("mainActiveSkill")) or 1), 1)
+    sets = build.call("setRates", index=group["index"], active=at)["sets"] or [{}]
+    radius = max(models.number(s.get("AreaOfEffectRadius")) for s in sets) / 10 or models.MOONBEAM_RADIUS
+    there, there_how = bosses.still_there(boss, radius, models.MOONBEAM_DELAY)
+    rate = min(hits, cap) * min(up, 1.0) * there
+    return [{"label": label, "value": f"{rate:.3f} a second", "confidence": "MEDIUM-LOW", "entry": models.MOONBEAM_ENTRY,
+             "mods": follow_ups.at_rate(main.name, rate, group["index"]),
+             "basis": (f"{hits:.2f} Hits a second from {how}; at most {cap:.2f} beams a second (their cooldown), while Lunar Blessing is up "
+                       f"{up:.0%} of the fight ({up_how}); each lands {models.MOONBEAM_DELAY:g} s later: {there:.0%} find the boss still there "
+                       f"({there_how}). PoB let one fall at each cooldown all fight"),
+             "play": (f"Keep Lunar Blessing up with full Rage and hit the boss with {best} in Werewolf form: each Hit calls a Moonbeam down, "
+                      "one a second at most. Without the attack or the Buff: 0")}]
+
+
 def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
@@ -8202,12 +8283,19 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
                   and any(models.is_lunar_moonbeam(s) for s in g.get("skills") or [])), None)
     if group is None or main is None:
         return 0.0, []
+    if follow_ups.scored(build, models.MOONBEAM_ID):
+        return 0.0, moonbeam_main(build, main, stats)
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
-    if not models.WEREWOLF_MELEE_TYPES <= types:
-        return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
-                      "entry": models.MOONBEAM_ENTRY,
-                      "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"}]
     n = next(i for i, s in enumerate(group["skills"], 1) if models.is_lunar_moonbeam(s))
+    if not models.WEREWOLF_MELEE_TYPES <= types:
+        taken = 0.0  # (U410, an OVERCOUNT: PoB's own entry, a beam at each cooldown, stayed whole)
+        if follow_ups.MAIN_HALF and group.get("fullDPS"):
+            full = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+            taken = models.number(full.get("TotalDPS")) * _child_left(build, group)
+        return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
+                      "entry": models.MOONBEAM_ENTRY, "entry_cut": {models.MOONBEAM: taken} if taken > 0 else {},
+                      "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"
+                               + (f"; PoB's own {taken:,.1f} DPS entry (one a cooldown all fight) taken out" if taken > 0 else "")}]
     sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
@@ -8258,10 +8346,17 @@ def trail_of_caltrops(build: Build, stats: dict, main: models.Skill | None = Non
     level = (main_row(build.call("activeSkills", levelStats=[models.CALTROPS])["skills"], models.CALTROPS,
                       group["index"]) or {}).get("levelStats") or {}  # (COVP3: the gem's quality Limit)
     travel, travel_how = caltrops_travel_uses(build, main) if rules10.on() else (0.0, "")  # (R10 MECHBB1: 1066)
+    from builder.search import conditions as conditions_mod, missing6
+    touch, metres = models.CALTROPS_A_ROLL, 0.0
+    if conditions_mod.AROUND_YOU:  # (U416: they lie in your wake)
+        metres = missing6.boss_metres(build, main)
+        wide = bosses.hit_radius({"_boss": conditions_mod.scored_boss(build)})[0]
+        touch = models.caltrops_touch(metres, max((models.number(x.get("AreaOfEffectRadius")) for x in sets), default=0.0) / 10
+                                      or models.CALTROP_RADIUS, wide)
     return models.trail_of_caltrops_model(hit, projectiles, moving, how, main_dps=main_dps, roll_seconds=roll,
                                           charged=charged, main=main.name if main is not None else "",
                                           allowed=models.caltrops_allowed(level),
-                                          travel=travel, travel_how=travel_how)
+                                          travel=travel, travel_how=travel_how, touch=touch, metres=metres)
 
 
 def caltrops_travel_uses(build: Build, main: models.Skill | None) -> tuple[float, str]:
@@ -8400,7 +8495,7 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, name: str) -
     return None
 
 
-def gale_force(build: Build, stats: dict) -> tuple[float, list[dict]]:
+def gale_force(build: Build, stats: dict, main: models.Skill | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Wind Dancer's Gale Force (GEM27's models.gale_force_model): in the first enabled group
     holding it, its useRates row (TotalDPS / speed, cooldown), Wind Dancer's stage interval (its level stat), the boss's
     landed hits a second (MECH-C's wind_dancer_stages reading: boss_hits.land_share / bosses.benefit_skill_time) and
@@ -8422,6 +8517,16 @@ def gale_force(build: Build, stats: dict) -> tuple[float, list[dict]]:
     landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
     pob = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
     dps, notes = models.gale_force_model(landed, every, blast, models.number(row.get("cooldown")), pob)
+    if conditions_mod.AROUND_YOU and dps > 0:  # (U416: it goes off around you)
+        from builder.search import missing6
+
+        metres = missing6.boss_metres(build, main)
+        reach, _ = conditions_mod.around_reach(build, models.number(row.get("areaRadius")) / 10 or conditions_mod.GALE_FORCE_METRES)
+        if metres > reach + 1e-9:
+            notes[0] = {**notes[0], "value": "0 DPS", "play": f"Gale Force goes off around you: from {metres:g} m it doesn't reach the boss.",
+                        "basis": f"it reaches the boss from {reach:.1f} m and this build fights from {metres:g} m: 0. Row, within reach "
+                                 f"({dps:,.1f} DPS): " + notes[0]["basis"]}
+            dps = 0.0
     from builder.search import decay_hits  # (MECHR63: its own rate, for the readers of the build's Attack hits)
 
     if blast > 0:
@@ -10465,7 +10570,12 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     cooldown, duration or the search's press choice; a triggered one at its own rate). Sets build.sacrifice_life."""
     carriers = [s for s in found if number(s.support_stats.get(models.SACRIFICE_STAT)) > 0]
     build.sacrifice_life = (0.0, "")
-    if not carriers:
+    build.sacrifice_main = 0.0  # (U413: the main skill's own part)
+    from builder.search import r10_gemr1
+
+    # (U413, an OVERCOUNT of the recovery) a Dark Pact on your own Life: (the Life you stand at, the share of it a cast takes, casts/s)
+    pact = getattr(build, "pact_life", None) if main is not None and main.name in r10_gemr1.PACTS else None
+    if not carriers and not pact:
         return 0.0, []
     choices = models.press_choices(build)
     side = sorted({s.group for s in carriers if s.group is not None and (main is None or s is not main)})
@@ -10474,7 +10584,9 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     for skill in carriers:
         pct = number(skill.support_stats.get(models.SACRIFICE_STAT))
         if main is not None and skill is main:
-            rows.append((skill.name, number(stats.get("Speed")), pct, "PoB's use rate as the main skill"))
+            rows.append((skill.name, number(stats.get("Speed")), pct, "PoB's use rate as the main skill") if not pact else
+                        (skill.name, pact[2], pct, "its casts, the supports' part, at the Life you stand at", pact[0]))
+            build.sacrifice_main += rows[-1][1] * pct / 100 * pact[0] if pact else 0.0
             continue
         rate = rates.get(skill.group) or {}
         if rate.get("triggered"):
@@ -10482,6 +10594,9 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
         else:
             uses, why, _ = conditions_mod.skill_use_rate(rate, choices) if rate else (0.0, "no use rate", True)
         rows.append((skill.name, uses, pct, why))
+    if pact and pact[1] > 0:
+        rows.append((main.name, pact[2], pact[1] * 100, "its casts on your own Life, at the Life you stand at", pact[0]))
+        build.sacrifice_main += pact[2] * pact[1] * pact[0]
     life, notes = models.sacrifice_life_model(rows, number(build.call("stats", fields=["Life"]).get("Life")))
     build.sacrifice_life = (life, notes[0]["basis"] if notes else "")
     return life, notes
@@ -15299,6 +15414,9 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + ps_mods, hand_notes + ps_notes
         stampede_groups: set[int] = set()  # (MECHB52: Vivid Stampede's group, counted through Full DPS)
         stampede = next((s_ for s_ in found if s_.name == models.VIVID_STAMPEDE and s_.group is not None), None)
+        vs_others = stampede_attacks(build, main) if stampede is not None else ()
+        note_stampede_pace(build, stampede, [e["text"] for e in source_lines],  # (U415: before the rolls are read)
+                           (number(stats.get("Speed")) if main is not None and main.attack else 0.0) + sum(u for _, u in vs_others))
         if stampede is not None:  # (MECHB52: Spirit Walker's Stags at the rate the build feeds them)
             from builder.search import boss_hits, bosses as bosses_mod
 
@@ -15318,7 +15436,7 @@ class Assumptions:
                           or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
                                               main.name if main is not None else "")),
                 radius=bosses_mod.hit_radius(vs_stats)[0],  # (MECHB110, R92-8: the landings at your fight distance)
-                rolls_how=vs_roll["how"])  # (R10 MAP4: the rolls' source, the walk between map packs too)
+                rolls_how=vs_roll["how"], others=vs_others)  # (R10 MAP4: the rolls' source, the walk between map packs too)
             hand_mods, hand_notes = hand_mods + vs_mods, hand_notes + vs_notes
             if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in vs_mods):
                 stampede_groups.add(stampede.group)
@@ -16752,6 +16870,10 @@ class Assumptions:
                                                              previous=self.mods)
             hand_mods, hand_notes = hand_mods + ail_mods, hand_notes + ail_notes
             hit_cut(build, ail_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+        if main is not None and group and main.name == SNAP:  # (FIX3, U418: each cast needs an ailment to Consume)
+            snap_mods, snap_notes = self.snap_sets(main, group, main, forbidden)
+            hand_mods, hand_notes = hand_mods + snap_mods, hand_notes + snap_notes
+            hit_cut(build, snap_mods, main.name)
         side_ail_mods, side_ail_notes = self.side_ailment_sets(found, main, forbidden)  # (TIME9: SIDE_AILMENT_SETS)
         hand_mods, hand_notes = hand_mods + side_ail_mods, hand_notes + side_ail_notes
         det_split = None  # (MECHB48: the detonated share, for the Fissure count below)
@@ -17874,6 +17996,7 @@ class Assumptions:
         hand_mods += [models.added_input("Moonbeam", beams)] if beams > 0 else []
         hand_notes += beam_notes
         for note in beam_notes:  # (its own group's entry, MECHB45's tally)
+            hand_mods += note.pop("mods", None) or []  # (U410: as the main skill)
             self.cut_entries(note.pop("entry_cut", None) or {})
         from builder.search import r10_gemr1 as gemr23_r1  # (GEMR23: Blessing of Lunaris' Cold gain and Moonbeams)
         gemr23_lb_mods, gemr23_lb_notes = gemr23_r1.lunaris_for(self, main, stats, forbidden)
@@ -17890,7 +18013,7 @@ class Assumptions:
         hand_notes += void_notes
         for note in void_notes:  # (its own group's entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
-        gale, gale_notes = gale_force(build, stats)  # (GEM27: a Gale Force a landed boss hit; PoB's flat rate out)
+        gale, gale_notes = gale_force(build, stats, main)  # (GEM27: a Gale Force a landed boss hit; PoB's flat rate out)
         hand_mods += [models.added_input("GaleForce", gale)] if gale > 0 else []
         hand_notes += gale_notes
         for note in gale_notes:
@@ -22519,7 +22642,8 @@ class Assumptions:
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
-        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_10(self.build)
+        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_10(
+            self.build, models.Skill.of(info) if info is not None else None)
         mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
         # (MECHR56 row 1, an OVERCOUNT of the main's time and a button never counted) Blood Reservoir's presses: one a
         # cycle (its own model's), each its 1 s cast (castTime 1; the build's cast speed not read: the higher time)
@@ -24629,6 +24753,20 @@ class Assumptions:
         build.recovery_sources = {**income.rates, **income.leech, flasks.ES_STARTS_FIELD: starts,  # (leech: U356)
                                   flasks.ES_UNBROKEN_FIELD: flasks.es_unbroken_window(texts),  # (COVU2: Prayers for Rain)
                                   flasks.ES_PERIODIC_START_FIELD: clock_every, flasks.ES_RANDOM_START_FIELD: clock_rate}
+        if (pact_main := number(getattr(build, "sacrifice_main", 0.0))) > 0:  # (U413: r10_gemr1.pact_life_flow puts it back)
+            build.recovery_sources[models.MAIN_SACRIFICED] = pact_main
+            build.recovery_sources[models.MAIN_LIFE_MISSING] = max(build.pact_life[3] - build.pact_life[0], 0.0)
+        # (U412: recovery.WARD_SPENT's note) the Runic Ward the build's skills have spent, on average; PoB leaves the Ward out of its pools
+        # itself with "All damage taken bypasses Runic Ward" (ModParser's WardBypass)
+        if ((getattr(build, "ward_sustain", None) or {}).keys() - {"WardRecoveryPerSecond", "_share"}
+                and not any("bypasses runic ward" in t.lower() for t in texts)):
+            ward_pool = number(build.call("stats", fields=["Ward"]).get("Ward"))
+            if (ward_gone := recovery.ward_missing(ward_pool, build.ward_sustain)) > 0:
+                build.recovery_sources[models.WARD_MISSING] = ward_gone
+                guard_rows.append({
+                    "label": "Runic Ward your skills have spent protects you no more*", "value": f"-{ward_gone:,.0f} of {ward_pool:,.0f}",
+                    "confidence": "MEDIUM", "basis": (f"{recovery.ward_current(ward_pool, build.ward_sustain)[1]}. Off the biggest hit you survive "
+                                                      "and off what you can lose in a fight; full Ward, right before a use: the rest back")})
         build.recovery_main_hits = dict(income.main_hit)  # (MECHC74: recovery.MAIN_HIT_TAGS, for MECH-B's cost cap)
         return recovery.note(income) + leech + guard_rows
 
@@ -36369,6 +36507,24 @@ class Assumptions:
                     "model to come)")})
         return changed
 
+    def snap_sets(self, snap, group: dict, main, forbidden) -> tuple[list[dict], list[dict]]:
+        """(FIX3, U418) (mods, notes): snap_sets.model for the Snap `snap` in `group`, the main skill or one pressed beside it."""
+        from builder.search import snap_sets
+
+        if not snap_sets.SNAP_SETS or snap_sets.ENTRY in forbidden:
+            return [], []
+        build, beside = self.build, snap is not main
+        active = group.get("mainActiveSkill") or 1
+        sets = build.call("setRates", index=group["index"], active=active, without=models.clean_rows(snap_sets.ENTRY))["sets"]
+        if beside:
+            row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"] or []), None) or {}
+            uses = models.press_use_rate(row, models.press_choice(row, models.press_choices(build)))[0] if row else 0.0
+        else:
+            stats = with_main_share(build, build.call("stats", fields=["Speed"]), main)
+            uses = number(models.at_main_share(stats).get("Speed"))
+        return snap_sets.model(snap, snap.stat_set, sets, uses, snap_sets.sources(build, snap_stats(build)),
+                               snap_sets.bolts(build, main) if not beside else (0.0, ""), forbidden, self.mods, beside)
+
     def side_ailment_sets(self, found: list[models.Skill], main: models.Skill | None,
                           forbidden: set[str]) -> tuple[list[dict], list[dict]]:
         """(TIME9; models.SIDE_AILMENT_SETS' note) (mods, notes): ailment_set_model for each enabled Full DPS side group
@@ -36387,12 +36543,17 @@ class Assumptions:
             if not 0 < own <= len(listed):
                 continue
             name = listed[own - 1].get("name")
-            if name not in models.AILMENT_SETS or name in done:
+            if (name not in models.AILMENT_SETS and name != SNAP) or name in done:
                 continue
             skill = next((s for s in found if s.group == side["index"] and s.name == name), None)
             if skill is None:
                 continue
             done.add(name)  # (one mod a skill name: PoB's entries carry no group, MECHB87's note)
+            if name == SNAP:  # (FIX3, U418: which blast its casts make; consume_cap holds how many find one)
+                mods, notes = self.snap_sets(skill, side, main, forbidden)
+                out_mods += mods
+                out_notes += [{**n, "label": n["label"].replace(f"{name}:", f"{name} (pressed beside the main skill):", 1)} for n in notes]
+                continue
             sets = build.call("setRates", index=side["index"], active=own,
                               without=models.clean_rows(models.AILMENT_SETS[name]))["sets"]
             up, how = models.ailment_up_of(build)

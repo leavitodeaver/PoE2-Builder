@@ -2377,13 +2377,13 @@ bridge.PERFORM_MENDS = {
 	{ name = "a minion knows your kinds of Persistent minions", env = "POE2_MINION_KINDS",
 		find = 'env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount',
 		put = 'env.modDB.multipliers["PersistentMinionTypes"] = minionTypeCount bridge.minionKinds(env, activeSkill)' },
-	-- (U413) a counted line about the boss goes onto him once (bridge.enemyModOnce)
+	-- (U414) a counted line about the boss goes onto him once (bridge.enemyModOnce)
 	{ name = "a counted line about the boss counts once", env = "POE2_ENEMY_ONCE",
 		find = "if mod and not cache[mod] then",
 		put = "mod = mod and bridge.enemyModOnce(cache, value, mod) if mod and not cache[mod] then" },
 }
 
--- (U413; an OVERCOUNT of the whole line) PoB puts your lines about the boss (EnemyModifier) onto him twice in a pass, the second time
+-- (U414; an OVERCOUNT of the whole line) PoB puts your lines about the boss (EnemyModifier) onto him twice in a pass, the second time
 -- for those that the pass itself brought, and tells an old one by its table. A line that counts something ("per Power Charge", our
 -- ledger's "for the share of the fight") is a fresh copy each time it is asked (ModStore:EvalMod), so it went on twice: -20 % to
 -- Resistances for half the fight took 20 off, not 10. It is told by the line it comes from now, and holds the last count.

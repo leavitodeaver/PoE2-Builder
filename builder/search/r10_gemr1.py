@@ -5,6 +5,7 @@ Each is on only under the 1.0 rules (builder.rules10.on()).
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass
 
@@ -1690,6 +1691,14 @@ FANGS_SWINGS = 2
 FANGS_WALL_ANGLE = 45.0  # (degrees off the facing: LOW, see above)
 FANGS_STANDOFF = 1.6  # (m: the player's distance to the boss's edge, a Two Hand Sword's base Range 16 read as 1.6 m: LOW)
 FANGS_SECONDARY_M = 2.0  # (active_skill_base_secondary_area_of_effect_radius 20 on the Crystal set; undescribed)
+# (FIX3, U417; AUD1, 31 Dec: LIKELY an OVERCOUNT of x1.3 to x1.4) The explosion's size: the Crystal set (GrantedEffectStatSets
+# FangsOfAgnarCrystalPlayer, 27643583) has ONE radius of its own, the secondary 20 = 2 m; the 5 m Path of Building and the tooltip give it is
+# the Slam's active_skill_base_area_of_effect_radius 50, handed down because the set doesn't drop it. The other skill whose second set is an
+# Ice Crystal's explosion, the infused Frost Wall (FrostWallInfusedPlayer: secondary 28, the first radius handed down), says "Explosion radius"
+# of its SECONDARY radius (frost_wall_new/statset_1.csd), and a plain Frost Wall's crystals explode at 2 m too. For 5 m speaks the
+# tooltip: fangs_of_agnar/statset_1.csd prints "Explosion radius" of the first radius (poe2db the same). UNVERIFIED either way without a
+# look in game, and the search runs after the higher one: the 2 m is the headline, the 5 m a row. POE2_FANGS_CRYSTAL=0: 5 m, as before.
+FANGS_OWN_RADIUS = os.environ.get("POE2_FANGS_CRYSTAL", "1") != "0"
 
 
 def fangs_crystals(per_wall: float, slam_r: float, reach: float, centre: float, angle: float = FANGS_WALL_ANGLE,
@@ -1724,8 +1733,10 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
     boss_r = max(number(boss_r), 0.0)
     per = FANGS_WALL_M * max(0.0, 1.0 + number(wall_pct) / 100.0) / models.CRYSTAL_SPACING
     centre = FANGS_STANDOFF + boss_r
-    n = FANGS_WALLS * fangs_crystals(per, slam_r, blast_r + boss_r, centre)
-    low = FANGS_WALLS * fangs_crystals(per, slam_r, FANGS_SECONDARY_M + boss_r, centre)
+    small_r = FANGS_SECONDARY_M * blast_r / 5.0  # (your area modifiers in, as they are in PoB's 5 m)
+    whole = FANGS_WALLS * fangs_crystals(per, slam_r, blast_r + boss_r, centre)
+    low = FANGS_WALLS * fangs_crystals(per, slam_r, small_r + boss_r, centre)
+    n = low if FANGS_OWN_RADIUS else whole
     high = FANGS_WALLS * int(per + 1e-9)
     total = lambda swings, crystals: dps["Slam"] + swings * dps["Swing"] + crystals * dps["Crystal"]
     more = total(FANGS_SWINGS, n) / dps[scored]
@@ -1740,10 +1751,12 @@ def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict],
                   f"{FANGS_SWINGS} Swings ({dps['Swing']:,.0f} each) and destroys the crystals of its {FANGS_WALLS} "
                   f"walls of ~{per:.1f} (8 m x wall length {number(wall_pct):+g}%, one each "
                   f"{models.CRYSTAL_SPACING:g} m) inside its {slam_r:.1f} m Slam, each exploding "
-                  f"({dps['Crystal']:,.0f} each, {blast_r:.1f} m + the boss's {boss_r:g} m): {n} on the boss, the walls "
+                  f"({dps['Crystal']:,.0f} each, {small_r if FANGS_OWN_RADIUS else blast_r:.1f} m + the boss's {boss_r:g} m): "
+                  f"{n} on the boss, the walls "
                   f"taken at {FANGS_WALL_ANGLE:g} degrees off your facing with the boss {centre:.1f} m ahead (LOW: the "
-                  f"game data doesn't place them; RE-CHECK at 1.0). Rows: the 2 m secondary radius as the explosion "
-                  f"({low} crystals) {row(FANGS_SWINGS, low)}; every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
+                  f"game data doesn't place them; RE-CHECK at 1.0). Rows: the explosion {small_r:.1f} m, the crystals' own radius in the "
+                  f"game's data ({low} crystals) {row(FANGS_SWINGS, low)}, or {blast_r:.1f} m, the tooltip's, which is the Slam's handed down "
+                  f"({whole}) {row(FANGS_SWINGS, whole)} (UNVERIFIED which); every crystal ({high}) {row(FANGS_SWINGS, high)}; one "
                   f"Swing on the boss {row(1, n)}"),
         "play": f"Fight {main} at melee range: both Swings, then the Slam on the boss to shatter the walls beside him"}]
 
@@ -4318,6 +4331,37 @@ def pact_current_row(stats: dict, own: float, share: float, rate: float) -> str:
             f"{share * own:,.0f} (MEDIUM-LOW: leech and flasks not all read).")
 
 
+# (U413; AUD1's real-search build 0019: 66,340 DPS where about 18,000 fit; an OVERCOUNT of about x3) The row is the headline now: a build
+# that casts Dark Pact on itself holds only the Life its recovery brings back between the casts. In: everything the sustain floor counts
+# for Life (objective.SUSTAIN_POOLS and hit_recovery_rates: regeneration, leech, on hit, flasks, recoup, recovery.py's events), less Life
+# costs and other Life Sacrificed. Out: what the boss's hits take from Life, and the Life that Extraction and its like Sacrifice on the
+# same casts (sacrifice_%_life_on_skill_use, read as a share of the same current Life: UNVERIFIED, as models.sacrifice_life_model says).
+# The Life it costs goes into build.sacrifice_life (assumptions.sacrifice_life, a pass behind), so the recovery left for the boss's hits
+# is told right too, and the Life you don't have comes off the biggest hit you survive (models.with_darkness, as Cat O' Nine Tails').
+# Not counted: the full pool you start the fight with (gone in a few casts). POE2_PACT_LIFE=0: your maximum Life at every cast, its cost
+# nowhere, as before.
+PACT_LIFE = os.environ.get("POE2_PACT_LIFE", "1") != "0"
+
+
+def pact_life_flow(build, stats: dict) -> tuple[float, float, str]:
+    """(U413) (Life a second the build gets back, less its costs; Life a second the boss's hits take; how), before what the main skill
+    Sacrifices itself."""
+    from builder.search import assumptions, models, objective
+
+    seen = {**stats, **(assumptions.Assumptions.cap_stats(build) or {})}
+    got = {f: number(seen.get(f)) for f in objective.SUSTAIN_POOLS["Life"][1] if number(seen.get(f))}
+    if "LifeRegenRecovery" not in seen and number(seen.get("LifeRegen")):
+        got["LifeRegen"] = number(seen.get("LifeRegen"))
+    if own := number(seen.get(models.MAIN_SACRIFICED)):  # (its own cost of the pass before is no cost of someone else)
+        got["LifeSacrificed"] = got.get("LifeSacrificed", 0.0) + own
+    lost = 0.0
+    if number(seen.get("enemySkillTime")) > 0:
+        got["recoup and Block"] = objective.hit_recovery_rates(seen)["Life"]
+        lost = objective.life_hit_loss(seen, objective.boss_taken(seen)[0])
+    got["Life costs"] = -objective.cost_paid(seen, "Life")
+    return sum(got.values()), max(lost, 0.0), ", ".join(f"{k} {v:,.1f}" for k, v in got.items() if abs(v) >= 0.05) or "no Life recovery"
+
+
 def pact_supply(rate: float, share: float, life: float, regen: float, count: float, revive: float
                 ) -> tuple[float, float, float]:
     """(the share of `rate` casts a second that can sacrifice this minion, casts a Kill, supply casts a second)."""
@@ -4376,6 +4420,7 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
     if main is None or not rules10.on() or main.name not in PACTS or PACT_ENTRY in forbidden or not group:
         return [], []
     build = assumptions.build
+    build.pact_life = None  # (U413: assumptions.sacrifice_life reads it, a pass behind)
     kind, stat, base_pct, per_quality, self_more = PACTS[main.name]
     try:
         level = main_copy([r for r in build.call("activeSkills", levelStats=[main.name])["skills"] if r.get("levelStats")],
@@ -4397,7 +4442,29 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
     base = (lo + hi) / 2
     speed = number(models.at_main_share(stats).get("Speed"))
     rate = speed if speed > 0 else 1 / models.PACT_CAST
-    own_part = own * share if self_more > 0 and own > 0 else 0.0
+    paying, beside, gained, lost_life, flow_how = PACT_LIFE and self_more > 0 and own > 0, 0.0, 0.0, 0.0, ""
+    if paying:  # (U413)
+        beside = number((getattr(main, "support_stats", None) or {}).get(models.SACRIFICE_STAT)) / 100
+        gained, lost_life, flow_how = pact_life_flow(build, stats)
+
+    def held(minion_share: float) -> float:  # (the Life you stand at with this share of the casts on a minion)
+        return pact_current_life(own, (1 - minion_share) * share + beside, rate, gained - lost_life) if paying else own
+
+    def drained(minion_share: float) -> str:  # (U413: the Life the self-casts leave, in words)
+        at = held(minion_share)
+        if not paying:
+            return pact_current_row(stats, own, share, rate) if own > 0 and self_more > 0 and minion_share < 1 else ""
+        if minion_share >= 1:
+            return ""
+        free = pact_current_life(own, (1 - minion_share) * share + beside, rate, gained)
+        return (f" The Life you cast at: {gained:,.1f} Life a second comes back ({flow_how}), the boss's hits take {lost_life:,.1f}, and "
+                f"{rate:.2f} casts a second Sacrifice {(1 - minion_share) * share:.1%} of it each"
+                + (f", their supports another {beside:.0%}" if beside > 0 else "")
+                + f": you stand at {at:,.0f} of your {own:,.0f} Life, {share * at:,.0f} added a self-cast (rows: no hit taken, {free:,.0f} "
+                f"Life, {share * free:,.0f} added; full Life at every cast, the old reading, {share * own:,.0f})."
+                + (" The biggest hit you survive is read at that Life." if at < own else ""))
+
+    own_part = held(0.0) * share if self_more > 0 and own > 0 else 0.0
     label = f"{main.name}: the sacrificed Life as {kind} damage*"
     # the pick: the game takes a minion in range while one is up ("Uses your life if no Minion in range"), so with Reviving
     # minions the minion branch runs while the supply lasts; the player aims at the minion giving the biggest mean hit.
@@ -4412,7 +4479,7 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
         f, k, supply = pact_supply(rate, share, life, regen, count, revive)
         if f <= 0:
             continue
-        added, more_pct, expected = pact_mix(base, share * life, own_part, self_more, f)
+        added, more_pct, expected = pact_mix(base, share * life, held(f) * share if own_part > 0 or paying else 0.0, self_more, f)
         lost = ((dps / count) * models.pact_wave(count, k, 1 / rate, revive)[1] * (f * rate) / k  # (MECHR60: the mean wait)
                 if k not in (0.0, math.inf) and count > 0 and rate > 0 else 0.0)
         net = expected - plain_expected
@@ -4457,14 +4524,18 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
             play = (f"{main.name} sacrifices your {', '.join(temporary)} while one is in range; stand away from them to "
                     "use your own Life" + (f" at {self_more:g}% more Hit damage" if self_more else "") + ".")
         else:
-            basis = (f"no Reviving minion to sacrifice: {pct:g}% of your {own:,.0f} maximum Life = {added:,.0f} added "
-                     f"{kind} a hit, and {more_pct:g}% more Hit damage (skeletal_chains_no_minions_damage_+%_final). ")
-            play = (f"{main.name} sacrifices {pct:g}% of your own Life each cast with no minion near: keep Life recovery "
-                    "up (not counted here).")
+            at = held(0.0)
+            basis = (f"no Reviving minion to sacrifice: {pct:g}% of your {at:,.0f} {'maximum' if at >= own else 'remaining'} Life = "
+                     f"{added:,.0f} added {kind} a hit, and {more_pct:g}% more Hit damage (skeletal_chains_no_minions_damage_+%_final). ")
+            play = (f"{main.name} sacrifices {pct:g}% of your own Life each cast with no minion near: "
+                    + (f"your Life recovery decides how hard it hits. Here you stand at {at:,.0f} of {own:,.0f} Life; a Reviving minion "
+                       "beside you would pay instead." if paying else "keep Life recovery up (not counted here)."))
+        if paying:
+            build.pact_life = (own if on_temp else held(0.0), 0.0 if on_temp else share, rate, own)
         return mods, [{"label": label, "value": f"+{added:,.0f}" + (f", x{1 + more_pct / 100:g} Hits" if more_pct else ""),
                        "confidence": "MEDIUM" if not temporary else "MEDIUM-LOW", "entry": PACT_ENTRY,
-                       "basis": basis + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM)." + temp_text
-                       + (pact_current_row(stats, own, share, rate) if own > 0 and self_more > 0 else ""),
+                       "basis": basis + "PoB maps none of the Pact stats"
+                       + ("." if paying else "; maximum Life taken (MEDIUM).") + temp_text + drained(0.0),
                        "play": play}]
     net, skill, life, count, revive, regen, f, k, supply, added, more_pct, lost, expected = best
     mods = [models.raw_mod(f"{kind}Min", "BASE", added, main.name), models.raw_mod(f"{kind}Max", "BASE", added, main.name)]
@@ -4488,7 +4559,9 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
                 "instead: an UNDERCOUNT where that pays more). " if lost > 0 else "")
              + "PoB maps none of the Pact stats; maximum Life taken (MEDIUM); Temporary minions as a supply not read "
                "(an UNDERCOUNT); flat added damage shifts the base the mix's MORE assumes (MEDIUM-LOW)."
-             + (pact_current_row(stats, own, share, rate) if own > 0 and self_more > 0 and f < 1 else ""))
+             + drained(f))
+    if paying:
+        build.pact_life = (held(f), (1 - f) * share, rate, own)
     play = (f"Aim {main.name} at your {skill} while one is up ({f:.0%} of casts here); "
             + (f"between, it uses your own Life at {self_more:g}% more Hit damage" if self_more > 0
                else "between, it deals its base damage only") + ".")

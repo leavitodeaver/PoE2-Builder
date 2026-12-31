@@ -28,7 +28,8 @@ from builder.search import advice, boss_hits, djinn_main, flasks, involvement, r
 from builder.search import recovery as recovery_module  # (boss_recovery has a local named recovery)
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
-from builder.search.models import DAMAGE_TYPES, MAIN_SHARE, MAIN_TIME, SIDE_DOT, entry_count, press_key, with_darkness
+from builder.search.models import (DAMAGE_TYPES, MAIN_SACRIFICED, MAIN_SHARE, MAIN_TIME, SIDE_DOT, entry_count, press_key,
+                                   with_darkness)
 from builder.search.traced import Traced
 
 FLOOR_WEIGHT = 6.0
@@ -1273,6 +1274,9 @@ def self_drain(stats: dict) -> tuple[float, dict]:
     life_back = (parts.get("Life", 0.0) + min(parts.get("Life recharge", 0.0), life_loss)
                  + parts.get("Mana", 0.0))  # (Mind over Matter: its Mana part is already capped at the drain)
     left = life_loss + max(es_loss - es_back, 0.0) - life_back
+    # (U413) a Dark Pact on your own Life takes a share of what you HAVE: it settles at what the recovery leaves and can't outrun it (the
+    # Life it keeps you short of comes off the biggest hit you survive, models.MAIN_LIFE_MISSING)
+    left -= min(max(left, 0.0), number(stats.get(MAIN_SACRIFICED)))
     reading = {"own": own, "on_es": es_loss, "on_life": life_loss, "es_back": es_back, "life_back": life_back,
                "net": -left}
     return (min(left / own, 1.0) if left > 0 else 0.0), reading
