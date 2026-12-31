@@ -884,6 +884,9 @@ def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple
                                "no rate: no source, 0)"), True
     if (speed_g := use_ceiling(rate)) > 0:
         each = min(each, speed_g)
+    if each > (most := models.press_most_of(rate, choices)):  # (U307: models.PRESS_MOST's note)
+        each = most
+        why += f"; held to {most:.3g} a second, the most the build can feed it (as its damage and its time are)"
     if cooldown > 0 and fight_k != 1.0:  # (RAMP4, family 12: the real fight's uses, at most one use's own rate)
         each *= fight_k
         if (one := one_use_rate(rate)) > 0:

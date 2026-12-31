@@ -20070,6 +20070,7 @@ class Assumptions:
         build.press_actives = {}  # (MECHB87: {group: the active skill rated below}, rated_rows)
         if not pressed:
             build.objective.press_scales, ledger = self.main_time_only(main, None)
+            self.keep_press_most(groups["groups"], main, pressed)
             return ledger + self.consume_ignite(groups, []) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
         indices = sorted(pressed | {main})
         # (GEM46) a pressed group whose selected skill is on a stat set that deals no damage (bridge noDamageSets: Plague
@@ -20174,6 +20175,7 @@ class Assumptions:
             rates = [r for r in rates if r["index"] not in curses]
         if not pressed:
             build.objective.press_scales, ledger = self.main_time_only(main, rates)
+            self.keep_press_most(groups["groups"], main, pressed)
             self.keep_time_shares(ledger)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
             return ledger + self.consume_ignite(groups, rates) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
         paced = {g["index"]: models.CADENCE_PACE for g in groups["groups"] if g["index"] in pressed
@@ -20236,7 +20238,26 @@ class Assumptions:
         m13_next, m13_notes = missing13.next_ailments(rates, main, build.objective.press_scales, m13_plain)
         build.objective.press_scales.update(m13_next)
         self.m13_plain = {k: m13_plain[k] for k in m13_next}  # (part_use_ailments compares with the press model's own)
+        self.keep_press_most(groups["groups"], main, pressed, paced, caps)
         return notes + m13_notes + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
+
+    def keep_press_most(self, groups: list[dict], main: int | None, pressed: set[int],
+                        paced: dict[int, float] | None = None, caps: dict[int, "models.PressCap"] | None = None) -> None:
+        """(U307: models.PRESS_MOST's note) the most uses a second each capped press can be fed, onto press_scales for the
+        readers of its effects: the pressed Full DPS groups' (`paced`, `caps`, the press model's own), and those of a skill
+        the search chose a rate for outside Full DPS."""
+        if not models.PRESS_MOST_READS:
+            return
+        chosen = models.press_choices(self.build)
+        loose = [g for g in groups if chosen and g.get("index") != main and g.get("index") not in pressed
+                 and g.get("enabled", True) and any(models.press_choice({"name": x.get("name"), "index": g.get("index")}, chosen)
+                                                    for x in g.get("gems") or [] if x.get("enabled", True) and not x.get("support"))]
+        paced = {**(paced or {}), **{g["index"]: models.CADENCE_PACE for g in loose
+                                     if any(x.get("enabled", True) and x["name"] in models.CADENCE_SUPPORTS for x in g["gems"])}}
+        caps = {**(caps or {}), **(self.press_caps(loose, {g["index"] for g in loose}) if loose else {})}
+        most = models.press_most([g for g in groups if g.get("index") != main], paced, caps)
+        if most:
+            self.build.objective.press_scales = {**(self.build.objective.press_scales or {}), **most}
 
     def hold_pressed_rows(self, rates: list[dict], main, pressed: set[int]) -> None:
         """(ROLES17: press_charge.pay_order; A67-488) A pressed row no chosen rate names, held to what its cost pools pay

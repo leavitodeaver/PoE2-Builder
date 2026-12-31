@@ -40273,11 +40273,14 @@ class PressChoices(dict):
     ({**choices}, dict(choices)) drops them: the asked rate, as before."""
     fits: dict[str, float]
     waits: dict[str, float]  # (MECHR55 row 3: FORM_WAITS' note)
+    most: dict[str, float]  # (U307: PRESS_MOST's note)
 
-    def __init__(self, *args, fits: dict[str, float] | None = None, waits: dict[str, float] | None = None, **kw):
+    def __init__(self, *args, fits: dict[str, float] | None = None, waits: dict[str, float] | None = None,
+                 most: dict[str, float] | None = None, **kw):
         super().__init__(*args, **kw)
         self.fits = dict(fits or {})
         self.waits = dict(waits or {})
+        self.most = dict(most or {})
 
 
 # (MECHR55 row 3; MECHR53 / MECHR54's open (d), an OVERCOUNT of Demon Form's uses) Demon Form's cooldown doesn't recover
@@ -40339,6 +40342,40 @@ LEDGER_GRANTED_READS = os.environ.get("POE2_LEDGER_GRANTED_READS", "1") != "0"
 PRESS_MANA_HELD = "press_mana_held"
 
 
+# (U307, its second half; an OVERCOUNT) The press model holds a pressed group to the most uses the build can feed it
+# (press_caps: a shield bash comes only on a boss hit it Blocks, a Combo skill only with its Combo, a Glory skill with its
+# Glory; Cadence's pace), so its damage and its time are those uses, and PRESS_FIT is the granted share OF THOSE. Its
+# effects never heard of the cap: skill_use_rate took the rate the search asked for, and on one recorded build Raise
+# Shield Broke Armour, Ignited, Shocked, Crushed and Extracted 1.00 times a second for the 0.20 bashes a second the ledger
+# charged. So each cap goes onto press_scales too (PRESS_MOST + press_group_key), and every reader of a use rate stops there.
+# A round behind, as the fits. Also for a chosen press outside Full DPS (its time is charged at the asked rate, so the
+# search has no reason to ask for more than the cap). Not Snap (CONSUME_TO_USE): its readers count the casts that find an
+# ailment themselves, and would count that share twice. The taps that only RAISE the shield are a plan of their own
+# (raised_plan, build.ITEM_PRESSES), not read here. POE2_PRESS_MOST=0: as before.
+PRESS_MOST = "_time_press_most:"  # (press_scales' key + a press_group_key: the most uses a second the build can feed it)
+PRESS_MOST_READS = os.environ.get("POE2_PRESS_MOST", "1") != "0"
+
+
+def press_most(groups: list[dict], paced: dict[int, float] | None, caps: dict[int, "PressCap"] | None) -> dict[str, float]:
+    """{PRESS_MOST + "<skill>@<group>": the most uses a second} of the capped or paced groups (PRESS_MOST's note)."""
+    out: dict[str, float] = {}
+    for group in groups if PRESS_MOST_READS else ():
+        at, cap = group.get("index"), (caps or {}).get(group.get("index"))
+        most = min([v for v in ((paced or {}).get(at), cap.uses if cap is not None else None) if v is not None], default=None)
+        if most is None or group.get("main"):
+            continue
+        for gem in group.get("gems") or []:
+            if not gem.get("support") and gem.get("enabled", True) and gem.get("name") not in CONSUME_TO_USE:
+                out[PRESS_MOST + press_group_key(gem["name"], at)] = max(number(most), 0.0)
+    return out
+
+
+def press_most_of(rate: dict, choices: dict | None) -> float:
+    """The most uses a second a useRates row can be fed (PRESS_MOST's note), from a PressChoices; no cap: infinity."""
+    most = _press_lookup(rate, getattr(choices, "most", None) or {})
+    return math.inf if most is None else max(number(most), 0.0)
+
+
 def press_choices(build, raw: bool = False) -> dict[str, float]:
     """The search's chosen press rates for the build ({} when it chose none); unless `raw`, each at the share of it the
     build's Mana pays (ROLES3: PRESS_RATE_FIT's note). A PressChoices carrying the ledger's fits below 1 (MECHR11:
@@ -40362,7 +40399,9 @@ def press_choices(build, raw: bool = False) -> dict[str, float]:
     for name, fit in (getattr(build, PRESS_MANA_HELD, None) or {}).items():  # (MECHR23: PRESS_MANA_HELD's note)
         if isinstance(name, str) and 0.0 <= number(fit) < 1.0 - 1e-9:
             fits[name] = min(fits.get(name, 1.0), number(fit))
-    return PressChoices(got, fits=fits, waits=waits)
+    most = {k[len(PRESS_MOST):]: number(v) for k, v in scales.items()  # (U307)
+            if isinstance(k, str) and k.startswith(PRESS_MOST)} if PRESS_MOST_READS else {}
+    return PressChoices(got, fits=fits, waits=waits, most=most)
 
 
 # (MECHR47, MECHR46's round-3 design; the manager 19 Dec 18:30 row 1) press choices are keyed by skill NAME, so a side
@@ -40578,6 +40617,8 @@ def granted_use_rate(rate: dict, choices: dict | None = None) -> tuple[float, st
     Bloodwell charge, an ailment's Consumes). Not for what feeds press_model or a pool's spend: those start from the
     asked uses, and a held one would be held twice."""
     uses, how, confidence = press_use_rate(rate, press_choice(rate, choices))
+    if uses > (most := press_most_of(rate, choices)):  # (U307)
+        uses, how = most, how + f", held to {most:.3g} uses/s, the most the build can feed it"
     if uses > 0 and (fit := press_fit_of(rate, choices)) < 1.0:
         return uses * fit, how + f", held to {fit:.0%} of those by the player's time and the costs paid", confidence
     return uses, how, confidence
