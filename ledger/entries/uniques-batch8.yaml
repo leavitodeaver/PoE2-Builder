@@ -11,43 +11,18 @@
   title: Blackflame, Withered you inflict also increases Fire Damage taken (5% per Withered, the build's stacks)
   kind: pob_gap
   match: '^Withered you inflict also increase[sd] Fire (?:Hit )?Damage taken(?: from Hits)?$'
-  replace: ['Enemies take 5% increased Elemental Damage from your Hits for each Withered you have inflicted on them']
+  replace: []
   confidence: theory
   notes: >-
-    COV75 (R10; 1.0.0 line 381, Rebalanced Blackflame: "Now has Withered you inflict also increased Fire Hit Damage Taken
-    (previously all Fire Damage Taken)"): the match takes the 0.5 line and the 1.0 one ("Fire Hit Damage"; the exact
-    1.0 wording is UNVERIFIED: the note paraphrases it, poe2db shows the 0.5 card on 8 Dec, so "increases / increased"
-    and a trailing "from Hits" are taken too). The stand-in already counts Hits only ("from your Hits"), which IS the
-    1.0 rule: no change to what it adds. Recheck the wording against the 11 Dec Mods (UniqueWitherInflictedAlso*).
-    The line is Mods UniqueWitherInflictedAlsoIncreasesFireDamageTaken1 (and the Loreweave copy
-    UniqueLoreweaveBlackflameWitherAlsoIncreasesFireDamage1): stat 25332 wither_inflicted_also_does_fire, a flag (1),
-    so each Withered's own effect applies to Fire as well as Chaos. KeywordPopups Withered: "Withered applies 5%
-    increased Chaos damage Taken, and can be inflicted up to 10 times": +5% Fire Damage taken per stack, up to +50%.
-    PoB leaves the line unparsed (ModCache 9832: nil), and the old entry (coverage-batch1 blackflame-withered-fire)
-    recorded no effect because the ring turns its wearer's Ignites into Chaos; but the wearer's Fire Hits (and any
-    other Fire damage) still take it (AUDIT12 A12-4: an UNDERCOUNT of up to x1.5 Fire).
-    STACKS: from the build, not a flat number: builder/search/conditions.py `_withered_stacks` sets PoB's
-    multiplierWitheredStackCount (the enemy's Multiplier:WitheredStack) from the build's Withered sources (chance
-    lines x hits per second x duration, Wither / Chaos Bolt, Withering Touch, Withering Presence), up to 10, and all
-    10 with Blackflame's "Withered does not expire on Enemies Ignited by you" while the boss is Ignited. No Withered
-    source: 0 stacks, and this line adds nothing.
-    FORM: PoB parses "Enemies take N% increased Elemental Damage from your Hits for each Withered you have inflicted on
-    them" (ModParser 4469) to an EnemyModifier ElementalDamageTaken INC N per the enemy's own WitheredStack (limit 15;
-    the stack count is capped at 10 upstream). Measured (scratch/covd8/wither.py, Sunder with 100-200 added Fire):
-    +0 at 0 stacks, TotalDPS 297.8 -> 410.4 at 10 stacks, the same as a flat "Nearby Enemies take 50% increased Fire
-    Damage". A Chaos Ignite (Blackflame's) takes no Elemental Damage taken, so it stays as it is, as in the game.
-    Rejected forms: "Nearby Enemies take 5% increased Fire Damage per Withered Debuff on Enemy" parses, but its
-    Multiplier carries actor=enemy, which inside the enemy's mod list reads the player's WitheredStack (measured +75%
-    with 0 stacks set: an overcount); "5% more Fire Damage per Withered Debuff on Enemy" would raise the hit's stored
-    damage and so Blackflame's Chaos Ignite too (an overcount); "Enemies Withered by you take 50% increased Fire
-    Damage" applies nothing (measured).
-    KNOWN GAPS (labelled): (1) OVERCOUNT: the stand-in is Elemental, so the wearer's Cold and Lightning damage gains
-    it too (the game: Fire only); exact for a Fire-only build. PoB has no enemy-side per-Withered Fire form without
-    the actor problem (checked: ModParser's WitheredStack tags, lines 1368, 1547, 4469); an exact fix is an enemy
-    FireDamageTaken INC per WitheredStack mod from a model (routed to MECH-A). (2) UNDERCOUNT: increased Withered
-    Magnitude (withered_magnitude_+%) would scale the 5%; the stand-in's 5 is fixed. (3) "from your Hits" in the
-    stand-in's words: PoB applies ElementalDamageTaken to the wearer's elemental damage over time as well, which the
-    game's Fire Damage taken also covers, so no gap for Fire.
+    Counted by a model since 31 Dec 2026 (FIX5, U602): conditions.blackflame_mods puts Fire Damage Taken, from Hits alone, on
+    the boss, 5% (x the build's Withered Magnitude) for each Withered stack that conditions._withered_stacks keeps on him; no
+    Withered source: 0. The game (27643583): "Withered you inflict also increases Fire Hit Damage Taken", stat
+    wither_inflicted_also_does_fire_hits, a flag, on Mods UniqueWitherInflictedAlsoIncreasesFireDamageTaken1 and Loreweave's copy
+    UniqueLoreweaveBlackflameWitherAlsoIncreasesFireDamage1; 1.0.0 line 385: "previously all Fire Damage Taken". KeywordPopups
+    Withered: 5%, up to 10 times. PoB leaves the line unparsed (ModCache: nil). Before, a stand-in line ("Enemies take 5%
+    increased Elemental Damage from your Hits for each Withered you have inflicted on them", ModParser 4469) also raised Cold
+    and Lightning hits and elemental damage over time (an OVERCOUNT up to x1.5 and x1.33). The ring's own Chaos Ignite gains
+    nothing from it, as in the game. The new engine must read the line itself: no stand-in reaches it any more.
   sources: ["https://poe2db.tw/us/Blackflame", "https://poe2db.tw/us/Withered",
             "data/game-26476662/tables/Mods.json (UniqueWitherInflictedAlsoIncreasesFireDamageTaken1)",
             "data/game-26476662/tables/Stats.json (25332 wither_inflicted_also_does_fire)",

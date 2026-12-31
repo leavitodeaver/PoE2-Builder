@@ -13037,6 +13037,42 @@ WITHERING_DISINTEGRATION_HIT = re.compile(r"Withered you inflict also .*Chaos Hi
 NO_DOT = re.compile(r"^You deal no Damage over Time$", re.I)
 
 
+# (FIX5, U602; AUD2's find of 31 Dec 2026, an OVERCOUNT up to x1.5 on Cold and Lightning hits, up to x1.33 on elemental damage over
+# time) Blackflame, the ring, and Loreweave's copy: "Withered you inflict also increases Fire Hit Damage Taken" (27643583: stat
+# wither_inflicted_also_does_fire_hits on Mods UniqueWitherInflictedAlsoIncreasesFireDamageTaken1 and
+# UniqueLoreweaveBlackflameWitherAlsoIncreasesFireDamage1; 1.0.0 line 385: "previously all Fire Damage Taken"). The ledger put a line
+# in its place that PoB reads as ELEMENTAL Damage Taken, damage over time included. Now a modifier on the boss, Fire alone and from
+# Hits alone (0.5: all Fire), at the build's Withered stacks and their Magnitude; a flag, so ring and Loreweave together count once.
+# POE2_BLACKFLAME_FIRE=0: Elemental Damage Taken, 5% a stack, as before.
+BLACKFLAME_FIRE = os.environ.get("POE2_BLACKFLAME_FIRE", "1") != "0"
+BLACKFLAME_LINE = re.compile(r"^Withered you inflict also increase[sd] Fire (?:Hit )?Damage taken(?: from Hits)?$", re.I)
+
+
+def withered_each(texts: list[str], minion_only: bool) -> float:
+    """What one Withered stack gives, with the build's "Withered Magnitude" lines."""
+    magnitude = 0.0 if minion_only else sum(
+        float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+        for t in texts if (m := WITHER_MAGNITUDE.match(t.strip())))
+    return math.floor(WITHERED_PER_STACK * (1 + magnitude / 100))
+
+
+def blackflame_mods(texts: list[str], stacks: float, minion_only: bool) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Withered also raises the Fire Hit Damage the boss takes (the note above)."""
+    if not (lines := sum(bool(BLACKFLAME_LINE.match(t.strip())) for t in texts)):
+        return [], []
+    n = min(max(number(stacks), 0.0), float(WITHERED_MAX))
+    each = withered_each(texts, minion_only)
+    note = {"label": "Blackflame: Withered also raises Fire Hit Damage Taken*", "value": f"{each * n:g}%", "confidence": "MEDIUM",
+            "entry": "uniques-blackflame-withered-fire-taken",
+            "basis": (f"{n:.1f} Withered stacks on the boss x {each:g}%: Fire damage from Hits alone (the ring's text and 1.0.0's "
+                      "notes), not Cold, Lightning or damage over time" if n > 0 else "the build keeps no Withered on the boss: 0")}
+    if n <= 0:
+        return [], [note]
+    if not BLACKFLAME_FIRE:
+        return [models.raw_mod("ElementalDamageTaken", "INC", WITHERED_PER_STACK * n * lines, enemy=True)], []
+    return [models.raw_mod("FireDamageTaken", "INC", each * n, enemy=True, hit_only=rules10.on())], [note]
+
+
 def withered_10_mods(texts: list[str], stacks: float, minion_only: bool,
                      notables: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes) moving Withered to Damage over Time Taken under 1.0, with Withering Disintegration (note above)."""
@@ -13058,10 +13094,7 @@ def withered_10_mods(texts: list[str], stacks: float, minion_only: bool,
         return mods, ([{"label": "You deal no Damage over Time (1.0)*", "value": "0 DoT", "confidence": "MEDIUM",
                         "basis": "1.0.0 line 830: Withering Disintegration (or the line): all your DoT counted 0"}]
                       if mods else [])
-    magnitude = 0.0 if minion_only else sum(
-        float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
-        for t in texts if (m := WITHER_MAGNITUDE.match(t.strip())))
-    each = math.floor(WITHERED_PER_STACK * (1 + magnitude / 100))
+    each = withered_each(texts, minion_only)
     mods.append(models.raw_mod("DamageTakenOverTime", "INC", each * n, enemy=True))
     if not keystone:
         mods.append(models.raw_mod("ChaosDamageTaken", "INC", -each * n, enemy=True))

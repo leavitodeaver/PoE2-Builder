@@ -94,8 +94,9 @@ def test_blackflames_line_is_read_in_both_wordings(line):
     from builder.ledger import translate
 
     entry, out = translate(line)
-    assert entry.id == "uniques-blackflame-withered-fire-taken"
-    assert out == ["Enemies take 5% increased Elemental Damage from your Hits for each Withered you have inflicted on them"]
+    assert entry.id == "uniques-blackflame-withered-fire-taken" and out == []  # (U602: a model counts it, no stand-in line)
+    mods, notes = conditions.blackflame_mods([line], 10, False)
+    assert mods == [models.raw_mod("FireDamageTaken", "INC", 50, enemy=True, hit_only=True)] and "not Cold" in notes[0]["basis"]
 
 
 # --- Aftershock chance lines at 1.0: "Surpassing" (1.0.0 lines 838, 617, 1779) ----------------------------------------

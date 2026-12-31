@@ -99,18 +99,15 @@ def test_veilpiercer_hit_damage_in_presence_follows_the_boss_distance(engine):
 
 
 def test_blackflame_withered_fire_taken_follows_the_withered_stacks(engine):
-    """Blackflame's "Withered you inflict also increases Fire Damage taken" (uniques-blackflame-withered-fire-taken,
-    AUDIT12 A12-4): +5% per Withered on the boss, from the stack count the condition resolver sets (PoB's
-    multiplierWitheredStackCount), nothing at 0 stacks, +50% Fire at 10 (the same as a flat 50% Fire taken)."""
+    """Blackflame's "Withered you inflict also increases Fire Hit Damage Taken" (uniques-blackflame-withered-fire-taken,
+    AUDIT12 A12-4; U602: conditions.blackflame_mods, Fire from Hits alone): +5% per Withered on the boss, nothing at 0 stacks,
+    +50% Fire at 10 (the same as a flat 50% Fire taken), and Cold hits stay as they are."""
     from builder import ledger
+    from builder.search import conditions
 
-    line = "Withered you inflict also increases Fire Damage taken"
-    entry = next(e for e in ledger.entries() if e.id == "uniques-blackflame-withered-fire-taken")
-    stand_in = entry.translate(line)
-    assert stand_in == ["Enemies take 5% increased Elemental Damage from your Hits for each Withered you have "
-                        "inflicted on them"]
-    if not any(e.id == "blackflame-withered-fire" for e in ledger.entries()):  # COV-A's old no-effect entry retired
-        assert ledger.translate(line)[0].id == entry.id
+    line = "Withered you inflict also increases Fire Hit Damage Taken"
+    entry, out = ledger.translate(line)
+    assert entry.id == "uniques-blackflame-withered-fire-taken" and out == []
 
     payload = make_payload(BuildRequest(main_skill="Sunder"))
     skeleton = enumerate_skeletons(Context(payload), ["Sunder"])[0][0]
@@ -118,16 +115,20 @@ def test_blackflame_withered_fire_taken_follows_the_withered_stacks(engine):
     search.setup(quests=False)
     build = search.build
 
-    def dps(stacks: int, extra: list[str]) -> float:
+    def dps(stacks: int, extra: list[str], element: str = "Fire") -> float:
         build.call("setConfig", vars={"multiplierWitheredStackCount": stacks}, fields=[])
+        build.call("setAssumptions", mods=conditions.blackflame_mods([line], stacks, False)[0] if extra == [line] else [], fields=[])
+        extra = [] if extra == [line] else extra
         build.call("equip", slot="Amulet", raw="\n".join(["Rarity: Rare", "Test Amulet", "Gold Amulet",
                                                           "Item Level: 82", "Implicits: 0",
-                                                          "Adds 100 to 200 Fire Damage to Attacks", *extra]), fields=[])
+                                                          f"Adds 100 to 200 {element} Damage to Attacks", *extra]), fields=[])
         return build.call("stats", fields=["TotalDPS"])["TotalDPS"]
 
-    assert dps(0, stand_in) == pytest.approx(dps(0, []), rel=0.001)
-    assert dps(10, stand_in) == pytest.approx(dps(10, ["Nearby Enemies take 50% increased Fire Damage"]), rel=0.001)
-    assert dps(10, stand_in) > 1.2 * dps(10, [])
+    assert dps(0, [line]) == pytest.approx(dps(0, []), rel=0.001)
+    assert dps(10, [line]) == pytest.approx(dps(10, ["Nearby Enemies take 50% increased Fire Damage"]), rel=0.001)
+    assert dps(10, [line]) > 1.2 * dps(10, [])
+    assert dps(10, [line], "Cold") == pytest.approx(dps(10, [], "Cold"), rel=0.001)
+    build.call("setAssumptions", mods=[], fields=[])
     build.call("setConfig", vars={"multiplierWitheredStackCount": False}, fields=[])
 
 
