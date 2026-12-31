@@ -2803,13 +2803,18 @@ class Search:
         return granted_sources.sourceless(self.build.groups(), [{"type": o.type} for o in self.build.equipped.values() if o is not None],
                                           self.ctx.all_gems)
 
-    def drop_sourceless(self) -> list[str]:
+    def drop_sourceless(self, at_the_end: bool = False) -> list[str]:
         """(U270) A pasted build that holds, as a gem, a skill only an item, a passive or a rare's suffix gives: the gem goes out,
-        and the skill counts only from what the build really has. Returns what it did, for the notes."""
+        and the skill counts only from what the build really has. Returns what it did, for the notes. `at_the_end` (OLD1, U300): before
+        the finish reads the build, for a pair of a loaded code (the item's own group and the code's copy with its supports) whose
+        item the search has replaced: the copy alone made the whole build one that nobody can have, and it was refused. The main
+        skill's group stays: without its source there is no build to save."""
         build, ctx = self.build, self.ctx
         groups = {g["index"]: g for g in build.groups()}
         items = [{"type": item.get("type")} for item in build.call("facts", fields=[]).get("items") or []]
         notes, rows = [], granted_sources.sourceless(list(groups.values()), items, ctx.all_gems)
+        if at_the_end:
+            rows = [row for row in rows if not groups[row["index"]].get("main")]
         for index in sorted({row["index"] for row in rows}, reverse=True):
             out = [row for row in rows if row["index"] == index]
             names = {row["skill"] for row in out}
@@ -2818,6 +2823,10 @@ class Search:
                 build.set_group(index=index, gems=kept)
             else:
                 build.remove_group(index)
+            if at_the_end:
+                notes += [f"took {row['skill']} out: no gem gives it, and the build no longer has what gave it "
+                          f"({granted_sources.describe(ctx, row['skill'])})" for row in out]
+                continue
             notes += [f"took {row['skill']} out of your code's gems: no gem gives it, it comes from "
                       f"{granted_sources.describe(ctx, row['skill'])}, " + (
                           "and that copy stays" if row["worn"] else granted_sources.OTHER_SET if row["idle"] else
@@ -11756,6 +11765,14 @@ def held_parts(search: "Search") -> Any:
     return HeldParts(search, focus.model_dump(mode="json"))
 
 
+def lost_sources(search: "Search", trace: list) -> None:
+    """(OLD1, U300; AUDIT114's A67-689) A skill whose item the search replaced goes out before the finish begins, with a note."""
+    if search.sourceless() and (gone := search.drop_sourceless(at_the_end=True)):
+        search.settle()
+        search.problems += gone
+        trace.append([f"without a source ({len(gone)})", round(search.build.score, 4)])
+
+
 @on_finish_clock
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
@@ -11836,6 +11853,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
     trace.append(["loaded", round(build.score, 4)])
     loaded_short = search.gems._shorts() if quick_turn.on() else {}  # (U330 B: misfits, below)
+    lost_sources(search, trace)
     search.include_in_full_dps()
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
