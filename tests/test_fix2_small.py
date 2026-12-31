@@ -77,3 +77,60 @@ def test_a_banner_counts_the_glory_brought_to_the_fight(monkeypatch):
     assert short["uses"] > 1.5 * unread["uses"]  # the bank at the start, over few seconds
     # (over a minute the worst boss's time off the field, 45 s, drains a little more than the bank at the start gave)
     assert 0.8 * unread["uses"] < minute["uses"] < unread["uses"] and "off-field gaps" in minute["how"]
+
+
+# --- U353: Maim and its like from your other skills' hits
+
+MAIM = "Attacks have 25% chance to Maim on Hit"
+OTHER = {"name": "Shield Charge", "index": 2, "hits": 0.5, "crits": 0.1, "kinds": ["Attack", "Melee"]}
+SPELL = {"name": "Bone Cage", "index": 3, "hits": 0.5, "crits": 0.1, "kinds": ["Spell"]}
+MAIN = {"_main_types": {"Attack", "Melee"}, "Speed": 1.0, "HitChance": 100.0, "CritChance": 5.0}
+
+
+def _up(line, stats, var="conditionEnemyMaimed"):
+    got = conditions.debuff_uptime(var)([line], stats)
+    return (got[2] if len(got) > 2 else float(got[0])), got[1]
+
+
+def test_your_other_attacks_maim_too():
+    alone, _ = _up(MAIM, MAIN)
+    both, how = _up(MAIM, {**MAIN, "_own_side_hits": [OTHER]})
+    side, _ = conditions.side_debuff(MAIM, "conditionEnemyMaimed", [MAIM], {"_own_side_hits": [OTHER]})
+    assert side == pytest.approx(1 - 0.75 ** (0.5 * conditions.DEBUFF_DURATIONS.get("conditionEnemyMaimed", conditions.DEBUFF_DURATION)))
+    assert both == pytest.approx(1 - (1 - alone) * (1 - side)) and "Shield Charge" in how
+
+
+def test_a_spell_main_skill_no_longer_hides_an_attack_beside_it():
+    caster = {"_main_types": {"Spell"}, "Speed": 1.0, "HitChance": 100.0}
+    assert _up(MAIM, caster) == (0.0, "")
+    assert _up(MAIM, {**caster, "_own_side_hits": [OTHER]})[0] > 0.2
+    assert _up(MAIM, {**caster, "_own_side_hits": [SPELL]}) == (0.0, "")  # a Spell isn't an Attack
+
+
+def test_a_line_that_names_no_kind_takes_the_other_attacks_alone():
+    """It may be a weapon's own line, which a Spell doesn't roll."""
+    line = "20% chance to Maim on Hit"
+    read = lambda rows: conditions.side_debuff(line, "conditionEnemyMaimed", [line], {"_own_side_hits": rows})
+    assert read([SPELL]) is None and read([OTHER])[0] == read([OTHER, SPELL])[0] > 0
+
+
+def test_critical_hits_are_counted_for_a_critical_line():
+    line = "Intimidate Enemies for 4 seconds on Critical Hit"
+    up, how = conditions.side_debuff(line, "conditionEnemyIntimidated", [line], {"_own_side_hits": [OTHER]})
+    assert up == pytest.approx(0.1 * 4.0) and "crits/s" in how
+
+
+@pytest.mark.parametrize("line", [
+    "Supported Attacks have 25% chance to Maim on Hit",
+    "25% chance to Maim Enemies on Block",
+    "25% chance to Maim Enemies on Kill",
+    "Attacks have 25% chance to Maim on Hit against Rare Enemies",
+    "Minions have 25% chance to Maim on Hit with Attacks",
+    "Boosted Skills Maim Enemies on Hit",
+])
+def test_lines_that_other_skills_do_not_roll(line):
+    assert conditions.side_debuff(line, "conditionEnemyMaimed", [line], {"_own_side_hits": [OTHER]}) is None
+
+
+def test_nothing_changes_without_another_skill():
+    assert _up(MAIM, {**MAIN, "_own_side_hits": []}) == _up(MAIM, MAIN)

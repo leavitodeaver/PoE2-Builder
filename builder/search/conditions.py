@@ -9147,6 +9147,44 @@ def ash_box(lines: list[str], stats: dict) -> tuple:
                  "the Flammability of such lines isn't counted")
 
 
+# (FIX2, U353, an UNDERCOUNT) A line of your items or passives that Maims (Blinds, Hinders, Intimidates ...) on Hit counted the
+# main skill's hits alone, and nothing where the main skill isn't of the kind it names, though your other skills' hits roll it
+# too: a second Attack, an explosion with the same weapon. Your other groups' own hits (stats["_own_side_hits"]: a totem's
+# aren't yours) count for the plain wordings "on Hit" / "on Critical Hit", for skills of the kind the line names; a line that
+# names none may be a weapon's own (local_maim_on_hit_%, local_chance_to_blind_on_hit_%), so it takes the other skills' Attacks
+# alone (the lower reading for a line of the global kind). A support's line stays with the skill it supports, a "Boosted" one
+# with the main skill. Taken as independent of the main skill's hits, as the sources of a box are.
+SIDE_DEBUFF_WHEN = re.compile(r"^\s*(?:enemies |targets )?(?:for \d+(?:\.\d+)? seconds? )?on (critical )?hit"
+                              r"(?: with (?:attacks|spells))?(?: for \d+(?:\.\d+)? seconds?)?"
+                              r"(?: against (?:chilled|frozen|shocked|ignited|poisoned|bleeding|electrocuted) (?:enemies|targets))?\s*$", re.I)
+SIDE_DEBUFF_KIND = re.compile(r"\b(?:attacks?|spells?|melee|projectiles?)\b", re.I)
+
+
+def side_debuff(text: str, var: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
+    """(U353) (uptime, how) of one debuff line from the hits of your other skills, or None where they don't roll it."""
+    rows = [r for r in stats.get("_own_side_hits") or () if number(r.get("hits")) > 0]
+    if not rows or re.search(r"\bsupport", text, re.I) or BOOSTED_SUBJECT.search(text.strip()):
+        return None
+    m = _debuff_pattern(var).search(text)
+    if not m or m.group(2) is None or DEBUFF_NOT_SOURCE.search(text) or not (when := SIDE_DEBUFF_WHEN.match(m.group(2))):
+        return None
+    named = SIDE_DEBUFF_KIND.search(text)
+    rows = [r for r in rows if (kinds := set(r.get("kinds") or ())) and qualifies(text, kinds) and (named or "Attack" in kinds)]
+    events = sum(number(r.get("crits" if when.group(1) else "hits")) * _per_use(r) for r in rows)
+    if q := TARGET_AILMENT.search(m.group(2)):
+        events *= target_ailment_share(stats, q.group(1).lower())
+    if events <= 0:
+        return None
+    chance = min(float(m.group(1)) / 100, 1.0) if m.group(1) else 1.0
+    d = re.search(r"for (\d+(?:\.\d+)?) seconds?", m.group(2), re.I)
+    duration = ((float(d.group(1)) if d else DEBUFF_DURATIONS.get(var, DEBUFF_DURATION))
+                * models.duration_scale(lines, DEBUFFS[var][0]))
+    n = events * duration
+    up = 1 - (1 - chance) ** n if chance < 1 else min(1.0, n)
+    names = ", ".join(sorted({str(r["name"]) for r in rows}))
+    return up, f"{chance:.0%} x {events:.2f} {'crits' if when.group(1) else 'hits'}/s of {names}, {duration:g} s: {up:.0%} up"
+
+
 def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def uptime(lines: list[str], stats: dict) -> tuple[object, str]:
         main_types = stats.get("_main_types") or set()
@@ -9155,6 +9193,9 @@ def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
             # ("Warcries Debilitate Enemies" is the Warcries' own effect, not a line for a Warcry main skill only)
             if var == "conditionEnemyHindered" and HINDER_DAZE.match(text.strip()):  # (PARSE21 r2: Dazes, no Hinder)
                 continue
+            if side := side_debuff(text, var, lines, stats):  # (FIX2, U353)
+                down *= 1 - side[0]
+                how.append(f"{text[:60]} ({side[1]})")
             if (not qualifies(text, main_types) and not WARCRIES_SUBJECT.search(text)) or (
                     r := _debuff_source(text, var, lines, stats)) is None:
                 continue
@@ -22124,6 +22165,8 @@ class Conditions:
         self.build.melee_hit_share = melee_hit_share(texts, stats)  # (MISSING11, U173: missing11.fork_on_packs)
         # (MECH126: HIT_RECENTLY_VAR's note) your own hits of any type in the other groups (a totem's aren't yours)
         stats["_own_side_hits"] = [r for r in stats["_side_rows"] if r.get("index") not in totem_groups]
+        for r in stats["_own_side_hits"]:
+            r["kinds"] = sorted((every.get(r["name"]) or {}).get("skillTypes") or ())  # (FIX2, U353: side_debuff)
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
         self._side_galvanic(stats["_side_rows"], own_rows, stats, groups_all.get("mainSocketGroup"))  # (MECHC48: SIDE_GALVANIC's note)
         self.build.side_rows = list(stats["_side_rows"] or [])
