@@ -13193,8 +13193,6 @@ class Assumptions:
                                       and (m := re.match(r"([\d.]+)%", str(n.get("value"))))))  # round behind)
             p7_place = None
             if conditions_mod.AROUND_YOU and any(parse7_lines.MOUNTAIN_SPEND.match(t.strip()) for t in texts):  # (U426)
-                from builder.search import missing6
-
                 p7_place = (missing6.boss_metres(build, main), conditions_mod.around_reach(build, conditions_mod.wake_metres(build))[0])
             p7_mods, p7_notes, p7_groups = parse7_lines.item_trigger_lines(
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
