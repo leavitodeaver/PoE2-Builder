@@ -5377,7 +5377,7 @@ def ancestral_spirits(build: Build, main: models.Skill | None) -> tuple[float, l
 
 
 def minion_lifetime(build: Build, name: str, group: int | None) -> tuple[float, float]:
-    """(U421, U432) (the share of the fight, the seconds dead each time) of the minions `name` of socket group `group`, both written by
+    """(U421, U440) (the share of the fight, the seconds dead each time) of the minions `name` of socket group `group`, both written by
     minion_alive_model earlier in the same pass; (1, 0) where nothing kills them or no reading is there."""
     alive = number(models.copy_get(getattr(build, "minion_alive", None) or {}, name, group, 1.0))
     dead = number(models.copy_get(getattr(build, "minion_dead", None) or {}, name, group, 0.0))
@@ -5545,7 +5545,7 @@ def shattering_roar_hit(build: Build, main: models.Skill | None, read_rate: floa
             level = next((g.get("level") for g in group.get("gems") or [] if g.get("name") == skill["name"]), None)
             return models.fit_added(*models.shattering_roar_hit_model(
                 roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level, read_rate,
-                *minion_lifetime(build, skill["name"], group["index"]),  # (U432)
+                *minion_lifetime(build, skill["name"], group["index"]),  # (U440)
                 next((number((s.get("summon") or {}).get("limit")) for s in build.call("activeSkills")["skills"]
                       if s.get("name") == skill["name"] and s.get("group") == group["index"]), 1.0)), time_scales(build))
     return 0.0, [], []
@@ -5586,7 +5586,7 @@ def sniper_gas_arrow(build: Build, main: models.Skill | None, explode, read_rate
             # (MECHD28, R102-8: the Snipers kept, a press going to one whose cooldown is up)
             return models.fit_added(*models.sniper_gas_arrow_model(
                 impact, cloud, blast, share, how, no_trigger, inc, player, number(impact.get("baseDPS")) if counted
-                else 0.0, own, snipers, read_rate, *minion_lifetime(build, skill["name"], group["index"])),  # (U432)
+                else 0.0, own, snipers, read_rate, *minion_lifetime(build, skill["name"], group["index"])),  # (U440)
                 time_scales(build))  # (TIME2)
     return 0.0, [], []
 

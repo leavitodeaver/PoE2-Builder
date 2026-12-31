@@ -71,7 +71,7 @@ def test_the_builds_own_share_is_read(table, dead, less):
         assert "15 s dead" in notes[0]["basis"]
 
 
-# (U432) its siblings: the other Commands of minions that die ------------------------------------------------------------------------------
+# (U440) its siblings: the other Commands of minions that die ------------------------------------------------------------------------------
 
 def test_a_command_of_several_minions_waits_for_a_living_one():
     rate, how = models.living_press(4.0, 0.5, 7.5, 1.0, 0.8, "Skeletal Sniper", 3)

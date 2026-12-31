@@ -25566,7 +25566,7 @@ COMMAND_CAST = 1.0  # s (CommandPackleaderPlayer CastTime 1000)
 # the fight alive on the samples 1109 and 1595. Its attacks took that share (minion_alive_model), the Command none. Now: as many howls as fit
 # into its lives. A life ends at random (as shared_field reads the boss's kills), on average after dead x alive / (1 - alive) seconds; the
 # first howl comes as soon as it is back (its cooldown is over by then: 15 s dead, a Companion's timer) and each one must be over before it
-# dies. Row: every life as long as the mean one. (U432, my own check of its siblings) The Skeletal Sniper's Gas Arrow and the Skeletal
+# dies. Row: every life as long as the mean one. (U440, my own check of its siblings) The Skeletal Sniper's Gas Arrow and the Skeletal
 # Brute's Shattering Roar had the same flaw: KeywordPopups Command, a minion carries it out. The Mist Raven, the djinns and Spiralling
 # Conspiracy can't be damaged (U420): theirs stay. POE2_WOLF_ALIVE=0: one each cooldown, as before.
 WOLF_ALIVE = os.environ.get("POE2_WOLF_ALIVE", "1") != "0"
@@ -25591,7 +25591,7 @@ MINION_REVIVAL = "_revival"  # (U421: minion_alive_model's note, {(skill, group)
 
 
 def living_press(ready: float, alive: float, dead: float, acting: float, most: float, who: str, count: float = 1.0) -> tuple[float, str]:
-    """(U421, U432) (presses a second, how) of a Command that one of `count` minions carries out: each ready `ready` s after its last, busy
+    """(U421, U440) (presses a second, how) of a Command that one of `count` minions carries out: each ready `ready` s after its last, busy
     `acting` s with it, alive for the share `alive` of the fight and `dead` s dead at a time; at most the `most` that is pressed without
     deaths. ("" and `most` for minions that live all fight.)"""
     alive = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0
@@ -25903,7 +25903,7 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
     R102-8: a press goes to a Sniper whose cooldown is up, so k Snipers give min(k / its cooldown, 1 / the 1.25 s
     Command) presses a second; one a cooldown the row POE2_COMMAND_SEVERAL=0); `read_rate` (MECHD32, command_read_rates):
     the presses a second command_press_time charges (a Command reader on): used, the player's time not charged here; `alive`, `dead`
-    (U432): a Sniper's share of the fight alive, the seconds it lies dead each time."""
+    (U440): a Sniper's share of the fight alive, the seconds it lies dead each time."""
     label = "Gas Arrow (the Skeletal Sniper's Command, added to the boss DPS)"
     living, dead_for = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0, dead
     hit = number(impact.get("AverageDamage")) or number(impact.get("AverageHit"))
@@ -25922,7 +25922,7 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
         every, player_dps = 1.0 / read_rate, 0.0
     acting = 1.0 / number(impact.get("CastRate")) if number(impact.get("CastRate")) > 0 else 1.0
     rate, lived = living_press(max(cooldown, 1.0 if COMMAND_SEVERAL and k > 1 else SNIPER_COMMAND_CAST), living, dead_for, acting,
-                               1.0 / every, "Skeletal Sniper", k)  # (U432)
+                               1.0 / every, "Skeletal Sniper", k)  # (U440)
     if rate <= 0:
         return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW", "basis": f"{lived}: nobody shoots (0)"}]
     every = 1.0 / rate
@@ -55852,7 +55852,7 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
     """(added DPS, mods, notes) for Shattering Roar's hit (the comment above). `roar`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 for a minion main); `brute_dps`: the Brutes'
     own counted DPS (0 when the score doesn't count it); `frozen`: the boss's Frozen share; `level`: the Brute gem's; `alive`, `dead`
-    (U432): a Brute's share of the fight alive, the seconds it lies dead each time, of `brutes` of them."""
+    (U440): a Brute's share of the fight alive, the seconds it lies dead each time, of `brutes` of them."""
     label = "Shattering Roar's hit (the Skeletal Brute's Command, added to the boss DPS)*"
     hit = number(roar.get("AverageDamage")) or number(roar.get("AverageHit"))
     if hit <= 0:
@@ -55875,7 +55875,7 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
         every, player_dps = 1.0 / read_rate, 0.0
     frozen = min(max(number(frozen), 0.0), 1.0)
     living = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0
-    rate, lived = living_press(ready, living, dead, SHATTERING_ROAR_CAST, 1.0 / every, "Skeletal Brute", brutes)  # (U432)
+    rate, lived = living_press(ready, living, dead, SHATTERING_ROAR_CAST, 1.0 / every, "Skeletal Brute", brutes)  # (U440)
     if rate <= 0:
         return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW", "basis": f"{lived}: nobody roars (0)"}]
     every = 1.0 / rate
