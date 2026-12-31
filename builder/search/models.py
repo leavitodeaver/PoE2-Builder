@@ -53284,6 +53284,13 @@ BODACH_ATTACKS = (("Hand Slam Right", 10.0), ("Hand Slam Left", 10.0), ("Detache
                   ("Detached Lacerate Claw Right", 15.0), ("Darkness Ground Slam", 20.0), ("Moth Meteor", 25.0))
 BODACH_DAMAGE_MULT = 0.67  # (MonsterVarieties 609 DamageMultiplier 67: a row, UNVERIFIED that it applies)
 BODACH_MIDDLE = BODACH_ATTACKS[3:4]  # (MECHB71, R68-9 (b): base 15, the headline)
+# (OLD1, U401, AUD1's find: an OVERCOUNT of x1.46) The headline took that middle attack at its full table damage, which the video it
+# rests on rules out: at level 64 it rolls 13,372 to 20,058 (mean 16,715), and 19 of the 25 single hits read there are smaller than
+# its smallest roll (8,677 to 16,545, mean 11,468; research/bodach-vestige-readings-r68.md). x the daemon's own DamageMultiplier 0.67
+# it means 11,199, the hand slam (base 10) without it 11,143: both within 3% of the video, so the headline is the first (which of
+# the two it is, is open; they differ by half a percent at every level), the full damage the upper row. MEDIUM: one video, 0.5's
+# numbers (the six attacks and the item's three stats are the same on 27643583). POE2_BODACH_MULT=0: as before.
+BODACH_MULT = BODACH_DAMAGE_MULT if os.environ.get("POE2_BODACH_MULT", "1") != "0" else 1.0
 SKILL_BASE_EFFECTIVENESS = 3.885209  # (PoB Data/Misc.lua 34 SkillDamageBaseEffectiveness)
 
 
@@ -53319,25 +53326,25 @@ def bodach_model(texts: list[str], power: float, level: int, area_level: int, ar
     # (MECHB71, R68-9: the area's level, the middle attack, a symmetric delay)
     lv = int(area_level or 0) or level
     rate = bodach_rate(power)
-    each = mean(lv, pick=BODACH_MIDDLE)
+    each = mean(lv, BODACH_MULT, BODACH_MIDDLE)
     dps = rate * each if inside else 0.0
-    rows = [f"your level {level} instead of the area's (R68-9 (a)): {rate * mean(level, pick=BODACH_MIDDLE):,.0f}",
-            f"a hand slam (base 10) every time: {rate * mean(lv, pick=BODACH_ATTACKS[:1]):,.0f}",
-            f"Darkness Ground Slam (base 20) every time: {rate * mean(lv, pick=BODACH_ATTACKS[4:5]):,.0f}",
-            f"x{BODACH_DAMAGE_MULT:g} (its DamageMultiplier, a lower row, UNVERIFIED: R68-9 (c)): "
-            f"{rate * mean(lv, BODACH_DAMAGE_MULT, BODACH_MIDDLE):,.0f}",
+    rows = [f"your level {level} instead of the area's (R68-9 (a)): {rate * mean(level, BODACH_MULT, BODACH_MIDDLE):,.0f}",
+            f"a hand slam (base 10) at full damage every time (it fits the video as well): {rate * mean(lv, pick=BODACH_ATTACKS[:1]):,.0f}",
+            f"without x{BODACH_DAMAGE_MULT:g} (the middle attack at full damage: over 19 of the video's 25 hits): "
+            f"{rate * mean(lv, pick=BODACH_MIDDLE):,.0f}",
             f"the randomisation only adding (+{BODACH_RANDOM:g} s, R68-9 (d)): "
             f"{bodach_rate(power, random=BODACH_RANDOM) * each:,.0f}",
             f"a '2' helmet (corrupted, faster): {bodach_rate(power, 2.0) * each:,.0f}",
             f"a '4' helmet (corrupted, slower): {bodach_rate(power, 4.0) * each:,.0f}"]
-    base = bodach_hit(lv, BODACH_MIDDLE[0][1])
+    base = bodach_hit(lv, BODACH_MIDDLE[0][1]) * BODACH_MULT
     basis = (f"the Bodach appears at enemies in your Presence every {1 / rate:.2f} s ({BODACH_EVERY:g} s, its hidden "
              f"value's default (2 or 4 after a corruption; the item's text never shows it), {BODACH_PER_POWER:.0%} "
              f"faster per enemy Power: the boss's {power:g}, its 0.5 s randomisation taken symmetric (mean unchanged, "
              f"R68-9 (d), LOW-MEDIUM); RESEARCH65 R65-22, MEDIUM) and uses one of six Physical attacks: at the area's "
              f"level {lv} (R68-9 (a), MEDIUM-LOW: a 0.5 video's hits fit the area level) the middle one, base 15 "
              f"(R68-9 (b), MEDIUM-LOW: the video's spread fits no equal pick of the six), {base:,.0f} a hit (the "
-             f"monster table, R65-23, HIGH), not scaled by your modifiers, through the boss's {armour:,.0f} Armour and {phys_resist:g}% "
+             f"monster table, R65-23, HIGH, x{BODACH_MULT:g}, the monster's own DamageMultiplier: with it the mean of the video's "
+             f"25 hits comes out within 3%), not scaled by your modifiers, through the boss's {armour:,.0f} Armour and {phys_resist:g}% "
              f"Physical resistance: {each:,.0f} a hit; {where}"
              + ("" if inside else f": the boss outside your Presence, so none (0; row, inside it: {rate * each:,.0f})")
              + f": {dps:,.1f} DPS. Rows: " + "; ".join(rows)
