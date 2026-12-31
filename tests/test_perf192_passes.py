@@ -200,7 +200,8 @@ def test_the_first_press_round_goes_on_past_its_end_until_one_rate_is_chosen(mon
     search = SimpleNamespace(build=build, press_rows={}, fit_buttons=nothing, press_sync=nothing, settle=nothing,
                              press_candidates=lambda: {n: {} for n in "cab"}, _press_one=one, time_over=lambda: 0.0,
                              **{n: nothing for n in ("bypass_round", "command_round", "barrier_round", "totem_main_round", "parry_play_round",
-                                                     "consume_order_round", "upkeep_round", "press_fit_trim", "required_press")})
+                                                     "consume_order_round", "upkeep_round", "press_fit_trim", "required_press",
+                                                     "press_order_round")})
     monkeypatch.setattr(inner, "press_choices", lambda build: chosen)
     inner.Search.press_round(search, inner.clock.now() - 100.0, None, sure)
     assert "".join(asked) == tried
