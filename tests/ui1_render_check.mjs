@@ -114,13 +114,13 @@ const context = {
   fetch: fetchStub, localStorage: store(), sessionStorage: store(), navigator: { clipboard: {} },
   setTimeout: () => 0, clearTimeout: () => {}, structuredClone, CustomEvent: class {},
   Event: class { constructor(type) { this.type = type; } preventDefault() { this.defaultPrevented = true; } stopImmediatePropagation() { this.stopped = true; } },
-  window: { addEventListener() {} }, addEventListener() {}, location: { hash: '' }, confirm: () => false, matchMedia: () => ({ matches: false }),
+  window: { addEventListener() {} }, addEventListener() {}, location: { hash: '', search: '' }, URLSearchParams, confirm: () => false, matchMedia: () => ({ matches: false }),
   innerWidth: 1200, innerHeight: 800, scrollX: 0, scrollY: 0,
   Date, Math, JSON, Promise, Set, Map, Object, Array, String, Number, RegExp, Error, encodeURIComponent, decodeURIComponent,
 };
 context.globalThis = context;
 vm.createContext(context);
-for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'match.js', 'picker.js', 'app.js']) {
+for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'match.js', 'picker.js', 'window.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
 }
 await vm.runInContext('Art.ready', context);
