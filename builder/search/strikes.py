@@ -135,6 +135,11 @@ def series(name: str | None, sets: list[dict], dual: bool = False, seconds: floa
     taken as never broken (LOW, as models.COMBO_SEQUENCES). Its Bleed or Ignite: the strongest step's, at the share of the
     time it is on when the series brings it once each round (`seconds` a Bleeding's own 5); Poison and other damage over
     time by the use."""
+    return None if (all_ := series_kinds(name, sets, dual, seconds)) is None else all_[:2]
+
+
+def series_kinds(name: str | None, sets: list[dict], dual: bool = False, seconds: float = 5.0) -> tuple | None:
+    """series' two tuples, and (FIX5, U500) the ailments' damage in each of them by its kind ({"BleedDPS": ...})."""
     from builder.search.models import number
 
     steps = SERIES.get(name or "")
@@ -161,7 +166,18 @@ def series(name: str | None, sets: list[dict], dual: bool = False, seconds: floa
     whole = sum(times)
     stays = max(strongest) * min(1.0, seconds / whole)  # (damage a second)
     average = (sum(hits) / len(steps), (sum(by_use) + stays * whole) / len(steps), whole / len(steps))
-    return average, (hits[-1], by_use[-1] + strongest[-1] * times[-1], times[-1])
+    top = strongest.index(max(strongest))
+    kinds = ({}, {})
+    for field in ("BleedDPS", "IgniteDPS"):
+        each = [max(number((by.get(a) or {}).get(field)) for a in ((at,) if not adds or n < len(steps) - 1 else (at, adds)))
+                for n, (at, _, _) in enumerate(steps)]
+        kinds[0][field] = each[top] * min(1.0, seconds / whole) * whole / len(steps)
+        kinds[1][field] = each[-1] * times[-1]
+    for field in ("PoisonDPS", "TotalDot"):
+        each = [(two if dual else one) * per_use(at, field) + (per_use(adds, field) if adds and n == len(steps) - 1 else 0.0)
+                for n, (at, one, two) in enumerate(steps)]
+        kinds[0][field], kinds[1][field] = sum(each) / len(steps), each[-1]
+    return average, (hits[-1], by_use[-1] + strongest[-1] * times[-1], times[-1]), *kinds
 
 
 def words(name: str, dual: bool = False) -> str:

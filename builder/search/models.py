@@ -215,7 +215,7 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
         mod["minion"] = True
     if keywords:  # (GEM22: PoB KeywordFlag names, e.g. ["Ignite"]: the mod applies only where its cfg carries one)
         mod["keywordFlags"] = list(keywords)
-    if mod_flags:  # (R10 MECH147: PoB ModFlag names, e.g. ["Dot"]: every damage over time, ailments too; player mods)
+    if mod_flags:  # (R10 MECH147: PoB ModFlag names, e.g. ["Dot"]: a skill's own damage over time, NOT its ailments: U500; player mods)
         mod["modFlags"] = list(mod_flags)
     if condition:
         mod["condition"] = condition

@@ -586,9 +586,11 @@ def test_what_a_use_sends_out_goes_out_once():
             == mechr1.stance_variant_model("Perforate", "Strikes", drill, {"blood": 1.0})[0])
     # beside the main skill: its Ailments are held at your own Hit's already
     side, note = mechr1.side_stance_more("Sword Slash", "Blood Wave", sets, 0.5, 1.0, echo=2.0)
-    assert value(side) == pytest.approx(100 * ((200 + 0.5 * (80 + 30)) / 190 - 1), abs=0.001) and "x2.00 on the Blood Wave's hits" in note["value"]
+    # (U500: the hits, 160 of the 190, by the DPS MORE; the Bleeding's 30 by its own line, beside it)
+    whole = lambda mods: (1 + value(mods) / 100) * (160 + 30 * (1 + value(mods, "AilmentEffect") / 100))
+    assert whole(side) == pytest.approx(200 + 0.5 * (80 + 30), abs=0.01) and "x2.00 on the Blood Wave's hits" in note["value"]
     plain, _ = mechr1.side_stance_more("Sword Slash", "Blood Wave", sets, 0.5, 1.0)
-    assert value(plain) == pytest.approx(100 * ((200 + 0.5 * 190) / 190 - 1), abs=0.001)
+    assert whole(plain) == pytest.approx(200 + 0.5 * 190, abs=0.01)
 
 
 def test_every_spirit_line_is_held():

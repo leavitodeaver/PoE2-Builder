@@ -60,7 +60,7 @@ def test_entries_past_one_a_window_of_channel_are_left_for_others():
     assert left["blood"] == pytest.approx(0.5 - 0.1 / 6.0)
 
 
-def test_the_plain_sets_ailments_follow_by_a_dot_more_and_the_switch_turns_it_off(monkeypatch):
+def test_the_plain_sets_ailments_follow_by_their_own_line_and_the_switch_turns_it_off(monkeypatch):  # (U500)
     left = {"blood": 0.05, "sand": 0.0}
     sets = _sets(ail=500.0)
     sets[1]["IgniteDPS"] = 400.0  # (the waves' own ailment, a use of each)
@@ -68,7 +68,7 @@ def test_the_plain_sets_ailments_follow_by_a_dot_more_and_the_switch_turns_it_of
     share = 0.05 * 6 / 0.5
     hit_fac = 1 + share * (150.0 / 0.62) / 1000.0
     ail_fac = 1 + share * (200.0 / 0.62) / 500.0
-    assert [m["name"] for m in mods] == ["DPS", "Damage"]
+    assert [m["name"] for m in mods] == ["DPS", "AilmentEffect"] and mods[1]["keywordFlags"] == ["Ignite"]
     assert mods[1]["value"] == pytest.approx(100 * (ail_fac / hit_fac - 1), abs=0.01)
     monkeypatch.setenv("POE2_SIDE_CHANNEL_STANCE", "0")
     assert not mechr1.side_channel_on()

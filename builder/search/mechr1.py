@@ -2278,6 +2278,40 @@ CHANNEL_WINDOW = {"Cyclone": CYCLONE_WINDOW_S, "Arctic Cyclone": CYCLONE_WINDOW_
 # ailment push counted on top, small). (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to
 # -100%: replaced by this split.)
 AILMENT_FIELDS = ("BleedDPS", "IgniteDPS", "PoisonDPS", "TotalDot")
+# (FIX5, U500; AUD1's find of 31 Dec 2026, both ways: Perforate x1.7 too high on one recorded build) That Damage MORE with the Dot flag
+# never reached Bleeding, Ignite or Poison: PoB builds them from the stored hit x AilmentMagnitude x AilmentEffect x their rate x how many
+# stand (CalcOffence 5040-5063, 5349-5406) and asks no "Damage" line for them; it moves a skill's OWN damage over time alone (6109).
+# Our own real runs say the same (POE2T14121: Fireball's Ignite unmoved by a Dot line; POE2T31346). So the Bleeding stayed the scored
+# set's, whatever the stances did, and side_stance_more even lifted the hits to make up for a cut that never came. Now each ailment
+# gets its own line, "AilmentEffect" under its keyword (what PoB asks for Bleeding, Ignite and Poison there and nowhere else: checked,
+# grep over its src/Modules; Shock and Chill ask "AilmentMagnitude"), from the scored set's ailment to the average's. PoB's DPS MORE
+# itself moves an ailment only where its stacks aren't full (5254): that part is taken out by the set's own StackPotential. The skill's
+# own damage over time keeps the Dot line, and the DPS MORE moves it only where it stacks (6139). POE2_STANCE_AILMENTS=0: as before.
+STANCE_AILMENTS = os.environ.get("POE2_STANCE_AILMENTS", "1") != "0"
+AILMENTS_OF = {"BleedDPS": "Bleed", "IgniteDPS": "Ignite", "PoisonDPS": "Poison"}
+
+
+def ailment_lines(skill: str | None, tag: str, was: dict[str, float], now: dict[str, float], dps: float,
+                  row: dict) -> tuple[list[dict], float]:
+    """(U500) (mods that bring `skill`'s damage a second by AILMENT_FIELDS from `was` (the scored set's) to `now` beside a DPS MORE
+    of x`dps`, what no line can bring because the scored set has none of it). `row`: the scored set's own setRates row."""
+    mods, rest = [], 0.0
+    for field in AILMENT_FIELDS:
+        a, b = max(float(was.get(field) or 0.0), 0.0), max(float(now.get(field) or 0.0), 0.0)
+        if field == "TotalDot":
+            moved = dps if row.get("DotCanStack") else 1.0
+        else:
+            full = float(row.get(f"{AILMENTS_OF[field]}StackPotential") or 0.0)
+            moved = min(1.0, full * dps) / min(1.0, full) if full > 0 else dps
+        if a <= 0 or moved <= 0:
+            rest += b
+            continue
+        if abs(b / a / moved - 1) < 1e-9:
+            continue
+        more = max(-100.0, 100 * (b / a / moved - 1))
+        mods.append(raw_mod("Damage", "MORE", more, skill, tag=tag, mod_flags=["Dot"]) if field == "TotalDot" else
+                    raw_mod("AilmentEffect", "MORE", more, skill, tag=tag, keywords=[AILMENTS_OF[field]]))
+    return mods, rest
 
 
 def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
@@ -2333,11 +2367,14 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     if not rules10.on() or not variants:
         return [], []
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, use time)
+    kinds: dict[str, dict[str, float]] = {}  # (U500: the ailments a use, each by its kind)
+    raws: dict[str, dict] = {}
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
             ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
             rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, 1 / speed)
+            kinds[label], raws[label] = {f: float(s.get(f) or 0) / speed for f in AILMENT_FIELDS}, s
     base = scored if scored in rows else STANCE_BASE.get(main or "")
     if base not in rows or scored not in rows:
         return [], [{"label": f"{main}: its Ready / Blood / Sand Stance sets*", "value": "not counted",
@@ -2345,12 +2382,13 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                      "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
     s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]
+    s_by, avg_by = {f: x / rows[scored][2] for f, x in kinds[scored].items()}, dict.fromkeys(AILMENT_FIELDS, 0.0)
     series_how = ""
-    if (steps := strikes.series(main, sets, dual)) is not None:  # (MISSING6: strikes.SERIES, the three-use series)
+    if (steps := strikes.series_kinds(main, sets, dual)) is not None:  # (MISSING6: strikes.SERIES, the three-use series)
         final = (variants.get("ready") or (None, ()))[0]
-        rows[plain] = steps[0]
+        rows[plain], kinds[plain] = steps[0], steps[2]
         if final in rows and final != plain:
-            rows[final] = steps[1]
+            rows[final], kinds[final] = steps[1], steps[3]
         series_how = (". A plain use is a third of the three-use series (never broken: LOW), a use from Ready Stance its Final "
                       "Strike" + (" with ONE of the drill's Hits (it Hits every 0.15 s, how long isn't in the data: an "
                                   "UNDERCOUNT)" if main in strikes.SERIES_ADDS else ""))
@@ -2383,6 +2421,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         doubted += weight * sum(k[a] * (1 + more_n.get(a, 0)) * rows[a][0] * (1 - 1 / echo) for a in adds if a in either)
         whose |= either & set(adds)
         a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
+        for f in AILMENT_FIELDS:  # (U500)
+            avg_by[f] += weight * (kinds[use][f] + sum((1 + more_n.get(a, 0)) * k[a] * kinds[a][f] for a in adds)
+                                   + sum(kinds[d][f] - kinds[plain][f] for d in delta))
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         parts.append(f"{w:.0%} {kind} (" + (f"{times:g} x " if times != 1 else "") + use + "".join(f" + {x}" for x in adds)
                      + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
@@ -2401,7 +2442,10 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     # stack cap the DPS MORE moves it less (POE2T30104: +6.7% CombinedDPS for +17% hits), so there this reads LOW (an
     # undercount where capped).
     fac = avg_hit / s_hit
-    if s_ail > 0 and fac > 0 and abs(avg_ail / s_ail / fac - 1) > 1e-9:
+    if STANCE_AILMENTS:  # (U500: each ailment by its own line)
+        own, rest = ailment_lines(main, STANCE_VARIANT_ENTRY, s_by, {f: x / seconds for f, x in avg_by.items()}, fac, raws[scored])
+        mods += own + ([added_input("StanceVariantAilments", rest)] if rest > 0 else [])
+    elif s_ail > 0 and fac > 0 and abs(avg_ail / s_ail / fac - 1) > 1e-9:
         mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / s_ail / fac - 1)), main,
                             tag=STANCE_VARIANT_ENTRY, mod_flags=["Dot"]))
     elif s_ail <= 0 < avg_ail:  # (the scored set has no ailment for a MORE to scale: the variants' as an added input)
@@ -4735,10 +4779,11 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
 
     rows: dict[str, tuple[float, float, float, float]] = {}  # label: (hit a use, DoT, duration, ailments a use)
     speeds: dict[str, float] = {}
+    raws: dict[str, dict] = {}  # (U500)
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
-            speeds[label] = speed
+            speeds[label], raws[label] = speed, s
             stacks = bool(s.get("DotCanStack"))
             ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS if f != "TotalDot") / speed
             hit = (float(s.get("TotalDPS") or 0) + sum(float(s.get(f) or 0) for f in AILMENT_FIELDS
@@ -4765,6 +4810,9 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
         # is the kind's use set (else the plain one) PLUS the add (x its spawns a use, ADD_EVERY / ADD_COUNT; one hit a
         # disk, the main's cautious headline); a replacing set (Worldcutter's Blood-Enhanced ...) is the use itself.
         in_hit, add_note = s_hit, ""
+        kind_of = lambda label: {f: float((raws.get(label) or {}).get(f) or 0) / speeds.get(label, 1.0) for f in AILMENTS_OF}  # noqa: E731
+        s_by, p_by = kind_of(scored), kind_of(plain)
+        in_by = dict(s_by)
         kinds = gated.get(scored) or ()
         use_set, adds = (STANCE_VARIANTS.get(name) or {}).get(kinds[0] if kinds else "", (None, ()))
         if scored in adds:
@@ -4777,6 +4825,7 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             held = max(echo, 1.0) if scored in missing10.ONCE_A_USE.get(name, ()) else 1.0
             one_hit = (s_hit - s_ail) / held + s_ail  # (its Ailments are held at your own already: missing10.spirit_mods)
             in_hit = u_hit + k * n * one_hit
+            in_by = {f: x + k * n * s_by[f] for f, x in kind_of(use_set).items()}
             add_note = (f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({one_hit:,.0f})"
                         + (f", one every {every:.3g} s: {waves}" if every and scored in AT_ATTACK_SPEED and (
                             waves := wave_speed_text(name, wave_speed)) else ""))
@@ -4801,7 +4850,19 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
         # hits + ailments come out at the per-use weight once: x m (T + A) / (T + dot x A), T the hit, A the ailments a use
         more = avg / s_hit
         ail_note = ""
-        if dot < 1 and s_ail > 0:
+        if STANCE_AILMENTS:  # (U500: the hits by the DPS MORE, each ailment by its own line; nothing is cut twice)
+            avg_by = {f: share * in_by[f] + (1 - share) * p_by[f] for f in AILMENTS_OF}
+            t = s_hit - s_ail
+            more = max(avg - sum(avg_by.values()), 0.0) / t if t > 0 else 1.0
+            own, rest = ailment_lines(name, SIDE_STANCE_ENTRY, {f: x * speeds[scored] for f, x in s_by.items()},
+                                      {f: x * speeds[scored] for f, x in avg_by.items()}, more, raws[scored])
+            mods += own
+            if s_ail > 0:
+                ail_note = f"; its ailments {s_ail:,.0f} a use to {sum(avg_by.values()):,.0f}, each by its own line"
+            if rest > 0:
+                ail_note += (f"; {rest:,.0f} ailment DPS of its other uses not counted: the {scored} set has none for a line to raise "
+                             "(an UNDER, named)")
+        elif dot < 1 and s_ail > 0:
             t = s_hit - s_ail
             if t + dot * s_ail > 0:
                 more = more * s_hit / (t + dot * s_ail)
@@ -4809,8 +4870,8 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             else:
                 ail_note = "; its ailments are cut with the ground too (no hit to lift: an UNDER, named)"
         if abs(more - 1) > 1e-9:
-            mods.append(raw_mod("DPS", "MORE", 100 * (more - 1), name, tag=SIDE_STANCE_ENTRY))
-        parts.append(f"hits x{avg / s_hit:.3f} ({in_hit:,.0f} a use in the stance, {p_hit:,.0f} plain){add_note}"
+            mods.insert(0, raw_mod("DPS", "MORE", 100 * (more - 1), name, tag=SIDE_STANCE_ENTRY))
+        parts.append(f"hits x{more if STANCE_AILMENTS else avg / s_hit:.3f} ({in_hit:,.0f} a use in the stance, {p_hit:,.0f} plain){add_note}"
                      f"{ail_note}")
     if s_dot > 0:
         if abs(dot - 1) > 1e-9:
@@ -4826,8 +4887,8 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
                   "basis": (f"PoB scores {name}'s {scored} set at every use; it happens only on a use from Blood / Sand "
                             f"Stance: {share:.0%} of its uses ({how or 'no entry left for it'}), the rest its "
                             f"{plain or 'plain use (no plain set read: 0)'}; coats not read for a side use (the lower "
-                            "reading); the DoT Damage MORE also reaches the set's ailments, so the DPS MORE is lifted to "
-                            "weigh them once. Without a stance entry: every use plain"),
+                            "reading)" + ("" if STANCE_AILMENTS else "; the DoT Damage MORE also reaches the set's ailments, so the "
+                                          "DPS MORE is lifted to weigh them once") + ". Without a stance entry: every use plain"),
                   "play": f"Use {name} right after a Blood / Sand Stance entry to get its {scored} set"}
 
 
@@ -4906,11 +4967,12 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     path_hits, path_how = path or ({}, "")
     window = CHANNEL_WINDOW.get(name, 0.0)
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, Speed)
+    raws: dict[str, dict] = {}  # (U500)
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
             ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
-            rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, speed)
+            rows[label], raws[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, speed), s
     if window <= 0 or scored not in rows:
         return [], None, 0.0
     hit_u, ail_u, speed = rows[scored]
@@ -4926,12 +4988,14 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     left["blood"] = max(blood_l - t_both - t_blood, 0.0)
     left["sand"] = max(sand_l - t_both - t_sand, 0.0)
     every = add_every(name, wave_speed)
-    adds = {}  # kind: (hit, ailments) added a second of channel time
+    adds, adds_by = {}, {}  # kind: (hit, ailments) added a second of channel time; (U500) the ailments by their kind
     for kind, sets_k in (("blood", ("Blood-Enhanced",)), ("sand", ("Sand-Enhanced",)),
                          ("both", ("Blood-Enhanced", "Sand-Enhanced"))):
         adds[kind] = (sum(rows[a][0] / (max(echo, 1.0) if a in once else 1.0) * max(path_hits.get(a, 1), 1) / every[a]
                           for a in sets_k if a in rows and every.get(a)),
                       sum(rows[a][1] / every[a] for a in sets_k if a in rows and every.get(a)))
+        adds_by[kind] = {f: sum(float(raws[a].get(f) or 0) / rows[a][2] / every[a] for a in sets_k if a in rows and every.get(a))
+                         for f in AILMENT_FIELDS}
     shares = {"both": t_both * window / c, "blood": t_blood * window / c, "sand": t_sand * window / c}
     plain_hit, plain_ail = hit_u * speed, ail_u * speed  # (a second of channel time, PoB's own)
     avg_hit = plain_hit + sum(w * adds[k][0] for k, w in shares.items())
@@ -4941,7 +5005,16 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     fac = avg_hit / plain_hit
     mods = [raw_mod("DPS", "MORE", 100 * (fac - 1), name, tag=SIDE_CHANNEL_ENTRY)]
     ail_note = ""
-    if plain_ail > 0 and abs(avg_ail / plain_ail / fac - 1) > 1e-9:
+    if STANCE_AILMENTS:  # (U500: each ailment by its own line)
+        was = {f: float(raws[scored].get(f) or 0) for f in AILMENT_FIELDS}
+        own, rest = ailment_lines(name, SIDE_CHANNEL_ENTRY, was,
+                                  {f: x + sum(w * adds_by[k][f] for k, w in shares.items()) for f, x in was.items()}, fac, raws[scored])
+        mods += own
+        if rest > 0:
+            ail_note = (f"; {rest:,.0f} ailment DPS of the added sets' (of channel time) not counted: the plain set has none of that "
+                        "kind for a line to raise (an UNDER, named)")
+            avg_ail -= rest
+    elif plain_ail > 0 and abs(avg_ail / plain_ail / fac - 1) > 1e-9:
         mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / plain_ail / fac - 1)), name,
                             tag=SIDE_CHANNEL_ENTRY, mod_flags=["Dot"]))
     elif plain_ail <= 0 < avg_ail - plain_ail:

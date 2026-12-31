@@ -16457,7 +16457,8 @@ class Assumptions:
                                 main.name)
             mr27ss_spent = {"sand": build.sand_spent[0],
                             "blood": mr1sv_blood if mr1sv_window else mr1sv_u * (mr5sp_raw["blood"] + mr5sp_raw["both"])}
-            mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                    **({"without": [mechr1.STANCE_VARIANT_ENTRY]} if mechr1.STANCE_AILMENTS else {}))["sets"]  # (U500)
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
@@ -16755,7 +16756,8 @@ class Assumptions:
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
             mr4fv_f, mr4fv_fh = conditions_mod.charges_reaching(build, "Frenzy", main.name)
             mr4fv_shares = mechr1.frenzy_shares(mr4fv_u, mr4fv_f)
-            mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                                    **({"without": [mechr1.STANCE_VARIANT_ENTRY]} if mechr1.STANCE_AILMENTS else {}))["sets"]  # (U500)
             mr7fv_lines = r10_models10.build_lines(build)
             mr7fv_path = mechr1.disk_path_model(main.name, mr7fv_lines, self.spread_boss_radius())
             mr4fv_disks = missing6.more_disks(build, main.name)  # (MISSING6, U96: its alternate quality)
