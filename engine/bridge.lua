@@ -2743,6 +2743,29 @@ do
 	end
 end
 
+-- (FIX5, U501; AUD1's find of 31 Dec 2026, an OVERCOUNT: x1.5 of the skill's own damage over time) Acute Affliction (game 27643583,
+-- GemEffects SwiftAfflictionSupportThree): "causing effects with a duration of one second or less to deal more non-Ailment damage over
+-- time". PoB's row asks for Duration at most 1, and a skill that states no Duration reads 0 there, so it passed: the Vaal Standard's
+-- Blood Field, which lies 4 s by our own rule (knight.VAAL_FIELD_SECONDS; its one duration stat, the secondary, is the Allies' buff),
+-- Incinerate, Candlemaker's Incinerate, Soul Extraction, Wildwood's Gifts (checked: every player skill with a damage-a-minute stat in
+-- PoB's act and other files of that build, scratch/aud1/nodur.py). Now the skill must have a Duration. Whether the game itself takes
+-- "none" as "one second or less" is UNVERIFIED: the lower reading, the other one a row (r10_gemr1.acute_affliction_for).
+-- POE2_ACUTE_NO_DURATION=0: as before.
+function bridge.acuteAfflictionRow(skills)
+	local gem = skills.SupportSwiftAfflictionPlayerThree
+	for _, set in ipairs(gem and gem.statSets or { }) do
+		for _, m in ipairs(set.statMap
+				and rawget(set.statMap, "support_swift_affliction_non_ailment_damage_over_time_+%_final_if_duration_below_1_second") or { }) do
+			if #m == 1 and m[1].stat == "Duration" and m[1].upper then
+				m[2] = { type = "StatThreshold", stat = "Duration", threshold = 0.001 }
+			end
+		end
+	end
+end
+if rules10_on() and data and data.skills and os.getenv("POE2_ACUTE_NO_DURATION") ~= "0" then
+	bridge.acuteAfflictionRow(data.skills)
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or

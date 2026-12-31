@@ -17056,6 +17056,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr22_pact_mods, hand_notes + gemr22_pact_notes
         gemr21_na_mods, gemr21_na_notes = r10_gemr1.swift_affliction_magnitude_for(self, main, forbidden)  # (GEMR21)
         hand_mods, hand_notes = hand_mods + gemr21_na_mods, hand_notes + gemr21_na_notes
+        hand_notes = hand_notes + r10_gemr1.acute_affliction_for(self, main, stats)  # (FIX5, U501)
         gemr25_hp_mods, gemr25_hp_notes = r10_gemr1.heavy_projectiles_for(self, main, forbidden)  # (GEMR25)
         hand_mods, hand_notes = hand_mods + gemr25_hp_mods, hand_notes + gemr25_hp_notes
         gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)

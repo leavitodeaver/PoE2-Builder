@@ -3938,6 +3938,30 @@ def swift_affliction_magnitude_for(assumptions, main, forbidden=frozenset()) -> 
         "play": None}]
 
 
+# (FIX5, U501) The note beside bridge.acuteAfflictionRow: what Acute Affliction would be worth to a main skill that states no duration.
+ACUTE_NO_DURATION = os.environ.get("POE2_ACUTE_NO_DURATION", "1") != "0"
+ACUTE_STAT = "support_swift_affliction_non_ailment_damage_over_time_+%_final_if_duration_below_1_second"
+ACUTE_ENTRY = "model-fix5-acute-affliction-no-duration"
+
+
+def acute_affliction_for(assumptions, main, stats: dict) -> list[dict]:
+    """(U501) [the note] where the main skill has Acute Affliction and damage over time of its own, but no Duration."""
+    from builder.search import conditions
+    if main is None or not ACUTE_NO_DURATION or not rules10.on() or number(stats.get("TotalDot")) <= 0 or number(stats.get("Duration")) > 0:
+        return []
+    raw = assumptions.build.call("activeSkills", levelStats=[main.name], supportStats=[ACUTE_STAT])
+    row = conditions.main_entry(assumptions.build, main.name, raw["skills"])
+    more = number((row.get("supportStats") or {}).get(ACUTE_STAT))
+    if not more:
+        return []
+    return [{"label": f"Acute Affliction: {main.name} has no duration of one second or less*", "value": "x1 (not counted)",
+             "confidence": "LOW", "entry": ACUTE_ENTRY,
+             "basis": (f'"Causing effects with a duration of one second or less to deal more non-Ailment damage over time": {main.name} states '
+                       f"no duration, and Path of Building took that as 0 seconds. If the game does too (UNVERIFIED): x{1 + more / 100:.2f}, "
+                       f"{number(stats.get('TotalDot')) * (1 + more / 100):,.0f} instead of {number(stats.get('TotalDot')):,.0f} a second"),
+             "play": None}]
+
+
 # (GEMR25, MECHR18's unread support_deceleration_projectile_damage_+%_final; an UNDERCOUNT) Heavy Projectiles I / II
 # (the 1.0 overlay sup_dex.lua 4374 / 4410: 10 / 15, beside their -25 / -30% less Projectile Speed): "Projectiles from
 # Supported Skills deal {0}% more Damage" (gem_stat_descriptions 1005; 1.0.0 notes lines 1317-1318: Projectile
