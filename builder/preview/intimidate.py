@@ -91,7 +91,9 @@ def intimidate_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], li
     if group is None:
         return [], [], 0.0
     label = f"Intimidate's Shockwaves{ASTERISK}"
-    types = set((build.ctx.gems.get(main.name) or {}).get("skillTypes") or [])
+    from builder.search.context import skill_types_of
+
+    types = set(skill_types_of(build.ctx, main.name))
     if not {"Attack", "Melee"} <= types:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"Intimidate Empowers Melee Attacks; {main.name} isn't one: 0{ASTERISK}"}], 0.0

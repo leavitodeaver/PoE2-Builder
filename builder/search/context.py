@@ -633,16 +633,29 @@ def gem_of(ctx, name: str | None, skill_id: str | None = None) -> dict:
     return (skill_id and by_id.get(skill_id)) or (name and by_name.get(name)) or {}
 
 
+def gem_named(ctx, name: str | None) -> dict:
+    """(U344) The gem row of a skill IN THE BUILD, whoever gives it: the socketable gems (ctx.gems) first, then every gem PoB
+    knows (ctx.any_gems: a weapon's, an ascendancy's, a passive's own skill), then the one whose skill goes by this name
+    (ctx.all_gems, PoB's baseTypeName: the skill "Fragments of the Past" is gem "Fragments Of The Past"); {} for none.
+    What may be socketed or offered is another question: that is ctx.gems alone."""
+    if not name:
+        return {}
+    for table in ("gems", "any_gems", "all_gems"):
+        if gem := (getattr(ctx, table, None) or {}).get(name):
+            return gem
+    return {}
+
+
 def skill_types_of(ctx, name: str | None) -> list[str]:
-    """(SEARCH40, the manager's 24 Nov 17:01 fix 3) A skill's types by name: the socketable gems (ctx.gems) first, then
-    every gem PoB knows (ctx.any_gems: also skills a form, item or passive grants). Types aren't a socketing question:
-    before, readers of ctx.gems' skillTypes got [] for Maul and Molten Crash (PoB marks them fromItem, so Context.gems
-    leaves them out; GEM39), and anything keyed on a Bear skill's types missed them. For any context-like object (a
-    test's stand-in may carry gems only)."""
+    """(SEARCH40, the manager's 24 Nov 17:01 fix 3) A skill's types by name: its gem's (gem_named), else, for a part that
+    is no gem (Dark Effigy's Vile Effusion), the skill's own in PoB's data (ctx.part_types, U344). Types aren't a socketing
+    question: before, readers of ctx.gems' skillTypes got [] for Maul and Molten Crash (PoB marks them fromItem, so
+    Context.gems leaves them out; GEM39), and anything keyed on a Bear skill's types missed them. For any context-like
+    object (a test's stand-in may carry gems only)."""
     if not name:
         return []
-    gem = (getattr(ctx, "gems", None) or {}).get(name) or (getattr(ctx, "any_gems", None) or {}).get(name) or {}
-    return list(gem.get("skillTypes") or [])
+    gem = gem_named(ctx, name)
+    return list(gem.get("skillTypes") or []) if gem else sorted((getattr(ctx, "part_types", None) or {}).get(name) or ())
 
 
 # (FIXUP2 row 1, PARSE5's find, an UNDERCOUNT) The game's own Strike skill type (game 27404403 ActiveSkillType row 17
@@ -849,6 +862,13 @@ class Context:
             if alias and "{" not in alias:
                 gems.setdefault(alias, gem)
         return gems
+
+    @cached_property
+    def part_types(self) -> dict[str, frozenset[str]]:
+        """(U344) {skill name: its types} from PoB's skill data, for the parts that are no gem (skill_parts.types_by_name)."""
+        from builder.data import skill_parts
+
+        return skill_parts.types_by_name()
 
     @cached_property
     def gems_by_skill_id(self) -> dict[str, dict]:

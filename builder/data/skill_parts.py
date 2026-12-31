@@ -58,6 +58,41 @@ def _read(gems_file: str, skill_files: tuple[str, ...]) -> dict[str, tuple[tuple
     return {part: tuple(gems) for part, gems in parts.items()}
 
 
+TYPES_LINE = re.compile(r"^\tskillTypes = \{(.*)\}", re.M)
+SKILL_HEAD = re.compile(r'^skills\["[^"]+"\] = \{', re.M)
+OWN_NAME = re.compile(r'^\tname = "((?:[^"\\]|\\.)*)"', re.M)
+KINDS = frozenset({"Attack", "Spell", "Melee"})
+IS_SUPPORT = re.compile(r"^\tsupport = true", re.M)
+
+
+@cache
+def _types(skill_files: tuple[str, ...]) -> dict[str, frozenset[str]]:
+    from builder.search.context import SKILL_TYPE_ALIASES_10  # (the 1.0 files' new names, back to PoB's)
+
+    found: dict[str, list[frozenset[str]]] = {}
+    for path in skill_files:
+        text = Path(path).read_text(encoding="utf-8")
+        heads = [m.start() for m in SKILL_HEAD.finditer(text)] + [len(text)]
+        for start, end in zip(heads, heads[1:]):
+            name, line = OWN_NAME.search(text, start, end), TYPES_LINE.search(text, start, end)
+            if not name or not line or "{" in name.group(1) or IS_SUPPORT.search(text, start, end):
+                continue
+            types = frozenset(SKILL_TYPE_ALIASES_10.get(t, t) for t in re.findall(r"SkillType\.(\w+)", line.group(1)))
+            raw = name.group(1).replace('\\"', '"')
+            for key in {raw, CONTEXT.sub("", raw).strip()}:
+                found.setdefault(key, []).append(types)
+    return {name: frozenset.intersection(*each) for name, each in found.items() if len({t & KINDS for t in each}) == 1}
+
+
+def types_by_name() -> dict[str, frozenset[str]]:
+    """{skill name: its types} for every player skill of Data/Skills (act_*, other, and the skills that a support sets off),
+    the parts that are no gem among them (U344: Dark Effigy's Vile Effusion, Arcane Parry's Arcane Wave, Tempest of the
+    Snowy Peaks' Ice Burst: a rule asking whether one is an Attack or a Spell heard "neither"). A name that several
+    skills share has the types they all have, and isn't listed where one is an Attack and another a Spell (Living Bolt, by
+    its maker): the caller then asks PoB's own flag of the copy."""
+    return _types(tuple(str(p) for p in _skills_files() if not p.name.startswith(("minion", "spectre"))))
+
+
 def parts() -> dict[str, tuple[tuple[str, bool], ...]]:
     """{part name: ((a gem that grants it, whether that gem is a support), ...)} for every additional granted skill whose
     name differs from its gem's, in Gems.lua's order ("Living Bolt": Conduit of the Stormy Seas' and Living Lightning's)."""

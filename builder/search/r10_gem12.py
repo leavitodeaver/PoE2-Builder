@@ -94,8 +94,10 @@ def planned_fuse_for(assumptions, main, group: dict, stats: dict, named: tuple[s
     from the build through `assumptions` (Assumptions: its detonator_rate and build); ([], [], 0, "") otherwise."""
     if main is None or not planned_fuse_in(group):
         return [], [], 0.0, ""
+    from builder.search.conditions import all_gems
+
     build = assumptions.build
-    names, typed = planned_fuse_detonators(build.groups(), build.ctx.gems, group["index"], detonator_type, named)
+    names, typed = planned_fuse_detonators(build.groups(), all_gems(build.ctx), group["index"], detonator_type, named)
     det, how = assumptions.detonator_rate(group["index"], names, exact=typed)
     named_only = assumptions.detonator_rate(group["index"], named)
     limit = max((number((r.get("supportStats") or {}).get(PLANNED_FUSE_LIMIT_STAT))

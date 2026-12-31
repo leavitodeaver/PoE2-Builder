@@ -350,8 +350,9 @@ class Charges:
         if lethal:  # (MECHC27) The Lethal Draw's charges, taken before the Life flask is drunk
             from dataclasses import replace
 
-            types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(gain.main_skill) or {}).get("skillTypes")
-                        or [])
+            from builder.search.context import skill_types_of
+
+            types = set(skill_types_of(getattr(build, "ctx", None), gain.main_skill))
             if {"Bow", "Attack"} <= types:
                 gain = replace(gain, lethal_pct=max(float(LETHAL_DRAW.search(t).group(1)) for t in lethal),
                                bow_attacks=gain.main_rate)
@@ -3543,7 +3544,9 @@ def trarthan_draw(build, gain: "Charges", texts: list[str]) -> float:
     found = [int(m.group(1)) for t in texts or () if (m := TRARTHAN.search(t))]
     if not rules10.on() or not found or not gain.main_skill:
         return 0.0
-    types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(gain.main_skill) or {}).get("skillTypes") or [])
+    from builder.search.context import skill_types_of
+
+    types = set(skill_types_of(getattr(build, "ctx", None), gain.main_skill))
     return float(max(found)) if "Grenade" in types else 0.0
 
 

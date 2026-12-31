@@ -749,8 +749,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     build.ambush_side = None  # (PARSE4: the Ambush share for conditions' Ambush Break line, set below)
     build.cloak_guard = None  # (MISSING3 U30: set below)
     build.darkness_spent = None  # (MISSING3 U24, Inner Rage: (Darkness an Ambush consumes, Ambushes a second, missing3.inner_rage_flow's), set below)
-    gems = build.ctx.gems
-    types = set((gems.get(name) or {}).get("skillTypes") or [])
+    from builder.search.context import skill_types_of
+
+    types = set(skill_types_of(build.ctx, name))
     if "Channel" in types and name in channel_keeps_stealth():  # (GEMR33: its release is Ambushing, see above)
         types.discard("Channel")
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]

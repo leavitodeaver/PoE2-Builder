@@ -116,7 +116,9 @@ def vortex_burn(assume: Any, main: Any, stats: dict, copied: Iterable[str] = ())
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     full = bool(getattr(build.objective, "full", False))
     main_index = main.group if main is not None else None
-    gem = (build.ctx.gems.get(main.name) or {}) if main is not None else {}
+    from builder.search.context import gem_named
+
+    gem = gem_named(build.ctx, main.name) if main is not None else {}
     speed = number(stats.get("Speed"))
     shots = speed * max(number(stats.get("ProjectileCount")), 1.0) if fires_projectiles(main, gem) else 0.0
     levels = {s["name"]: s["levelStats"] for s in build.call("activeSkills", levelStats=sorted(BURNING))["skills"]
@@ -263,7 +265,9 @@ def splintering(assume: Any, main: Any, stats: dict, cut: Callable[[dict], Any] 
         if not spot:
             continue
         maker = skills[spot - 1]["name"]
-        attack = "Attack" in set((build.ctx.gems.get(maker) or {}).get("skillTypes") or [])
+        from builder.search.context import skill_types_of
+
+        attack = "Attack" in skill_types_of(build.ctx, maker)
         fires = models.split_variant(skills, fragment, attack)
         row = rows[at.index(fires)] if fires in at else rows[0]
         speed = number(row.get("speed"))

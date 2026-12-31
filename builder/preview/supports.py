@@ -123,7 +123,6 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     from builder.search import conditions, models
 
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
-    gems = build.ctx.gems
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
@@ -134,7 +133,9 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     def supports(group: dict) -> set[str]:
         return {gem.get("name") for gem in group.get("gems") or [] if gem.get("enabled", True)}
 
-    main_types = set((gems.get(main.name) or {}).get("skillTypes") or [])
+    from builder.search.context import skill_types_of
+
+    main_types = set(skill_types_of(build.ctx, main.name))
     uses = _number(models.at_main_share(stats).get("Speed"))
     hits = 0.0 if _number(stats.get("LedgerNoHit")) else uses * min(_number(stats.get("HitChance")) or 100.0, 100.0) / 100
 
@@ -157,7 +158,7 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
         if side:
             rates = build.call("useRates", indices=[g["index"] for g in side])["rates"]
             for rate in rates:
-                types = set((gems.get(rate.get("name")) or {}).get("skillTypes") or [])
+                types = set(skill_types_of(build.ctx, rate.get("name")))
                 if "Channel" not in types:
                     continue
                 hold, why = overchannel_hold(str(rate.get("name")), types)

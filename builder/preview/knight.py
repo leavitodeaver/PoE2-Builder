@@ -485,7 +485,6 @@ def standard_sources(build: Any, main_name: str, have: set, spend: dict) -> tupl
     from builder.search import conditions
 
     out, how = [], []
-    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
     try:
         groups = build.call("groups")["groups"]
         banners = sorted({n["name"] for g in groups if g.get("enabled") is not False for n in g.get("gems") or []
@@ -516,7 +515,9 @@ def standard_sources(build: Any, main_name: str, have: set, spend: dict) -> tupl
         seconds = CHARIOT_BANNER_SECONDS * (1 + (BANNER_DURATION_NODE if "Banner Duration" in have else 0.0))
         try:
             boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)}
-            types = (gems.get(main_name) or {}).get("skillTypes") or []
+            from builder.search.context import skill_types_of
+
+            types = skill_types_of(getattr(build, "ctx", None), main_name)
             stay, _ = conditions.banner_stay(types, boss, seconds)
         except Exception as error:
             stay = 1.0

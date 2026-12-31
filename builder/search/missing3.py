@@ -578,7 +578,9 @@ def vortex_copies(assume: Any, found: list, main: Any, stats: dict, returning: f
         "cooldown": models.number(row.get("cooldown")) or 8.0,  # (the level table's, 27491293)
         "use": models.press_action(row) if row else 0.0,
     }
-    gem = build.ctx.gems.get(main.name) or {}
+    from builder.search.context import gem_named
+
+    gem = gem_named(build.ctx, main.name)
     sets: list[dict] = []  # (as Assumptions.tornado_copies: the fired set's count)
     if main.group is not None and main.stat_set and main.stat_set not in models.TORNADO_FIRED_VARIANTS and active(main):
         sets = build.call("setRates", index=main.group, active=active(main))["sets"]

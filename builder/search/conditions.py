@@ -32,7 +32,7 @@ from builder.search import r10_gem13  # (R10 GEM13: Meginord's Pride's Sundered 
 from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
-from builder.search.context import gem_of, has_type
+from builder.search.context import gem_named, gem_of, has_type, skill_types_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
 from builder.search.traced import number_cache
@@ -18067,11 +18067,14 @@ def text_evidence(condition: Condition, line: str) -> bool:
     return any(p.search(stripped) for p in include)
 
 
+PART_KINDS = frozenset({"Attack", "Spell", "Melee", "Projectile"})  # (what QUALIFIERS asks of the skill that hits)
+
+
 class Conditions:
     def __init__(self, build: Build, main_skill: str) -> None:
         self.build = build
         self.main_skill = main_skill
-        self.main_types = set((build.ctx.gems.get(main_skill) or {}).get("skillTypes") or [])
+        self.main_types = set(skill_types_of(build.ctx, main_skill))  # (evidence adds the hitting part's kinds: main_kinds)
         self.active: dict[str, dict] = {}  # var -> {label, value, evidence}
         self.distance: tuple[float, str] | None = None  # (metres, why) chosen by score (Search.choose_distance)
         self.nova_reach: tuple[float | None, str] = (None, "")  # (MECH111: nova_reach, set in evidence)
@@ -18081,6 +18084,21 @@ class Conditions:
         self.rolling = 0.0  # share of the fight spent dodge rolling (Search.rolling_share)
         self.found_uptimes: dict[str, float] = {}  # var -> share of the fight, from the last evidence
         self.uptimes: dict[str, float] = {}  # the active ones up for only part of it (Search.weigh_uptimes)
+
+    def main_kinds(self) -> set[str]:
+        """(U344, 19 of 66 counted builds, both ways) The main skill's types, whoever gives it (skill_types_of: a weapon's, an
+        ascendancy's or a passive's own skill is no gem to socket, and every "is it an Attack / Melee / Spell" of these rules
+        heard no: its lines on Maim, Rage or Blind counted for nothing, and a Melee player's banner was never left). Where
+        another skill of its group is the one that hits (Dark Effigy's Vile Effusion, Arcane Parry's Arcane Wave), that part's
+        PART_KINDS join them: a line on "your Melee Hits" or "Spells" asks what hits the boss."""
+        kinds = set(skill_types_of(self.build.ctx, self.main_skill))
+        group = self.build.main_group() or {}
+        skills = group.get("skills") or []
+        part = skills[min(group.get("mainActiveSkill") or 1, len(skills)) - 1].get("name") if skills else None
+        if part and part != self.main_skill:
+            own = (getattr(self.build.ctx, "part_types", None) or {}).get(part)  # (first: a support may share the part's name)
+            kinds |= PART_KINDS & set(own or skill_types_of(self.build.ctx, part))
+        return kinds
 
     def _riven_duration_mod(self) -> float:
         """(MECHD30, R102-45) High Velocity Rounds' Skill Effect Duration multiplier (the bridge's useRates durationMod
@@ -18932,7 +18950,7 @@ class Conditions:
         stuns, stun_how = models.heavy_stun_rate(stats)
         main = models.at_main_share(stats)
         if (self.main_skill and "Attack" in set(skill_types_of(self.build.ctx, self.main_skill))
-                and "Staff" in ((self.build.ctx.gems.get(self.main_skill) or {}).get("weaponTypes") or [])):
+                and "Staff" in (gem_named(self.build.ctx, self.main_skill).get("weaponTypes") or [])):
             attacks = models.hits_per_second(main) if "HitChance" in main else number(main.get("Speed"))
             who = f"{self.main_skill}'s {attacks:.2f} hitting attacks a second"
         else:
@@ -19713,7 +19731,7 @@ class Conditions:
         where = {n["name"]: g["index"] for g in groups for n in g.get("gems") or []
                  if n.get("enabled", True) and n["name"] != self.main_skill
                  and not (gems.get(n["name"]) or {}).get("support")
-                 and "Orb" in ((gems.get(n["name"]) or {}).get("skillTypes") or ())}
+                 and "Orb" in skill_types_of(self.build.ctx, n["name"])}
         if not where:
             return {}
         rows: dict = {}
@@ -19725,7 +19743,7 @@ class Conditions:
             each = uses.get(name, self._chosen_use(name))
             up = min(1.0, each * duration) if duration > 0 else 0.0
             for element in GROUND_ELEMENTS:
-                if element in ((gems.get(name) or {}).get("skillTypes") or ()):
+                if element in skill_types_of(self.build.ctx, name):
                     off[element] = off.get(element, 1.0) * (1.0 - up)
                     said.setdefault(element, []).append(f"{name} up {up:.0%} ({each:.3f} uses/s x {duration:.2f} s)")
         return {e: (1.0 - off[e], ", ".join(said[e])) for e in off}
@@ -20273,7 +20291,7 @@ class Conditions:
                 number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
             lighters.append((f"{self.main_skill}'s hits (a Detonator)", hits))
         side = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)
-                and n["name"] != self.main_skill and DETONATOR in ((gems.get(n["name"]) or {}).get("skillTypes") or ())}
+                and n["name"] != self.main_skill and DETONATOR in skill_types_of(self.build.ctx, n["name"])}
         if side:
             rates = self._group_uses(groups, side)
             lighters += [(f"{n}'s uses (a Detonator)", rates.get(n, self._chosen_use(n))) for n in sorted(side)]
@@ -20286,7 +20304,7 @@ class Conditions:
 
     def _overgrown(self, texts: list[str]) -> tuple[float, str]:
         """(share of the main Plant skill's plants that are Overgrown, how), from GEM16's models.overgrown_share."""
-        if "Plant" not in set((self.build.ctx.gems.get(self.main_skill) or {}).get("skillTypes") or ()):
+        if "Plant" not in skill_types_of(self.build.ctx, self.main_skill):
             return 0.0, f"{self.main_skill} isn't a Plant skill"
         share_fn = getattr(models, "overgrown_share", None)
         if share_fn is None:
@@ -20814,6 +20832,7 @@ class Conditions:
     def evidence(self) -> dict[str, tuple[object, str]]:
         """What the build can sustain now: var -> (value, evidence)."""
         lines = self.build.call("sourceLines")["lines"]
+        self.main_types = self.main_kinds()  # (U344)
         stats = self.build.call("stats", fields=EVIDENCE_FIELDS)
         stats.update(models.map_keys(self.build))  # (R10 MAP3: a mapping request's map monsters for the Frozen /
         # Electrocuted / Heavy Stunned boxes: their Poise, stun length and per-monster bars; {} otherwise)
@@ -20882,7 +20901,7 @@ class Conditions:
         for line in lines:
             if line["source"].startswith("gem:"):
                 name = line["source"][4:]
-                gem_types[name] = set((self.build.ctx.gems.get(name) or {}).get("skillTypes") or [])
+                gem_types[name] = set(skill_types_of(self.build.ctx, name))
         # Charge consumers and their uses per second (the main skill at its speed, any other at its group's rate)
         from builder.search.models import HOLLOW_FORM
 
@@ -21497,7 +21516,7 @@ class Conditions:
             stats[NECROTIC_COUNT_KEY] = r10m_nec.necrotic_count(self.build, texts)
         if any(WITHER_AMBUSH_DAGGER.match(t.strip()) for t in texts):  # (MECHR19: Blighted Blade's Ambush share)
             stats[AMBUSH_SHARE_KEY] = number((getattr(self.build, "ambush_share", None) or (0.0,))[0])
-            stats[MAIN_DAGGER_KEY] = dagger_skill((getattr(self.build.ctx, "gems", None) or {}).get(self.main_skill))
+            stats[MAIN_DAGGER_KEY] = dagger_skill(gem_named(self.build.ctx, self.main_skill) or None)
         side_wither = sorted(n for n in names if n in WITHER_ON_HIT_SKILLS and n != self.main_skill)
         if (self.main_skill in WITHER_ON_HIT_SKILLS or "Withering Touch" in names or WITHERING_PRESENCE in names
                 or side_wither):
@@ -21564,7 +21583,7 @@ class Conditions:
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
-        hazard = models.hazard_skill((getattr(self.build.ctx, "gems", {}) or {}).get(self.main_skill), self.main_skill)
+        hazard = models.hazard_skill(gem_named(self.build.ctx, self.main_skill) or None, self.main_skill)
         if rules10.on() and (extra := consume_extras(texts, hazard=hazard)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
             stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)

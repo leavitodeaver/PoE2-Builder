@@ -552,7 +552,8 @@ def side_burns(build: Any, main: Any) -> list[tuple]:
     from builder.search.models import number
 
     press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
-    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    from builder.search.context import skill_types_of
+
     try:
         rows, groups = build.call("sourceLines")["lines"], build.groups()
     except Exception:  # (a stand-in build)
@@ -579,7 +580,7 @@ def side_burns(build: Any, main: Any) -> list[tuple]:
         worn = {x.get("name") for x in group.get("gems") or [] if x.get("enabled", True)}
         if not name or not (traps or spreads or worn & {WILDFIRE, FAN_TWO} or name == PHANTASMAL):
             continue
-        side = SimpleNamespace(name=name, group=group["index"], attack="Attack" in ((gems.get(name) or {}).get("skillTypes") or []))
+        side = SimpleNamespace(name=name, group=group["index"], attack="Attack" in skill_types_of(getattr(build, "ctx", None), name))
         hops, fans, _ = burn_carriers(build, side, own_lines(rows, side))
         if not hops and not fans and not traps:
             continue
@@ -1969,12 +1970,14 @@ def snared(build: Any, main: Any, texts: list[str], stats: dict, press: dict, fo
     worn = [getattr(o, "raw", "") or "" for o in (getattr(build, "equipped", None) or {}).values() if o is not None]
     if not any(SNARES.search(t) for t in worn) and not any(SNARES.match(str(t).strip()) for t in texts):
         return [], []
+    from builder.search.context import skill_types_of
+
     rate, names = 0.0, []
     for group in build.groups():
         if not group.get("enabled") or group["index"] == main.group:
             continue
         for at, skill in enumerate(group.get("skills") or [], 1):
-            types = set((build.ctx.gems.get(skill["name"]) or {}).get("skillTypes") or [])
+            types = set(skill_types_of(build.ctx, skill["name"]))
             if skill.get("disabled") or not TRAP_TYPES & types:
                 continue
             hits = assumptions._skill_hits(build, group, at, press)[0]

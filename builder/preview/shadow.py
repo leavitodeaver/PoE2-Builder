@@ -138,11 +138,12 @@ def non_instant_cooldown_skills(build: Any) -> list[str]:
         rows = build.call("useRates", indices=[g["index"] for g in groups])["rates"] if groups else []
     except Exception:  # (a stand-in build without the reads)
         return []
-    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    from builder.search.context import skill_types_of
+
     out: list[str] = []
     for row in rows:
         name = row.get("name")
-        types = set((gems.get(name) or {}).get("skillTypes") or [])
+        types = set(skill_types_of(getattr(build, "ctx", None), name))
         if (name and name not in out and models.number(row.get("cooldown")) > 0
                 and models.number(row.get("castTime")) > 0 and "Instant" not in types):
             out.append(name)

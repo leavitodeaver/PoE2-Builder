@@ -368,7 +368,9 @@ def scrap_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     if not any(gem.get("name") == SCRAP_COLLECTOR and gem.get("enabled", True) for g in groups for gem in g.get("gems") or []):
         return [], []
-    gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
+    from builder.search.context import gem_named
+
+    gem = (gem_named(getattr(build, "ctx", None), main.name) or
            next((r for r in _preview_rows() if r.get("name") == main.name), {}))
     label = f"Scrap Collector's Ordnance{ASTERISK}"
     if TRAP_TYPE not in (gem.get("weaponTypes") or []) and "Grenade" not in (gem.get("skillTypes") or []):
@@ -469,7 +471,9 @@ def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
                for s in g.get("skills") or [] if s.get("name") in TRAP_GRANTED_10]
     if not granted:
         return [], base_notes, 0.0
-    gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
+    from builder.search.context import gem_named
+
+    gem = (gem_named(getattr(build, "ctx", None), main.name) or
            next((r for r in _preview_rows() if r.get("name") == main.name), {}))
     from builder.search.context import has_type  # (FIXUP2: 1.0's ThrowsTrap is PoB's Trapped; lazy import)
 

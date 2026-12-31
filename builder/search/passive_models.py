@@ -268,7 +268,9 @@ def build_models(build, inputs: Inputs, texts: list[str], skills: list[Skill], m
     stats = {**stats, "_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
     mods, notes = no_mercy_model(inputs, stats, texts)
     if inputs.has(RHYTHM):
-        main_types = set((build.ctx.gems.get(main.name) or {}).get("skillTypes") or []) if main else set()
+        from builder.search.context import skill_types_of
+
+        main_types = set(skill_types_of(build.ctx, main.name)) if main else set()
         main_supports = set(supports.get(main.group, [])) if main and main.group is not None else set()
         more, more_notes = rhythm_model(inputs, stats, texts, main, main_types, main_supports,
                                         bool(main and cast_by_totem(skills, main)), main_quality(build, main),

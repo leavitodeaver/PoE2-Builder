@@ -7007,8 +7007,9 @@ def bf_slams(name: str | None, types, stats: dict) -> tuple[float, str]:
 
 def bf_main_types(build, main) -> set:
     """The main skill's types from the gem data (the context's gems), empty when not read."""
-    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
-    return set((gems.get(main.name) or {}).get("skillTypes") or ()) if main is not None else set()
+    from builder.search.context import skill_types_of
+
+    return set(skill_types_of(getattr(build, "ctx", None), main.name)) if main is not None else set()
 
 
 def bf_crater_asks(texts, name: str | None, types, stats: dict) -> float:
@@ -7234,8 +7235,7 @@ def bloodforged_triggers(build, main, stats: dict, primers=None) -> tuple[float,
                                         "data, so the search doesn't offer it (UNVERIFIED how it reaches an item); no "
                                         "model of this copy: 0, an UNDERCOUNT where a build holds it")})
                 continue
-            gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
-            slam = main is not None and "Slam" in set((gems.get(main.name) or {}).get("skillTypes") or ())
+            slam = main is not None and "Slam" in bf_main_types(build, main)
             slams = number(stats.get("Speed")) * number(stats.get("_main_share") or 1.0) if slam else 0.0
             alive = min(BF_SKITTER_LIMIT, slams * BF_SKITTER_SECONDS)
             from builder.search import missing2  # (MISSING2 U13: one stone's own damage, the bridge's monster)

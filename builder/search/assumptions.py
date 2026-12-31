@@ -63,7 +63,7 @@ from builder.search import parse13_lines as p13_lines  # (PARSE13)
 from builder.search import parse14_lines as p14_lines  # (PARSE14)
 from builder.search import parse6_lines as p6_lines  # (PARSE6: Redblade Ferocity, Death's Chords, The Honoured Dead)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
-from builder.search.context import gem_of, is_strike, skill_types_of
+from builder.search.context import gem_named, gem_of, is_strike, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
                                        shock_share)
 from builder.search.objective import number, per_second
@@ -5910,7 +5910,7 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
     if main is None:
         return [], []
     mods, notes = [], []
-    gem = build.ctx.gems.get(main.name) or {}
+    gem = gem_named(build.ctx, main.name)
     stats = build.call("stats", fields=["Speed", "HitChance"])
     speed = number(stats.get("Speed"))
     raw_main = next((s for s in build.call("activeSkills")["skills"]
@@ -6027,8 +6027,7 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
         return none("Ice-Tipped Arrows itself can't be used here (PoB marks it disabled: the build's weapon)")
     if main is None or not main.attack:
         return none("its fragments come from Empowered attacks, and the main skill isn't an attack")
-    gem = build.ctx.gems.get(main.name) or {}
-    types, weapons = set(gem.get("skillTypes") or []), set(gem.get("weaponTypes") or [])
+    types, weapons = set(skill_types_of(build.ctx, main.name)), set(gem_named(build.ctx, main.name).get("weaponTypes") or [])
     if not ("Bow" in weapons or ("Spear" in weapons and "Projectile" in types)) or types & {"Channel", "Sustained"}:
         return none(f"it Empowers Repeatable Bow / Projectile Spear attacks, and {main.name} isn't one")
     level = ita.get("levelStats") or {}
@@ -9167,7 +9166,7 @@ def stance_for_main(build: Build, main: models.Skill | None, stats: dict) -> tup
         gains = own > max(number(side), 0.0)
         why = f"a Readied use of it is worth {own:+,.0f} DPS per entry a second"
     else:
-        tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
+        tags = gem_named(build.ctx, main.name).get("tags") or []
         gains = bool(mechr1.cleaving_supported(build, r10_models10.READY_ENTERS)) or bool(r10_models10.readied_mods(
             r10_models10.build_lines(build), main.name, 1.0, 1.0, "", sword="sword" in {str(t).lower() for t in tags})[0])
         why = "no Readied line does anything for it"
@@ -9421,7 +9420,7 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
         own = lambda name: (build.call("setRates", index=index, active=skills.index(name) + 1)["sets"] or [{}])[0]
         if models.PROFANE_DECAY in skills:
             curse = next((n for n in skills if n != models.PROFANE_DECAY
-                          and "AppliesCurse" in ((gems.get(n) or {}).get("skillTypes") or [])), None)
+                          and "AppliesCurse" in skill_types_of(build.ctx, n)), None)
             use = next((u for u in curses if u.name == curse), None)
             row = own(models.PROFANE_DECAY)
             if use is None:
@@ -9437,7 +9436,7 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
             pools.append((row.get("TotalDot"), row.get("Duration"), scored and bool(group.get("fullDPS"))))
         if gemr16_wh.WASTING_TORMENT in skills:  # (GEMR16: r10_gemr1.WASTING_TORMENT's note)
             curse = next((n for n in skills if n != gemr16_wh.WASTING_TORMENT
-                          and "AppliesCurse" in ((gems.get(n) or {}).get("skillTypes") or [])), None)
+                          and "AppliesCurse" in skill_types_of(build.ctx, n)), None)
             use = next((u for u in curses if u.name == curse), None)
             row = own(gemr16_wh.WASTING_TORMENT)
             if use is None:
@@ -9447,7 +9446,7 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
             wasting.append({"curse": curse, "dot": row.get("TotalDot"), "seconds": row.get("Duration"),
                             "landings": landings, "how": how, "in_full": scored and bool(group.get("fullDPS"))})
         if models.TWISTED_PACT in skills:
-            cry = next((n for n in skills if "Warcry" in ((gems.get(n) or {}).get("skillTypes") or [])), None)
+            cry = next((n for n in skills if "Warcry" in skill_types_of(build.ctx, n)), None)
             row = own(models.TWISTED_PACT)
             rated = ((build.call("useRates", indices=[index], actives=[skills.index(cry) + 1])["rates"] or [{}])[0]
                      if cry is not None else {})
@@ -11700,7 +11699,7 @@ class Assumptions:
         if main is not None and (r10_models10.readied_lines(line_texts) or mr4cs_sup):  # (R10 MODEL13: Readied lines)
             r10rd_enter, r10rd_none = stance_for_main(build, main, stats)  # (MECHR67 row 14: the entries it gets)
             r10rd_tags = {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
-                ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])}
+                gem_named(build.ctx, main.name).get("tags") or [])}
             r10rd_u = number(models.at_main_share(stats).get("Speed"))
             r10rd_r, r10rd_used, r10rd_how = r10_models10.readied_share(
                 main.name, r10rd_u, r10rd_enter, ready_stance_breaks(build, main, found, line_texts))  # (MECHR39)
@@ -13932,7 +13931,7 @@ class Assumptions:
         # (MECHC103, R10, 1.0.0 line 1228: Derange 1.0 is GEM77's PoB data patch alone; recovery.py's Derange note)
         # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
         if any(flasks_mod.TRARTHAN.search(t) for t in texts):
-            trarthan_types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(name) or {}).get("skillTypes") or [])
+            trarthan_types = set(skill_types_of(getattr(build, "ctx", None), name))
             trarthan_mods, trarthan_rows = flasks_mod.trarthan_ingenuity(
                 build, texts, name, number(build.call("stats", fields=["Speed"]).get("Speed")), trarthan_types)
             hand_mods, hand_notes = hand_mods + trarthan_mods, hand_notes + trarthan_rows
@@ -14199,7 +14198,7 @@ class Assumptions:
         repeats_added = 0.0  # (AUDIT93 A67-297: Barrage adds these to its own, below)
         if any(models.LIONEYE.search(t.strip()) or models.REPEAT_CHANCE.search(t.strip()) for t in texts):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
-            bow = "Bow" in set((build.ctx.gems.get(name) or {}).get("weaponTypes") or []) if name else False
+            bow = "Bow" in set(gem_named(build.ctx, name).get("weaponTypes") or []) if name else False
             lion_mods, lion_notes = models.lioneye_model(texts, stats, main, metres, bow)
             hand_mods, hand_notes = hand_mods + lion_mods, hand_notes + lion_notes
             repeats_added = models.repeats_added(lion_mods)
@@ -14986,7 +14985,7 @@ class Assumptions:
             hand_notes = hand_notes + models.molten_blast_dual_note(main, dual)
         if main is not None:  # (MECHB54: the user's check, POE2T4834: a main skill whose damage is another skill's)
             gem_name = next((g["name"] for g in (group or {}).get("gems") or [] if not g.get("support")), main.name)
-            main_gem = build.ctx.gems.get(main.name) or build.ctx.gems.get(gem_name) or {}
+            main_gem = gem_named(build.ctx, main.name) or gem_named(build.ctx, gem_name)
             own = build.call("stats", fields=["TotalDPS", "FullDPS"])
             hand_notes = hand_notes + models.needs_another_skill_note(
                 main, set(main_gem.get("skillTypes") or ()), str(main_gem.get("description") or ""),
@@ -15716,7 +15715,7 @@ class Assumptions:
         slam_hits = 1.0  # (GEM40: the slam's hits a use from aftershock_model, for detonated_set_model's other part)
         back_mods: list[dict] = []  # (HOTMECH1: the return's lines, scaled below for Tornado Shot's copies)
         if main is not None:  # (returning projectiles' second boss hit: MECH-B, models.return_model)
-            gem = build.ctx.gems.get(name) or {}
+            gem = gem_named(build.ctx, name)
             back_mods, back_notes = models.return_model(
                 texts, stats, main, set(gem.get("skillTypes") or []), group["gems"] if group else [],
                 set(gem.get("weaponTypes") or []),
@@ -17159,7 +17158,7 @@ class Assumptions:
         m6_mods, m6_notes = missing6.possessed(build, texts, forbidden)  # (MISSING6, U89: Rite of Passage)
         hand_mods, hand_notes = hand_mods + m6_mods, hand_notes + m6_notes
         if rework1_ia_notes or gem11_sl_notes:  # (MISSING6, U86: a projectile back through the boss, or through an add)
-            m6_boss, m6_gem = stats.get("_boss") or bosses.DEFAULT, build.ctx.gems.get(name) or {}
+            m6_boss, m6_gem = stats.get("_boss") or bosses.DEFAULT, gem_named(build.ctx, name)
             m6_gems = group["gems"] if group else []
             m6_mods, m6_notes = missing6.after_on_a_boss(
                 build, lambda metres: bosses.adds_near(m6_boss, metres), bosses.hit_radius({"_boss": m6_boss})[0],
@@ -17421,7 +17420,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + grow_mods, hand_notes + grow_notes
         tornado_back = (0.0, 0.0)  # (HOTMECH1, 1.0.0b line 26: copied returning projectiles deal no damage)
         if main is not None and rules10.on():
-            t_gem = build.ctx.gems.get(name) or {}
+            t_gem = gem_named(build.ctx, name)
             tornado_back = (models.return_share(texts, main, set(t_gem.get("skillTypes") or []),
                                                 group["gems"] if group else [], set(t_gem.get("weaponTypes") or []))[0],
                             sum(m["scale"] for m in back_mods if m.get("line") == "1% more Damage"))
@@ -18052,8 +18051,7 @@ class Assumptions:
         if main is not None:  # (COV76 bt1: the main skill's own DoT at its uptime; models.OWN_DOT_ENTRY's note)
             own_dot_out = build.call("stats", fields=["TotalDot", "Duration", "Speed", "TrapThrowingSpeed",
                                                       "MineLayingSpeed", "LedgerUseShare", "LedgerNoUse"])
-            own_dot_types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(main.name) or {}).get("skillTypes")
-                                or ())
+            own_dot_types = set(skill_types_of(getattr(build, "ctx", None), main.name))
             own_dot_mods, own_dot_notes = models.own_dot_uptime_mods(
                 main.name, number(own_dot_out.get("TotalDot")), number(own_dot_out.get("Duration")),
                 number(own_dot_out.get("TrapThrowingSpeed")) if "Trap" in own_dot_types
@@ -18339,7 +18337,7 @@ class Assumptions:
                     models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
                     forbidden, extra=conditions_mod.consume_extras(  # (RECHECK4: 1.0's Freeze consume raisers)
                         [e["text"] for e in source_lines], hazard=models.hazard_skill(
-                            (getattr(build.ctx, "gems", {}) or {}).get(main.name), main.name)).get("Freeze", 0)
+                            gem_named(build.ctx, main.name) or None, main.name)).get("Freeze", 0)
                     + r10_models10.freeze_extra_consumes(  # (+ the Surpassing line, its one owner: the 12:55 ruling)
                         [e["text"] for e in source_lines], stats)[0], per_10=ff_per)  # (GAP4: the gem's own 1.0 values)
                 hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes
@@ -18689,7 +18687,7 @@ class Assumptions:
             # (MECHR14: an Ambush-only set, e.g. Blade of Night's "Ambushing", no choice without an Ambush)
             ambush_notes = ambush_notes + mechr1.ambush_set_note(main.name, number((build.ambush_share or (0.0,))[0]))
             # (MECHR1: "Ambushing Strikes are Lunaris Boosted" at that share, on a Strike main)
-            lunaris_tags = ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or []
+            lunaris_tags = gem_named(build.ctx, main.name).get("tags") or []
             lun_mods, lun_notes = mechr1.lunaris_ambush(
                 [e["text"] for e in source_lines], main.name,
                 bool(main.attack) and "strike" in {str(t).lower() for t in lunaris_tags}, *build.ambush_share)
@@ -18751,7 +18749,7 @@ class Assumptions:
             # (MECHR37: a Trap main regains a Cooldown Use on each Stealth entry, from the entries ambush_model published)
             from builder.search.context import skill_types_of as mr37t_types
 
-            mr37t_gem = (getattr(build.ctx, "gems", None) or {}).get(main.name) or {}
+            mr37t_gem = gem_named(build.ctx, main.name)
             if ({"ThrowsTrap"} & set(mr37t_types(build.ctx, main.name))
                     or "TrapTool" in (mr37t_gem.get("weaponTypes") or [])):
                 mr37t_in = getattr(build, "stealth_entries", None) or {}
@@ -19234,7 +19232,7 @@ class Assumptions:
         if any(models.DAGGER_BLEED_CHAIN.match(e["text"].strip()) for e in source_lines):
             from builder.search import objective as bc_obj
 
-            bc_gem = (build.ctx.gems.get(main.name) or {}) if main is not None else {}
+            bc_gem = gem_named(build.ctx, main.name) if main is not None else {}
             bc_dagger = ("Dagger" in set(bc_gem.get("weaponTypes") or [])
                          and "Projectile" in set(bc_gem.get("skillTypes") or []))
             bc_seen = (build.call("stats", fields=["BleedChancePerHit", "ChainMax"])  # (as hit_remnant reads it)
@@ -19538,7 +19536,7 @@ class Assumptions:
 
         build = self.build
         gems = build.ctx.gems
-        types = set((gems.get(main or "") or {}).get("skillTypes") or [])
+        types = set(skill_types_of(build.ctx, main))
         speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
         if speed <= 0:
             return 0.0, "the main skill isn't used: 0", types, speed
@@ -20848,8 +20846,8 @@ class Assumptions:
                 # GrantedEffect adds that type; checked GrantedEffects 26476662. So Ferocious Roar, Rallying Cry and
                 # Battlemage's Cry, Warcries without the type, get nothing even with PoB's Empower count)
                 parts.append(f"{name} can't Empower other skills: Murderous Intent does nothing there")
-            elif (("Warcry" in ((getattr(getattr(build, "ctx", None), "gems", None) or {}).get(name) or {}).get(
-                    "skillTypes", ()) or "warcryEmpowers" in rate)  # (useRates sets it for Warcries only)
+            elif (("Warcry" in skill_types_of(getattr(build, "ctx", None), name)
+                   or "warcryEmpowers" in rate)  # (useRates sets it for Warcries only)
                   and any(s.get("name") in models.WARCRY_PROOF for s in mains)):
                 # (MECH82; the manager 10:02, GEM15's routing: Resonating Shield's cannot_be_empowered_by_warcries,
                 # models.warcry_proof_model: a Warcry Empowers none of its uses, by PoB's count or the one-per-use branch)
@@ -21389,8 +21387,8 @@ class Assumptions:
         lasts = number(tornado.support_stats.get(models.DURABILITY_STAT))  # (GEM67: Durability's extra Hits a Tornado)
         if lasts > 0 and number(level.get(models.TORNADO_HITS_STAT)) > 0:
             level = {**level, models.TORNADO_HITS_STAT: number(level[models.TORNADO_HITS_STAT]) + lasts}
-        gem = self.build.ctx.gems.get(main.name) or {}
-        types = set(gem.get("skillTypes") or [])
+        gem = gem_named(self.build.ctx, main.name)
+        types = set(skill_types_of(self.build.ctx, main.name))
         sets: list[dict] = []  # (MECHB61: the fired set's count when PoB scores a set made on hit, models.tornado_fired_count)
         if main.group is not None and main.stat_set and main.stat_set not in models.TORNADO_FIRED_VARIANTS:
             mine = next((g for g in self.build.groups() if g["index"] == main.group), None)
@@ -22364,7 +22362,7 @@ class Assumptions:
         mods = mods + missing7.own_rage_mods(self.build)  # (MISSING7 9: the skills' and weapons' own Rage on Hit)
         from builder.search import missing3  # (U23: "Warcries grant N Rage" on an item: that Rage reaches it too)
         mods = mods + missing3.warcry_rage_mods(texts, [s["name"] for s in skills],
-                                                getattr(getattr(self.build, "ctx", None), "gems", None) or {})
+                                                conditions_mod.all_gems(getattr(self.build, "ctx", None)))
         mods = mods + missing3.inner_rage_mods(self.build, main, [g["name"] for g in (self.build.main_group() or {}).get("gems") or []
                                                                   if g.get("enabled", True)])  # (U24: Inner Rage)
         shroud_mods, shroud_notes = missing3.storm_buff(*(getattr(self.build, "storm_inside", None) or (0.0, "")))  # (U44)
@@ -28015,13 +28013,12 @@ class Assumptions:
         Stormblast Bolts' arcing shots pass their names here too, models.stormblast_1_0; TRAIN171: master's body kept,
         AUDIT66 A66-45, so a name matches as part of a gem's name.)"""
         build = self.build
-        gems = build.ctx.gems
 
         def sets_off(x: dict) -> bool:
             if names is not None:  # (RECHECK3C: a name in `exact` matches the whole gem name only: "Arc", not "Arctic")
                 return any((n == str(x.get("name") or "")) if n in exact else (n in str(x.get("name") or ""))
                            for n in names)
-            return conditions_mod.DETONATOR in ((gems.get(x["name"]) or {}).get("skillTypes") or ())
+            return conditions_mod.DETONATOR in skill_types_of(build.ctx, x["name"])
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
                    and any(sets_off(x) for x in g.get("gems") or [] if x.get("enabled", True))]
         if not indices:
@@ -28046,7 +28043,7 @@ class Assumptions:
             else:
                 with fight_ramp.counting_uses(main_use):  # (RAMP4, family 12: Detonations counted; it needs the main's first use)
                     r, why, _ = conditions_mod.skill_use_rate(row, choices)
-                if r <= 0 and "Persistent" in ((gems.get(str(row.get("name"))) or {}).get("skillTypes") or ()):
+                if r <= 0 and "Persistent" in skill_types_of(build.ctx, str(row.get("name"))):
                     # (MECHB118, 1.0.0 line 983: the Arsonists' Explosive Demise detonations are Detonators in 1.0)
                     arsonist = next((models.Skill.of(x) for x in build.call("activeSkills")["skills"]
                                      if "Skeletal Arsonist" in str(x.get("name")) and x.get("summon")
@@ -28818,8 +28815,7 @@ class Assumptions:
         seconds = (number(level.get(CHARGED_STAFF_MS)) or 6000.0) / 1000
         spent, _presses, how = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(
             CHARGED_STAFF, (0.0, 0.0, "no Power Charge source, or Charged Staff has no press rate"))
-        staff = main.attack and not main.triggered and "Staff" in ((build.ctx.gems.get(main.name) or {}).get(
-            "weaponTypes") or [])
+        staff = main.attack and not main.triggered and "Staff" in (gem_named(build.ctx, main.name).get("weaponTypes") or [])
         share = main_time_share(build, main)
         uses = number(stats.get("Speed")) * share
         hit = build.call("stats", fields=["Speed", "HitChance"])
@@ -30298,7 +30294,7 @@ class Assumptions:
             hits["Mana"] = 0.0  # (its waits already leave the main's own hit income out)
         if "Mana" in pools:  # (MISSING7 13: Bluetongue)
             m7_worth, m7_paid, m7_how = missing7.sword_mana(
-                lines, ((getattr(getattr(self.build, "ctx", None), "gems", None) or {}).get(main.name) or {}).get("tags") or (),
+                lines, gem_named(getattr(self.build, "ctx", None), main.name).get("tags") or (),
                 bool(main.triggered), number(pools["Mana"][0]), number(pools["Mana"][2]), missing7.request_bans(self.build))
             if m7_worth > 0:
                 pools["Mana"] = (m7_worth, f"{pools['Mana'][1]}; {m7_how}", pools["Mana"][2])
@@ -31518,7 +31514,7 @@ class Assumptions:
     def around_you(self, found: list, main, texts: list[str]) -> bool:
         """(MECHB68) The main skill is a Nova (PoB type) cast around you: no support, line or Frostbolt moves it to the
         target (models.nova_lands_at_target), or it goes off when you are Hit (U318, models.nova_when_hit)."""
-        types = set(((self.build.ctx.gems.get(main.name) or {}) if main is not None else {}).get("skillTypes") or [])
+        types = set(skill_types_of(self.build.ctx, main.name) if main is not None else ())
         if main is None or "Nova" not in types:
             return False
         if models.nova_when_hit(main.name, [s.name for s in found if s.group == main.group]):
@@ -31531,7 +31527,7 @@ class Assumptions:
     def cascade_nova(self, found: list, main, texts: list[str]) -> dict:
         """(MECHB65) spell_cascade_model's `nova` (the main skill's PoB type Nova) and `at_target` (why it lands at the
         target instead: models.nova_lands_at_target, its group's support stat read through activeSkills)."""
-        types = set(((self.build.ctx.gems.get(main.name) or {}) if main is not None else {}).get("skillTypes") or [])
+        types = set(skill_types_of(self.build.ctx, main.name) if main is not None else ())
         if main is None or "Nova" not in types or not (number(main.support_stats.get(models.CASCADES_PER_SIDE))
                                                        or main.name in models.BONE_CAGE_RING):
             return {"nova": False}
@@ -33358,10 +33354,9 @@ class Assumptions:
                     if e.get("name") == r10_gemr1.SPIRITFIRE)
         if entry <= 0:
             return [], []
-        gems = getattr(build.ctx, "gems", {}) or {}
         uses = {}
         for s in found:
-            types = set((gems.get(s.name) or {}).get("skillTypes") or [])
+            types = set(skill_types_of(build.ctx, s.name))
             if (s.name in (r10_gemr1.SPIRITFIRE, r10_gemr1.SPIRITS_OF_SOLERAI) or s.triggered
                     or not {"Spell", "Fire"} <= types or types & {"Triggered", "Persistent", "UsedByProxy"}):
                 continue
@@ -33405,8 +33400,7 @@ class Assumptions:
                    for g in build.groups()):
             return []
         main_name = self.main_skill()
-        info = ((getattr(getattr(build, "ctx", None), "gems", None) or {}).get(main_name or "")) or {}
-        types = set(info.get("skillTypes") or []) or set(skill_types_of(build.ctx, main_name))
+        types = set(skill_types_of(getattr(build, "ctx", None), main_name))
         melee_strike = {"Melee", "Attack"} <= types and is_strike(build.ctx, main_name)  # (FIXUP2: the Strike type is PoB's MeleeSingleTarget)
         kills = getattr(build, "kills", None) or (0.0, 0.0, "")
         choices, off = models.press_choices(build), None
@@ -34106,8 +34100,7 @@ class Assumptions:
             palm.group, palm.name)[1]])["rates"]), {})
         duration = number(palm_row.get("duration")) or models.STAGGERING_DURATION
         stuns, stun_how = models.heavy_stun_rate(models.at_paid_share(self.build, stats))  # (R10 MODEL18: COST_CUT_READERS)
-        staff = main is not None and main.attack and "Staff" in ((build.ctx.gems.get(main.name) or {}).get(
-            "weaponTypes") or [])
+        staff = main is not None and main.attack and "Staff" in (gem_named(build.ctx, main.name).get("weaponTypes") or [])
         if staff:
             attacks = number(stats.get("Speed")) * models.spread_hits(stats) * models.hit_fraction(stats)
             who = f"{main.name} ({attacks:.2f} hitting attacks a second)"

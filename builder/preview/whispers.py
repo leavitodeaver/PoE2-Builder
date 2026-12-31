@@ -74,7 +74,9 @@ def whispers_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     group = _group(build)
     if group is None:
         return [], []
-    types = set(((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or {}).get("skillTypes") or [])
+    from builder.search.context import skill_types_of
+
+    types = set(skill_types_of(getattr(build, "ctx", None), main.name))
     if types and "Attack" not in types:
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"it Empowers Attacks and {main.name} isn't one: 0{ASTERISK}"}]

@@ -490,8 +490,9 @@ def extra_cooldown_uses(build: Any) -> int:
 
 def _gem(build: Any, name: str) -> dict:
     from builder.preview import gem_rows
+    from builder.search.context import gem_named
 
-    gem = (getattr(build, "ctx", None) and build.ctx.gems.get(name)) or {}
+    gem = gem_named(getattr(build, "ctx", None), name)
     row = next((r for r in gem_rows() if r.get("name") == name), {})
     return {**row, **gem, "model": row.get("model") or {}}
 
