@@ -34215,7 +34215,7 @@ class Assumptions:
         """(MECHB50's draft, MECHB51; Spectre / Tamed Companion step 3; the manager's R38-9..11) Each enabled group's
         Summon Spectre / Tamed Companion gem gets a monster: the best of the candidates the search may offer
         (models.monster_candidates) by PoB's monster DPS, its best skill, within the Spirit left. The candidates are
-        rated once a search (all of them, ~3 ms each, probe POE2T4728), the best MONSTER_SHORTLIST re-rated with each
+        rated once a search (all of them, ~3 ms a skill, probe POE2T4728), the best MONSTER_SHORTLIST re-rated with each
         skill whenever the group's supports change. A monster the build already has that this didn't choose (an imported
         build's) is kept and labelled. PoB scores the chosen skill as used nonstop at its attack rate (held to its
         cooldown where it has one): no data gives a monster's AI skill use (R38-10, a game-decided rate: LOW), the basic
@@ -34272,11 +34272,12 @@ class Assumptions:
             # (monster_rated: each one's DPS and Spirit); the room is read each call (it moves with the build).
             rated = self.monster_rated.get((pool, bool(natural)))
             if rated is None:
-                rates = self.monster_rates(group["index"], skill["id"], build.call(
-                    "monsterRates", index=group["index"], active=active,
-                    ids=models.monster_candidates(pool, bool(natural)))["rates"])
-                rated = sorted((r for r in rates if number(r.get("CombinedDPS")) > 0),
-                               key=lambda r: -number(r.get("CombinedDPS")))
+                # (MON1, an UNDERCOUNT) by each one's BEST skill. Before, by its first alone (PoB's default), so a monster whose
+                # strong skill stands further down its list was held out of the shortlist by its weak one: the best skill isn't
+                # the first of 145 of 748 Spectres and 44 of 176 beasts, the strongest of both among them (Yseld, whose first
+                # deals nothing; Chained Chimera) (level-1 build, both data sets' monsters, 31 Dec 2026).
+                rates = self.rate_monsters(group["index"], active, skill["id"], models.monster_candidates(pool, bool(natural)))
+                rated = sorted((r for r in rates if models.monster_top(r) > 0), key=lambda r: -models.monster_top(r))
                 self.monster_rated[(pool, bool(natural))] = rated
                 self.monster_short[(pool, bool(natural))] = [r["id"] for r in rated[:self.MONSTER_SHORTLIST]]
             if not rated:
@@ -34293,9 +34294,8 @@ class Assumptions:
                      and models.monster_spirit(r, total) <= room + 1e-6][:self.MONSTER_SHORTLIST]
             if not short:
                 continue
-            rates = build.call("monsterRates", index=group["index"], active=active, ids=short
-                               + ([default] if default and default not in short else []), skills=True)["rates"]
-            rates = self.monster_rates(group["index"], skill["id"], rates)
+            rates = self.rate_monsters(group["index"], active, skill["id"],
+                                       short + ([default] if default and default not in short else []))
             own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), own)
             rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
             room = float("inf") if soul else free + own
@@ -34326,6 +34326,22 @@ class Assumptions:
         request = getattr(getattr(self.build, "ctx", None), "request", None)
         return (set(getattr(request, "forbid_ledger_entries", None) or ()), self.spread_boss_radius(),
                 getattr(request, "boss", None))
+
+    def rate_monsters(self, index: int, active: int, gem_id: str, ids: list[str]) -> list[dict]:
+        """(MON1) `ids` rated in the group with each of their skills, as the build would get them (monster_rates). The present
+        monster's own lines sit on the group, in every number: divided out again, but a Damage line of -100 % (a skill that goes
+        off on its death, a Detonate Dead without corpses) can't be: then they are off while the rating runs."""
+        ask = lambda: self.build.call("monsterRates", index=index, active=active, ids=ids, skills=True)["rates"]  # noqa: E731
+        mods = getattr(self, "mods", None) or []
+        if models.monster_multipliers(mods).get(index, {}).get("Damage", 1.0) > 0:
+            return self.monster_rates(index, gem_id, ask())
+        self.build.call("setAssumptions", fields=[], mods=[
+            m for m in mods if not (m.get("group") == index and m.get("tag") in models.MONSTER_MODEL_TAGS)])
+        try:
+            rates = ask()
+        finally:
+            self.build.call("setAssumptions", mods=mods, fields=[])  # (back to what PoB held)
+        return models.monster_rates_in_game(rates, gem_id, *self.monster_model_args(), corpses=getattr(self, "monster_corpses", 0.0))
 
     def monster_rates(self, index: int, gem_id: str, rates: list[dict]) -> list[dict]:
         """(FIX2, U326) The rated monsters as the build would get them: each skill with its own animation's length and the

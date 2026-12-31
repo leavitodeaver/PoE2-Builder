@@ -16896,7 +16896,7 @@ end
 -- args.index: the group; args.active: the gem's position in it; args.ids: monster ids (data.minions keys, PoB
 -- Data/Spectres.lua); args.skills: also score each of the monster's skills chosen in turn (srcInstance.skillMinionSkill,
 -- as minionSkillHit). Gives { kind, rates = { { id, name, CombinedDPS, TotalDPS, Speed, spiritFlat, spiritPercent,
--- skills = { { index, name, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
+-- skills = { { index, name, CombinedDPS, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
 -- other gems' own choices, and chosen; the list, the choice, the main group and outputs are put back.
 function bridge.monsterRates(args)
 	local calcs = require("Modules.CalcBase")
@@ -16963,12 +16963,13 @@ function bridge.monsterRates(args)
 				if args.skills and count > 0 then
 					entry.skills = { }
 					for k = 1, count do
-						local env2 = score(id, k)
+						-- (MON1: the one scored above isn't scored twice; CombinedDPS: its damage over time too)
+						local env2 = k == entry.skill and env or score(id, k)
 						local row = { index = k }
 						if env2 then
 							local out2 = env2.minion.output or { }
 							row.name = env2.minion.mainSkill and env2.minion.mainSkill.activeEffect.grantedEffect.name or nil
-							read(row, out2, { "TotalDPS", "Speed", "CastRate", "Cooldown" })
+							read(row, out2, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
 						end
 						entry.skills[#entry.skills + 1] = row
 					end

@@ -57023,12 +57023,25 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
         if abs(pace * damage - 1.0) < 1e-9 and abs(damage - 1.0) < 1e-9:
             continue
         row["pob"] = total
+        if row.get("CombinedDPS") is not None:
+            row["pobCombined"] = number(row["CombinedDPS"])
         row["TotalDPS"] = total * pace * damage
         if speed > 0:
             row["Speed"] = speed * pace
         if row.get("CombinedDPS") is not None:
             row["CombinedDPS"] = max(number(row["CombinedDPS"]) - total, 0.0) * damage + row["TotalDPS"]
     return out
+
+
+def monster_skill_dps(row: dict) -> float:
+    """(MON1, an UNDERCOUNT) A rated skill's damage a second, its damage over time in it (CombinedDPS), as the build's Full DPS
+    has it; TotalDPS, its hits alone, where the row holds no more."""
+    return max(number(row.get("CombinedDPS")), number(row.get("TotalDPS")))
+
+
+def monster_top(rate: dict) -> float:
+    """(MON1) A rated monster's best skill's damage; its first skill's where the skills weren't rated."""
+    return max((monster_skill_dps(s) for s in rate.get("skills") or [rate]), default=0.0)
 
 
 def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
@@ -57040,12 +57053,12 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
         if monster_spirit(r, total_spirit) > room + 1e-6:
             continue
         for s in r.get("skills") or []:
-            if number(s.get("TotalDPS")) > 0 and (best is None or number(s["TotalDPS"]) > best[2]):
-                best = (r, s, number(s["TotalDPS"]))
+            if (dealt := monster_skill_dps(s)) > 0 and (best is None or dealt > best[2]):
+                best = (r, s, dealt)
     if best is None:
         return None
     r, s, dps = best
-    basic = next((number(x.get("TotalDPS")) for x in r.get("skills") or [] if x.get("name") == "Basic Attack"), None)
+    basic = next((monster_skill_dps(x) for x in r.get("skills") or [] if x.get("name") == "Basic Attack"), None)
     label, confidence = monster_source_label(r["id"], catalog)
     kind_beast = kind == "beastList"
     rows = (f"; with its basic attack only: {basic:,.1f} DPS" if basic is not None and s.get("name") != "Basic Attack"
@@ -57053,7 +57066,7 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
     extra = ("; a tamed Rare keeps up to 4 monster modifiers: counted in its own note (BEAST1)" if kind_beast else "")
     if s.get("pob") is not None:  # (FIX2, U326)
         extra += (f"; ranked with its animation's length and the other monster models (Path of Building alone: "
-                  f"{number(s['pob']):,.1f} DPS)")
+                  f"{number(s.get('pobCombined', s['pob'])):,.1f} DPS)")
     return r["id"], int(s.get("index") or 1), {
         "label": f"{r.get('name')}'s {s.get('name') or 'skill'} chosen*", "value": f"{dps:,.1f} DPS",
         "confidence": "LOW", "entry": MONSTER_ENTRY,

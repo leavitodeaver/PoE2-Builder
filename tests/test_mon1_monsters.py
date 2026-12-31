@@ -253,3 +253,58 @@ def test_a_monsters_detonate_dead_goes_by_the_builds_corpses():
     bare = [{"id": PRIEST, "skills": [{"index": groups[0]["skills"][0]["minionSkill"], "TotalDPS": 100.0, "Speed": 0.8}]}]
     rated = lambda n: models.monster_rates_in_game(bare, "SummonSpectrePlayer", corpses=n)[0]["skills"][0]["TotalDPS"]  # noqa: E731
     assert rated(0.0) == 0.0 < rated(0.1) < rated(50.0)
+
+
+def chooser(monkeypatch, pool: dict[str, list[dict]], mods: list[dict] = ()):
+    """An Assumptions over a one-group build whose engine rates `pool` ({monster: its skills' rows})."""
+    from builder.search.assumptions import Assumptions
+
+    calls = []
+
+    class B:
+        ctx = objective = None
+
+        def groups(self):
+            return [{"index": 1, "enabled": True, "gems": [], "skills": [{"id": "SummonSpectrePlayer", "name": "Summon Spectre"}]}]
+
+        def call(self, method, **kw):
+            calls.append((method, kw))
+            if method == "monsterRates":
+                return {"rates": [{"id": i, "name": i, "spiritFlat": 10.0, "skill": 1, **pool[i][0],
+                                   "skills": [{"index": k + 1, "name": f"skill {k + 1}", **row} for k, row in enumerate(pool[i])]}
+                                  for i in kw["ids"]]}
+            return {"Spirit": 100.0, "SpiritUnreserved": 50.0} if method == "stats" else {}
+
+    monkeypatch.setattr(models, "monster_candidates", lambda kind, natural=False, catalog=None: list(pool))
+    monkeypatch.setattr(models, "monster_source_label", lambda mid, catalog=None: ("placed", "HIGH"))
+    a = Assumptions.__new__(Assumptions)
+    a.build, a.mods, a.monster_choices, a.monster_picked, a.monster_short, a.monster_rated = B(), list(mods), {}, set(), {}, {}
+    a.monster_notes, a.monster_seen = [], False
+    monkeypatch.setattr(a, "choose_beast_mods", lambda beasts, notes=None: False, raising=False)
+    monkeypatch.setattr(a, "spread_boss_radius", lambda: 1.0, raising=False)
+    return a, calls
+
+
+def test_the_shortlist_goes_by_each_monsters_best_skill(monkeypatch):
+    """(an undercount) By the first skill alone, a monster whose strong skill stands second never reached the shortlist."""
+    dealt = lambda n, over_time=0.0: {"TotalDPS": n, "CombinedDPS": n + over_time, "Speed": 1.0}  # noqa: E731
+    pool = {f"plain{k}": [dealt(100.0 + k)] for k in range(20)}
+    pool["late"] = [dealt(0.0), dealt(50.0), dealt(300.0)]  # (its first skill deals nothing)
+    a, calls = chooser(monkeypatch, pool)
+    assert a.choose_monsters() is True
+    assert [kw for m, kw in calls if m == "setMonster"] == [{"index": 1, "active": 1, "id": "late", "skill": 3}]
+    assert len([1 for m, _ in calls if m == "monsterRates"]) == 2 and a.monster_notes[0]["value"] == "300.0 DPS"
+    pool["burner"] = [dealt(10.0), dealt(0.0, 400.0)]  # (its second skill is all damage over time: the build counts that too)
+    a, calls = chooser(monkeypatch, pool)
+    assert a.choose_monsters() is True
+    assert [(kw["id"], kw["skill"]) for m, kw in calls if m == "setMonster"] == [("burner", 2)]
+
+
+def test_a_present_monster_that_deals_nothing_doesnt_blank_the_others_ratings(monkeypatch):
+    """Its Damage line of -100 % sits on the group while the others are rated: x0 can't be divided out again."""
+    dead, _ = models.spectre_animation_mods([{**chosen(BLOATER, "GSCenobiteBloaterOnDeath")[0], "index": 1}])
+    assert dead[0]["value"] == -100.0 and dead[0]["group"] == 1
+    a, calls = chooser(monkeypatch, {"x": [{"TotalDPS": 5.0, "Speed": 1.0}]}, [*dead, {"line": "kept"}])
+    assert a.rate_monsters(1, 1, "SummonSpectrePlayer", ["x"])[0]["skills"][0]["TotalDPS"] == 5.0
+    assert [(m, kw.get("mods")) for m, kw in calls] == [
+        ("setAssumptions", [{"line": "kept"}]), ("monsterRates", None), ("setAssumptions", [*dead, {"line": "kept"}])]

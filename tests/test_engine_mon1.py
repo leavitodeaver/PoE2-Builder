@@ -6,6 +6,7 @@ import csv
 import faulthandler
 import math
 import re
+import time
 
 import pytest
 
@@ -180,3 +181,60 @@ def test_the_searchs_trial_of_a_rage_support_counts_the_spectres_rage(engine, mo
     assert [r["gem"] for r in build.gem_rescore_log[rows:]] == ["Rage III"]
     assert real[0] == pytest.approx(plain[0], abs=1e-6)  # (one trial a group: the better tier's)
     assert real[1] > plain[1] + 1e-4 and real[1] > build.score
+
+
+def test_the_ranking_is_what_the_builds_full_dps_makes_of_each_monster(engine):
+    """(MON1) The chooser ranks by CombinedDPS, a skill's damage over time in it. The build's own Full DPS says who is right:
+    over monsters whose skill's two numbers differ, Full DPS goes with CombinedDPS, not with the hits alone."""
+    ids = models.monster_candidates("spectreList")
+    index = group(engine)
+    t0 = time.perf_counter()
+    first = engine.call("monsterRates", index=index, ids=ids)["rates"]
+    t1 = time.perf_counter()
+    rates = engine.call("monsterRates", index=index, ids=ids, skills=True)["rates"]
+    print(f"PROBE MON1 {len(ids)} monsters by their first skill {t1 - t0:.1f} s, by every skill {time.perf_counter() - t1:.1f} s")
+    for a, b in zip(first, rates):  # (the first skill's row is the monster's own numbers, not scored again)
+        row = next(s for s in b["skills"] if s["index"] == b["skill"])
+        assert row.get("CombinedDPS") == a.get("CombinedDPS") and row.get("TotalDPS") == a.get("TotalDPS"), b["name"]
+    num = lambda s, k: float(s.get(k) or 0)  # noqa: E731
+    burning = sorted(((r, s) for r in rates for s in r["skills"] if num(s, "CombinedDPS") > num(s, "TotalDPS") * 1.2 + 0.1),
+                     key=lambda x: -num(x[1], "CombinedDPS"))[:12]
+    plain = sorted(((r, s) for r in rates for s in r["skills"] if 0 < num(s, "CombinedDPS") <= num(s, "TotalDPS") * 1.0001),
+                   key=lambda x: -num(x[1], "CombinedDPS"))[:6]
+    assert burning and plain
+    off = []
+    for r, s in burning + plain:
+        assert engine.call("setMonster", index=index, id=r["id"], skill=s["index"])["ok"] is True
+        full = float(engine.call("stats", fields=["FullDPS"]).get("FullDPS") or 0)
+        print(f"PROBE MON1 {r['name']}, {s.get('name')}: hits {num(s, 'TotalDPS'):.1f}, with damage over time "
+              f"{num(s, 'CombinedDPS'):.1f}, the build's Full DPS {full:.1f}", flush=True)
+        if abs(full - num(s, "CombinedDPS")) > abs(full - num(s, "TotalDPS")) + 1e-6:
+            off.append((r["name"], s.get("name"), s.get("TotalDPS"), s.get("CombinedDPS"), full))
+    assert not off, off
+
+
+def test_the_set_off_the_dying_and_the_corpse_skill_in_the_build(engine):
+    """(MON1) Path of Building, with the tool's lines in: the set-off skill at its setter's time, the others at nothing."""
+    data = models.anim_lengths()
+    offered = models.monster_candidates("spectreList")
+    known = lambda mid, sid: mid in offered and sid in models.monster_skill_order(mid)  # noqa: E731
+    pick = lambda how: next((m, s) for m, v in data["triggered"].items() for s, t in v.items()  # noqa: E731
+                            if t["how"] == how and known(m, s) and not models.spectre_trigger_pair(m, s))
+    corpse = next((m, s) for m in offered for s in models.monster_skill_order(m) if s in data["corpse_skills"])
+    index = group(engine)
+    for mid, sid in (pick("by"), pick("at_most"), pick("death"), corpse):
+        at = models.monster_skill_order(mid).index(sid) + 1
+        assert engine.call("setMonster", index=index, id=mid, skill=at)["ok"] is True
+        engine.call("setAssumptions", mods=[], fields=[])
+        bare = engine.call("monsterRates", index=index, ids=[mid], skills=True)["rates"][0]["skills"][at - 1]
+        mods, _ = models.spectre_stat_mods(engine.call("groups")["groups"])
+        engine.call("setAssumptions", mods=mods, fields=[])
+        got = engine.call("monsterRates", index=index, ids=[mid], skills=True)["rates"][0]["skills"][at - 1]
+        want = models.monster_multipliers(mods)[index]
+        print("PROBE MON1", mid.split("/")[-1], sid, bare, got, want, flush=True)
+        assert float(bare["TotalDPS"]) > 0
+        if want["Damage"] == 0:
+            assert float(got.get("TotalDPS") or 0) == 0
+        elif want["Damage"] == 1 and not bare.get("Cooldown"):
+            assert float(got["Speed"]) == pytest.approx(float(bare["Speed"]) * want["Speed"], rel=0.02) and want["Speed"] < 1
+    engine.call("setAssumptions", mods=[], fields=[])
