@@ -76,7 +76,7 @@ def test_a_pasted_benevolence_hits_with_chaos_and_its_ignite_reads_chaos_res(eng
     fixed = _ttr(engine)
     # Chaos Incarnate's conversions: as pasted the ring's Fire stayed Fire; corrected the Tear hit is all Chaos, and so is
     # the Dash's: the Fire the Dash GAINS (its own stat) is converted too, as the game orders it (RESEARCH114 Q1;
-    # bridge.skillGainShift; PoB alone left it Fire, POE2T28806), unless POE2_SKILL_GAIN_CONVERSION=0
+    # bridge.gainInSteps; PoB alone left it Fire, POE2T28806), unless POE2_SKILL_GAIN_CONVERSION=0
     assert raw_tear.get("MainHand.FireHitAverage", 0) > 0
     assert fixed_tear.get("MainHand.PhysicalHitAverage", 0) == 0 and fixed_tear.get("MainHand.FireHitAverage", 0) == 0
     assert fixed_tear["MainHand.ChaosHitAverage"] > raw_tear.get("MainHand.ChaosHitAverage", 0)

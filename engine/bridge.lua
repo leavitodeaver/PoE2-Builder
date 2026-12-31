@@ -9688,116 +9688,166 @@ function bridge.installRicochetTerrain()
 	end
 end
 
-do  -- (SEEDFIX1, RESEARCH114 Q1; an UNDERCOUNT. One block: the main chunk is at Lua's 200-locals limit)
+do  -- (SEEDFIX1, RESEARCH114 Q1; FIX2, U359: both halves of it. One block: the main chunk is at Lua's 200-locals limit)
 	-- The game converts and gains damage in TWO steps (KeywordPopups 273 Conversion: "Conversion inherent to Skills
-	-- occurs first, then Conversion from all other sources"; 274 Gain: "Damage Gain occurs in the same two step process";
-	-- patch 0.2.0: Detonating Arrow's skill gain now applies "before" non-skill conversion / gain). So what a SKILL'S OWN
-	-- stats gain as extra damage is then converted by the other sources' conversion. PoB adds every gain after all
-	-- conversion and never converts it (CalcOffence calcGainedDamage / gainTable), so Tear Through Reality's "Gains 100%
-	-- of damage as Fire" stayed Fire under Benevolence's Chaos Incarnate (a private build's Dash: a tenth of its hit).
-	-- Here, before PoB's offence runs, each of the active skill's own gain mods (source = its granted effect's modSource,
-	-- or a Skill...GainAs name) into a type X is split by the non-skill conversion chain of X: the share converted onward
-	-- goes to the gain into the destination types instead. Supports' gains are left as PoB counts them (whether the game
-	-- calls a support's gain "inherent to the skill" is UNVERIFIED). PoB still gains on the damage after ALL conversion,
-	-- where the game gains on the damage after the skill's own step: the same total for an all-damage gain (TTR's), not
-	-- for a gain from one type (left as PoB has it, UNVERIFIED size). Switch: POE2_SKILL_GAIN_CONVERSION=0 (PoB's way).
-	local done = setmetatable({ }, { __mode = "k" })  -- skillModList -> true once its gains are split
-	local wrappedGain
-	function bridge.skillGainShift(activeSkill)
-		local list, cfg = activeSkill and activeSkill.skillModList, activeSkill and activeSkill.skillCfg
-		local effect = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
-		if not (list and effect and effect.modSource) or done[list] then
-			return 0
+	-- occurs first, then Conversion from all other sources"; 274 Gain: "Damage Gain occurs in the same two step process as
+	-- Damage Conversion"; patch 0.2.0: "Fixed a bug where the damage gained as extra elemental damage on Detonating Arrow was
+	-- applied at the same time as non-skill sources of damage conversion/gain instead of before them"). So in each step
+	-- conversion and gain both look at the damage as the step before left it: what a skill gains by itself comes from its damage
+	-- before its own conversion, and the other sources then convert AND gain from all that the first step brought (mmojugg.com's
+	-- guide to conversion says the same in full, read 30 Dec 2026: "within a stage, they use the same starting snapshot").
+	-- PoB converts in both steps first (CalcOffence processDamageConversion) and lets every gain look at what stands after them
+	-- (calcGainedDamage): Lunar Assault's own "20% of Physical as extra Cold" found only the fifth its own conversion leaves.
+	-- Both ways: a gain "from Fire" also counted the Physical that another source had made Fire in the same step.
+	-- Here PoB's calcGainedDamage is replaced by one that takes each type's gain from the steps; PoB's conversion stays, and
+	-- where neither a conversion nor a gain of the skill's own is there both ways are the same and PoB's own function runs.
+	-- A skill's own: its stats' mods in its own list (source = its granted effect's modSource) and the Skill...GainAs names.
+	-- The game names the stats of the two steps active_skill_... and non_skill_...; a support's gain is of the second kind, as an
+	-- item's is (checked: no active_skill_..._to_gain_as in PoB's sup_*.lua, 10 non_skill_... ones; the guide says the same).
+	-- Not known: how the game rounds between the steps. Switch: POE2_SKILL_GAIN_CONVERSION=0 (PoB's way).
+	local types = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
+	local elemental = { Lightning = true, Cold = true, Fire = true }
+	local function ownGains(activeSkill)  -- { [of] = { [to] = share } } by the skill's own stats, and whether there is any
+		local list, cfg, own, any = activeSkill.skillModList, activeSkill.skillCfg, { }, false
+		for _, of in ipairs(types) do
+			own[of] = { }
 		end
-		done[list] = true
-		local types = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
-		local elemental = { Lightning = true, Cold = true, Fire = true }
-		local own = effect.modSource
-		local function convOf(from)  -- the non-skill conversion of `from` (PoB's names), the skill's own mods left out
-			local out, total = { }, 0
+		local cold = list:Flag(cfg, "DamageGainIsOnlyCold") and "Cold"
+		local function add(from, to, value)
+			for _, of in ipairs(types) do
+				if from == "" or from == of or from == "Elemental" and elemental[of] or from == "NonChaos" and of ~= "Chaos" then
+					own[of][cold or to] = (own[of][cold or to] or 0) + value / 100
+					any = true
+				end
+			end
+		end
+		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		local mine, names, at = { }, { }, effect and effect.modSource and list
+		while at and not at.mods do  -- (the skill's own lists, one over the other; `mods`: the character's, where buffs are)
+			for i = 1, #at do
+				local mod = at[i]
+				if mod.source == effect.modSource and mod.type == "BASE" then
+					local from, to = mod.name:match("^(%a-)DamageGainAs(%a+)$")
+					if not from then
+						from, to = mod.name:match("^(%a-)DamageAs(%a+)$")
+					end
+					if from and not from:find("^Skill") then
+						mine[mod], names[mod.name] = true, { from, to }
+					end
+				end
+			end
+			at = at.parent
+		end
+		for name, way in pairs(names) do
+			for _, row in ipairs(list:Tabulate("BASE", cfg, name)) do
+				if mine[row.mod] then
+					add(way[1], way[2], row.value)
+				end
+			end
+		end
+		for _, to in ipairs(types) do
+			local froms = { "", "Physical", "Lightning", "Cold", "Fire", "Chaos", "Elemental", "NonChaos" }
+			local keys = { }
+			for i, from in ipairs(froms) do
+				keys[i] = "Skill" .. from .. "DamageGainAs" .. to
+			end
+			if list:Sum("BASE", cfg, unpack(keys)) ~= 0 then
+				for i, from in ipairs(froms) do
+					local value = list:Sum("BASE", cfg, keys[i])
+					if value ~= 0 then
+						add(from, to, value)
+					end
+				end
+			end
+		end
+		return own, any
+	end
+	-- { [from] = { [to] = share } }: what one unit of the base damage of each type gains as each type, both steps done; false
+	-- where PoB's way comes to the same. `convert`: PoB's processDamageConversion. gainTable: every source's gain (PoB's sums).
+	function bridge.gainInSteps(activeSkill, convert)
+		local all, first, after = activeSkill.gainTable, { }, { }
+		local own, any = ownGains(activeSkill)
+		for _, of in ipairs(types) do
+			for step, skill in pairs({ [first] = true, [after] = false }) do
+				local shares, total = convert(activeSkill.skillModList, activeSkill.skillCfg, of, skill)
+				step[of] = { left = 1 - math.min(total / 100, 1) }
+				for _, to in ipairs(types) do  -- (PoB hands out one table again and again)
+					step[of][to] = shares[to] or 0
+				end
+				any = any or total > 0
+			end
+		end
+		if not any then
+			return false
+		end
+		local out = { }
+		for _, from in ipairs(types) do
+			out[from] = { }
 			for _, to in ipairs(types) do
 				local sum = 0
-				for _, row in ipairs(list:Tabulate("BASE", cfg, "DamageConvertTo" .. to, from .. "DamageConvertTo" .. to,
-						elemental[from] and ("ElementalDamageConvertTo" .. to) or nil,
-						from ~= "Chaos" and ("NonChaosDamageConvertTo" .. to) or nil)) do
-					if row.mod.source ~= own then
-						sum = sum + row.value
-					end
+				for _, of in ipairs(types) do
+					local mine = own[from][of] or 0
+					local others = math.max((all[of][to] or 0) - (own[of][to] or 0), 0)
+					local became = first[from][of] + (of == from and first[from].left or 0)
+					sum = sum + became * others + mine * (others + after[of][to] + (of == to and after[of].left or 0))
 				end
-				out[to] = math.max(sum, 0) / 100
-				total = total + out[to]
-			end
-			if total > 1 then
-				for to, v in pairs(out) do
-					out[to] = v / total
-				end
-			end
-			return out
-		end
-		local conv = { }
-		for _, t in ipairs(types) do
-			conv[t] = convOf(t)
-		end
-		local added = 0
-		for i, x in ipairs(types) do
-			-- where one unit of gained X ends after the non-skill conversion: ONE conversion, as PoB's second step converts
-			-- X's own base (CalcOffence processDamageConversion / "Second step": each type's unconverted part converted once,
-			-- to any type, normalised past 100%, never chained). (FIXUP2, AUDIT97 NIT A67-321: SEEDFIX1's walk chained
-			-- the conversions (Physical -> Fire -> Chaos) and could follow one to an earlier type, where PoB moves the base
-			-- once; whether the game chains inside its second step is UNVERIFIED (KeywordPopups 273 says only "a two step
-			-- process"; poe2wiki refused an automated read, 16 Dec): the gained part now moves exactly as PoB moves the base)
-			local dist = { [x] = 1 }
-			for _, u in ipairs(types) do
-				local share = u ~= x and conv[x][u] or 0
-				if share > 0 then
-					dist[u] = (dist[u] or 0) + share
-					dist[x] = dist[x] - share
-				end
-			end
-			if (dist[x] or 0) < 1 - 1e-9 then
-				local names = { "DamageGainAs" .. x, "SkillDamageGainAs" .. x, "ElementalDamageGainAs" .. x,
-					"NonChaosDamageGainAs" .. x, "SkillElementalDamageGainAs" .. x, "SkillNonChaosDamageGainAs" .. x }
-				for _, d in ipairs(types) do
-					names[#names + 1] = d .. "DamageGainAs" .. x
-					names[#names + 1] = "Skill" .. d .. "DamageGainAs" .. x
-				end
-				local rows = { }
-				for _, name in ipairs(names) do  -- (one name a call: ModStore:Tabulate reads at most 8)
-					for _, row in ipairs(list:Tabulate("BASE", cfg, name)) do
-						rows[#rows + 1] = row
-					end
-				end
-				for _, row in ipairs(rows) do
-					local mod = row.mod
-					if (mod.source == own or mod.name:match("^Skill")) and mod.source ~= "LedgerSkillGainConversion"
-							and row.value ~= 0 then
-						local base = mod.name:sub(1, #mod.name - #x)
-						list:NewMod(mod.name, "BASE", -row.value * (1 - (dist[x] or 0)), "LedgerSkillGainConversion",
-							mod.flags, mod.keywordFlags, unpack(mod))
-						for _, y in ipairs(types) do
-							if y ~= x and (dist[y] or 0) > 0 then
-								list:NewMod(base .. y, "BASE", row.value * dist[y], "LedgerSkillGainConversion",
-									mod.flags, mod.keywordFlags, unpack(mod))
-							end
-						end
-						added = added + 1
-					end
-				end
+				out[from][to] = sum
 			end
 		end
-		return added
+		return out
 	end
-	function bridge.installSkillGainConversion(calcs)
-		if os.getenv("POE2_SKILL_GAIN_CONVERSION") == "0" or not calcs.offence or calcs.offence == wrappedGain or bridge.skillGainInstalled then
+	local function holder(from, name)  -- the function under PoB's and our own wrappers that holds the local `name`
+		local line, seen, at = { from }, { [from] = true }, 1
+		while line[at] and at <= 5000 do
+			for i = 1, 255 do
+				local key, value = debug.getupvalue(line[at], i)
+				if key == nil then
+					break
+				elseif key == name then
+					return line[at], i, value
+				elseif type(value) == "function" and not seen[value] then
+					seen[value] = true
+					line[#line + 1] = value
+				end
+			end
+			at = at + 1
+		end
+	end
+	function bridge.installGainInSteps(calcs)
+		if os.getenv("POE2_SKILL_GAIN_CONVERSION") == "0" or not calcs.offence or bridge.gainInStepsInstalled then
 			return
 		end
-		local offence = calcs.offence
-		wrappedGain = function(env, actor, activeSkill, ...)
-			bridge.skillGainShift(activeSkill)
-			return offence(env, actor, activeSkill, ...)
+		bridge.gainInStepsInstalled = true  -- (TRAIN185: once per engine, installCrossbowShotCost's note)
+		local offence, place, gained = holder(calcs.offence, "calcGainedDamage")
+		local _, _, convert = holder(calcs.offence, "processDamageConversion")
+		if not (gained and convert) then
+			engineLog[#engineLog + 1] = "Gained damage in two steps: PoB's calcGainedDamage not found; PoB's order kept"
+			return
 		end
-		calcs.offence = wrappedGain
-		bridge.skillGainInstalled = true  -- (TRAIN185: once per engine, installCrossbowShotCost's note)
+		local known = setmetatable({ }, { __mode = "k" })  -- (PoB makes each hand's gainTable anew)
+		debug.setupvalue(offence, place, function(activeSkill, output, cfg, damageType)
+			local hand = activeSkill.gainTable.Physical
+			if known[hand] == nil then
+				known[hand] = bridge.gainInSteps(activeSkill, convert)
+			end
+			local shares = known[hand]
+			if not shares then
+				return gained(activeSkill, output, cfg, damageType)
+			end
+			local low, high = 0, 0
+			for _, from in ipairs(types) do
+				local share = shares[from][damageType]
+				if share > 0 then
+					low = low + (output[from .. "MinBase"] or 0) * share
+					high = high + (output[from .. "MaxBase"] or 0) * share
+				end
+			end
+			return low, high
+		end)
+		if jit then
+			jit.flush()  -- (LuaJIT may have built the old function into compiled code)
+		end
+		bridge.gainInStepsFound = true
 	end
 end
 
@@ -10032,7 +10082,7 @@ local function installDerived()
 	end
 	local calcs = require("Modules.CalcBase")
 	bridge.installCrossbowShotCost(calcs)  -- (PBEXPORT3: over the 1.0 overlay only)
-	bridge.installSkillGainConversion(calcs)  -- (SEEDFIX1: a skill's own gain, then the other sources' conversion)
+	bridge.installGainInSteps(calcs)  -- (SEEDFIX1; FIX2, U359: a skill's own conversion and gain first, then the others')
 	if calcs.perform == wrappedPerform or not calcs.perform then
 		return
 	end
