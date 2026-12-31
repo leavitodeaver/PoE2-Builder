@@ -2252,6 +2252,16 @@ bridge.OFFENCE_MENDS = {
 	{ name = "the chance of Critical Hits to Shock and Ignite", env = "POE2_CRIT_LINES_OWN",
 		find = "critElementalAilmentChance = (critElementalAilmentChance + base) * (1 + inc / 100) * more",
 		put = "critElementalAilmentChance = bridge.critOwnChance(skillModList, cfg, enemyDB, ailment, critElementalAilmentChance)" },
+	-- (U260; an OVERCOUNT) A skill that cannot inflict an Ailment at all. PoB asks "Cannot Chill" for Cold alone, and for the other
+	-- types only whether they can: with Shaper of Storms (AscendancySorceress1Notable6: all_damage_can_shock, all_damage_can_chill) a
+	-- skill under Elemental Focus still Chilled and Shocked the boss with its Fire. The support: "unable to inflict Elemental Ailments"
+	-- (cannot_inflict_elemental_ailments, no type named; poe2db and poe2wiki Elemental_Focus, 31 Dec 2026, the same words); the
+	-- passive: "All Damage from Hits Contributes to Chill Magnitude" says which damage counts, not that a skill may. So the
+	-- prohibition holds for every type (a reading of the texts, MEDIUM-HIGH: no page states the case). So for never_ignite,
+	-- never_shock, never_freeze of a skill's own part too. "Cold damage cannot Chill" (a type's own) stays as it was.
+	{ name = "a skill that cannot inflict an Ailment", env = "POE2_CANNOT_INFLICT",
+		find = "local function canDoAilment(ailmentType, damageType, defaultDamageTypes)",
+		put = 'local function canDoAilment(ailmentType, damageType, defaultDamageTypes) if skillModList:Flag(cfg, "Cannot"..ailmentType) then return false end' },
 	{ name = "Shocks and Chills of Critical Hits", env = "POE2_CRIT_LINES_OWN",
 		find = 'output[ailment.."EffectMod"] = calcLib.mod(skillModList, cfg, "Enemy"..ailment.."Magnitude", "AilmentMagnitude")',
 		put = 'output[ailment.."EffectMod"] = bridge.critOwnMagnitude(skillModList, cfg, ailment, output)' },
@@ -6531,8 +6541,10 @@ local function setChillDamage(env)
 	local hit, crit = 0, 0
 	for _, t in ipairs(CHILL_TYPES) do
 		local allowed
-		if t == "Cold" then
-			allowed = not (mods:Flag(cfg, "ColdCannotChill") or mods:Flag(cfg, "CannotChill"))
+		if mods:Flag(cfg, "CannotChill") and (t == "Cold" or bridge_env("POE2_CANNOT_INFLICT") ~= "0") then  -- (U260, OFFENCE_MENDS)
+			allowed = false
+		elseif t == "Cold" then
+			allowed = not mods:Flag(cfg, "ColdCannotChill")
 		else
 			allowed = mods:Flag(cfg, t .. "CanChill") or mods:Flag(cfg, "CanChill")
 		end
