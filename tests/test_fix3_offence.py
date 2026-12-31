@@ -144,7 +144,7 @@ return lent(source), lent(mended)
 
 
 def test_inspiring_ally_leaves_the_skill_what_it_is():
-    """U362: the increases for Companions reach you either way; a Spell isn't a skill that makes a Companion for it."""
+    """U369: the increases for Companions reach you either way; a Spell isn't a skill that makes a Companion for it."""
     before, after = _run(COMPANION).split(";")
     assert before == "40 a Companion's Spell"
     assert after == "40 its own Spell"

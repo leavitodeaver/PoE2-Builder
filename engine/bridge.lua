@@ -2122,7 +2122,7 @@ end
 -- anything wraps calcs.offence. The vendor file stays as PoB wrote it. A piece that isn't there once keeps PoB's reading and says so
 -- in engineLog (tests/test_fix3_offence.py fails then). `env` set to 0: PoB's, as before.
 bridge.OFFENCE_MENDS = {
-	-- (U362; an UNDERCOUNT, 4 for 5,914 on one recorded build) Inspiring Ally ("Increases and Reductions to Companion Damage also
+	-- (U369; an UNDERCOUNT, 4 for 5,914 on one recorded build) Inspiring Ally ("Increases and Reductions to Companion Damage also
 	-- apply to you"): PoB asks for the Companions' lines with a copy of the skill's question, but the copy holds the SAME table of
 	-- types (copyTable's second argument: one level only), so the main skill was a "creates a Companion" skill from then on. The
 	-- lines for Companions reached what it makes, and our own rules priced it as a Companion's skill.
@@ -8966,7 +8966,7 @@ function BRIDGE_R10.installCharmCap()
 	else
 		engineLog[#engineLog + 1] = "Umbral Well: PoB's list of Umbral Souls not found once; PoB's 0.5 buffs kept (an OVERCOUNT)"
 	end
-	src = bridge.mendOffenceSource(src, function(name) return bridge_env(name) == "0" end, bridge.PERFORM_MENDS)  -- (FIX3, U368)
+	src, bridge.performMends = bridge.mendOffenceSource(src, function(name) return bridge_env(name) == "0" end, bridge.PERFORM_MENDS)  -- (FIX3)
 	local h1, h2 = src:find(head, 1, true)
 	src = src:sub(1, h1 - 1) .. "local calcs = BRIDGE_R10.charmCapCalcs" .. src:sub(h2 + 1)
 	BRIDGE_R10.charmCapCalcs = setmetatable({ }, { __index = calcs })
