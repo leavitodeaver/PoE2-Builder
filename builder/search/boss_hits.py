@@ -1140,7 +1140,7 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
         return out  # (MECHC37: The Black Doubt: no damage over time reaches Energy Shield, so none holds its Recharge)
     fire = kind_hit(stats, "Fire", name)[0]
     avoid = min(max(number(stats.get("IgniteAvoidChance")), 0.0), 100) / 100
-    if ignite and fire > 0 and avoid < 1:
+    if ignite and fire > 0 and avoid < 1 and ignite_effect_on_you(stats) > 0:  # (U363: one that does nothing burns nothing)
         chance = ignite_chance(stats, land)[0]
         scale = number(stats.get("SelfIgniteDuration")) / 100 if "SelfIgniteDuration" in stats else 1.0
         if chance > 0:
@@ -1180,7 +1180,14 @@ def bleed_effect(stats: dict) -> float:
 
 # es_dot's readers fetch these beside SelfIgniteDuration (objective.RECOVERY_INPUTS, models.MODEL_FIELDS, conditions'
 # EVIDENCE_FIELDS, SELF_BLEED_FIELDS)
-DOT_LENGTH_FIELDS = ("SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")
+DOT_LENGTH_FIELDS = ("SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier", "SelfIgniteEffect")
+
+
+def ignite_effect_on_you(stats: dict) -> float:
+    """(FIX3, U363; an UNDERCOUNT of a defence) Your "Magnitude of Ignite on you" (PoB's SelfIgniteEffect, percent), as a factor: 0 with "You are
+    Unaffected by Ignite" (Goldshaper): "Debuffs you are Unaffected by can still be placed on you, but will not actually apply their effect"
+    (KeywordPopups Unaffected), so you are still Ignited, and it burns nothing. The burns of Self Immolation and Grinning Immolation read it already."""
+    return max(number(stats.get("SelfIgniteEffect")), 0.0) / 100 if "SelfIgniteEffect" in stats else 1.0
 
 
 def corrupted_blood(name: str) -> tuple[float, float] | None:
@@ -1553,7 +1560,8 @@ def bleed_share() -> float:
 
     return BLEED_SHARE_PER_SECOND_10 if rules10.on() else BLEED_SHARE_PER_SECOND
 SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance", "DeflectChance", "EnergyShield",
-                     "SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")  # (POBAFIX2: bleed_seconds)
+                     "SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier",  # (POBAFIX2: bleed_seconds)
+                     "SelfIgniteEffect")  # (U363)
 
 
 # Hits that reach Life (MECHC33; RESEARCH28 R28-3, the manager's 09:36 ruling: "a hit must reach Life to Bleed",
@@ -1771,7 +1779,8 @@ def bleeding_on_you(texts: list[str], stats: dict) -> tuple[float, str]:
 # Your avoidance (PoB's {Ailment}AvoidChance) and ailment duration on you (PoB's Self{Ailment}Duration) apply.
 SELF_AILMENT_CHANCE = re.compile(r"^\+(\d+(?:\.\d+)?)% chance to be (Poisoned|Ignited|Shocked)$", re.I)
 SELF_AILMENT_FIELDS = ("IgniteAvoidChance", "ShockAvoidChance", "PoisonAvoidChance", "SelfIgniteDuration",
-                       "SelfShockDuration", "SelfPoisonDuration", "SelfShockEffect", "FireTakenHit", "LightningTakenHit",
+                       "SelfShockDuration", "SelfPoisonDuration", "SelfShockEffect", "SelfIgniteEffect", "FireTakenHit",
+                       "LightningTakenHit",
                        "AilmentThreshold", "Life", "ChaosTakenDotMult")
 POISON_SECONDS, POISON_SHARE_PER_SECOND, IGNITE_SHARE_PER_SECOND, SHOCK_ON_PLAYER_SECONDS = 2.0, 0.20, 0.20, 4.0
 # (RECHECK2, 11 Dec) 1.0's base Poison length is 4 s: KeywordPopups Poison "lasts 4 seconds by default" (0.5: 2) and
@@ -1859,7 +1868,8 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
         without = up(land * fire * own * avoid("Ignite"), length)
         with_line = up(land * fire * min(1.0, own + x) * avoid("Ignite"), length)
         hit = mean_hits(name).get("Fire", 0.0)
-        ignite = (with_line - without) * IGNITE_SHARE_PER_SECOND * hit
+        burn = ignite_effect_on_you(stats)  # (U363: Goldshaper's "You are Unaffected by Ignite")
+        ignite = (with_line - without) * IGNITE_SHARE_PER_SECOND * hit * burn
         notes.append({"label": "More often Ignited (your item's downside)*",
                       "value": (f"{ignite:,.0f} Fire damage a second (Ignited {with_line:.0%} of the fight, "
                                 f"{without:.0%} without it)"),
@@ -1868,7 +1878,8 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
                                 f"({own_how or 'no Fire hits'}), x {avoid('Ignite'):.0%} not avoided, {length:g} s each: "
                                 f"Ignited {with_line:.0%} of the fight instead of {without:.0%}; only the strongest Ignite "
                                 f"burns: {IGNITE_SHARE_PER_SECOND:.0%} of the boss's average Fire hit ({hit:,.0f}) a second "
-                                f"for the extra share = {ignite:,.0f} a second, as Fire damage taken (your resistance and "
+                                f"for the extra share" + (f" x {burn:.0%}, the Magnitude of Ignite on you" if burn != 1 else "")
+                                + f" = {ignite:,.0f} a second, as Fire damage taken (your resistance and "
                                 "Energy Shield apply), counted in the boss's damage per second beside the boss's own Ignites "
                                 "(boss_ailments_on_you, every build); without the line: 0"),
                       "confidence": "MEDIUM-LOW (the chance read as flat)",
@@ -2054,9 +2065,13 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
         if g_ignite > 0 and kept > 0:
             ignited = 1 - (1 - ignited) * (1 - g_ignite)
         hit = mean_hits(name).get("Fire", 0.0)
-        out["ignite"], out["ignited"] = ignited * IGNITE_SHARE_PER_SECOND * hit, ignited
+        effect = ignite_effect_on_you(stats)
+        out["ignite"], out["ignited"] = ignited * IGNITE_SHARE_PER_SECOND * hit * effect, ignited
         if kept <= 0:
             value, play = "none: you can't be Ignited", "you can't be Ignited: the boss's Fire hits never burn you"
+        elif effect <= 0:
+            value, play = (f"none (Ignited {ignited:.0%} of the fight)", "you are Unaffected by Ignite: the boss's Fire hits Ignite you, "
+                           "and it burns nothing")
         else:
             value = f"{out['ignite']:,.0f} Fire damage a second on average (Ignited {ignited:.0%} of the fight)"
             play = (f"the boss's Fire hits Ignite you {ignited:.0%} of the fight: {out['ignite']:,.0f} Fire damage a "
@@ -2077,7 +2092,8 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
                           f"Ignited {stepped_ignited:.0%})" if g_ignite > 0 and kept > 0 else "") + ": "
                       f"Ignited {ignited:.0%} of the fight; an Ignite burns {IGNITE_SHARE_PER_SECOND:.0%} of the Igniting "
                       f"hit's Fire damage a second (KeywordPopups Ignite), the boss's average Fire hit {hit:,.0f} before "
-                      f"your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns) = "
+                      f"your mitigation (the lower reading: bigger hits Ignite more and only the strongest burns)"
+                      + (f" x your {effect:.0%} Magnitude of Ignite on you" if effect != 1 else "") + " = "
                       f"{out['ignite']:,.0f} a second on average, then your Fire resistance and damage-over-time "
                       "modifiers; counted in the boss's damage per second for the recovery share. Energy Shield "
                       "Recharge's wait already counted its burn. PoB counts none; without it: 0"),

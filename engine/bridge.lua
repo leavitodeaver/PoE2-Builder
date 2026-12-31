@@ -607,6 +607,95 @@ do
 	end
 end
 
+-- (FIX3, U363; UNDERCOUNTs) Lines of the game's own texts (27643583) that PoB's reader leaves and nothing of ours read (checked, 31
+-- Dec 2026: their stats and words over engine, builder/search, builder/ledger, builder/preview, builder/pob). poe2db has each in the
+-- same words (28 Dec 2026: Zalatls_Ire, The_Infinite_Pursuit, Goldshaper; Gloves_int, Wands, Crossbows for the Blood suffixes).
+-- Given only where PoB's own parse leaves the line unread. POE2_WORDS_10=0: as before.
+--   - Zalatl's Ire, wolf_and_ice_fragment_non_skill_base_all_damage_%_to_convert_to_lightning: after the skill's own conversion
+--     ("non_skill_base"), which PoB tells apart by the line's source; once for a skill that is both.
+--   - Zalatl's Ire, skills_treat_electrocuted_targets_as_frozen: what holds against a Frozen boss holds while it is Electrocuted.
+--   - ConquerorsGlovesCriticalCullingStrike1, crits_have_culling_strike: PoB's own CritCanCull, which cullSplit reads.
+--   - ConquerorsCasterPhysicalSpellsInflictBleed1, physical_spells_inflict_bleed: every Spell's Hit, by its Physical damage alone (as
+--     all Bleeding).
+--   - The Infinite Pursuit, hazard_critical_strike_multiplier_+: the Critical Damage Bonus of Hazards.
+--   - ConquerorsCrossbowLastBoltBleeds1, crossbow_final_bolt_inflicts_bleed: one bolt of a loading (bridge.lastBoltBleed).
+--   - Goldshaper, unaffected_by_ignite: "Debuffs you are Unaffected by can still be placed on you, but will not actually apply their
+--     effect" (KeywordPopups Unaffected). PoB reads the older "Unaffected by Ignite" (ModParser 5378: SelfIgniteEffect MORE -100) and
+--     not 1.0's "You are Unaffected by Ignite"; so with Chill, Shock and Freeze.
+-- Left out: "Totems' Action Speed cannot be modified to below base value" (Arohongui's Crescent): nothing PoB or the tool has slows a
+-- Totem (checked: TotemActionSpeed has no writer in PoB's Modules, SkillStatMap, Data/Skills or builder). "Your Totems grant Onslaught
+-- ..." (Ramako's Solstice) is missing13's (U217). "increased Skill Speed while in Storm Skills you use yourself" (a Blood ring) is open.
+bridge.WORDS_10 = {
+	{ "^([%d%.]+)%% of damage with werewolf and ice fragment skills converted to lightning damage$", function(n)
+		local out = { }
+		for _, kind in ipairs({ "Physical", "Cold", "Fire", "Chaos" }) do
+			out[#out + 1] = modLib.createMod(kind .. "DamageConvertToLightning", "BASE", tonumber(n), "Zalatl's Ire",
+				{ type = "SkillType", skillType = SkillType.Wolf })
+			out[#out + 1] = modLib.createMod(kind .. "DamageConvertToLightning", "BASE", tonumber(n), "Zalatl's Ire",
+				{ type = "SkillName", skillName = "Ice Fragments" }, { type = "SkillType", skillType = SkillType.Wolf, neg = true })
+		end
+		return out
+	end },
+	{ "^your skills treat electrocuted targets as though also frozen$", function()
+		return { modLib.createMod("EnemyModifier", "LIST", { mod = modLib.createMod("Condition:Frozen", "FLAG", true, "Electrocuted as Frozen",
+			{ type = "Condition", var = "Electrocuted" }) }, "Electrocuted as Frozen") }
+	end },
+	{ "^critical strikes have culling strike$", function()
+		return { modLib.createMod("CritCanCull", "FLAG", true, "Critical Hits Cull") }
+	end },
+	{ "^critical hits have culling strike$", function()
+		return { modLib.createMod("CritCanCull", "FLAG", true, "Critical Hits Cull") }
+	end },
+	{ "^physical spell hits inflict bleeding$", function()
+		return { modLib.createMod("BleedChance", "BASE", 100, "Physical Spells Bleed", ModFlag.Spell) }
+	end },
+	{ "^([%d%.]+)%% increased hazard critical hit damage bonus$", function(n)
+		return { modLib.createMod("CritMultiplier", "INC", tonumber(n), "Hazard Critical Hits", { type = "SkillType", skillType = SkillType.Hazard }) }
+	end },
+	{ "^the final bolt of crossbow attacks inflicts bleeding on hit$", function()
+		return { modLib.createMod("LedgerLastBoltBleeds", "FLAG", true, "The final bolt Bleeds") }
+	end },
+	{ "^you are unaffected by (%a+)$", function(ailment)
+		local name = ({ ignite = "Ignite", chill = "Chill", shock = "Shock", freeze = "Freeze" })[ailment]
+		return name and { modLib.createMod("Self" .. name .. "Effect", "MORE", -100, "Unaffected by " .. name) }
+	end },
+}
+
+function bridge.words10(line)
+	local plain = line:lower():gsub("^%s+", ""):gsub("%s+$", "")
+	for _, row in ipairs(bridge.WORDS_10) do
+		local found = plain:match(row[1])
+		if found then
+			return row[2](found)
+		end
+	end
+end
+
+if bridge_env("POE2_WORDS_10") ~= "0" then
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local own = bridge.words10(line)
+			if own then
+				return own, nil
+			end
+		end
+		return list, extra
+	end
+end
+
+-- (U363) A Crossbow Attack's chance to inflict Bleeding, with "The final bolt of Crossbow Attacks inflicts Bleeding on Hit": one bolt
+-- of all that a loading lasts for (PoB's bolt count over the share of shots that use one up). A Grenade is no bolt.
+function bridge.lastBoltBleed(activeSkill, ailment, chance)
+	local list, cfg, types = activeSkill.skillModList, activeSkill.skillCfg, activeSkill.skillTypes or { }
+	if ailment ~= "Bleed" or not types[SkillType.CrossbowSkill] or types[SkillType.Grenade] or not list:Flag(cfg, "LedgerLastBoltBleeds") then
+		return chance
+	end
+	local used = math.min(math.max(1 - list:Sum("BASE", cfg, "ChanceToNotConsumeAmmo") / 100, 0), 1)
+	return chance + (100 - chance) * used / math.max(list:Sum("BASE", cfg, "CrossbowBoltCount"), 1)
+end
+
 -- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes read "+50/80/110/140 to Stun and Ailment Threshold" (the overlay's
 -- ModRunes; 1.0.0 line 1419). PoB's parser has "stun threshold" and "ailment threshold" (ModParser 452 / 459) but not the
 -- joined form, so the line counted nothing over the overlay (over 0.5 data the bridge's rune override splits it in two).
@@ -2029,6 +2118,10 @@ bridge.OFFENCE_MENDS = {
 	{ name = "a Critical Hit's own conditions", env = "POE2_CRIT_LINES_OWN",
 		find = 'critCfg.skillCond.CriticalStrike = val == "OnCrit"',
 		put = 'critCfg.skillCond = setmetatable({ CriticalStrike = val == "OnCrit" }, { __index = cfg.skillCond })' },
+	-- (U363) "The final bolt of Crossbow Attacks inflicts Bleeding on Hit" (bridge.lastBoltBleed)
+	{ name = "the final bolt's Bleeding", env = "POE2_WORDS_10",
+		find = 'output[flatAilment.."Chance" .. val] = chance',
+		put = 'output[flatAilment.."Chance" .. val] = bridge.lastBoltBleed(activeSkill, flatAilment, chance)' },
 	{ name = "buildup with Critical Hits", env = "POE2_CRIT_LINES_OWN",
 		find = "local totalAvgPoiseBuildup = poiseAvg * poiseBuildup",
 		put = "local totalAvgPoiseBuildup = poiseAvg * poiseBuildup + bridge.critOwnBuildup(skillModList, cfg, enemyDB, ailment, critAvg * (output.CritChance or 0) / 100, poiseAvg, enemyPoiseThreshold)" },

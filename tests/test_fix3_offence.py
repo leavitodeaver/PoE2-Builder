@@ -13,7 +13,7 @@ function copyTable(t, flat)
     for k, v in pairs(t) do out[k] = not flat and type(v) == "table" and copyTable(v) or v end
     return out
 end
-SkillType = { CreatesCompanion = 7, Triggered = 8, Spell = 9 }
+SkillType = { CreatesCompanion = 7, Triggered = 8, Spell = 9, CrossbowSkill = 10, Grenade = 11, Wolf = 12, Hazard = 13 }
 ModFlag = { Attack = 1, Spell = 2, Thorns = 4, Melee = 8 }
 function band(a, b) return bit.band(a, b) end
 function bor(...) return bit.bor(...) end
@@ -66,6 +66,16 @@ mended = bridge.mendOffenceSource(source)
 """
 
 
+# Path of Building's reader as the bridge meets it: one line it knows, the rest left over.
+READER = """
+function bridge_env() end
+modLib = { createMod = function(name, kind, value, from, flags, ...)
+    if type(flags) == "table" then return { name = name, type = kind, value = value, source = from, flags = 0, flags, ... } end
+    return { name = name, type = kind, value = value, source = from, flags = flags or 0, ... }
+end, parseMod = function(line) if line == "Unaffected by Ignite" then return { "its own" } end return { }, line end }
+"""
+
+
 def _run(code: str) -> str:
     from builder import ENGINE_DIR, POB_DIR
     from builder.pob.lua import LuaState
@@ -74,8 +84,10 @@ def _run(code: str) -> str:
     if not runtime.exists() or not offence.exists():
         pytest.skip("no Path of Building here")
     bridge = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
+    words = bridge.index("bridge.WORDS_10 = {")
     start = bridge.index("bridge.OFFENCE_MENDS = {")
-    block = bridge[start:bridge.index("-- (as installCharmCap does with calcs.perform", start)]
+    block = (READER + bridge[words:bridge.index("-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes", words)]
+             + bridge[start:bridge.index("-- (as installCharmCap does with calcs.perform", start)])
     lua = LuaState(runtime)
     try:
         return b";".join(lua.run(LIST + code, "fix3_offence", block, offence.read_text(encoding="utf-8"))).decode("utf-8")
@@ -135,12 +147,15 @@ local function hit(text)
         { name = "PoisonChance", type = "BASE", value = 50, ONLY }, { name = "CanPin", type = "FLAG", value = true, ONLY } })
     local cfg = { skillCond = { CriticalStrike = false } }
     local out = { CritChance = 25, ShockChanceOnHit = 10, ShockChanceOnCrit = 30 }
-    local chances = cut(text, 'for _, val in ipairs({"OnHit", "OnCrit"}) do', 'output[flatAilment.."Chance" .. val] = chance\\n') .. " end "
+    local chances = cut(text, 'for _, val in ipairs({"OnHit", "OnCrit"}) do', text == mended
+        and 'output[flatAilment.."Chance" .. val] = bridge.lastBoltBleed(activeSkill, flatAilment, chance)\\n'
+        or 'output[flatAilment.."Chance" .. val] = chance\\n') .. " end "
     local built = cut(text, 'for _, ailment in ipairs({"Freeze", "Electrocute", "HeavyStun", "Pin"}) do',
         'globalOutput[ailment .. "BuildupAvg"] = 0\\n') .. " end end "
     local shock = cut(text, 'output[ailment.."EffectMod"] = ' .. (text == mended and "bridge" or "calcLib.mod"), "\\n")
     assert(loadstring([[local skillModList, cfg, output, enemyDB, globalOutput, skillFlags, env = ...
         local m_min, m_floor, flatAilment = math.min, math.floor, "Poison"
+        local activeSkill = { skillModList = skillModList, skillCfg = cfg, skillTypes = { } }
         -- (Path of Building's own shape: 100 a hit, 200 a Critical one, only of what can build it up)
         local function calcMinMaxPoiseSourceDamage(ailment, from)
             local on = from.Physical or skillModList:Flag(cfg, "Can" .. ailment)
@@ -161,3 +176,73 @@ def test_what_holds_with_critical_hits_counts_for_their_share():
     assert before == "poison 0 50 shock 1.4000 stun 30.0000 pin 12.5000 mark true"
     # Shocks: 10 % of three quarters, 30 % of a quarter: half of them by Critical Hits. Stun: (75 + 50 x 1.2) x 2 / 1000; Pin: 50 of 125
     assert after == "poison 0 50 shock 1.2000 stun 27.0000 pin 5.0000 mark false"
+
+
+WORDS = """
+local function told(line)
+    local list, extra = modLib.parseMod(line)
+    if extra then return "left" end
+    local out = { }
+    for i, m in ipairs(list) do
+        if type(m) == "string" then out[i] = m else
+            local inner = type(m.value) == "table" and m.value.mod
+            local by = inner or m
+            local tags = { }
+            for t, tag in ipairs(by) do tags[t] = (tag.neg and "not " or "") .. tostring(tag.var or tag.skillName or tag.skillType) end
+            out[i] = (inner and "boss " or "") .. by.name .. " " .. by.type .. " " .. tostring(by.value) .. (by.flags ~= 0 and " flags " .. by.flags or "")
+                .. (#tags > 0 and " (" .. table.concat(tags, ", ") .. ")" or "")
+        end
+    end
+    return out[1] .. (out[2] and " + " .. out[2] or "")
+end
+return told("Unaffected by Ignite"), told("You are Unaffected by Ignite"), told("You are Unaffected by Bleeding"),
+    told("Your Skills treat Electrocuted targets as though also Frozen"), told("Critical Hits have Culling Strike"),
+    told("Physical Spell Hits inflict Bleeding"), told("35% increased Hazard Critical Hit Damage Bonus"),
+    told("The final bolt of Crossbow Attacks inflicts Bleeding on Hit"),
+    told("100% of damage with Werewolf and Ice Fragment Skills Converted to Lightning Damage")
+"""
+
+
+def test_texts_that_nothing_read():
+    """U363: what Path of Building reads itself stays its own; an unknown ailment stays unread."""
+    said = _run(WORDS).split(";")
+    assert said[:3] == ["its own", "SelfIgniteEffect MORE -100", "left"]
+    assert said[3] == "boss Condition:Frozen FLAG true (Electrocuted)"
+    assert said[4:6] == ["CritCanCull FLAG true", "BleedChance BASE 100 flags 2"]
+    assert said[6] == "CritMultiplier INC 35 (13)" and said[7] == "LedgerLastBoltBleeds FLAG true"
+    assert said[8] == ("PhysicalDamageConvertToLightning BASE 100 (12) + "
+                       "PhysicalDamageConvertToLightning BASE 100 (Ice Fragments, not 12)")
+
+
+BOLTS = """
+local function skill(types, saved, on)
+    return { skillTypes = types, skillCfg = { }, skillModList = newList({ { name = "CrossbowBoltCount", type = "BASE", value = 5 },
+        { name = "ChanceToNotConsumeAmmo", type = "BASE", value = saved }, on and { name = "LedgerLastBoltBleeds", type = "FLAG", value = true } or nil }) }
+end
+local function chance(...) return string.format("%g", bridge.lastBoltBleed(...)) end
+return chance(skill({ [10] = true }, 0, true), "Bleed", 0), chance(skill({ [10] = true }, 50, true), "Bleed", 50),
+    chance(skill({ [10] = true, [11] = true }, 0, true), "Bleed", 10), chance(skill({ [10] = true }, 0, false), "Bleed", 10),
+    chance(skill({ [10] = true }, 0, true), "Poison", 10)
+"""
+
+
+def test_one_bolt_of_a_loading_bleeds():
+    """U363: one of five; with half the shots using none up, one of ten, on top of the chance there is; a Grenade is no bolt."""
+    assert _run(BOLTS).split(";") == ["20", "55", "10", "10", "10"]
+
+
+def test_an_ignite_that_does_nothing_burns_nothing():
+    """U363, Goldshaper: "You are Unaffected by Ignite": still Ignited, no burn, and nothing that holds Energy Shield back."""
+    from builder.search import boss_hits, bosses
+
+    assert boss_hits.ignite_effect_on_you({}) == 1 and boss_hits.ignite_effect_on_you({"SelfIgniteEffect": 60}) == 0.6
+    you = {"Life": 2000, "EnergyShield": 3000, "AilmentThreshold": 1000, "FireTakenHit": 900, "enemySkillTime": 0.7, "SelfIgniteDuration": 100}
+    burning = [name for name in bosses.REAL if boss_hits.boss_ailments_on_you({**you, "_boss": name})["ignite"] > 0]
+    assert burning, "no boss that Ignites"
+    for name in burning:
+        plain, safe = ({**you, "_boss": name, "SelfIgniteEffect": effect} for effect in (100, 0))
+        before, after = boss_hits.boss_ailments_on_you(plain), boss_hits.boss_ailments_on_you(safe)
+        assert after["ignite"] == 0 < before["ignite"] and after["ignited"] == before["ignited"] > 0
+        assert any("Unaffected by Ignite" in note["play"] for note in after["notes"])
+        assert any(what == "Ignite" for _, _, what in boss_hits.es_dot(plain, land=1.0))
+        assert not any(what == "Ignite" for _, _, what in boss_hits.es_dot(safe, land=1.0))
