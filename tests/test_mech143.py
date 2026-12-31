@@ -27,6 +27,19 @@ def test_grenade_fuse_falls_back_to_the_base_fuse():
     assert mods[0]["value"] == pytest.approx(100 * (still - 1), abs=0.01)
 
 
+def test_sulphite_grenade_waits_for_its_fuse_and_counts_every_grenade_of_a_throw():
+    """U403: it stood in neither grenade table: every burst counted as on the boss, and one a throw however many Projectiles."""
+    main, name = models.Skill(name="Sulphite Grenade"), "Sulphite Grenade"
+    mods, _ = models.grenade_fuse_model(main, name, _sets(name, 22.0), BOSS, 0.0)
+    still = models.bosses.still_there(BOSS, 2.2, 2.5)[0]
+    assert still < 1 and mods[0]["value"] == pytest.approx(100 * (still - 1), abs=0.01)
+    sets = [{**_sets(name, 22.0)[0], "ProjectileCount": 3}]
+    voltaic = [{**sets[0], "label": "Voltaic Grenade"}]
+    ours, _ = models.grenade_count_model(main, name, sets, BOSS)
+    theirs, _ = models.grenade_count_model(models.Skill(name="Voltaic Grenade"), "Voltaic Grenade", voltaic, BOSS)
+    assert ours[0]["value"] == theirs[0]["value"] > 0  # (its sibling: the same spread, the same blast)
+
+
 def test_detonators_set_grenades_off_sooner_and_long_fuse_stops_them():
     late = models.grenade_fuse_share(BOSS, 2.0, 3.0)[0]
     some = models.grenade_fuse_share(BOSS, 2.0, 3.0, 0.2)[0]

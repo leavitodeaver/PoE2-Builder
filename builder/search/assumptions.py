@@ -6008,18 +6008,19 @@ def ice_tipped_takes(build: Build, name: str) -> bool:
 
 
 def ice_tipped_main(build: Build) -> tuple[float, list[dict], list[dict]]:
-    """(U408; AUD1, real-search build 0143: 5,581 DPS where 4 bursts a 12 s are about 1,550; an OVERCOUNT) (0, [], notes) for Ice-Tipped
+    """(U408; AUD1, real-search build 0143: 5,581 DPS where 4 bursts a 12 s are about 1,550; an OVERCOUNT) (0, mods, notes) for Ice-Tipped
     Arrows' own Ice Fragments as the main skill: PoB throws them nonstop as an attack of yours (1.2 a second), the game only where an
     attack it Empowers Hits. So: pressed each time it's ready, its next attacks being the build's fastest Repeatable Bow / Projectile
     Spear Attack in another group (you play for the Fragments, so you use it for them), models.ice_tipped_cycle's bursts x that attack's hit
-    chance; none beside it: 0. The attack's own damage isn't counted here (its group's entry has it where it is pressed)."""
+    chance, PoB's trigger rate (follow_ups.at_rate); none beside it: 0. The attack's own damage isn't counted here (its group's entry has
+    it where it is pressed)."""
     from builder.search import missing3, r10_patch101
 
     group = build.main_group() or {}
     at = max(int(number(group.get("mainActiveSkill")) or 1), 1)
     build.ice_tipped_hits = None
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[at])["rates"]), None) or {}
-    pob, speed = number(row.get("TotalDPS")), number(row.get("speed"))
+    each = number(row.get("TotalDPS")) / number(row.get("speed")) if number(row.get("speed")) > 0 else 0.0
     raw = build.call("activeSkills", levelStats=[models.ICE_TIPPED], supportStats=[models.OLROTH_EMPOWERS])["skills"]
     ita = next((s for s in raw if s["name"] == models.ICE_TIPPED and s.get("group") == group["index"] and not s.get("disabled")), None)
     spots = [(g["index"], n, x["name"]) for g in build.groups() if g.get("enabled") is not False
@@ -6032,9 +6033,9 @@ def ice_tipped_main(build: Build) -> tuple[float, list[dict], list[dict]]:
     if ita is None or not feeds:
         why = ("Ice-Tipped Arrows can't be used here (Path of Building marks it disabled: the build's weapon)" if ita is None else
                "no Repeatable Bow or Projectile Spear Attack in the build to Empower")
-        return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry_cut": {models.ICE_TIPPED_FRAGMENT: pob},
-                          "basis": f"{why}: PoB's {pob:,.1f} DPS of Fragments thrown nonstop is taken out",
-                          "play": "Ice Fragments need a Bow or Projectile Spear Attack that Hits: put one beside Ice-Tipped Arrows"}]
+        return 0.0, follow_ups.at_rate(models.ICE_TIPPED_FRAGMENT, 0.0, group["index"]), [{
+            "label": label, "value": "0 DPS", "confidence": "MEDIUM", "basis": f"{why}: PoB's Fragments, thrown nonstop, are taken out",
+            "play": "Ice Fragments need a Bow or Projectile Spear Attack that Hits: put one beside Ice-Tipped Arrows"}]
     level = ita.get("levelStats") or {}
     empowers = (number(level.get(models.ICE_TIPPED_EMPOWERS)) or 4.0) + number((ita.get("supportStats") or {}).get(models.OLROTH_EMPOWERS))
     cooldown = (number(ita.get("cooldown")) or models.ICE_TIPPED_COOLDOWN) / (number(ita.get("cooldownRecovery")) or 1.0)
@@ -6043,16 +6044,15 @@ def ice_tipped_main(build: Build) -> tuple[float, list[dict], list[dict]]:
     period = max(cooldown, cast + empowers / best[0])
     bursts, bursts_how = models.ice_tipped_bursts(empowers / period, empowers)
     wide, wide_how = r10_patch101.made_at_the_boss(build, group, row, 5.0, missing3.throw(models.ICE_TIPPED), 1.8)
-    keep = min(bursts * best[1] * wide / speed, 1.0) if speed > 0 else 1.0
+    rate = bursts * best[1] * wide
     build.ice_tipped_hits = (bursts * best[1], group["index"])  # (MECHB83, as beside another main skill)
-    return 0.0, [], [{
-        "label": label, "value": f"{pob * keep:,.1f} DPS (PoB's {pob:,.1f} at {speed:.2f}/s x {keep:.0%})", "confidence": "MEDIUM",
-        **({"entry_cut": {models.ICE_TIPPED_FRAGMENT: pob * (1 - keep)}} if keep < 1 else {}),
+    return 0.0, follow_ups.at_rate(models.ICE_TIPPED_FRAGMENT, rate, group["index"]), [{
+        "label": label, "value": f"{rate:.3f} bursts a second: {rate * each:,.1f} DPS", "confidence": "MEDIUM",
         "basis": (f"pressed each time it's ready, every {period:.2f} s (its cooldown {cooldown:.2f} s, at least its {cast:g} s cast and the attacks); "
                   f"then {empowers:g} Empowered attacks with {best[2]} ({best[0]:.2f}/s, {best[1]:.0%} to hit): each Hit Triggers one burst"
                   f"{bursts_how}{wide_how}. Its Frenzy-Charge cooldown bypass isn't counted (an UNDERCOUNT)"),
         "play": (f"Press Ice-Tipped Arrows each time it's ready, then use {best[2]} {empowers:g} times: every Hit throws Ice Fragments. "
-                 f"Without attacks: 0; as built: {pob * keep:,.1f} DPS")}]
+                 f"Without attacks: 0; as built: {rate * each:,.1f} DPS")}]
 
 
 def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
@@ -14300,7 +14300,10 @@ class Assumptions:
                                                                "_parried_seconds": parried_s, "_distance": parry_metres},
                                                  parry_eats, parry_stun, refute_stun, parried_payoff, parry_keep)
             hand_mods, hand_notes = hand_mods + aw_mods, hand_notes + aw_notes
-        hand_notes = hand_notes + follow_ups.ngamahu_flame(self, main, stats, texts)  # (MECHR64: Ashcaller's Spirits)
+        ngf_mods: list[dict] = []
+        hand_notes = hand_notes + follow_ups.ngamahu_flame(self, main, stats, texts, ngf_mods)  # (MECHR64: Ashcaller's Spirits)
+        hand_mods = hand_mods + ngf_mods  # (U407: the Spirits' own Flame as the main skill)
+        hit_cut(build, ngf_mods, main.name if main is not None else None)
         m8_ash_mods, m8_ash_notes = follow_ups.ngamahu_ash(self, main, stats, texts)  # (MISSING8 25: they Cover him in Ash)
         hand_mods, hand_notes = hand_mods + m8_ash_mods, hand_notes + m8_ash_notes
         r64_bb_mods, r64_bb_notes = follow_ups.black_powder_blitz(self, texts)  # (MECHR64: Shankgonne's dodge-roll blast)
@@ -33515,13 +33518,18 @@ class Assumptions:
         entry = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                     if e.get("name") == r10_gemr1.ARCANE_WAVE)
         parries, how = 0.0, ""
+        own = follow_ups.scored(build, r10_gemr1.ARCANE_WAVE_ID)  # (U407: the main skill IS the wave: you parry for it)
         if r10_gemr1.arcane_parry_source(found, stats):  # (GEMR18, A67-391: the dual-sword Parry too)
-            plan = models.parry_plan(found, stats, main.attack, eats, stun, refute, payoff, keep)
+            asked = {**stats, models.BARRIER_PARRY_KEY: "its Arcane Waves"} if own else stats
+            plan = models.parry_plan(found, asked, main.attack, eats, stun, refute, payoff, keep)
             parries, how = plan.parries, (plan.how or "the parry plan doesn't parry")
         cuts, mods, notes = r10_gemr1.arcane_wave_model(parries, number(parry.get("cooldownRecovery")) or 1.0,
                                                         number(row.get("speed")), entry, leech,
                                                         number(row.get("duration")), how)
-        self.cut_entries(cuts, side=not follow_ups.scored(build, r10_gemr1.ARCANE_WAVE_ID))  # (U407)
+        if own:
+            waves = r10_gemr1.arcane_wave_rate(parries, number(parry.get("cooldownRecovery")) or 1.0)[0]
+            return mods + follow_ups.at_rate(r10_gemr1.ARCANE_WAVE, waves, group["index"]), notes
+        self.cut_entries(cuts, side=True)
         return mods, notes
 
     def spirits_of_solerai(self, found: list, main, stats: dict) -> tuple[list[dict], list[dict]]:
@@ -33538,7 +33546,8 @@ class Assumptions:
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         entry = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in entries
                     if e.get("name") == r10_gemr1.SPIRITFIRE)
-        if entry <= 0:
+        own = follow_ups.scored(build, r10_gemr1.SPIRITFIRE_ID)  # (U407)
+        if entry <= 0 and not own:
             return [], []
         uses = {}
         for s in found:
@@ -33554,7 +33563,12 @@ class Assumptions:
         limit = number((sos.get("levelStats") or {}).get(r10_gemr1.SOLERAI_LIMIT_STAT)) or 1.0
         spirits, how = r10_gemr1.solerai_spirits(uses, limit, r10_gemr1.SOLERAI_SECONDS)
         cut, added, notes = r10_gemr1.spirits_of_solerai_model(entry, spirits, how)
-        self.cut_entries(cut, side=not follow_ups.scored(build, r10_gemr1.SPIRITFIRE_ID))  # (U407)
+        if own:
+            notes[0]["value"] = f"x{min(spirits, 1.0):.2f} of PoB's one Spirit, always up"
+            mods = follow_ups.at_share(r10_gemr1.SPIRITFIRE, spirits, build.main_group().get("index"))
+            hit_cut(build, mods, r10_gemr1.SPIRITFIRE)
+            return mods, notes[:1]
+        self.cut_entries(cut, side=True)
         return ([models.added_input("Spiritfire", added)] if added > 0 else []), notes
 
     def electrocution_trap_rows(self, found: list) -> list[dict]:

@@ -63,9 +63,10 @@ SIEGE_PLANS = "siege_side_plans"  # (the build attribute: {group: siege_side's p
 
 
 # (U407; AUD1, real-search build 0108: 26,191 DPS, all of it Arcane Wave) A gem whose damage is a hidden skill of its own, set off by
-# something else you do (a parry, a Fire Spell), can have that hidden skill as the build's scored one. Its rule cut PoB's flat rate with
-# cut_entries(side=True), which never reaches the main skill's own entry: the whole cut was lost, PoB's 1.55 waves a second stayed.
-# POE2_MAIN_HALF=0: as before.
+# something else you do (a parry, a Fire Spell, a Slam), can have that hidden skill as the build's scored one. Its rule cut PoB's flat rate
+# with cut_entries(side=True), which never reaches the main skill's own entry: the whole cut was lost, PoB's 1.55 waves a second stayed.
+# Now PoB scores such a main skill at its own rate (at_rate; its Ignites and what else its Hits do follow), or, where only a share of PoB's
+# rate is known, at that share (at_share). POE2_MAIN_HALF=0: as before.
 MAIN_HALF = os.environ.get("POE2_MAIN_HALF", "1") != "0"
 
 
@@ -77,6 +78,24 @@ def scored(build, *ids: str) -> bool:
     skills = (main or {}).get("skills") or []
     at = max(int(number((main or {}).get("mainActiveSkill")) or 1), 1)
     return at <= len(skills) and skills[at - 1].get("id") in ids
+
+
+def at_rate(name: str, rate: float, group: int | None = None) -> list[dict]:
+    """(U407) Mods: the main skill `name` (of socket group `group`) is set off `rate` times a second; 0: no damage at all (glory_main's
+    rule: a rate of 0 alone leaves PoB's ailments of one use)."""
+    rate = max(number(rate), 0.0)
+    mods = models.trigger_rate(name, rate)
+    if rate <= 0:
+        mods.append(models.with_hit_cut(models.raw_mod("DPS", "MORE", -100, name), 0.0))
+    return models.in_group(mods, group, {name})
+
+
+def at_share(name: str, share: float, group: int | None = None) -> list[dict]:
+    """(U407) Mods: the main skill `name` acts for `share` of PoB's uses (0 to 1); [] at 1."""
+    share = min(max(number(share), 0.0), 1.0)
+    if share >= 1.0:
+        return []
+    return models.in_group([models.with_hit_cut(models.raw_mod("DPS", "MORE", round((share - 1) * 100, 4), name), share)], group, {name})
 
 
 def second_part(name: str) -> bool:
@@ -346,28 +365,32 @@ def ngamahu_ash(assumptions, main, stats: dict, texts: list[str]) -> tuple[list[
     return missing8.ash_cover(*ngamahu_held(assumptions, main, stats, texts), parse8_lines.NGAMAHU_SPIRIT_SECONDS)
 
 
-def ngamahu_flame(assumptions, main, stats: dict, texts: list[str]) -> list[dict]:
-    """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up."""
+def ngamahu_flame(assumptions, main, stats: dict, texts: list[str], mods: list[dict] | None = None) -> list[dict]:
+    """Notes; PoB's Ancestral Flame entry cut to the Spirits of Ngamahu the build's Boosted Fire Spell Hits keep up (U407: as the main
+    skill by `mods`, added to)."""
     build = assumptions.build
     if not FOLLOW_UPS or not any(
             g.get("enabled") is not False and g.get("fullDPS")
             and any(s.get("id") == FLAME_ID for s in g.get("skills") or []) for g in build.groups()):
         return []
-    entry = _entry(build, FLAME)
-    if entry <= 0:
+    entry, own = _entry(build, FLAME), scored(build, FLAME_ID)
+    if entry <= 0 and not own:
         return []
     held, how = ngamahu_held(assumptions, main, stats, texts)
     kept = min(held, 1.0)
-    if kept < 1.0:
-        assumptions.cut_entries({FLAME: entry * (1 - kept)}, side=not scored(build, FLAME_ID))
+    if own and mods is not None:
+        mods += at_share(FLAME, kept, build.main_group().get("index"))
+    elif kept < 1.0:
+        assumptions.cut_entries({FLAME: entry * (1 - kept)}, side=True)
     notes = [{
         "label": "Spirits of Ngamahu: Ancestral Flame at the Spirits your Boosted Fire Spells make*",
-        "value": f"{entry * kept:,.1f} DPS (PoB's {entry:,.1f} for one Spirit x {kept:.2f})",
+        "value": (f"x{kept:.2f} of PoB's one Spirit, always up" if own else
+                  f"{entry * kept:,.1f} DPS (PoB's {entry:,.1f} for one Spirit x {kept:.2f})"),
         "confidence": "MEDIUM-LOW", "entry": FLAME_ENTRY,
         "basis": (how + ". Counted at most PoB's one Spirit casting (the cautious reading: how often a Spirit casts isn't "
                   "published, UNVERIFIED). PoB counts one Spirit always up. Meta Minions' Boosted Hits not read"),
         "play": ("Hit the boss with Ancestrally Boosted Fire Spells: each makes a Spirit for 12 s. Without them: 0; as "
-                 f"built: {entry * kept:,.1f} DPS")}]
+                 + (f"built: x{kept:.2f} of one Spirit always up" if own else f"built: {entry * kept:,.1f} DPS"))}]
     if held > 1:
         notes.append({"label": "Spirits of Ngamahu if every Spirit up casts throughout (not counted)",
                       "value": f"{entry * held:,.1f} DPS", "confidence": "LOW", "entry": FLAME_ENTRY,

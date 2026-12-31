@@ -138,10 +138,9 @@ def test_charged_staffs_buff_takes_no_impale_out(engine):
 def test_an_increase_of_all_damage_counts_once_for_brambleslam(engine):
     """(U360) "Increases and reductions to Thorns Damage apply to Hit Damage with this skill"."""
     fresh(engine, MACE, "Earthquake 20/0 1", "Brambleslam 1/0 1")
-    skills = [s["name"] for s in engine.call("groups")["groups"][0]["skills"]]
-    at = next((i for i, name in enumerate(skills, 1) if "Brambles" in name), None)
-    assert at, skills
-    index = engine.call("groups")["groups"][0]["index"]
+    group = next(g for g in engine.call("groups")["groups"] if "Brambles" in str(g["skills"]))  # (the first is the weapon's own attack)
+    skills, index = [s["name"] for s in group["skills"]], group["index"]
+    at = next(i for i, name in enumerate(skills, 1) if "Brambles" in name)
     engine.call("setGroup", index=index, main=True, mainActiveSkill=at)
     hit = lambda: (lambda got: got.get("AverageHit") or got.get("MainHand.AverageHit"))(told(engine, "AverageHit", "MainHand.AverageHit"))
     plain = hit()
@@ -314,11 +313,11 @@ def test_a_monsters_skill_is_what_the_games_table_says(engine):
     for name, skill in ids.items():
         mid = lua(engine, f"""for id, m in pairs(data.minions) do if m.name == [[{name}]] and type(id) == "string" and id:match("^Metadata") then
             for _, s in ipairs(m.skillList) do if s == [[{skill}]] then return id end end end end return "none" """)
-        at = int(lua(engine, f"""for k, s in ipairs(data.minions[ [[{mid}]] ].skillList) do if s == [[{skill}]] then return tostring(k) end end"""))
-        got = engine.call("monsterRates", index=1, ids=[mid], skills=True)["rates"][0]["skills"]
-        rows[name] = (at, got)
-        print("FIX3 monster", name, mid, at, got, flush=True)
-    dps = lambda name, k=None: float(rows[name][1][(k or rows[name][0]) - 1].get("TotalDPS") or 0)  # noqa: E731
-    assert dps("Spearfisher") > 0 and dps("Kreth Parasite") == 0 and dps("Kreth Parasite", 1) > 0 and dps("Vaal Skeletal Archer") > 0
+        got = engine.call("monsterRates", index=1, ids=[mid], skills=True)["rates"][0]["skills"]  # (those it can use, by name)
+        rows[name] = {row["name"]: float(row.get("TotalDPS") or 0) for row in got}
+        print("FIX3 monster", name, mid, rows[name], flush=True)
+    leaps = [dps for name, dps in rows["Kreth Parasite"].items() if "Leap" in name]
+    assert rows["Spearfisher"]["Spear Throw"] > 0 and rows["Vaal Skeletal Archer"]["Burning Arrow"] > 0
+    assert leaps and not any(leaps) and rows["Kreth Parasite"]["Basic Attack"] > 0
     flags = lua(engine, """local f = data.skills.MPSSpearfisherSpearThrow.statSets[1].baseFlags return tostring(f.attack) .. " " .. tostring(f.spell)""")
     assert flags == "nil true"
