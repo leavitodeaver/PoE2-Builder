@@ -15999,7 +15999,8 @@ class Assumptions:
             resists = build.call("enemyResists")
             gts_mods, gts_notes = models.guided_tempest_freezing_model(  # (COVU1: the Tempest / Freezing shrines' hits)
                 texts, number(build.call("summary").get("level")) or number(getattr(build.ctx, "level", 0)),
-                resists if resists.get("found") else None, bosses.hit_radius(stats))
+                resists if resists.get("found") else None, bosses.hit_radius(stats),
+                number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or None)  # (U439: where you stand)
             hand_mods, hand_notes = hand_mods + gts_mods, hand_notes + gts_notes
             # (MECHB76, A42-40: the meteor lands ~3 s after its circle is drawn; the boss still inside it or not)
             there, there_how = bosses.still_there(stats, models.METEOR_RADIUS, models.METEOR_DELAY)
@@ -24347,10 +24348,14 @@ class Assumptions:
         if missing3.STONE_WARD in present:  # (U21: Titanrot Cataphract)
             from builder.search import boss_hits
 
-            hit = {**stats, **self.build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction"]), "_boss": boss}
+            hit = {**stats, **self.build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction", "PhysicalDamageReductionMax",
+                                                               "BasePhysicalDamageReductionWhenHit"]), "_boss": boss}
             landed = boss_hits.land_share(hit) / (number(hit.get("enemySkillTime")) or 0.7)
             prevented = (number(hit.get("PhysicalEnemyDamage")) * min(max(number(hit.get("PhysicalDamageReduction")), 0.0), 100)
                          / 100 * boss_hits.type_shares(boss_hits.boss_name(hit)).get("Physical", 0.0) * landed)
+            if boss_hits.GAIN_HIT_SIZES:  # (U438: one real boss's own hits)
+                prevented = boss_hits.prevented_rate(hit, "Physical", lambda r: number(hit.get("PhysicalEnemyDamage")) * r
+                                                     * boss_hits.physical_prevented(hit, r))[0]
             own = next((s.get("levelStats") or {} for s in self.build.call(
                 "activeSkills", levelStats=[missing3.STONE_WARD])["skills"]
                 if s.get("name") == missing3.STONE_WARD and not s.get("disabled")), {})
@@ -25982,9 +25987,12 @@ class Assumptions:
             # (MECHD23: what Deflection prevents counts: KeywordPopups Deflect "preventing 40% of the damage from those
             # Hits"; a Deflected hit still deals damage, so it is a Hit you take damage from, Recoup's own condition)
             per = max(raw - kept * deflect, 0.0)
+            fills = f"{share:.0%} of its hits Chaos x {landed:.3f} landing/s"
             out["chaos_prevented"] = per * share * landed
+            if boss_hits.GAIN_HIT_SIZES:  # (U438: one real boss's own hits)
+                out["chaos_prevented"], fills = boss_hits.prevented_rate(hit, "Chaos", lambda r: per * r)
             out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit (after your 'taken as' shifts) less the {kept:,.0f} you take x {deflect:.3f} kept after "
-                                f"Deflection, x {share:.0%} of its hits Chaos x {landed:.3f} landing/s (Deflection's "
+                                f"Deflection, x {fills} (Deflection's "
                                 "share counted as prevented: KeywordPopups Deflect)")
             infos = build.call("flaskData", raws=[o.raw for o, _ in chaos])["results"]
             out["chaos_recoup"] = [(float(m.group(1)), flasks.uptime(info or {}, gain, None, o.raw),
@@ -25998,15 +26006,19 @@ class Assumptions:
             _, _, deflect = objective.boss_taken(hit)
             share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Fire", 0.0)
             raw, kept = number(more.get("FireTakenDamage")), max(number(more.get("FireTakenHit")), 0.0)
+            fills = f"{share:.0%} of its hits Fire x {landed:.3f} landing/s"
             out["fire_prevented"] = max(raw - kept * deflect, 0.0) * share * landed
+            if boss_hits.GAIN_HIT_SIZES:  # (U438: one real boss's own hits)
+                out["fire_prevented"], fills = boss_hits.prevented_rate(hit, "Fire", lambda r: max(raw - kept * deflect, 0.0) * r)
             out["fire_how"] = (f"the boss's {raw:,.0f} Fire a hit (after your 'taken as' shifts) less the {kept:,.0f} you take x {deflect:.3f} kept after "
-                               f"Deflection, x {share:.0%} of its hits Fire x {landed:.3f} landing/s")
+                               f"Deflection, x {fills}")
         if any(p.search(t) for p in (recovery.PREVENTED_ES, recovery.PREVENTED_LIFE, recovery.PREVENTED_LIFE_TRIBUTE)
                for t in gate):
             # (MECHC21) Physical damage the build's Armour and flat reduction prevent a second: the boss's Physical hit
             # (PoB's PhysicalEnemyDamage, after Deflection's expected share) x PhysicalDamageReduction, at its Physical
             # share of hits (boss_hits.type_shares) and its landed hits (the gain pace, as above)
-            more = build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction", "PresenceRadius"])
+            more = build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction", "PresenceRadius",
+                                               "PhysicalDamageReductionMax", "BasePhysicalDamageReductionWhenHit"])
             raw, cut = number(more.get("PhysicalEnemyDamage")), min(max(number(more.get("PhysicalDamageReduction")), 0.0), 100)
             _, _, deflect = objective.boss_taken(hit)
             physical = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Physical", 1.0)
@@ -26028,10 +26040,15 @@ class Assumptions:
                 cut, es_note = models.current_es_armour_cut(*es_args, es_full)
                 half, _ = models.current_es_armour_cut(*es_args, es_full + (1 - es_full) / 2)
                 es_note = (f"; {es_note} ({es_full_how}); row: half the Energy Shield while below full, {half:.0f}%")
+            fills = f"{physical:.0%} of its hits Physical x {landed:.3f} landing/s"
             out["prevented"] = raw * (1 - deflect * (1 - cut / 100)) * physical * landed
+            if boss_hits.GAIN_HIT_SIZES:  # (U438: one real boss's own hits)
+                at = {**more, "PhysicalDamageReduction": cut}
+                out["prevented"], fills = boss_hits.prevented_rate(
+                    hit, "Physical", lambda r: raw * r * (1 - deflect * (1 - boss_hits.physical_prevented(at, r))))
             out["prevented_how"] = (f"the boss's {raw:,.0f} Physical a hit, {1 - deflect * (1 - cut / 100):.0%} of it "
                                     f"prevented ({cut:.0f}% by Armour and flat reduction, Deflection's {1 - deflect:.0%} "
-                                    f"before it) x {physical:.0%} of its hits Physical x {landed:.3f} landing/s; Blocked "
+                                    f"before it) x {fills}; Blocked "
                                     "hits not counted (Recoup needs damage taken from a Hit: KeywordPopups Recoup)"
                                     + es_note)
             metres = number(build.call("getConfig")["input"].get("enemyDistance"))

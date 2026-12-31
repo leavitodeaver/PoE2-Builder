@@ -2819,6 +2819,60 @@ def gain_hits(stats: dict) -> tuple[float, str]:
     return gain_floor(stats, one)
 
 
+# What a gain takes from the SIZE of the boss's hits (U438, an OVERCOUNT x2 to x3.3 of Iron Ward's nova on the default boss): gain_hits gives
+# the lowest real boss's PACE on the worst case, but its readers multiplied that by the worst case's hit (the largest any real boss has: the
+# Vessel of Kulemak's 1,477 Physical) and by the average share of hits of the type: a mix no real boss has. gain_rows gives each real boss's
+# own three (size, share, pace), and the reader takes the boss with the least of the whole product, AUDIT29 A29-1's rule for a gain. On a
+# mapping request the packs' pace goes with a map monster's own hit (every type in each: A67-232), not the pinnacle's. A named boss: as before.
+# POE2_GAIN_HIT_SIZES=0: before.
+GAIN_HIT_SIZES = os.environ.get("POE2_GAIN_HIT_SIZES", "1") != "0"
+
+
+def gain_rows(stats: dict, kind: str) -> list[tuple[str, float, float, float]]:
+    """(U438) [(who hits you, its hit of `kind` over the one PoB was given, the share of its hits that deal `kind`, its landed hits a
+    second)] for a gain that grows with the size of the hits: one row for a named boss or a map, one a real boss on the worst case."""
+    from builder.search import packs
+
+    name = boss_name(stats)
+    given = mean_hits(name).get(kind, 0.0)
+    mapped = "_map_packs" in stats or "_map_hit_every" in stats or packs.active(stats)
+    if GAIN_HIT_SIZES and mapped:
+        size = packs.map_hit_sizes(stats).get(kind)
+        if size is not None and given > 0:
+            return [("a map monster", size / given, 1.0, gain_hits(stats)[0])]
+    elif GAIN_HIT_SIZES and _worst() is not None and name == _worst() and given > 0:
+        return [(n, mean_hits(n).get(kind, 0.0) / given, type_shares(n).get(kind, 0.0), gain_hits(read)[0])
+                for n, read in real_readings(stats)]
+    return [(name, 1.0, type_shares(name).get(kind, 0.0), gain_hits(stats)[0])]
+
+
+def physical_prevented(stats: dict, ratio: float = 1.0) -> float:
+    """(U438) The share of a Physical hit `ratio` times PoB's own (PhysicalEnemyDamage) that Armour and flat reduction prevent, from what PoB
+    says for that one (PhysicalDamageReduction): Armour does more against a smaller hit."""
+    cut = min(max(number(stats.get("PhysicalDamageReduction")), 0.0), 100.0)
+    if ratio == 1.0 or ratio <= 0:
+        return cut / 100
+    most = number(stats.get("PhysicalDamageReductionMax")) or 90.0
+    flat = min(max(number(stats.get("BasePhysicalDamageReductionWhenHit")), 0.0), cut)
+    if cut >= most - 1e-9 and ratio < 1:
+        return cut / 100
+    part = min(cut - flat, 99.0) / 100
+    armour = part / (1 - part)  # (Armour over 10 x the hit)
+    return min(max(100 * armour / (armour + ratio) + flat, 0.0), max(most, cut)) / 100
+
+
+def prevented_rate(stats: dict, kind: str, amount) -> tuple[float, str]:
+    """(U438) (damage of `kind` prevented a second, how): the least over gain_rows of amount(its hit over PoB's) x its share x its pace."""
+    rows = [(amount(ratio) * share * landed, who, ratio, share, landed) for who, ratio, share, landed in gain_rows(stats, kind)]
+    rate, who, _, share, landed = min(rows, key=lambda r: r[0])
+    how = f"{share:.0%} of its hits {kind} x {landed:.3f} landing/s"
+    if len(rows) > 1:
+        high = max(rows, key=lambda r: r[0])
+        how += (f": {rate:,.0f} a second from {who}, the least any real boss gives (worst case, AUDIT29 A29-1; the most, {high[1]}'s "
+                f"{high[0]:,.0f}, not counted)")
+    return rate, how
+
+
 def gain_hit_recently(stats: dict, seconds: float, uptime: float) -> bool:
     """At least one landed boss hit in any `seconds` with chance `uptime` (PoB's enemySkillTime, the scored cadence, as
     conditions._hit_recently reads it); on the worst case only if the lowest real preset's chance reaches it too."""

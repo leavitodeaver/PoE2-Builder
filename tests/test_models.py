@@ -535,7 +535,7 @@ def test_iron_ward_nova_gets_the_full_store_as_base_damage_and_its_use_rate():
     assert notes[0]["confidence"] == "theory" and "refills in" in notes[0]["basis"]
 
 
-def test_iron_ward_lines_let_armour_what_ifs_see_the_faster_store():
+def test_iron_ward_lines_let_armour_what_ifs_see_the_faster_store(arbiter_default):
     mods, _ = models.iron_ward_model([WARD, NOVA], PINNACLE)
     by_stat = {m["stat"]: m for m in mods if m.get("stat")}
 

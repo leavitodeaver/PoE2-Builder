@@ -9362,6 +9362,7 @@ class IronWardStore:
     hits: float  # boss hits taken per second
     use_time: float  # seconds one use takes
     physical: float = 1.0  # share of the boss's hits that are Physical (boss_hits.type_shares; MECHB9, MECHC6)
+    who: str = "the boss"  # whose hits (U438: on the worst case the real boss that fills it slowest)
 
     @property
     def fill(self) -> float:
@@ -9386,6 +9387,12 @@ def iron_ward_store(skill: Skill, stats: dict) -> IronWardStore:
     skill_time = bosses.benefit_skill_time(stats) if number(stats.get("enemySkillTime")) > 0 else 0.0
     # (MECHB6: red-flash hits land; MECHC20: a gain, so the worst case reads the lowest real boss's landed hits)
     hits = boss_hits.gain_hits(stats)[0] if skill_time > 0 else 0.0
+    if skill_time > 0 and boss_hits.GAIN_HIT_SIZES:  # (U438: each real boss's own hit, share and pace; the least of them)
+        given = number(stats.get("PhysicalEnemyDamage"))
+        stores = [IronWardStore(number(skill.level_stats.get(STORE_CAP)), number(skill.level_stats.get(STORE_GAIN)) / 100, given * ratio,
+                                100 * boss_hits.physical_prevented(stats, ratio), landed, skill.cast_time or 1.0, share, who)
+                  for who, ratio, share, landed in boss_hits.gain_rows(stats, "Physical")]
+        return min(stores, key=lambda s: s.fill)
     return IronWardStore(number(skill.level_stats.get(STORE_CAP)), number(skill.level_stats.get(STORE_GAIN)) / 100,
                          number(stats.get("PhysicalEnemyDamage")), number(stats.get("PhysicalDamageReduction")), hits,
                          skill.cast_time or 1.0,
@@ -9433,7 +9440,8 @@ def iron_ward_model(skills: list[Skill], stats: dict, enabled: bool = True) -> t
     # "more" factor per stat, 1 at the current build, so what-ifs adding Armour see the gain
     reduction = max(store.reduction, MIN_REDUCTION)
     if uses > 0 and not store.use_capped:
-        for stat, slope in zip(("Armour", "BasePhysicalDamageReductionWhenHit"), reduction_slopes(stats)):
+        own = {**stats, "PhysicalEnemyDamage": store.hit, "PhysicalDamageReduction": store.reduction}  # (U438: at that boss's hit)
+        for stat, slope in zip(("Armour", "BasePhysicalDamageReductionWhenHit"), reduction_slopes(own)):
             h = slope / reduction
             if abs(h) > 1e-12:
                 mods.append(line("1% more Damage", 100 * h, stat=stat, base=-100 * h * number(stats.get(stat)),
@@ -9443,10 +9451,13 @@ def iron_ward_model(skills: list[Skill], stats: dict, enabled: bool = True) -> t
         "label": "Iron Ward nova (released full)",
         "value": f"{uses:.2f} per second for {base:,.0f} base Physical damage",
         "basis": f"stores {store.gain:.0%} of the Physical damage your Armour and damage reduction prevent "
-                 f"({reduction:.0f}% of the boss's {store.hit:,.0f} per hit = {store.hit * reduction / 100:,.0f}), up to "
-                 f"{store.cap:,.0f}; the boss hits you {store.hits:.2f} times per second (every "
-                 f"{bosses.benefit_skill_time(stats):.2f}s, one per boss skill use (MECH-D's per-boss figure, LOW), "
-                 "less evaded and blocked hits), "
+                 f"({reduction:.0f}% of the {store.hit:,.0f} per hit of {store.who} = {store.hit * reduction / 100:,.0f}), up to "
+                 f"{store.cap:,.0f}; {store.who} hits you {store.hits:.2f} times per second ("
+                 + (f"every {bosses.benefit_skill_time(stats):.2f}s, one per boss skill use (MECH-D's per-boss figure, LOW), "
+                    if store.who == boss_hits.boss_name(stats) or not boss_hits.GAIN_HIT_SIZES else
+                    "a map's packs, " if store.who == "a map monster" else
+                    "the real boss whose hits fill it slowest, as every gain on the worst case (AUDIT29 A29-1), ")
+                 + "less evaded and blocked hits), "
                  f"{store.physical:.0%} of them Physical (its Physical skills' share, LOW), so it refills in {refill:.1f}s"
                  + (f", faster than one use every {store.use_time:g}s" if store.use_capped else "")
                  + (f"; {area:.0f}% more area released full" if area else "")
@@ -14720,7 +14731,7 @@ def freezing_mark_primed(hits: float, mark_rate: float, window: float = 14.0) ->
                           f"Consumes it; MEDIUM)")
 
 
-# (GEM72; RESEARCH96 R95-19, researchncestral-warrior-totem-conjure-rate-r96.md, HIGH: an OVERCOUNT) Ancestral Warrior
+# (GEM72; RESEARCH96 R95-19, research/ancestral-warrior-totem-conjure-rate-r96.md, HIGH: an OVERCOUNT) Ancestral Warrior
 # Totem "Conjures a spirit warrior every 150% of socketed Attack time" (poe2db, 5 Dec 2026; skill_stat_descriptions.csd
 # 15298 prints ancestral_warrior_totem_total_use_time_%_as_idle_after_animation 50 through multiplicative_damage_modifier,
 # 100 + 50; patch 0.5.0: "No longer has a hidden 0.6 second delay between skill uses. Instead, this delay is now 50% of
@@ -44967,6 +44978,14 @@ FREEZING_EFFECTIVENESS = (0.6, 0.10, 0.04)
 # 3-5 m, 3 a second on a big boss in melee, 0.45 a second (the files' one-shard-per-cast reading). Each shard is one
 # MPSShrineColdPlayer hit. Replaces COVU1's one cast per 2.5 s with 1 shard on the boss.
 FREEZING_ON_BOSS = 2.0       # shards a second hitting the boss at melee range (RULED, LOW)
+# (U439, an OVERCOUNT up to x2: the three recorded builds that carry one of these two stand 5 m off) R92-1 counted both shrines at two
+# distances, and the headline took the melee count wherever the build stands. The strikes and shards start round YOU, so what reaches the
+# boss falls with your distance: the shards fly straight out in a spiral (a boss twice as far fills half the angle), 2 a second in melee and
+# 1 at 3-5 m; the bolts 1 in melee, 0.5-0.8 at 3-5 m. Read as SHRINE_MELEE's count up to 2 m, then 4 / metres shards and 2.6 / metres bolts
+# a second (LOW: each fits the two counts; the shards were seen to reach 6 m at least). No distance read: the melee count, as before.
+# POE2_SHRINE_DISTANCE=0: before.
+SHRINE_DISTANCE = os.environ.get("POE2_SHRINE_DISTANCE", "1") != "0"
+SHRINE_REACH = {"Freezing": 4.0, "Tempest": 2.6}  # (hits a second x metres)
 FREEZING_ON_BOSS_ROWS = ((1.0, "at 3-5 m"), (3.0, "a big boss in melee"),
                          (0.45, "the files' one shard a 0.45 s cast"))
 
@@ -44986,24 +45005,34 @@ def tempest_hits_per_second(boss_radius: float, zone: float = TEMPEST_ZONE, bolt
     return bolts * min(1.0, reach ** 2 / zone ** 2) if zone > 0 else 0.0
 
 
+def shrine_on_boss(kind: str, metres: float | None) -> tuple[float, str]:
+    """(U439) (the hits of the Guided `kind` Shrine on the boss a second, what to say of your distance) with you `metres` from the boss."""
+    melee = FREEZING_ON_BOSS if kind == "Freezing" else TEMPEST_ON_BOSS
+    if not SHRINE_DISTANCE or not number(metres):
+        return melee, " at melee range"
+    rate = min(melee, SHRINE_REACH[kind] / number(metres))
+    return rate, f" from {number(metres):g} m away" + (f" ({melee:g} in melee)" if rate < melee else "")
+
+
 def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict | None,
-                                  boss_radius: tuple[float, str] = (1.0, "1 m (not read)")) -> tuple[list[dict], list[dict]]:
+                                  boss_radius: tuple[float, str] = (1.0, "1 m (not read)"),
+                                  metres: float | None = None) -> tuple[list[dict], list[dict]]:
     """(COVU1) The Guided Tempest / Freezing Shrines' hits on the boss as fixed added sources (see above). `resists`: the
     boss's resistances by element ("Lightning", "Cold"), None if not read (0 taken); `boss_radius`: (m, how),
-    bosses.hit_radius."""
+    bosses.hit_radius; `metres`: your distance from the boss (U439), None if not read."""
     kinds = {m.group(1).title() for t in texts if (m := GUIDED_SHRINE.search(t.strip()))}
     mods, notes = [], []
     r, r_how = boss_radius
     if "Tempest" in kinds:
         resist = number((resists or {}).get("Lightning", 0))
         hit = shrine_hit(TEMPEST_EFFECTIVENESS, level) * (1 - resist / 100)
-        rate = TEMPEST_ON_BOSS
+        rate, far = shrine_on_boss("Tempest", metres)
         dps = hit * rate
         rows = ", ".join(f"{b:g} a second {hit * b:,.1f}" for b in TEMPEST_ON_BOSS_ROWS)
         disc = tempest_hits_per_second(r)
         mods.append(added_input("GuidedTempest", dps))
         notes.append({"label": "Guided Tempest Shrine's bolts on the boss*", "value": round(dps, 1), "confidence": "LOW",
-                      "basis": (f"~{rate:g} bolt a second hitting the boss (RESEARCH92 R92-1: counted on the boss in "
+                      "basis": (f"~{rate:.2g} bolt a second hitting the boss{far} (RESEARCH92 R92-1: counted on the boss in "
                                 f"two clips, 1.5-2/s on a big boss in melee, 0.5-0.8/s on a man-sized one 3-5 m away; "
                                 f"LOW-MEDIUM), {shrine_hit(TEMPEST_EFFECTIVENESS, level):,.0f} Lightning a "
                                 f"bolt at character level {level:g} (the game files' effectiveness, GSShrineLightningPlayer; "
@@ -45014,15 +45043,17 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
                                 f"predict {disc:.2f} hits a second (R92-1: the clips hit ~3x that). Not counted: its "
                                 "Shock (+1000% chance), the boss's damage-taken modifiers (undercounts). PoB has no skill "
                                 "for it (0 before)"),
-                      "play": "Fight near the boss: the bolts strike around you while enemies are in range"})
+                      "play": "Fight near the boss: the bolts strike around you while enemies are in range"
+                              + (f" (in melee range {hit * TEMPEST_ON_BOSS:,.0f} DPS)" if rate < TEMPEST_ON_BOSS else "")})
     if "Freezing" in kinds:
         resist = number((resists or {}).get("Cold", 0))
         hit = shrine_hit(FREEZING_EFFECTIVENESS, level) * (1 - resist / 100)
-        dps = hit * FREEZING_ON_BOSS
+        rate, far = shrine_on_boss("Freezing", metres)
+        dps = hit * rate
         rows = ", ".join(f"{b:g} a second ({why}) {hit * b:,.1f}" for b, why in FREEZING_ON_BOSS_ROWS)
         mods.append(added_input("GuidedFreezing", dps))
         notes.append({"label": "Guided Freezing Shrine's shards on the boss*", "value": round(dps, 1), "confidence": "LOW",
-                      "basis": (f"~{FREEZING_ON_BOSS:g} shards a second hitting the boss at melee range (the manager's "
+                      "basis": (f"~{rate:.2g} shards a second hitting the boss{far} (the manager's "
                                 f"ruling on RESEARCH92 R92-1 (b), LOW: one video, ~10 shards a turn every ~0.5 s, 15-25 "
                                 f"a second in all; the game files' one 0.45 s cast per contact allow ~2.2 a second at "
                                 f"most: both written), {shrine_hit(FREEZING_EFFECTIVENESS, level):,.0f} Cold a shard at character level "
@@ -45031,7 +45062,8 @@ def guided_tempest_freezing_model(texts: list[str], level: float, resists: dict 
                                 + f": {dps:,.1f} DPS. Rows: {rows}. Not counted: its Freeze buildup (+350% Freeze "
                                 "multiplier), the boss's damage-taken modifiers (undercounts). PoB has no skill for it "
                                 "(0 before)"),
-                      "play": "Fight near the boss: the shards spiral out from you while enemies are in range"})
+                      "play": "Fight near the boss: the shards spiral out from you while enemies are in range"
+                              + (f" (in melee range {hit * FREEZING_ON_BOSS:,.0f} DPS)" if rate < FREEZING_ON_BOSS else "")})
     return mods, notes
 
 

@@ -775,6 +775,16 @@ def landed(stats: dict, cycle: dict) -> tuple[float, float, float]:
     return raw * (1 - evade) * (1 - block) * boss_hits.hit_avoid_kept(stats), raw, slowed
 
 
+def map_hit_sizes(stats: dict) -> dict[str, float]:
+    """{type: that part of one map monster's hit before your mitigation} on a mapping request, the juice's damage in it; {} otherwise."""
+    from builder.search import recovery
+
+    if not active(stats):
+        return {}
+    dmg = juice(stats.get(JUICE_KEY))[1][3]  # (the juice's monster damage)
+    return {k: v * dmg for k, v in recovery.mapping_hits(_num(stats.get(recovery.MAPPING_KEY))).items()}
+
+
 def with_map_packs(stats: dict) -> dict:
     """(the note above) A mapping request's stats with the enemy-hit fields every boss_taken reader uses rewritten to
     the map packs: each {Type}TakenHit at a map monster's hit (PoB's reading at the pinnacle hit it was given, scaled
@@ -787,8 +797,7 @@ def with_map_packs(stats: dict) -> dict:
         return stats
     scored = _num(stats.get("enemySkillTime"))
     cycle = clear_cycle(stats, full_pace=True)  # (MECHR45: FULL_PACE_HITS, the hits at the main's full pace)
-    dmg = juice(stats.get(JUICE_KEY))[1][3]  # (the juice's monster damage)
-    hits = {k: v * dmg for k, v in recovery.mapping_hits(_num(stats.get(recovery.MAPPING_KEY))).items()}
+    hits = map_hit_sizes(stats)
     if cycle is None or not hits or scored <= 0:
         return stats
     name = boss_hits.boss_name(stats)
