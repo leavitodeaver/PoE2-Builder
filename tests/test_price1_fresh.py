@@ -281,6 +281,21 @@ def test_two_writers_of_one_file_never_take_each_others_away(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["n"] == 79
 
 
+@pytest.mark.parametrize("answer", [[], [{"league": L}], "sorry", {"markets": "none"}, {"markets": {"a": 1}}, 7])
+def test_an_odd_answer_of_the_feed_ends_the_asking_not_the_refresh(tmp_path, answer):
+    """(U304) It raised out of the refresh, so poe.ninja's lists weren't asked either."""
+    got = feed(tmp_path, Net(lambda url: answer if url.endswith(str(LAST)) else every_hour(url))).refresh()
+    assert got["fetched"] == 0 and "something else" in got["problem"]
+
+
+def test_a_market_told_oddly_is_passed_over_and_the_others_still_price():
+    whole = market(RUNE, DIV, 1, 2)
+    odd = [None, "text", {}, {**whole, "league": None}, {k: v for k, v in whole.items() if k != "league"},
+           {**whole, "market_pair": RUNE}, {**whole, "market_pair": [RUNE, None]}, {**whole, "volume_traded": [1, 2]},
+           {**whole, "volume_traded": {RUNE: "1", DIV: 2}}]
+    assert compact(digest(0, *odd, whole)) == compact(digest(0, whole)) == {L: {RUNE: {DIV: [1, 2]}}}
+
+
 # Before a search ------------------------------------------------------------------------------
 
 def test_a_search_asks_for_todays_prices_before_it_reads_them(tmp_path):

@@ -69,15 +69,20 @@ def write_atomic(path: Path, text: str) -> None:
 
 
 def compact(digest: dict) -> dict:
-    """{league: {good: {unit: [bought, paid]}}}: what a digest says about goods traded against the three orbs."""
+    """{league: {good: {unit: [bought, paid]}}}: what a digest says about goods traded against the three orbs. (U304) A market
+    that isn't told as GGG documents it is passed over; the others of that hour still price."""
     out: dict[str, dict] = {}
     for market in digest.get("markets") or []:
-        pair, volume = market.get("market_pair") or [], market.get("volume_traded") or {}
-        if len(pair) != 2:
+        if not isinstance(market, dict):
+            continue
+        pair, volume, league = market.get("market_pair"), market.get("volume_traded"), market.get("league")
+        if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(good, str) for good in pair)
+                and isinstance(volume, dict) and isinstance(league, str) and league
+                and all(isinstance(volume.get(good, 0), (int, float)) for good in pair)):
             continue
         for good, orb in (pair, pair[::-1]):
             if orb in UNITS and volume.get(good) and volume.get(orb):
-                units = out.setdefault(market["league"], {}).setdefault(good, {})
+                units = out.setdefault(league, {}).setdefault(good, {})
                 bought, paid = units.get(orb, (0, 0))
                 units[orb] = [bought + volume[good], paid + volume[orb]]
     return out
@@ -141,6 +146,9 @@ class ExchangeFeed:
                 digest = self._get(hour)
             except (OSError, ValueError, EOFError) as error:  # (no net, a refusal, a cut-off file)
                 problem = f"{type(error).__name__}: {error}"
+                break
+            if not isinstance(digest, dict) or not isinstance(digest.get("markets") or [], list):
+                problem = "the feed answered with something else than its list of markets"  # (U304: poe.ninja is asked instead)
                 break
             if not digest.get("markets"):
                 if hour == self.last_hour():  # not published yet: the hours before it are
