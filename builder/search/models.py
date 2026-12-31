@@ -25561,12 +25561,38 @@ ETERNAL_HUNT_HOWL = 4.0  # s (GrantedEffects CastTime 4000)
 COMMAND_CAST = 1.0  # s (CommandPackleaderPlayer CastTime 1000)
 
 
-def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate: float | None = None
-                       ) -> tuple[float, list[dict], list[dict]]:
+# (U421, AUD1, an OVERCOUNT of x1.2 to x2) ETERNAL HUNT WAS COMMANDED AT EVERY COOLDOWN, WHETHER THE WOLF LIVES OR NOT. The Command is the
+# wolf's own howl ("The Azmerian Wolf howls ..."), 4 s of it, and the wolf is a Reviving Companion that the boss's hits kill: 35 and 59 % of
+# the fight alive on the samples 1109 and 1595. Its attacks took that share (minion_alive_model), the Command none. Now: as many howls as fit
+# into its lives. A life ends at random (as shared_field reads the boss's kills), on average after dead x alive / (1 - alive) seconds; the
+# first howl comes as soon as it is back (its cooldown is over by then: 15 s dead, a Companion's timer) and each one must be over before it
+# dies. Row: every life as long as the mean one. POE2_WOLF_ALIVE=0: one each cooldown, as before.
+WOLF_ALIVE = os.environ.get("POE2_WOLF_ALIVE", "1") != "0"
+
+
+def living_howls(every: float, alive: float, dead: float, howl: float) -> tuple[float, float, float]:
+    """(U421) (howls a second, the mean life in seconds, howls a second if every life were that long) of a minion alive for the share
+    `alive` of the fight and `dead` seconds dead at a time, its Command ready `every` seconds after the last and taking `howl` of its time."""
+    if every <= 0:
+        return 0.0, math.inf, 0.0
+    if alive <= 0:
+        return 0.0, 0.0, 0.0
+    if alive >= 1 or dead <= 0:
+        return 1.0 / every, math.inf, 1.0 / every
+    life = dead * alive / (1.0 - alive)
+    mean = math.exp(-howl / life) / (1.0 - math.exp(-every / life))
+    even = math.floor((life - howl) / every + 1e-9) + 1 if life >= howl else 0
+    return min(mean / (life + dead), 1.0 / every), life, min(even / (life + dead), 1.0 / every)
+
+
+def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate: float | None = None,
+                       alive: float = 1.0, dead: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Azmerian Wolf's Eternal Hunt. `hunt`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 when a minion is the main skill); `wolf_dps`:
     the wolf's own counted DPS (0 when the score doesn't count it); `read_rate` (MECHD32, command_read_rates): the presses
-    a second command_press_time charges (a Command reader on): used, the player's time not charged here."""
+    a second command_press_time charges (a Command reader on): used, the player's time not charged here. `alive`, `dead` (U421): the
+    wolf's share of the fight alive and the seconds it lies dead each time."""
+    alive = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0
     hit = number(hunt.get("AverageDamage")) or number(hunt.get("AverageHit"))
     if hit <= 0:
         return 0.0, [], [{"label": "Eternal Hunt (the Azmerian Wolf's Command)", "value": 0,
@@ -25578,14 +25604,25 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate
     every = max(number(hunt.get("Cooldown")) or ETERNAL_HUNT_COOLDOWN, COMMAND_CAST)
     if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
         every, player_dps = 1.0 / read_rate, 0.0
-    lost = player_dps * COMMAND_CAST / every + wolf_dps * min(ETERNAL_HUNT_HOWL / every, 1.0)
+    lived = ""
+    if alive < 1:  # (U421)
+        rate, life, even = living_howls(every, alive, dead, ETERNAL_HUNT_HOWL)
+        if rate <= 0:
+            return 0.0, [], [{"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": 0, "confidence": "LOW",
+                              "basis": "the wolf is dead all fight: nobody howls (0)",
+                              "play": "Eternal Hunt needs a living Azmerian Wolf: more Life or Resistances for your minions"}]
+        lived = (f" (its cooldown: {every:.3g} s, but the wolf must live to howl: it is alive {alive:.0%} of the fight, about {life:.3g} s at "
+                 f"a time and {dead:.3g} s dead, so {rate * (life + dead):.2f} howls a life; if every life were that long, "
+                 + (f"one every {1 / even:.3g} s" if even > 0 else "none") + ")")
+        every = 1.0 / rate
+    lost = player_dps * COMMAND_CAST / every + wolf_dps * min(ETERNAL_HUNT_HOWL / every / max(alive, 1e-6), 1.0)
     one, seven = hit / every - lost, ETERNAL_HUNT_WOLVES * hit / every - lost
     five = ETERNAL_HUNT_HITTING * hit / every - lost
     dps = max(five, 0.0)
     basis = (f"{ETERNAL_HUNT_HITTING} Spirit Wolves' hits ({hit:,.0f} each, PoB's Azmerian Wolf with Eternal Hunt chosen: "
              f"1000% of base) per use (of the {ETERNAL_HUNT_WOLVES} summoned: the user's play experience, 14 Nov, \"you could "
              "safely assume 5 or 6 will hit a single target\"; the low end), "
-             f"one use every {every:.3g} s (its cooldown: a press under the button cap), less {lost:,.1f} DPS for the "
+             f"one use every {every:.3g} s" + (lived or " (its cooldown: a press under the button cap)") + f", less {lost:,.1f} DPS for the "
              f"Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS; a Command takes your own action time: its CastTime and "
              f"Animation, MEDIUM) and the wolf's {ETERNAL_HUNT_HOWL:g} s howl ({wolf_dps:,.0f} wolf DPS where the score counts it): "
              f"{five:,.1f} DPS. With 1 wolf: {one:,.1f} DPS; with all {ETERNAL_HUNT_WOLVES}: {seven:,.1f} DPS. A spirit "
@@ -25596,7 +25633,9 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate
     note = {"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": round(dps, 1),
             "uses": 1 / every if dps > 0 else 0.0,  # (MECHD32, A66-107: the press for build.item_presses' button record)
             "basis": basis, "confidence": "LOW",  # (the wolf count is the user's; the spirit wolf's hit stays UNVERIFIED: GAPackleaderGreatHuntDash carries only maim_on_hit_% 100 and the area / animation flags, no damage-source stat, checked MECHD27; the Command's stop: MECHD24, MEDIUM)
-            "play": (f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s): with it +{dps:,.1f} DPS "
+            "play": ((f"Command Eternal Hunt as soon as your Azmerian Wolf is back, then each time its cooldown is up (one every {every:.3g} s "
+                      "on average)" if lived else f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s)")
+                     + f": with it +{dps:,.1f} DPS "
                      f"({ETERNAL_HUNT_HITTING} wolves hitting the boss), +{max(one, 0.0):,.1f} DPS with 1 wolf, "
                      f"+{max(seven, 0.0):,.1f} DPS with all {ETERNAL_HUNT_WOLVES}; without it +0.")}
     return dps, ([added_input("EternalHunt", dps)] + ([] if read_rate is not None else deducted_time(

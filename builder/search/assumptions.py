@@ -5376,8 +5376,8 @@ def ancestral_spirits(build: Build, main: models.Skill | None) -> tuple[float, l
     return 0.0, []
 
 
-def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | None = None
-                 ) -> tuple[float, list[dict], list[dict]]:
+def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | None = None,
+                 found: list[models.Skill] | None = None, stats: dict | None = None) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for an Azmerian Wolf's Eternal Hunt (models.eternal_hunt_model, MECHB20): the bridge's
     minionSkillHit scores the wolf with the hunt chosen. The Command's press costs the main skill's time (the player's
     own DPS, 0 when the wolf is the main skill); the wolf's howl costs its own DPS where the score counts it (it's the
@@ -5392,8 +5392,12 @@ def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | Non
             full = bool(getattr(getattr(build, "objective", None), "full", False))
             counted = wolf_main or (full and group.get("fullDPS"))
             player = 0.0 if wolf_main else per_second(build.call("stats", fields=HUNT_FIELDS))
-            return models.fit_added(*models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted
-                                                               else 0.0, read_rate), time_scales(build))  # (TIME2)
+            # (U421) the howls that its lives leave room for: build.minion_alive, written earlier in the same pass
+            wolf = next((s for s in found or [] if s.name == models.AZMERIAN_WOLF and s.group in (None, group["index"])), None)
+            alive = number(models.copy_get(getattr(build, "minion_alive", None) or {}, skill["name"], group["index"], 1.0))
+            dead = models.revive_seconds([wolf], stats)[0] if wolf is not None and alive < 1 else 0.0
+            return models.fit_added(*models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted else 0.0, read_rate,
+                                                               alive if dead > 0 else 1.0, dead), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -17720,7 +17724,7 @@ class Assumptions:
                               or models.REPLENISHING.match(t) or models.DIFFERENT_COMMANDS.search(t)
                               or command_boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in command_texts)
         read_rates = models.command_read_rates(found, main, command_general, stats)
-        hunt, hunt_mods, hunt_notes = eternal_hunt(build, main, read_rates.get(models.AZMERIAN_WOLF))  # (MECHB20)
+        hunt, hunt_mods, hunt_notes = eternal_hunt(build, main, read_rates.get(models.AZMERIAN_WOLF), found, stats)  # (MECHB20)
         flock_flight, flock_mods, flock_notes = raven_flock(build, main)  # (MECHB83, A47-3: Spiraling Conspiracy's ravens;
         hand_mods, hand_notes = hand_mods + flock_mods, hand_notes + flock_notes  # MECHB113: its Mad Flight's Hits)
         if flock_flight > 0:  # (a Command press: the button cap counts it, as the Mist Raven's)
