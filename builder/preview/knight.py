@@ -1173,6 +1173,11 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                     f"(rows only); RE-CHECK at 1.0{ASTERISK}")})
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
     half = standard_half(build, main)  # (U409: what a Standard makes, as the main skill)
+    from builder.search import follow_ups
+
+    beside_mods, beside_names = follow_ups.beside(build, STANDARD_HALVES)
+    mods += beside_mods
+    notes += follow_ups.beside_note(beside_names, ASTERISK)
     if half or "Bannerlord" in have and (alloc.get("standard") or not real):  # (R10 NEWD5: 1_0 needs the pick taken)
         standard = half or alloc.get("standard") or STANDARDS[0]
         std_mods, std_notes, std_added = standard_model(build, main.name, standard, have, spend, stats, main if half else None)

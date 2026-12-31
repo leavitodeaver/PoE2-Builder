@@ -5378,6 +5378,14 @@ def ancestral_spirits(build: Build, main: models.Skill | None) -> tuple[float, l
     return 0.0, []
 
 
+def minion_lifetime(build: Build, name: str, group: int | None) -> tuple[float, float]:
+    """(U421, U440) (the share of the fight, the seconds dead each time) of the minions `name` of socket group `group`, both written by
+    minion_alive_model earlier in the same pass; (1, 0) where nothing kills them or no reading is there."""
+    alive = number(models.copy_get(getattr(build, "minion_alive", None) or {}, name, group, 1.0))
+    dead = number(models.copy_get(getattr(build, "minion_dead", None) or {}, name, group, 0.0))
+    return (alive, dead) if alive < 1 and dead > 0 else (1.0, 0.0)
+
+
 def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | None = None
                  ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for an Azmerian Wolf's Eternal Hunt (models.eternal_hunt_model, MECHB20): the bridge's
@@ -5394,8 +5402,9 @@ def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | Non
             full = bool(getattr(getattr(build, "objective", None), "full", False))
             counted = wolf_main or (full and group.get("fullDPS"))
             player = 0.0 if wolf_main else per_second(build.call("stats", fields=HUNT_FIELDS))
-            return models.fit_added(*models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted
-                                                               else 0.0, read_rate), time_scales(build))  # (TIME2)
+            return models.fit_added(*models.eternal_hunt_model(  # (U421: the howls that its lives leave room for)
+                hunt, player, number(hunt.get("baseDPS")) if counted else 0.0, read_rate,
+                *minion_lifetime(build, skill["name"], group["index"])), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -5537,8 +5546,10 @@ def shattering_roar_hit(build: Build, main: models.Skill | None, read_rate: floa
             share, how = (frozen[0], str(frozen[1])) if isinstance(frozen, (tuple, list)) else (number(frozen), "")
             level = next((g.get("level") for g in group.get("gems") or [] if g.get("name") == skill["name"]), None)
             return models.fit_added(*models.shattering_roar_hit_model(
-                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level, read_rate),
-                time_scales(build))
+                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level, read_rate,
+                *minion_lifetime(build, skill["name"], group["index"]),  # (U440)
+                next((number((s.get("summon") or {}).get("limit")) for s in build.call("activeSkills")["skills"]
+                      if s.get("name") == skill["name"] and s.get("group") == group["index"]), 1.0)), time_scales(build))
     return 0.0, [], []
 
 
@@ -5577,7 +5588,8 @@ def sniper_gas_arrow(build: Build, main: models.Skill | None, explode, read_rate
             # (MECHD28, R102-8: the Snipers kept, a press going to one whose cooldown is up)
             return models.fit_added(*models.sniper_gas_arrow_model(
                 impact, cloud, blast, share, how, no_trigger, inc, player, number(impact.get("baseDPS")) if counted
-                else 0.0, own, snipers, read_rate), time_scales(build))  # (TIME2)
+                else 0.0, own, snipers, read_rate, *minion_lifetime(build, skill["name"], group["index"])),  # (U440)
+                time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -13293,8 +13305,7 @@ class Assumptions:
         from builder.search import parse5_lines as p5_unholy  # (PARSE5: Unholy Might on a minion's Revive)
 
         if any(p.match(t.strip()) for t in texts for p in (p5_unholy.UNHOLY_ON_REVIVE, p5_unholy.MINION_UNHOLY_ON_REVIVE)):
-            uh_reviving = [s for s in found if s.summon and s.summon.get("persistent")
-                           and not number(s.summon.get("duration"))]
+            uh_reviving = models.killable(found, stats)  # (U420)
             uh_out: dict = {}
             uh_deaths, uh_how = models.minion_deaths(found, main, stats, out=uh_out)
             uh_count = sum(number(s.summon.get("limit")) for s in uh_reviving)
@@ -13443,8 +13454,7 @@ class Assumptions:
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
         if (watcher := p13_lines.watcher_line(line_texts)) is not None:  # (PARSE13: The Watcher in the Dark)
             w_deaths, w_how = models.minion_deaths(found, main, stats)
-            w_reviving = sum(number(s.summon.get("limit")) for s in found if s.summon and s.summon.get("persistent")
-                             and not number(s.summon.get("duration")))
+            w_reviving = sum(number(s.summon.get("limit")) for s in models.killable(found, stats))  # (U420)
             w_boss = bosses.of(stats).name
             w_dps, w_notes = p13_lines.watcher_explosion(
                 watcher, w_deaths, w_how, w_reviving, getattr(build, "minion_places", None) or [],
@@ -15691,6 +15701,9 @@ class Assumptions:
         build.minion_alive = {((m.get("skill"), m["group"]) if m.get("group") is not None else m.get("skill")):
                               models.minion_alive_share(m) for m in alive_mods  # (MECHR45: either form)
                               if models.minion_alive_share(m) is not None and m.get("skill")}
+        build.minion_dead = {}  # (U421: seconds dead a death, by copy, as minion_alive's keys)
+        for alive_note in alive_notes:
+            build.minion_dead.update(alive_note.pop(models.MINION_REVIVAL, None) or {})
         for grim_note in alive_notes:  # (MECHR57 row 3: Grim Resurrection's presses, a button: models.GRIM_PRESSES)
             grim_revives = models.number(grim_note.pop(models.GRIM_PRESSES, 0.0))
             grim_rate, grim_share, grim_how = persist_press.grim_resurrection_press(build, grim_revives)
@@ -22970,7 +22983,7 @@ class Assumptions:
         else:
             regen = models.number(build.call("stats", fields=["WardRegenRecovery"]).get("WardRegenRecovery"))
             share = min(1.0, regen / (uses * ward)) if uses * ward > 0 else 1.0
-        reviving = [s for s in found if s.summon and s.summon.get("persistent") and not models.number(s.summon.get("duration"))]
+        reviving = models.killable(found, stats)  # (U420: nothing to Revive in the others)
         lives = [models.number(models.copy_get(getattr(build, "minion_lives", None) or {}, s.name, s.group))
                  for s in reviving]  # (MECHB94: each copy's own Life, (skill, group) keys)
         counts = [models.number(s.summon.get("limit")) or 1.0 for s in reviving]
@@ -26405,6 +26418,7 @@ class Assumptions:
                 entries = self.build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
                 reviving = [models.Skill.of(x) for x in skills if (x.get("summon") or {}).get("persistent")
                             and not number((x.get("summon") or {}).get("duration")) and not x.get("disabled")]
+                every_reviving, reviving = reviving, models.pact_takes(m.group(1), reviving)  # (U420)
                 regens = getattr(self.build, "minion_regens", None) or {}  # (MECHB82: regeneration between casts)
                 # (MECHB94) each copy's own Life and regeneration ((skill, group) keys, models.copy_get)
                 # (MECHB94) each copy's own share of PoB's Full DPS (copy_full_dps: entries carry the shared NAME only;
@@ -26472,6 +26486,9 @@ class Assumptions:
                             press_charge.note(self.build, m.group(1), pact_notes[-1]["uses"], "pact_press_model's",
                                               counted=True)  # (MECHR59: its hits are the model's own add)
                     continue
+                if len(reviving) < len(every_reviving):  # (U420)
+                    takes = {(r.name, r.group) for r in reviving} | {r.name for r in reviving}
+                    lives = {k: v for k, v in lives.items() if k in takes}
                 notes += models.pact_model(m.group(1), pact_level, lives, own, main)
                 continue
             if m.group(1) == HIS_GRAVE_COMMAND:  # (MECH105, AUDIT37 P4: why its captured Companion counts 0)
@@ -27083,8 +27100,7 @@ class Assumptions:
         if harvest:  # (Essence Harvest's Recoup on its supported minions' deaths, models.essence_harvest_income)
             harvest_found, (deaths, deaths_how), harvest_groups = harvest
             on = {i for i, names in harvest_groups.items() if models.ESSENCE_HARVEST in names}
-            reviving = [s for s in harvest_found if s.summon and s.summon.get("persistent")
-                        and not number(s.summon.get("duration"))]
+            reviving = models.killable(harvest_found)  # (U420)
             total = sum(number(s.summon.get("limit")) for s in reviving)
             ours = sum(number(s.summon.get("limit")) for s in reviving if s.group in on)
             pct = max((number((s.get("supportStats") or {}).get(models.ESSENCE_HARVEST_STAT))
@@ -35593,7 +35609,8 @@ class Assumptions:
         changed. No Arsonist with another Reviving minion to detonate: nothing to choose."""
         state = self.demise
         at = next((i for i, s in enumerate(found) if s.name == models.ARSONIST and s.summon), None)
-        reviving = [s for s in found if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+        reviving = [s for s in found if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
+                    and not models.undamageable(s)]  # (U420)
         if at is None or sum(number(s.summon.get("limit")) for s in reviving) <= number(found[at].summon.get("limit")):
             state.update(key=None, rate=None, most=0.0, trials={}, due=False)
             return found

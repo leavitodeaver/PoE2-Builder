@@ -2139,6 +2139,46 @@ def own_uses(main: Skill | None, stats: dict) -> tuple[float, str]:
     return number(stats.get("Speed")) * paid, "PoB's Speed" + cut
 
 
+# (U420, AUD1; TOO HIGH for the pact, too low for the minion) MINIONS THAT CAN'T BE DAMAGED WERE DRAINED AND KILLED. The game types
+# their skills MinionsAreUndamagable (27643583: Azmerian Swarms, Beetle Swarm, Kelari's Malediction, Kelari, Navira, Ruzhan, Manifest
+# Weapon, Mist Raven, Ravenous Swarm, Spiralling Conspiracy, Supporting Fire; Brutus' Brain gives it to what it supports), and what lives on
+# a minion's death or Life refuses them: 18 supports exclude the type (Last Gasp, Loyalty, Minion Instability, Infernal Legion, Meat Shield
+# ...), Explosive Demise carries command_minion_cannot_target_non_damageable_minions, Abyssal Pact takes "a damageable Minion's life".
+# Second source, the patch notes: 1.0.1 "Fixed a bug where Undamageable minions were able to die ...", 0.1.1 "... Minion Pact Support was
+# able to drain the Life of Lingering Illusions". So no Kill, no drain and no time dead for them. Left as it was, UNVERIFIED: what CONSUMES a
+# Reviving Minion instead of damaging it (Bunkerbuster, Spinehail, Sacrifice) still takes one that the game's own is_resummoning_minion
+# marks as Reviving (the djinns, Mist Raven, Manifest Weapon, Spiralling Conspiracy; the bridge's reviveSpeed), and Dark Pact ("the life of a
+# Minion") beside no other minion. POE2_UNDAMAGEABLE=0: as before.
+UNDAMAGEABLE_LEFT = os.environ.get("POE2_UNDAMAGEABLE", "1") != "0"
+
+
+def undamageable(skill: Skill) -> bool:
+    """(U420) Whether `skill`'s minions can't be damaged (the bridge's summon.undamageable; the two swarms by name, for the 0.5 data)."""
+    return UNDAMAGEABLE_LEFT and bool((skill.summon or {}).get("undamageable") or skill.name in (RAVENOUS_SWARM, AZMERIAN_SWARMS))
+
+
+def killable(skills: Iterable[Skill], stats: dict | None = None) -> list[Skill]:
+    """(U420) The skills whose Persistent, Reviving minions something in the build can Kill: without those that can't be damaged, but for the
+    ones a consumer in the build (the note above) may take."""
+    from builder.search import parse13_lines
+
+    skills = list(skills)
+    every = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    if not any(undamageable(s) for s in every):
+        return every
+    eats = any(number(((stats or {}).get(k) or (0.0,))[0]) > 0 for k in (BOW_SACRIFICE_STAT, parse13_lines.BUNKER_STAT))
+    offered = any(s.name == SACRIFICE for s in skills)
+    return [s for s in every if not undamageable(s)
+            or s.summon.get("reviveSpeed") is not None and (eats or offered and s.summon.get("undead"))]
+
+
+def pact_takes(name: str, minions: list[Skill]) -> list[Skill]:
+    """(U420) Those of the Persistent `minions` whose Life the pact `name` can take: Abyssal Pact "a damageable Minion's"; Dark Pact ("the
+    life of a Minion") one that can't be damaged only beside no other (UNVERIFIED, as before)."""
+    left = [s for s in minions if not undamageable(s)]
+    return left if left or name == "Abyssal Pact" else list(minions)
+
+
 def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                   sacrifice_only: bool = False, out: dict | None = None) -> tuple[float, str]:
     """Your Persistent, Reviving minions Killed per second against a boss, from the build's own sources (see above), capped
@@ -2149,7 +2189,7 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     mean seconds a dead one waits (dead_wait), "own" / "steady" / "pace": the build's own kills a second before revival, its
     busiest source's, and that pace where it is the only one and the boss kills none."""
     names = {s.name for s in skills}
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     if count <= 0:
         return 0.0, "the build has no Persistent minions to be Killed (temporary minions expiring aren't Killed)"
@@ -2182,7 +2222,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     if pact > 0 and pact_uses > 0:
         uses = pact_uses  # (R10 MODEL18: COST_CUT_READERS, MAIN_PAID_KEY; MECHR3: at the main's share when set)
         without = kills
-        per_kill, how = pact_uses_per_kill(reviving, pact, stats)
+        drained = [s for s in reviving if not undamageable(s)]  # (U420)
+        per_kill, how = pact_uses_per_kill(drained, pact, stats)
         guarded = ""
         if per_kill > 0:
             pact_kills = uses / per_kill
@@ -2200,7 +2241,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
         # (MECHB106: SIDE_PACT's note) a Minion Pact with a side skill you press, at its own uses
         if side_uses <= 0 or side_pact <= 0 or (main is not None and side_name == main.name):
             continue
-        side_per, side_per_how = pact_uses_per_kill(reviving, side_pact, {**stats, "Speed": side_uses})
+        side_per, side_per_how = pact_uses_per_kill([s for s in reviving if not undamageable(s)], side_pact,
+                                                    {**stats, "Speed": side_uses})
         if side_per <= 0:
             parts.append(f"Minion Pact with {side_name} (a side skill you press, {side_uses:.2f} uses/s, {side_how}): "
                          f"{side_per_how}")
@@ -2232,7 +2274,8 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
                      f"({bunker_casts:.2f} casts/s, {bunker_how}; one that finds none consumes nothing)")
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
-    if arsonist is not None and count > number(arsonist.summon.get("limit")):
+    aimed = sum(number(s.summon.get("limit")) for s in reviving if not undamageable(s))  # (U420: its targets, itself with them)
+    if arsonist is not None and aimed > number(arsonist.summon.get("limit")):
         pressed, _, press_how = command_rate(arsonist, "Skeletal Arsonist", EXPLOSIVE_DEMISE_COOLDOWN,
                                              EXPLOSIVE_DEMISE_CAST)  # (MECHD28, R102-8: several Arsonists in turn)
         every = 1 / pressed if pressed > 0 else math.inf
@@ -2763,7 +2806,7 @@ def is_skeleton(skill: Skill) -> bool:
 
 def fallen_skeletons(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, float, str]:
     """(mean Reviving Skeletons lying fallen at a moment, Skeletons Killed per second, how), from minion_deaths' rate."""
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     skeletons = [s for s in reviving if is_skeleton(s)]
     count = sum(number(s.summon.get("limit")) for s in reviving)
     bones = sum(number(s.summon.get("limit")) for s in skeletons)
@@ -3403,7 +3446,7 @@ def gigantic_revived_model(texts: list[str], skills: list[Skill], main: Skill | 
     """The belt's Gigantic minions at the share of their time they've Revived Recently (see above)."""
     if not any(GIGANTIC_REVIVED.match(t.strip()) for t in texts):
         return [], []
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     if not reviving:
         share, how = 0.0, "the build has no Reviving minions"
     else:
@@ -3459,7 +3502,7 @@ def lord_squall_model(texts: list[str], skills: list[Skill], main: Skill | None,
     seconds = sum(float(m.group(1)) for t in texts if (m := LORD_SQUALL.match(t.strip())))
     if seconds <= 0:
         return [], []
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     found: dict = {}
     deaths, how = (minion_deaths(skills, main, {**stats, "_skills": skills}, out=found) if reviving else
@@ -4891,7 +4934,7 @@ def sacrifice_corpses(skills: list[Skill], main: Skill | None, stats: dict) -> t
     """Corpses per second Sacrifice supplies: the build's undead Reviving minions Killed per second (see above), and how."""
     if SACRIFICE not in {s.name for s in skills}:
         return 0.0, "no Sacrifice in the build"
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     total = sum(number(s.summon.get("limit")) for s in reviving)
     undead = sum(number(s.summon.get("limit")) for s in reviving if s.summon.get("undead"))
     if undead <= 0:
@@ -10172,7 +10215,7 @@ RECENTLY_SECONDS = 4.0
 
 def revived_recently_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
     skills = stats.get("_skills") or [skill]
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     found: dict = {}
     deaths, how = minion_deaths(skills, main, stats, out=found)
@@ -25518,12 +25561,61 @@ ETERNAL_HUNT_HOWL = 4.0  # s (GrantedEffects CastTime 4000)
 COMMAND_CAST = 1.0  # s (CommandPackleaderPlayer CastTime 1000)
 
 
-def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate: float | None = None
-                       ) -> tuple[float, list[dict], list[dict]]:
+# (U421, AUD1, an OVERCOUNT of x1.2 to x2) ETERNAL HUNT WAS COMMANDED AT EVERY COOLDOWN, WHETHER THE WOLF LIVES OR NOT. The Command is the
+# wolf's own howl ("The Azmerian Wolf howls ..."), 4 s of it, and the wolf is a Reviving Companion that the boss's hits kill: 35 and 59 % of
+# the fight alive on the samples 1109 and 1595. Its attacks took that share (minion_alive_model), the Command none. Now: as many howls as fit
+# into its lives. A life ends at random (as shared_field reads the boss's kills), on average after dead x alive / (1 - alive) seconds; the
+# first howl comes as soon as it is back (its cooldown is over by then: 15 s dead, a Companion's timer) and each one must be over before it
+# dies. Row: every life as long as the mean one. (U440, my own check of its siblings) The Skeletal Sniper's Gas Arrow and the Skeletal
+# Brute's Shattering Roar had the same flaw: KeywordPopups Command, a minion carries it out. The Mist Raven, the djinns and Spiralling
+# Conspiracy can't be damaged (U420): theirs stay. POE2_WOLF_ALIVE=0: one each cooldown, as before.
+WOLF_ALIVE = os.environ.get("POE2_WOLF_ALIVE", "1") != "0"
+
+
+def living_howls(every: float, alive: float, dead: float, howl: float) -> tuple[float, float, float]:
+    """(U421) (howls a second, the mean life in seconds, howls a second if every life were that long) of a minion alive for the share
+    `alive` of the fight and `dead` seconds dead at a time, its Command ready `every` seconds after the last and taking `howl` of its time."""
+    if every <= 0:
+        return 0.0, math.inf, 0.0
+    if alive <= 0:
+        return 0.0, 0.0, 0.0
+    if alive >= 1 or dead <= 0:
+        return 1.0 / every, math.inf, 1.0 / every
+    life = dead * alive / (1.0 - alive)
+    mean = math.exp(-howl / life) / (1.0 - math.exp(-every / life))
+    even = math.floor((life - howl) / every + 1e-9) + 1 if life >= howl else 0
+    return min(mean / (life + dead), 1.0 / every), life, min(even / (life + dead), 1.0 / every)
+
+
+MINION_REVIVAL = "_revival"  # (U421: minion_alive_model's note, {(skill, group): seconds dead a death}; popped into Build.minion_dead)
+
+
+def living_press(ready: float, alive: float, dead: float, acting: float, most: float, who: str, count: float = 1.0) -> tuple[float, str]:
+    """(U421, U440) (presses a second, how) of a Command that one of `count` minions carries out: each ready `ready` s after its last, busy
+    `acting` s with it, alive for the share `alive` of the fight and `dead` s dead at a time; at most the `most` that is pressed without
+    deaths. ("" and `most` for minions that live all fight.)"""
+    alive = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0
+    if alive >= 1 or dead <= 0 and alive > 0:
+        return most, ""
+    one, life, even = living_howls(ready, alive, dead, acting)
+    count = max(number(count), 1.0)
+    rate = min(count * one, most)
+    if rate <= 0:
+        return 0.0, f"{who} is dead all fight"
+    many = f"each of your {count:g} " if count > 1 else ""
+    return rate, (f"{many}{who} must live to carry it out: alive {alive:.0%} of the fight, about {life:.3g} s at a time and {dead:.3g} s "
+                  f"dead, so {one * (life + dead):.2f} a life, one every {1 / rate:.3g} s in all; if every life were that long, "
+                  + (f"one every {1 / min(count * even, most):.3g} s" if even > 0 else "none"))
+
+
+def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate: float | None = None,
+                       alive: float = 1.0, dead: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Azmerian Wolf's Eternal Hunt. `hunt`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 when a minion is the main skill); `wolf_dps`:
     the wolf's own counted DPS (0 when the score doesn't count it); `read_rate` (MECHD32, command_read_rates): the presses
-    a second command_press_time charges (a Command reader on): used, the player's time not charged here."""
+    a second command_press_time charges (a Command reader on): used, the player's time not charged here. `alive`, `dead` (U421): the
+    wolf's share of the fight alive and the seconds it lies dead each time."""
+    alive = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0
     hit = number(hunt.get("AverageDamage")) or number(hunt.get("AverageHit"))
     if hit <= 0:
         return 0.0, [], [{"label": "Eternal Hunt (the Azmerian Wolf's Command)", "value": 0,
@@ -25532,17 +25624,24 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate
     if read_rate is not None and read_rate <= 0:
         return 0.0, [], [read_rate_note("Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)",
                                         "Eternal Hunt")]
-    every = max(number(hunt.get("Cooldown")) or ETERNAL_HUNT_COOLDOWN, COMMAND_CAST)
+    ready = every = max(number(hunt.get("Cooldown")) or ETERNAL_HUNT_COOLDOWN, COMMAND_CAST)
     if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
         every, player_dps = 1.0 / read_rate, 0.0
-    lost = player_dps * COMMAND_CAST / every + wolf_dps * min(ETERNAL_HUNT_HOWL / every, 1.0)
+    rate, lived = living_press(ready, alive, dead, ETERNAL_HUNT_HOWL, 1.0 / every, "Azmerian Wolf")  # (U421)
+    if rate <= 0:
+        return 0.0, [], [{"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": 0, "confidence": "LOW",
+                          "basis": f"{lived}: nobody howls (0)",
+                          "play": "Eternal Hunt needs a living Azmerian Wolf: more Life or Resistances for your minions"}]
+    every = 1.0 / rate
+    lived = f" (its cooldown: {ready:.3g} s; {lived})" if lived else ""
+    lost = player_dps * COMMAND_CAST / every + wolf_dps * min(ETERNAL_HUNT_HOWL / every / max(alive, 1e-6), 1.0)
     one, seven = hit / every - lost, ETERNAL_HUNT_WOLVES * hit / every - lost
     five = ETERNAL_HUNT_HITTING * hit / every - lost
     dps = max(five, 0.0)
     basis = (f"{ETERNAL_HUNT_HITTING} Spirit Wolves' hits ({hit:,.0f} each, PoB's Azmerian Wolf with Eternal Hunt chosen: "
              f"1000% of base) per use (of the {ETERNAL_HUNT_WOLVES} summoned: the user's play experience, 14 Nov, \"you could "
              "safely assume 5 or 6 will hit a single target\"; the low end), "
-             f"one use every {every:.3g} s (its cooldown: a press under the button cap), less {lost:,.1f} DPS for the "
+             f"one use every {every:.3g} s" + (lived or " (its cooldown: a press under the button cap)") + f", less {lost:,.1f} DPS for the "
              f"Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS; a Command takes your own action time: its CastTime and "
              f"Animation, MEDIUM) and the wolf's {ETERNAL_HUNT_HOWL:g} s howl ({wolf_dps:,.0f} wolf DPS where the score counts it): "
              f"{five:,.1f} DPS. With 1 wolf: {one:,.1f} DPS; with all {ETERNAL_HUNT_WOLVES}: {seven:,.1f} DPS. A spirit "
@@ -25553,7 +25652,9 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate
     note = {"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": round(dps, 1),
             "uses": 1 / every if dps > 0 else 0.0,  # (MECHD32, A66-107: the press for build.item_presses' button record)
             "basis": basis, "confidence": "LOW",  # (the wolf count is the user's; the spirit wolf's hit stays UNVERIFIED: GAPackleaderGreatHuntDash carries only maim_on_hit_% 100 and the area / animation flags, no damage-source stat, checked MECHD27; the Command's stop: MECHD24, MEDIUM)
-            "play": (f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s): with it +{dps:,.1f} DPS "
+            "play": ((f"Command Eternal Hunt as soon as your Azmerian Wolf is back, then each time its cooldown is up (one every {every:.3g} s "
+                      "on average)" if lived else f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s)")
+                     + f": with it +{dps:,.1f} DPS "
                      f"({ETERNAL_HUNT_HITTING} wolves hitting the boss), +{max(one, 0.0):,.1f} DPS with 1 wolf, "
                      f"+{max(seven, 0.0):,.1f} DPS with all {ETERNAL_HUNT_WOLVES}; without it +0.")}
     return dps, ([added_input("EternalHunt", dps)] + ([] if read_rate is not None else deducted_time(
@@ -25791,7 +25892,8 @@ def cloud_reading_row(cloud: dict, alive: float, every: float) -> str:
 
 def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: float, explode_how: str, no_trigger: bool,
                            duration_inc: float, player_dps: float, sniper_dps: float, own_poison: float = 0.0,
-                           snipers: float = 1.0, read_rate: float | None = None) -> tuple[float, list[dict], list[dict]]:
+                           snipers: float = 1.0, read_rate: float | None = None, alive: float = 1.0, dead: float = 0.0
+                           ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Skeletal Sniper's Gas Arrow Command (see above). `impact` / `cloud` / `blast`:
     the bridge's minionSkillHit for its sets 1 / 2 / 3; `explode` (how): the share of clouds an Ignited boss or a
     Detonator sets off; `no_trigger`: its group holds ground_effects_cannot_trigger; `duration_inc`: its supports'
@@ -25800,8 +25902,10 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
     the boss (PoB's PoisonDPS of the main skill: the R68-7 shared-limit row); `snipers`: the Snipers kept (MECHD28,
     R102-8: a press goes to a Sniper whose cooldown is up, so k Snipers give min(k / its cooldown, 1 / the 1.25 s
     Command) presses a second; one a cooldown the row POE2_COMMAND_SEVERAL=0); `read_rate` (MECHD32, command_read_rates):
-    the presses a second command_press_time charges (a Command reader on): used, the player's time not charged here."""
+    the presses a second command_press_time charges (a Command reader on): used, the player's time not charged here; `alive`, `dead`
+    (U440): a Sniper's share of the fight alive, the seconds it lies dead each time."""
     label = "Gas Arrow (the Skeletal Sniper's Command, added to the boss DPS)"
+    living, dead_for = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0, dead
     hit = number(impact.get("AverageDamage")) or number(impact.get("AverageHit"))
     if hit <= 0 and number(cloud.get("PoisonDPS")) <= 0:
         return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW",
@@ -25816,6 +25920,12 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
         return 0.0, [], [read_rate_note(label, "Gas Arrow")]
     if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
         every, player_dps = 1.0 / read_rate, 0.0
+    acting = 1.0 / number(impact.get("CastRate")) if number(impact.get("CastRate")) > 0 else 1.0
+    rate, lived = living_press(max(cooldown, 1.0 if COMMAND_SEVERAL and k > 1 else SNIPER_COMMAND_CAST), living, dead_for, acting,
+                               1.0 / every, "Skeletal Sniper", k)  # (U440)
+    if rate <= 0:
+        return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW", "basis": f"{lived}: nobody shoots (0)"}]
+    every = 1.0 / rate
     life = (number(cloud.get("Duration")) or SNIPER_CLOUD_SECONDS) + SNIPER_CLOUD_SECONDS * max(duration_inc, 0.0) / 100
     open_share = min(1.0, max(0.0, explode))
     share = 0.0 if no_trigger else open_share
@@ -25828,8 +25938,7 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
         return hit / every + poison + boom, poison, boom, held, one
 
     gross, poison, boom, held, one = total(share)
-    acting = 1.0 / number(impact.get("CastRate")) if number(impact.get("CastRate")) > 0 else 1.0
-    lost = player_dps * SNIPER_COMMAND_CAST / every + sniper_dps * min(acting / every, 1.0)
+    lost = player_dps * SNIPER_COMMAND_CAST / every + sniper_dps * min(acting / every / max(living, 1e-6), 1.0)
     dps = max(gross - lost, 0.0)
     row = ""
     if no_trigger and open_share > 0 and blast_hit > 0:
@@ -25854,7 +25963,7 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
     basis = (f"one arrow a Command press (KeywordPopups Command: one minion carries it out), every {every:.3g} s (PoB's "
              f"minion cooldown, the Command's {SNIPER_COMMAND_CAST:g} s cast the floor: a press under the button cap"
              + (f"; your {k} Snipers in turn, a press going to one whose cooldown is up, R102-8, MEDIUM; one a cooldown: "
-                f"every {single:.3g} s" if every < single - 1e-9 else "") + "): "
+                f"every {single:.3g} s" if every < single - 1e-9 else "") + (f"; {lived}" if lived else "") + "): "
              f"the Impact hit {hit:,.0f} = {hit / every:,.1f} DPS; the cloud's Poison {poison:,.1f} DPS (one Poison "
              f"{one:,.1f} DPS, PoB's; {held:.2f} held on average: a cloud lives {life:.1f} s"
              + (f" (its {number(cloud.get('Duration')) or SNIPER_CLOUD_SECONDS:.1f} s + {duration_inc:g}% of 8 s from "
@@ -47031,18 +47140,21 @@ def dark_defiler_model(texts: list[str], skills: list[Skill], main: Skill | None
     pct = max((float(m.group(1)) for t in texts if (m := DARK_DEFILER.search(t.strip()))), default=0.0)
     if pct <= 0:
         return [], []
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    undead = [s for s in reviving if s.summon.get("undead")]
+    reviving = killable(skills, stats)  # (U420)
+    safe = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
+            and s not in reviving]  # (U420: they can't be Killed: always up)
+    undead = [s for s in reviving + safe if s.summon.get("undead")]
     total = sum(number(s.summon.get("limit")) for s in reviving)
     count = sum(number(s.summon.get("limit")) for s in undead)
+    mortal = sum(number(s.summon.get("limit")) for s in undead if s not in safe)
     temporary = sorted({s.name for s in skills if s.summon and s.summon.get("undead") and number(s.summon.get("duration"))})
     dead, how = 0.0, "nothing in the build kills them: all alive"
-    if count > 0:
+    if mortal > 0:
         found: dict = {}
         deaths, death_how = minion_deaths(skills, main, stats, out=found)
         if deaths > 0:
             revive = dead_wait(found, reviving, total, deaths, stats)  # (MECHR60)
-            dead = min(count, deaths * count / total * revive)
+            dead = min(mortal, deaths * mortal / total * revive)
             how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
     alive = max(count - dead, 0.0)
     gain = pct * alive
@@ -50728,7 +50840,7 @@ def minion_alive_share(mod: dict) -> float | None:
 def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, texts: Iterable[str] = (),
                        mana_uses: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the build's Reviving minions' damage x the share of the fight they're alive (see above)."""
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
     if count <= 0:
         return [], []
@@ -50816,6 +50928,7 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
             "play": (f"{alive:.0%} of your minions are alive on average. Keep more minions than the boss and the build "
                      "kill, more minion Life and resistances, or a revive source, to keep their damage up"),
             "confidence": "LOW" if catch_rows else "MEDIUM"}
+    note[MINION_REVIVAL] = {k: seconds for k, (_, _, seconds) in copies.items()}  # (U421: the caller takes it out)
     if grim > 0:  # (MECHR57 row 3: Grim Resurrection's presses, which Assumptions charges: GRIM_PRESSES' note)
         note[GRIM_PRESSES] = grim
     return mods, [note]
@@ -50936,9 +51049,11 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
         return [], []
     found: dict = {}
     rate, how = minion_deaths(skills, main, stats, out=found)
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    reviving = killable(skills, stats)  # (U420)
     count = sum(number(s.summon.get("limit")) for s in reviving)
-    if count <= 0 and temporary is not None and temporary <= 0:  # (MECH149: no minion at all to drain, above)
+    spared = [s for s in skills if s.summon and s.summon.get("persistent") and undamageable(s)]  # (U420: nothing to drain in them)
+    only_spared = bool(spared) and not any(s.summon and s not in spared for s in skills)
+    if count <= 0 and (only_spared or temporary is not None and temporary <= 0):  # (MECH149: no minion at all to drain, above)
         scale = 1 / (1 + more / 100)
         # (TRAIN173, AUDIT66 A66-103: MECHBB6's main_group_only on this return too, or a same-name group without Minion
         # Pact loses its 30% / 35% here: an UNDERCOUNT)
@@ -50946,11 +51061,13 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
             "label": "Minion Pact: no minion to drain*", "value": f"x{scale:.3f} (its {more:g}% more out)",
             "basis": (f"PoB gives Minion Pact's {more:g}% more whenever a minion skill's limit is counted in your "
                       "Presence; the gem 'only takes effect if you have a Minion with enough life to drain', and this "
-                      "build makes none: no Persistent minion, and its temporary ones (Living Lightning) 0 a second "
-                      "(their own model). Row: PoB's x1"),
+                      + (f"build has only minions that can't be damaged ({', '.join(sorted({s.name for s in spared}))}; 0.1.1: Minion "
+                         "Pact no longer drains one). " if only_spared else
+                         "build makes none: no Persistent minion, and its temporary ones (Living Lightning) 0 a second "
+                         "(their own model). ") + "Row: PoB's x1"),
             "confidence": "HIGH (the gem's own text; the supply its model's)",
             "play": "Minion Pact needs a living minion: without one it adds nothing"}]
-    if count <= 0 or any(s.summon and s not in reviving for s in skills):
+    if count <= 0 or any(s.summon and s not in reviving and s not in spared for s in skills):
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
     revive = dead_wait(found, reviving, count, rate, stats)  # (MECHR60)
     share = number(found.get("found", 1.0))  # (MECHR60: any living minion will do)
@@ -55845,11 +55962,12 @@ def shattering_roar_hit_scale(level: float | None) -> float:
 # ending sooner for the build's other Frozen readers (0.5: one consume ends it; 1.0 line 566: a Unique boss three).
 # RE-CHECK at 1.0 (scratch/manager/r10/recheck/MECHBB3.md).
 def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, frozen: float, frozen_how: str = "",
-                              level: float | None = None, read_rate: float | None = None
-                              ) -> tuple[float, list[dict], list[dict]]:
+                              level: float | None = None, read_rate: float | None = None, alive: float = 1.0, dead: float = 0.0,
+                              brutes: float = 1.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Shattering Roar's hit (the comment above). `roar`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 for a minion main); `brute_dps`: the Brutes'
-    own counted DPS (0 when the score doesn't count it); `frozen`: the boss's Frozen share; `level`: the Brute gem's."""
+    own counted DPS (0 when the score doesn't count it); `frozen`: the boss's Frozen share; `level`: the Brute gem's; `alive`, `dead`
+    (U440): a Brute's share of the fight alive, the seconds it lies dead each time, of `brutes` of them."""
     label = "Shattering Roar's hit (the Skeletal Brute's Command, added to the boss DPS)*"
     hit = number(roar.get("AverageDamage")) or number(roar.get("AverageHit"))
     if hit <= 0:
@@ -55865,13 +55983,18 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
     cooldown = number(roar.get("Cooldown")) or SHATTERING_ROAR_COOLDOWN
     if rules10.on() and pob_data_05():  # (PoB's data holds 0.5's 8 s; 1.0's 3 s, the minion's recovery kept)
         cooldown *= shattering_roar_cooldown() / SHATTERING_ROAR_COOLDOWN
-    every = max(cooldown, SHATTERING_ROAR_CAST, COMMAND_CAST)
+    ready = every = max(cooldown, SHATTERING_ROAR_CAST, COMMAND_CAST)
     if read_rate is not None and read_rate <= 0:
         return 0.0, [], [read_rate_note(label, "Shattering Roar")]
     if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
         every, player_dps = 1.0 / read_rate, 0.0
     frozen = min(max(number(frozen), 0.0), 1.0)
-    lost = player_dps * COMMAND_CAST / every + brute_dps * min(SHATTERING_ROAR_CAST / every, 1.0)
+    living = min(max(number(alive), 0.0), 1.0) if WOLF_ALIVE else 1.0
+    rate, lived = living_press(ready, living, dead, SHATTERING_ROAR_CAST, 1.0 / every, "Skeletal Brute", brutes)  # (U440)
+    if rate <= 0:
+        return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW", "basis": f"{lived}: nobody roars (0)"}]
+    every = 1.0 / rate
+    lost = player_dps * COMMAND_CAST / every + brute_dps * min(SHATTERING_ROAR_CAST / every / max(living, 1e-6), 1.0)
     timed = max(hit / every - lost, 0.0)
     gross = hit * frozen / every
     dps = max(gross - lost, 0.0)
@@ -55879,7 +56002,7 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
              + (f", x{fix:.1f} its base damage at the minion's level ({at_level / 2:,.0f} on average, the skill's level "
                 f"table; PoB reads its first row, {pob_base / 2:,.0f})" if fix != 1.0 else "")
              + (f", x{ratio:.3f} 1.0's base damage, line 984" if ratio != 1.0 else "")
-             + f"), one press every {every:.3g} s (its cooldown: a press under the button cap), dealt only through a "
+             + f"), one press every {every:.3g} s (its cooldown: a press under the button cap{'; ' + lived if lived else ''}), dealt only through a "
              f"consumed Freeze: the boss Frozen {frozen:.0%} of the fight{f' ({frozen_how})' if frozen_how else ''}, a "
              f"press at a random moment (LOW): {gross:,.1f} DPS, less {lost:,.1f} DPS for the Command's "
              f"{COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS) and the Brute's {SHATTERING_ROAR_CAST:g} s Roar "
@@ -68356,17 +68479,20 @@ def undead_alive(skills: list[Skill], main: Skill | None, stats: dict,
     """(JEWEL16) (the build's Persistent undead minions alive on average, how): dark_defiler_model's count. (JEWEL18)
     `bound`: the Soul Crystal groups (soul_crystal_groups) whose minion is His Grave Command's Bound Undead."""
     bound = set(bound)
-    reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    undead = [s for s in reviving if s.summon.get("undead") or s.group in bound]
+    reviving = killable(skills, stats)  # (U420)
+    safe = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))
+            and s not in reviving]  # (U420: they can't be Killed: always up)
+    undead = [s for s in reviving + safe if s.summon.get("undead") or s.group in bound]
     total = sum(number(s.summon.get("limit")) for s in reviving)
     count = sum(number(s.summon.get("limit")) for s in undead)
+    mortal = sum(number(s.summon.get("limit")) for s in undead if s not in safe)
     dead, how = 0.0, "nothing in the build kills them: all alive"
-    if count > 0:
+    if mortal > 0:
         found: dict = {}
         deaths, death_how = minion_deaths(skills, main, stats, out=found)
         if deaths > 0:
             revive = dead_wait(found, reviving, total, deaths, stats)  # (MECHR60)
-            dead = min(count, deaths * count / total * revive)
+            dead = min(mortal, deaths * mortal / total * revive)
             how = f"{dead:.2f} down on average ({death_how}; {revive:.3g} s to revive)"
     names = ", ".join(f"{s.name} {number(s.summon.get('limit')):g}" for s in undead) or "none"
     temporary = sorted({s.name for s in skills if s.summon and s.summon.get("undead") and number(s.summon.get("duration"))})
