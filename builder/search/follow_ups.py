@@ -26,6 +26,8 @@ its own attack or cast rate. Found by ticking every 1.0 gem that brings a hidden
   4.5 s at level 1 and 3.5 s at 20 (blitz_rate): PoB's rate here is its 0.7 s cast, 1.43 a second, which capped nothing.
   (MECHR66, an OVERCOUNT where it is ticked: 62.3 DPS, MECHR65's named gap) Its Ignite is PoB's Best Ignite at that nonstop rate;
   now it burns only from a blast to its end (blitz_ignite), else the build's next best Ignite.
+  (U381) As the MAIN skill you roll for it on purpose: from beside the boss (conditions.natural_distance), one each cooldown, which
+  is what the main skill's own number counts. The note said 0 at 5 m beside that number (known build 1517, POE2T40305).
 
 POE2_FOLLOW_UPS=0: none of it.
 
@@ -413,6 +415,16 @@ def black_powder_blitz(assumptions, texts: list[str]) -> tuple[list[dict], list[
     near = packs.is_mapping_build(build) or metres <= BLITZ_RADIUS + edge
     want = hit * rate if near else 0.0
     ticked = bool(group.get("fullDPS"))
+    if group.get("main") and not packs.is_mapping_build(build):  # (U381: the note above)
+        each = max(cooldown, 1 / speed if speed > 0 else 0.0)
+        return [], [{
+            "label": "Black Powder Blitz: its blast at your dodge rolls*", "value": f"{hit / each if each > 0 else 0.0:,.1f} DPS",
+            "confidence": "MEDIUM-LOW", "entry": BLITZ_ENTRY,
+            "basis": (f"your main skill, so you roll for it on purpose: from beside the boss, one each {each:.2f} s x {hit:,.0f} a blast. The "
+                      f"main skill's number counts that. The blast reaches {BLITZ_RADIUS:g} m round where you rolled from; from "
+                      f"{BLITZ_RADIUS + edge:.1f} m or more away: 0"),
+            "rows": [f"only at the boss's attacks, {rate:.3f} a second ({rolls.get('how', '')}): {hit * rate:,.1f} DPS"],
+            "play": "Stand beside the boss and roll away as soon as Black Powder Blitz is ready; walk back in"}]
     mods: list[dict] = []
     burn = ""
     if ticked:

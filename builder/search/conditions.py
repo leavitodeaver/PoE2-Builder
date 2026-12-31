@@ -2543,8 +2543,9 @@ def natural_distance(main_types: set[str], skill: str = "", reach: float | None 
     """The distance in metres a build stands at when nothing it has depends on it. (MECH69; GEM2, PLAY_GUIDE_SPEC 1a) A
     shotgun main skill (models.SHOTGUN_SKILLS) stands at close range: its headline counts every projectile of a use on
     the boss at point-blank (the user's 9 Nov conditional rule), so the defence checks read the same distance. (MECH111)
-    `reach`: a self-centred Nova main skill's reach (nova_reach): the build stands no further than its edge."""
-    if skill in models.SHOTGUN_SKILLS:
+    `reach`: a self-centred Nova main skill's reach (nova_reach): the build stands no further than its edge. Black Powder Blitz blasts
+    where you roll from, 2.4 m round (U381, follow_ups)."""
+    if skill in models.SHOTGUN_SKILLS or skill == "Black Powder Blitz":
         metres = MELEE_DISTANCE
     else:
         metres = MELEE_DISTANCE if "Melee" in main_types or main_types & NEAR_TYPES else RANGED_DISTANCE
