@@ -29896,6 +29896,32 @@ def monster_skill_lists(text: str | None = None) -> dict[str, tuple[list[str], f
     return out
 
 
+# The files PoB fills data.skills from (Modules/Data.lua, skillTypes)
+POB_SKILL_FILES = ("act_str", "act_dex", "act_int", "other", "minion", "spectre", "sup_str", "sup_dex", "sup_int")
+
+
+@functools.lru_cache(maxsize=4)
+def pob_skill_ids(text: str | None = None) -> frozenset[str]:
+    """The ids of every skill PoB holds a block for (Data/Skills/*.lua, or a test's `text`)."""
+    if text is None:
+        from builder.pob import data10  # (the 1.0 overlay's copy when active, as PoB reads it)
+        text = "\n".join(data10.pob_data_file(f"Skills/{name}.lua").read_text(encoding="utf-8") for name in POB_SKILL_FILES)
+    return frozenset(re.findall(r'^skills\["([^"]+)"\]', text, re.M))
+
+
+def monster_skill_order(mid: str, lists: dict | None = None, known: frozenset[str] | None = None) -> list[str]:
+    """(MON1) The skills of monster `mid` as PoB numbers them (a gem's skillMinionSkill, bridge.monsterRates' index): its
+    skillList WITHOUT the skills PoB holds no block for (CalcActiveSkill.createMinionSkills), or its stand-in attack when
+    none is left. monster_skill_lists holds the game's full list; numbering by that one named another skill wherever an
+    unknown skill stands before the chosen one (104 of the 611 monsters of game-27643583's list), so its animation, spread
+    and own stats went on the wrong skill."""
+    lists = monster_skill_lists() if lists is None else lists
+    known = pob_skill_ids() if known is None else known
+    if mid not in lists:
+        return []
+    return [sid for sid in lists[mid][0] if sid in known] or ["MeleeAtAnimationSpeed"]
+
+
 def spectre_groups(groups: list[dict]) -> list[tuple[int, str, str, str, float]]:
     """[(group index, gem name, monster id, its chosen skill id, its attack range m)] for each enabled group's Spectre /
     Tamed Companion gem with a monster (MONSTER_GEM_KINDS; the skill: bridge groups' minionSkill, else the first)."""
@@ -29908,7 +29934,7 @@ def spectre_groups(groups: list[dict]) -> list[tuple[int, str, str, str, float]]
             mid = s.get("minion")
             if s.get("id") not in MONSTER_GEM_KINDS or not mid or mid not in lists:
                 continue
-            skills, reach = lists[mid]
+            skills, reach = monster_skill_order(mid), lists[mid][1]
             at = int(number(s.get("minionSkill")) or 1)
             if 1 <= at <= len(skills):
                 out.append((g["index"], s.get("name") or "", mid, skills[at - 1], reach))
@@ -56681,11 +56707,18 @@ IGNORED_BY_ENTRY = "model-mechb51-ignored-by-staff-buffs"
 # scratch/mechb50/unique_beasts.py: Mighty Silverfist, Anundr, the Sandworm, ...; MEDIUM: the twin is the boss form).
 # Their minion varieties are the tamed forms, so Summon Spectre doesn't offer them either (Bind Spectre takes a
 # defeated monster; the boss form has the bar: MEDIUM-LOW, labelled).
+# (MON1, U325) PoB's hand-kept list ends before 1.0. tools/pbexport/stub_new_monsters.lua adds the monsters the game's own
+# tables allow to the overlay's Spectres.lua (227 on game 27643583, with the reasons in its monsters.tsv), and those with a
+# place are offered as the rest. The ones no pack places have their evidence in tools/pbexport/monster_places.txt: the two
+# Unique beasts 1.0.0 added (Siro; The Vermin Lord, whose tamed form is named The Rabid King) and Siro's map-boss form, the
+# Crimson Wildwood's Sanguar monsters (1.0.1) and Ulvang (1.0.0c names him as a Spectre).
 MONSTER_GEM_KINDS = {"SummonSpectrePlayer": "spectreList", "SummonBeastPlayer": "beastList"}  # (bridge MONSTER_GEMS)
 MONSTER_GEM_NAMES = ("Summon Spectre", "Tamed Companion")
 MONSTER_CORE = (("Expedition", r"LeagueExpedition|Expedition2", "MEDIUM"),
                 ("Fate of the Vaal", r"LeagueIncursion", "MEDIUM"), ("Delirium", r"Delirium", "LOW"),
                 ("Trial of Chaos", r"Ultimatium", "MEDIUM"), ("Ritual", r"LeagueRitual", "MEDIUM"))
+MONSTER_NOTED = (("the Crimson Wildwood", r"/Conquerors/Vampire/[A-Za-z]+WILDWOOD$", "MEDIUM"),
+                 ("a landmark of the Atlas", r"/WerewolfProwlerLANDMARK$", "MEDIUM"))  # (MON1: monster_places.txt)
 MONSTER_DEV_PLACES = frozenset({"Design (Lite) (Act 3)"})
 NATURAL_ORDER = "The Natural Order"
 MONSTER_ENTRY = "model-mechb50-monster-choice"
@@ -56712,7 +56745,10 @@ UNIQUE_BEASTS = frozenset({
     "Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion2",
     "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariDuoMinion",
     "Metadata/Monsters/Goblins/Beast/ArenaBeastBossMinion2",
-    "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHeadMinion"})
+    "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHeadMinion",
+    # (MON1) 1.0.0: "Added two new Unique Tamed Beast companions": Siro (and Netor, his map-boss form), The Vermin Lord
+    "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2", "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion",
+    "Metadata/Monsters/RatKing/RatKingMinion"})
 
 
 def monster_catalog(text: str | None = None) -> dict[str, dict]:
@@ -56734,7 +56770,7 @@ def monster_catalog(text: str | None = None) -> dict[str, dict]:
         places = [p for p in re.findall(r'"([^"]+)"', places.group(1)) if p not in MONSTER_DEV_PLACES] if places else []
         source, confidence = "placed", "HIGH"
         if not places:
-            source, confidence = next(((n, c) for n, pat, c in MONSTER_CORE if re.search(pat, mid)),
+            source, confidence = next(((n, c) for n, pat, c in MONSTER_CORE + MONSTER_NOTED if re.search(pat, mid)),
                                       ("unknown", "UNVERIFIED"))
         found[mid] = {"name": name.group(1) if name else mid, "category": cat.group(1) if cat else "",
                       "source": source, "confidence": confidence, "unique": mid in UNIQUE_BEASTS}
@@ -56829,6 +56865,8 @@ def monster_source_label(mid: str, catalog: dict | None = None) -> tuple[str, st
         return "spawn place unknown (UNVERIFIED): kept from the imported build, never offered", "UNVERIFIED"
     if m["source"] == "placed":
         return "found in the campaign / maps (PoB's spawn places, all current: RESEARCH38 R38-9)", "HIGH"
+    if m["source"] in {n for n, _, _ in MONSTER_NOTED}:
+        return f"from {m['source']} (1.0's patch notes; no monster pack of the game's files places it)", m["confidence"]
     return f"from {m['source']} (a core mechanic, RESEARCH38 R38-9)", m["confidence"]
 
 

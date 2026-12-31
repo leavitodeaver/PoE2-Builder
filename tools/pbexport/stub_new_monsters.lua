@@ -13,12 +13,14 @@
 -- WHO CAN BE HAD. The game's own markers, the ones PoB's Scripts/spectreList.lua reads:
 --   NotSpectre false; no boss health bar unless a Beast; not a player's minion; a real name, AI and skill; no mod
 --   CannotBeUsedAsMinion; no tag unusable_corpse; SpectreOverrides: the form a corpse is raised as.
--- NotSpectre holds for taming too (0.3.1: "The Bloodthief Queen Monster can no longer be Tamed or bound as a Spectre";
--- 0.4.0: "The Frozen Mandibles monster can once again no longer be bound as a Spectre or Tamed Beast"; the table has the
--- flag on both, and on the Gilded Beetle and the Boulder Ant the notes disabled). poe2db's Tame Beast page lists all four
--- kinds of flagged beasts, so a row there doesn't show that one can be tamed.
+-- NotSpectre holds for taming a Rare beast too (0.3.1: "The Bloodthief Queen Monster can no longer be Tamed or bound as a
+-- Spectre"; 0.4.0: "The Frozen Mandibles monster can once again no longer be bound as a Spectre or Tamed Beast"; the table
+-- has the flag on both, and on the Gilded Beetle and the Boulder Ant the notes disabled). poe2db's Tame Beast page lists 33
+-- names the flag blocks, so a row there doesn't show that one can be tamed. It does NOT hold for a Unique beast under The
+-- Natural Order: The Vermin Lord's tamed form carries it, and the 1.0.0 notes say that he can be tamed. Those come from
+-- MON1_LEAGUE_PLACES (tools/pbexport/monster_places.txt, each line with its evidence), as "The Natural Order".
 -- A monster that passes but stands in no pack of a named area is written to monsters.tsv as "no known place" and left out,
--- unless MON1_LEAGUE_PLACES names its path (a league mechanic spawns it: found with evidence, tools/pbexport/monster_places.txt).
+-- unless that file names its path.
 -- Two varieties with one name, Spirit cost, life, damage and skills are one monster (spectreList.lua's signature, with the
 -- two multipliers added): the first is kept.
 --
@@ -69,7 +71,9 @@ end
 -- native packs), by row, so once for all --------------------------------------------------------------------------------
 local places = { }
 local function areaName(area)
-	if area and area.Name ~= "NULL" and area.Name ~= "" and not area.Name:match("DNT") then
+	if area and area.Name == "The Ziggurat Refuge" then
+		return "Found in Maps"  -- (minions.lua's name for it: the "chaos-..." packs with a map biome's tag name the endgame town)
+	elseif area and area.Name ~= "NULL" and area.Name ~= "" and not area.Name:match("DNT") then
 		return area.Name
 	end
 end
@@ -136,7 +140,8 @@ end
 local function leaguePlace(id)
 	for _, row in ipairs(leaguePlaces) do
 		if id:find(row[1]) then
-			return row[2] .. " (" .. row[3] .. ")"
+			row.used = true
+			return row[2] .. " (" .. row[3] .. ")", row[2] == "The Natural Order"
 		end
 	end
 end
@@ -225,7 +230,8 @@ end
 for _, m in ipairs(order) do
 	local form = override[m._rowIndex]
 	local as = form or m  -- (the form it is raised as decides: Vile Vulture -> VultureDemonSpectre)
-	local why = why_not(as)
+	local league, tamedUnique = leaguePlace(as.Id)
+	local why = not tamedUnique and why_not(as) or nil
 	if named[m.Id] then
 		row(m, "in PoB's list", nil, form)
 	elseif form and named[form.Id] then
@@ -233,7 +239,7 @@ for _, m in ipairs(order) do
 	elseif why then
 		row(m, "no", why, form)
 	else
-		local placed, league = places[m._rowIndex] ~= nil, leaguePlace(m.Id)
+		local placed = places[m._rowIndex] ~= nil
 		local sign = signature(as)
 		if addedId[as.Id] then
 			row(m, "added", "raised as " .. as.Id, form)
@@ -245,7 +251,7 @@ for _, m in ipairs(order) do
 			seen[sign] = as.Id
 			addedId[as.Id] = true
 			added[#added + 1] = as
-			row(m, "added", not placed and league or nil, form)
+			row(m, "added", (tamedUnique or not placed) and league or nil, form)
 		end
 	end
 end
@@ -272,22 +278,21 @@ local function setsOf(granted)
 	end
 	return sets
 end
--- What a skill does, by its stats: "damage" (a hit's or a ground's own damage, or an Attack, which takes the monster's),
--- "curse"; nil: nothing the calculator reads (a leap, an emerge, an empty action, a summon)
-local DAMAGE_STATS = { "minimum_base_%a+_damage$", "^base_%a+_damage_to_deal_per_minute$" }
+-- What a skill does, by its stats: "damage" (a hit's own damage), "ground" (only damage over time of its own), "attack" (an
+-- Attack takes the monster's damage), "curse"; nil: nothing the calculator reads (a leap, an emerge, an empty action, a summon)
+local HIT_STAT, DOT_STAT = "minimum_base_%a+_damage$", "^base_%a+_damage_to_deal_per_minute$"
 local function does(granted, types)
 	if granted.IsSupport or not granted.ActiveSkill then
 		return nil
 	end
-	local base
+	local base, dot
 	for _, set in ipairs(setsOf(granted)) do
 		for _, level in ipairs(dat("GrantedEffectStatSetsPerLevel"):GetRowList("GrantedEffectStatSets", set) or { }) do
 			for _, stat in ipairs(level.FloatStats or { }) do
-				for _, pattern in ipairs(DAMAGE_STATS) do
-					if stat.Id:match(pattern) then
-						return "damage"
-					end
+				if stat.Id:match(HIT_STAT) then
+					return "damage"
 				end
+				dot = dot or stat.Id:match(DOT_STAT)
 			end
 			base = level
 		end
@@ -296,21 +301,32 @@ local function does(granted, types)
 	if types.Attack and base and not id:match("^EAA") and not id:match("^EmptyAction") and not id:match("^WalkEmerge")
 			and not id:match("^DTT") and not id:match("^Teleport") then
 		return "attack"
+	elseif dot then
+		return "ground"
 	elseif types.AppliesCurse then
 		return "curse"
 	end
 end
-local function block(granted, types)
+-- The flags are the game's types, by name. Against the 260 stat sets PoB's authors flagged by hand (scratch/mon1/flags.py):
+-- they also call 37 sets "area" and 19 "melee" the game doesn't type so (25 of 47 "GA" slams, by no rule found), which here
+-- leaves "increased Area Damage" off a new slam (an UNDERCOUNT); and they leave "projectile" off the plain melee attacks
+-- (Melee..., MAAS...), whose type Projectile is for a ranged weapon: so does this.
+local function block(granted, types, what)
 	local flags, lines = { }, { "#skill " .. granted.Id }
 	for _, t in ipairs(granted.ActiveSkill.SkillTypes or { }) do
 		local flag = FLAG_OF[skillTypeName[t._rowIndex] or ""]
+		if flag == "projectile" and types.Melee and (granted.Id:match("^Melee") or granted.Id:match("^MAAS")) then
+			flag = nil
+		end
 		if flag and not flags[flag] then
 			flags[flag] = true
 			flags[#flags + 1] = flag
 		end
 	end
-	if not types.Attack then
+	if what == "damage" and not types.Attack then
 		flags[#flags + 1] = "hit"
+	elseif what == "curse" then
+		flags[#flags + 1] = "curse"
 	end
 	for _, set in ipairs(setsOf(granted)) do
 		lines[#lines + 1] = "#set " .. set.Id
@@ -322,7 +338,7 @@ local function block(granted, types)
 end
 
 local blocks, made, skillRows = { }, { }, { }
-local nSkills = { damage = 0, attack = 0, curse = 0, none = 0, old = 0 }
+local nSkills = { damage = 0, ground = 0, attack = 0, curse = 0, none = 0, old = 0 }
 for _, m in ipairs(added) do
 	for _, granted in ipairs(m.GrantedEffects) do
 		if not knownSkill[granted.Id] and not made[granted.Id] then
@@ -334,7 +350,7 @@ for _, m in ipairs(added) do
 				skillRows[#skillRows + 1] = table.concat({ granted.Id, "", "skill", "skill left out", what .. ", but a monster PoB names has it too", "", "", "", "" }, "\t")
 			elseif what and #setsOf(granted) > 0 then
 				nSkills[what] = nSkills[what] + 1
-				blocks[#blocks + 1] = block(granted, types)
+				blocks[#blocks + 1] = block(granted, types, what)
 				skillRows[#skillRows + 1] = table.concat({ granted.Id, "", "skill", "skill added", what, "", "", "", "" }, "\t")
 			else
 				nSkills.none = nSkills.none + 1
@@ -344,6 +360,11 @@ for _, m in ipairs(added) do
 	end
 end
 
+for _, place in ipairs(leaguePlaces) do
+	if not place.used then
+		print("MON1 WARNING: monster_places.txt names a monster this build doesn't have: " .. place[1])
+	end
+end
 local lines = { }
 for _, m in ipairs(added) do
 	lines[#lines + 1] = "#spectre " .. m.Id .. "\n#emit\n"
@@ -359,5 +380,5 @@ out:write("id\tname\tkind\tverdict\twhy\traised as\tlife%\tdamage%\tareas\n", ta
 out:close()
 print(string.format("MON1 monsters: %d looked at; %d in PoB's list, %d rows added (%d monsters), %d alike, %d without a known place, %d can't be had",
 	#varieties, count["in PoB's list"] or 0, count.added or 0, #added, count.alike or 0, count["no known place"] or 0, count.no or 0))
-print(string.format("MON1 skills of theirs: %d with damage, %d attacks, %d curses added; %d left out because an older monster has them, %d do nothing the calculator reads",
-	nSkills.damage, nSkills.attack, nSkills.curse, nSkills.old, nSkills.none))
+print(string.format("MON1 skills of theirs: %d with hit damage, %d with damage over time only, %d attacks, %d curses added; %d left out because an older monster has them, %d do nothing the calculator reads",
+	nSkills.damage, nSkills.ground, nSkills.attack, nSkills.curse, nSkills.old, nSkills.none))

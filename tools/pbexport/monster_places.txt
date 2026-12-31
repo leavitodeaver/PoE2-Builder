@@ -1,0 +1,10 @@
+# (MON1, U325) Monsters a player can have that no monster pack of a named area places, each with its evidence.
+# Read by stub_new_monsters.lua (MON1_LEAGUE_PLACES). One line each: <Lua pattern of the id>	<where>	<confidence>	<evidence>
+# "The Natural Order" as the place: a Unique beast only Tame Beast with that passive can take; such a line also lets a form
+# through that carries the game's NotSpectre flag. builder/search/models.py (MONSTER_CORE, UNIQUE_BEASTS) offers the same
+# monsters: tests/test_mon1_monsters.py holds the two together.
+^Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2$	The Natural Order	HIGH	Siro, the Tortured Beast: 1.0.0 notes, Spirit Walker, "Added two new Unique Tamed Beast companions ...: The Vermin Lord, and Siro, the Tortured Beast"; 1.0.0c fixed that he couldn't be tamed; SpectreOverrides: GemlingBoss is raised as this form
+^Metadata/Monsters/RatKing/RatKingMinion$	The Natural Order	HIGH	The Vermin Lord: the same line of the 1.0.0 notes; SpectreOverrides: RatKing, RatKingMAP_ and RatKingSTANDALONE are raised as this form (its own Name is The Rabid King, the map boss's). It carries NotSpectre and a boss bar all the same
+^Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion$	The Natural Order	MEDIUM	Netor, the Gem-Crusted, Siro's form as a map boss: no patch note names him (searched 0.1.0 to 1.0.1 for "Netor"); SpectreOverrides: GemlingBossMAP_ is raised as this form, which carries no NotSpectre, as the map bosses' forms PoB lists do (The Black Crow, Zekoa, Morvak)
+^Metadata/Monsters/Conquerors/Vampire/%a+WILDWOOD$	Crimson Wildwood	MEDIUM	1.0.1 notes, Conquerors of Wraeclast: "The Crimson Wildwood has had a visual overhaul and is now inhabited by Sanguar Monsters"; no pack of the files names the Wildwood's monsters
+^Metadata/Monsters/Werewolves/Conquerors/WerewolfProwlerLANDMARK$	Map landmark	MEDIUM	Ulvang, the Frost Claw: 1.0.0c notes, "Fixed a bug where Ulvang, the Frost Claw's summoned wolves were hostile to the player when summoned as a Spectre"; where he stands isn't in the files read

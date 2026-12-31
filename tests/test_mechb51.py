@@ -131,6 +131,20 @@ def test_the_monsters_offered_follow_the_research():
 # ids of data/pob-data-1_0/game-27491293 and game-27643583 Data/Spectres.lua compared: these two are the whole difference)
 ADDED_IN_1_0_1 = {"Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion1",
                   "Metadata/Monsters/Quadrilla/IcyQuadrillaBossMinion1"}
+# (MON1) the tamed forms of the Unique beasts 1.0.0 added: in the lists made since tools/pbexport/stub_new_monsters.lua only
+ADDED_BY_MON1 = {"Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2", "Metadata/Monsters/RatKing/RatKingMinion",
+                 "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion"}
+
+
+def without_the_programs(cat: dict, folder) -> dict:
+    """(MON1) The catalog without the monsters stub_new_monsters.lua added (the overlay's monsters.tsv; none before it)."""
+    from builder.pob import data10
+
+    path = folder / data10.MONSTERS_FILE
+    rows = [r.split("\t") for r in path.read_text(encoding="utf-8").splitlines()[1:]] if path.is_file() else []
+    added = {r[5] or r[0] for r in rows if r[3] == "added"}
+    assert added <= set(cat) and (not added or ADDED_BY_MON1 <= added)
+    return {k: v for k, v in cat.items() if k not in added}
 
 
 @pytest.mark.parametrize("game", ["game-27491293", "game-27643583"])  # (1.0.0's last build; 1.0.1)
@@ -140,11 +154,11 @@ def test_each_patchs_monster_list_offers_the_same_and_1_0_1_adds_two_unique_beas
     path = data10.OUT_DIR / game / "Data" / "Spectres.lua"
     if not path.is_file():
         pytest.skip(f"no 1.0 overlay {game}")
-    cat = models.monster_catalog(path.read_text(encoding="utf-8"))
+    cat = without_the_programs(models.monster_catalog(path.read_text(encoding="utf-8")), data10.OUT_DIR / game)
     sources, new = [m["source"] for m in cat.values()], ADDED_IN_1_0_1 & set(cat)
     assert new == (ADDED_IN_1_0_1 if game == "game-27643583" else set())
     assert len(cat) == 609 + len(new) and sources.count("placed") == 458 and sources.count("unknown") == 103 + len(new)
-    assert set(models.UNIQUE_BEASTS) - set(cat) == ADDED_IN_1_0_1 - new
+    assert set(models.UNIQUE_BEASTS) - set(cat) == (ADDED_IN_1_0_1 - new) | ADDED_BY_MON1
     assert len(models.monster_candidates("spectreList", catalog=cat)) == 504
     assert len(models.monster_candidates("beastList", catalog=cat)) == 137
     assert len(models.monster_candidates("beastList", True, cat)) == 166 + len(new)  # (The Natural Order: Unique beasts too)
@@ -162,16 +176,19 @@ def test_pobs_monster_list_gives_the_researchs_counts():
         # active (458 placed, 48 from core mechanics, the rest held out). (TRAIN193) The counts of each patch's own list are
         # the test above; here: the catalog in use is the live overlay's, and only the held-out ones moved since 1.0.0
         assert cat == models.monster_catalog(data10.pob_data_file("Spectres.lua").read_text(encoding="utf-8"))
+        cat = without_the_programs(cat, data10.overlay_dir())
+        sources = [m["source"] for m in cat.values()]
         new = ADDED_IN_1_0_1 & set(cat)
         assert len(cat) == 609 + len(new) and sources.count("placed") == 458 and sources.count("unknown") == 103 + len(new)
         assert len(sources) - sources.count("placed") - sources.count("unknown") == 48
-        assert {k for k, m in cat.items() if m["unique"]} == set(models.UNIQUE_BEASTS) - (ADDED_IN_1_0_1 - new)
-        assert len(models.monster_candidates("spectreList")) == 504 and len(models.monster_candidates("beastList")) == 137
-        assert len(models.monster_candidates("beastList", True)) == 166 + len(new)
+        assert {k for k, m in cat.items() if m["unique"]} == set(models.UNIQUE_BEASTS) - (ADDED_IN_1_0_1 - new) - ADDED_BY_MON1
+        assert len(models.monster_candidates("spectreList", catalog=cat)) == 504
+        assert len(models.monster_candidates("beastList", catalog=cat)) == 137
+        assert len(models.monster_candidates("beastList", True, cat)) == 166 + len(new)
         return
     assert len(cat) == 617 and sources.count("placed") == 449 and sources.count("unknown") == 105
     assert len(sources) - sources.count("placed") - sources.count("unknown") == 63
-    assert len([m for m in cat.values() if m["unique"]]) == len(models.UNIQUE_BEASTS) == 31
+    assert len([m for m in cat.values() if m["unique"]]) == len(set(models.UNIQUE_BEASTS) - ADDED_BY_MON1) == 31
     assert len(models.monster_candidates("spectreList")) == 510  # (the 2 placed Unique beasts are tamed forms)
     assert len(models.monster_candidates("beastList")) == 141 and len(models.monster_candidates("beastList", True)) == 172
 

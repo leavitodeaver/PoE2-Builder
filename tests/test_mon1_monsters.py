@@ -1,0 +1,145 @@
+"""MON1 (U325): the monsters 1.0 added are found in the game's own tables by a program, offered as Spectres and beasts to tame,
+and a monster's skills are numbered as Path of Building numbers them."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from builder import rules10
+from builder.pob import data10
+from builder.search import models
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools" / "pbexport"
+SPECTRE, BEAST = "SummonSpectrePlayer", "SummonBeastPlayer"
+SIRO = "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2"
+VERMIN_LORD = "Metadata/Monsters/RatKing/RatKingMinion"
+CHIMERA = "Metadata/Monsters/Conquerors/Vampire/ChimeraEliteConquerorsWILDWOOD"
+ULVANG = "Metadata/Monsters/Werewolves/Conquerors/WerewolfProwlerLANDMARK"
+
+
+@pytest.fixture(autouse=True)
+def live_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert rules10.on()
+
+
+def lua(mid: str, name: str, category: str, places: str = "", skills: str = '"MeleeAtAnimationSpeed"') -> str:
+    return (f'minions["{mid}"] = {{\n\tname = "{name}",\n\tmonsterCategory = "{category}",\n\tattackRange = 11,\n'
+            f'\tspawnLocation = {{\n{places}\t}},\n\tskillList = {{ {skills} }},\n}}\n')
+
+
+SAMPLE = (lua(SIRO, "Siro, the Tortured Beast", "Beast") + lua(VERMIN_LORD, "The Rabid King", "Beast")
+          + lua(CHIMERA, "Sanguar Chimera", "Beast") + lua(ULVANG, "Ulvang, the Frost Claw", "Beast")
+          + lua("Metadata/Monsters/SoulSiphon/Soot", "Soot Weaver", "Humanoid", '\t\t"The Undercroft (Act 4)",\n')
+          + lua("Metadata/Monsters/Nowhere/Nobody", "Nobody", "Beast"))
+
+
+def evidence() -> list[list[str]]:
+    lines = (TOOLS / "monster_places.txt").read_text(encoding="utf-8").splitlines()
+    return [line.split("\t") for line in lines if line and not line.startswith("#")]
+
+
+def test_the_two_unique_beasts_of_1_0_need_the_natural_order():
+    """1.0.0: "Added two new Unique Tamed Beast companions that can be Tamed after allocating The Natural Order"."""
+    cat = models.monster_catalog(SAMPLE)
+    for mid in (SIRO, VERMIN_LORD):
+        assert mid not in models.monster_candidates("beastList", catalog=cat)
+        assert mid not in models.monster_candidates("spectreList", catalog=cat)
+        assert mid in models.monster_candidates("beastList", True, cat)
+        assert "The Natural Order" in models.monster_source_label(mid, cat)[0]
+
+
+def test_monsters_without_a_pack_are_offered_on_the_patch_notes_word_and_no_others():
+    cat = models.monster_catalog(SAMPLE)
+    for kind in ("beastList", "spectreList"):
+        got = models.monster_candidates(kind, catalog=cat)
+        assert CHIMERA in got and ULVANG in got and "Metadata/Monsters/Nowhere/Nobody" not in got
+    assert "Metadata/Monsters/SoulSiphon/Soot" in models.monster_candidates("spectreList", catalog=cat)
+    assert "Crimson Wildwood" in models.monster_source_label(CHIMERA, cat)[0]
+    assert "patch notes" in models.monster_source_label(ULVANG, cat)[0]
+
+
+def test_the_exports_evidence_file_and_the_searchs_lists_name_the_same_monsters():
+    rows = evidence()
+    assert len(rows) >= 5 and all(len(r) == 4 and r[2] in ("HIGH", "MEDIUM", "LOW") and len(r[3]) > 40 for r in rows)
+    for pattern, place, _, _ in rows:
+        path = pattern.replace("%a+", "Chimera").replace("^", "").replace("$", "")  # (one id the pattern matches)
+        if place == "The Natural Order":
+            assert path in models.UNIQUE_BEASTS, path
+        else:
+            assert any(re.search(p, path) for _, p, _ in models.MONSTER_NOTED), path
+    assert len(models.MONSTER_NOTED) == len({place for _, place, _, _ in rows if place != "The Natural Order"})
+
+
+def test_a_monsters_skills_are_numbered_without_those_path_of_building_doesnt_know():
+    lists = {"m": (["Unknown1", "Slam", "Unknown2", "Bite"], 1.0), "none": (["Unknown1"], 1.0)}
+    known = frozenset({"Slam", "Bite", "MeleeAtAnimationSpeed"})
+    assert models.monster_skill_order("m", lists, known) == ["Slam", "Bite"]
+    assert models.monster_skill_order("none", lists, known) == ["MeleeAtAnimationSpeed"]  # (createMinionSkills' stand-in)
+    assert models.monster_skill_order("no such monster", lists, known) == []
+    assert models.pob_skill_ids('skills["A"] = {\n\tskills["no"] = 1\n}\nskills["B"] = {\n') == {"A", "B"}
+
+
+def test_the_chosen_skill_of_a_group_is_path_of_buildings():
+    """Every monster of the list in force whose unknown skills stand before a known one: skill 1 is the first KNOWN one."""
+    lists, known = models.monster_skill_lists(), models.pob_skill_ids()
+    moved = [mid for mid, (skills, _) in lists.items() if [s for s in skills if s in known]
+             and any(a != b for a, b in zip([s for s in skills if s in known], skills))]
+    assert len(moved) >= 100  # (104 of game-27643583's 611)
+    for mid in moved:
+        own = [s for s in lists[mid][0] if s in known]
+        groups = [{"index": n, "enabled": True, "skills": [{"id": SPECTRE, "name": "Spectre", "minion": mid, "minionSkill": n}]}
+                  for n in range(1, len(own) + 2)]
+        assert [(g[0], g[3]) for g in models.spectre_groups(groups)] == list(enumerate(own, 1)), mid
+
+
+def test_the_regeneration_runs_the_program_after_the_new_skills_and_from_pobs_own_lists():
+    text = (TOOLS / "regen_pob_data.py").read_text(encoding="utf-8")
+    pre = re.search(r"pre = \[\] if a\.no_stubs else \[(.*)\]", text).group(1)
+    assert pre.index("stub_new_skills.lua") < pre.index("stub_new_monsters.lua")
+    assert 'MON1_LEAGUE_PLACES=str(TOOLS / "monster_places.txt")' in text
+    assert '"src/Export/Skills", "src/Export/Minions"]' in text
+
+
+def test_the_list_of_reasons_goes_out_with_the_data(tmp_path, monkeypatch):
+    monkeypatch.setattr(data10, "OUT_DIR", tmp_path / "out")
+    src, pob = tmp_path / "work" / "src", tmp_path / "pob"
+    (src / "Data").mkdir(parents=True)
+    (pob / "src" / "Data").mkdir(parents=True)
+    (src / "Data" / "Spectres.lua").write_text("new", encoding="utf-8")
+    (src.parent / data10.MONSTERS_FILE).write_text("id\tname\n", encoding="utf-8")
+    out = data10.publish(src, "game-1", {}, pob, make_current=False)
+    assert (out / data10.MONSTERS_FILE).read_text(encoding="utf-8") == "id\tname\n"
+
+
+def in_force() -> list[list[str]]:
+    folder = data10.overlay_dir()
+    path = folder / data10.MONSTERS_FILE if folder is not None else None
+    if path is None or not path.is_file():
+        pytest.skip("the game data in force was made before the program (no monsters.tsv)")
+    return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()[1:]]
+
+
+def test_every_monster_the_program_added_is_in_the_list_and_offered():
+    rows = in_force()
+    monsters = [r for r in rows if r[2] != "skill"]
+    added = {r[5] or r[0] for r in monsters if r[3] == "added"}
+    cat = models.monster_catalog()
+    assert len(added) >= 200 and added <= set(cat)  # (227 on game 27643583)
+    offered = set(models.monster_candidates("spectreList")) | set(models.monster_candidates("beastList", True))
+    assert added <= offered, sorted(added - offered)[:5]
+    assert {SIRO, VERMIN_LORD, CHIMERA, ULVANG} <= added
+    for r in monsters:  # (what can't be had has its reason, and what stays out for its place says so)
+        assert r[3] in ("in PoB's list", "added") or r[4], r
+    assert {r[3] for r in monsters} == {"in PoB's list", "added", "alike", "no known place", "no"}
+
+
+def test_no_skill_was_added_that_an_older_monster_has():
+    """A block for a skill an older monster holds would move that monster's skill numbers, and so what a saved build chose."""
+    rows = in_force()
+    new = {r[0] for r in rows if r[3] == "skill added"}
+    added = {r[5] or r[0] for r in rows if r[3] == "added"}
+    assert len(new) >= 300 and new <= models.pob_skill_ids()
+    for mid, (skills, _) in models.monster_skill_lists().items():
+        assert mid in added or not new & set(skills), mid

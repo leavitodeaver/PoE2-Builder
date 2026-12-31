@@ -16,7 +16,7 @@ def spectre(index, mid, skill):
 
 
 def at(mid, sid):
-    return models.monster_skill_lists()[mid][0].index(sid) + 1
+    return models.monster_skill_order(mid).index(sid) + 1
 
 
 def test_pobs_data_carries_the_pairs_the_note_names():
@@ -26,7 +26,7 @@ def test_pobs_data_carries_the_pairs_the_note_names():
     assert (tb["cast"], tb["speed"], tb["eff"], gs["cast"], gs["eff"]) == (1.333, 15.0, 0.75, 1.0, 3.0)
     assert info["GSDesertBatZap"]["cooldown"] == 6.0 and not info["TBBreachElitePaleLightningBoltSpammableLeft"]["damage"]
     # the Pale Elite's FIRST skill (PoB's default) is the TB
-    assert models.monster_skill_lists()[PALE][0][0] == "TBHellscapePaleLightningBoltSpammableLeft"
+    assert models.monster_skill_order(PALE)[0] == "TBHellscapePaleLightningBoltSpammableLeft"
 
 
 def test_a_chosen_gs_runs_at_its_tbs_rate_plus_the_tbs_own_bolt():
@@ -56,7 +56,7 @@ def test_the_bat_keeps_pobs_rate_and_the_breach_tb_is_a_gap():
 
 
 def test_other_skills_and_the_forbid_switch():
-    assert models.spectre_trigger_mods([spectre(1, PALE, at(PALE, "TeleportHellscapePaleElite"))]) == ([], [])
+    assert models.spectre_trigger_mods([spectre(1, PALE, at(PALE, "GSHellscapePaleEliteOmegaBeam"))]) == ([], [])
     gs = [spectre(1, PALE, at(PALE, "GSHellscapePaleEliteBoltImpact"))]
     assert models.spectre_trigger_mods(gs, {ENTRY}) == ([], [])
     # spectre_stat_mods carries them, and forbidding MECH139's entry leaves this one

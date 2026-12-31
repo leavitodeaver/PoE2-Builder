@@ -52,7 +52,7 @@ def test_a_spectres_animation_moves_its_rate_basic_attacks_included(engine):
     base = list(search.assumptions.mods or [])
     build.call("setAssumptions", mods=base, fields=[])
     data = models.anim_lengths()["monsters"]
-    rows = {mid: data[mid][models.monster_skill_lists()[mid][0][0]] for mid in OWN}
+    rows = {mid: data[mid][models.monster_skill_order(mid)[0]] for mid in OWN}
     before = {mid: _speed(build, index, mid) for mid in OWN}
     print("PROBE before", {m: (r["table_ms"], r["ms"]) for m, r in rows.items()}, before, flush=True)
     after = {}

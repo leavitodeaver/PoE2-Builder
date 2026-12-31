@@ -167,7 +167,7 @@ def test_batch_3_bleed_gain_as_fire_and_stun_buildup_go_on_the_minion():
     owners = {sid: mid for mid, (skills, _) in models.monster_skill_lists().items() for sid in skills}
     for sid, name, kind, value in rows:
         mid = owners[sid]
-        at = models.monster_skill_lists()[mid][0].index(sid) + 1
+        at = models.monster_skill_order(mid).index(sid) + 1
         mods, notes = models.spectre_stat_mods([spectre_group(7, mid, at)])
         assert {**models.raw_mod(name, kind, value, tag=models.SPECTRE_ENTRY, minion=True), "group": 7} in mods, sid
         assert sid in notes[0]["label"]

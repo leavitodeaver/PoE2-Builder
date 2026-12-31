@@ -40,6 +40,7 @@ APPROVAL_FILE = "APPROVED"  # in OUT_DIR: "<label> <stamp>", written by the mana
 VARIABLE = "POE2_POB_DATA"  # "1.0": forced on (1.0 rules); "off": off; unset: on once the overlay's checks passed
 DIR_VARIABLE = "POE2_POB_DATA_DIR"  # a folder holding Data/ and manifest.json; "off" = none
 STUBS_FILE = "stubs.tsv"  # the skills the overlay ADDS (stub_new_skills.lua): template, effect id, gem name, kind
+MONSTERS_FILE = "monsters.tsv"  # (MON1) every monster looked at, whether a player can have it and why not (stub_new_monsters.lua)
 
 
 _MANIFESTS: dict = {}  # (PBEXPORT8) path -> ((mtime_ns, size), manifest dict, stamp or None)
@@ -359,6 +360,9 @@ def publish(regenerated_src: Path, label: str, info: dict, pob_dir: Path = POB_D
     stubs = Path(regenerated_src).parent / "pbexport1_stubs.tsv"  # tools/pbexport/stub_new_skills.lua's list
     if stubs.is_file():
         shutil.copy2(stubs, out / STUBS_FILE)
+    monsters = Path(regenerated_src).parent / MONSTERS_FILE  # (MON1) stub_new_monsters.lua's list: who can be had, why not
+    if monsters.is_file():
+        shutil.copy2(monsters, out / MONSTERS_FILE)
     manifest = dict(info, label=label, files=files)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     if make_current:
