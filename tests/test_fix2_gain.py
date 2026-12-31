@@ -157,7 +157,7 @@ def test_what_a_skill_gains_is_converted_and_gained_from_by_the_others():
     tear = {"Physical": 100, ("DamageGainAsFire", OWN): 100, ("FireDamageConvertToChaos", OTHER): 40,
             ("DamageGainAsCold", OTHER): 20}
     assert _hit(tear) == pytest.approx({"Physical": 100, "Cold": 40, "Fire": 60, "Chaos": 40})
-    assert _hit(tear, off=True) == pytest.approx({"Physical": 100, "Cold": 40, "Fire": 100})
+    assert _hit(tear, off=True) == pytest.approx({"Physical": 100, "Cold": 20, "Fire": 100})  # (Path of Building: all at the end)
     # (a gain alone, nothing converted: the others gain from it too)
     assert _hit({"Physical": 100, ("DamageGainAsFire", OWN): 100, ("DamageGainAsCold", OTHER): 20}
                 ) == pytest.approx({"Physical": 100, "Fire": 100, "Cold": 40})
