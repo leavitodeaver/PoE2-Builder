@@ -78,7 +78,8 @@ def test_a_build_saved_before_1_0_stands_on_the_live_tree(engine, name):
     assert len(before) - 12 <= len(taken) <= len(before) and len(before & set(taken)) >= 0.7 * len(taken)
 
     def names(node):
-        return {node.get("name"), *(o.get("name") for o in (node.get("options") or {}).values() if isinstance(o, dict))}  # (one a class)
+        ways = node.get("options") or []  # (one a class; the live tree's file holds a list)
+        return {node.get("name"), *(o.get("name") for o in (ways.values() if isinstance(ways, dict) else ways) if isinstance(o, dict))}
     wrong = {i: (n, names(live[i])) for i, n in taken.items() if i in live and n not in names(live[i]) and "Attribute" not in names(live[i])}
     assert not wrong
 
@@ -172,7 +173,7 @@ def test_a_lasting_skill_of_the_second_set_does_nothing_for_the_bow(engine):
     for name, slot in (("alone", None), ("second set", "Weapon 1 Swap")):
         start(engine, "Ranger", BOW, *([(slot, sceptre)] if slot else []), text="Lightning Arrow 20/0 1")
         got[name] = (stat(engine, "Speed"), stat(engine, "TotalDPS"))
-        names = [s["name"] for g in engine.call("groups")["groups"] for s in g.get("skills") or []]
+        names = [s["name"] for g in engine.call("groups")["groups"] for s in [*(g.get("skills") or []), *(g.get("gems") or [])]]
         assert ("Transience" in names) == bool(slot)
     print("PROBE idle set", got)
     assert got["alone"][0] > 0 and got["second set"] == pytest.approx(got["alone"])
