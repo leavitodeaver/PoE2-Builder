@@ -321,3 +321,30 @@ def test_a_monsters_skill_is_what_the_games_table_says(engine):
     assert leaps and not any(leaps) and rows["Kreth Parasite"]["Basic Attack"] > 0
     flags = lua(engine, """local f = data.skills.MPSSpearfisherSpearThrow.statSets[1].baseFlags return tostring(f.attack) .. " " .. tostring(f.spell)""")
     assert flags == "nil true"
+
+
+def test_a_hidden_half_as_the_main_skill_goes_at_the_rate_it_is_given(engine):
+    """(U407 to U411: follow_ups.at_rate, at_share) Path of Building uses the rate as its own speed, and the Ignites of its Hits follow it;
+    at a rate of 0 nothing is left."""
+    from builder.search import follow_ups
+
+    fresh(engine, MACE, "Arcane Parry 20/0 1", lines=("Adds 200 to 400 Fire Damage to Spells",))
+    group = next(g for g in engine.call("groups")["groups"] if "Arcane Wave" in str(g["skills"]))
+    at = next(i for i, s in enumerate(group["skills"], 1) if s["name"] == "Arcane Wave")
+    engine.call("setGroup", index=group["index"], main=True, mainActiveSkill=at)
+    fields = ("Speed", "TotalDPS", "WithIgniteDPS", "CombinedDPS")
+
+    def under(mods):
+        engine.call("setAssumptions", mods=mods, fields=[])
+        return told(engine, *fields)
+
+    plain = under([])
+    some = under(follow_ups.at_rate("Arcane Wave", 0.2, group["index"]))
+    none = under(follow_ups.at_rate("Arcane Wave", 0.0, group["index"]))
+    half = under(follow_ups.at_share("Arcane Wave", 0.5, group["index"]))
+    under([])
+    print("FIX3 half", group["skills"], plain, some, none, half, flush=True)
+    assert plain["TotalDPS"] > 0 and some["Speed"] == pytest.approx(0.2, abs=0.001)
+    assert some["TotalDPS"] / plain["TotalDPS"] == pytest.approx(0.2 / plain["Speed"], rel=0.01)
+    assert (none["CombinedDPS"] or 0) < 0.001 * plain["CombinedDPS"]
+    assert half["TotalDPS"] == pytest.approx(plain["TotalDPS"] / 2, rel=0.01)
