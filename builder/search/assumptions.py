@@ -18095,25 +18095,7 @@ class Assumptions:
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Mist Raven"] = (1 / models.MIRROR_BREAKER_COOLDOWN, raven_notes[-1]["play"])
-        def sniper_explode(life: float, burning: bool = False) -> tuple[float, str]:  # (MECHB66: an Ignited boss (or,
-            # with `burning`, one taking Fire DoT: Decompose's "Burning effects", fire_dot_uptime) or a Detonator)
-            det, det_how = self.detonator_rate(group["index"] if group else 0)
-            duration = conditions_mod.AILMENT_DURATION["Ignite"]
-            read = {"Speed": 0.0, "HitChance": 100.0, "IgniteChancePerHit": 0.0, "IgniteDuration": duration,
-                    "_ailment_others": dict(getattr(build, "ailment_others", None) or {}),
-                    "_ailment_ground": dict(getattr(build, "ailment_ground", None) or {})}
-            up = ailment_uptime(read, "Ignite")
-            within = models.gas_ignite_within(up, duration, life)
-            burn_how = ""
-            if burning:
-                burn, burn_d, burn_how = self.fire_dot_uptime(group["index"] if group else 0)
-                burn_within = models.gas_ignite_within(burn, burn_d, life) if burn > 0 else 0.0
-                within = 1.0 - (1.0 - within) * (1.0 - burn_within)
-                burn_how = f"; Fire DoT: Burning {burn:.0%} of the fight ({burn_how})"
-            detonated = 1.0 - math.exp(-det * life) if det > 0 else 0.0
-            return (1.0 - (1.0 - within) * (1.0 - detonated),
-                    f"the boss Ignited {up:.0%} of the fight by the build's Ignites{burn_how}, so at some moment of a "
-                    f"cloud's {life:.1f} s {within:.0%}; Detonators {det:.2f} uses/s: {detonated:.0%} ({det_how})")
+        sniper_explode = lambda life, burning=False: self.cloud_set_off(group["index"] if group else 0, life, burning)  # noqa: E731
         sniper, sniper_mods, sniper_notes = sniper_gas_arrow(build, main, sniper_explode,
                                                              read_rates.get(models.SNIPER))  # (MECHB66: a Command)
         hand_mods, hand_notes = hand_mods + sniper_mods, hand_notes + sniper_notes
@@ -29081,6 +29063,31 @@ class Assumptions:
                       f"{how} (GEM76, the one rule; rows: the boss standing still x1, every move its mean length "
                       f"x{fixed:.3f}{row})")
 
+    def cloud_set_off(self, main_index: int, life: float, burning: bool = False) -> tuple[float, str]:
+        """(MECHB66) (the share of another skill's gas clouds, `life` s each, that explode, how): by a Detonator; before 1.0 also by an
+        Ignited boss (or, with `burning`, one taking Fire DoT: Decompose's "Burning effects", fire_dot_uptime)."""
+        build = self.build
+        det, det_how = self.detonator_rate(main_index)
+        detonated = 1.0 - math.exp(-det * life) if det > 0 else 0.0
+        by_detonators = f"Detonators {det:.2f} uses/s: {detonated:.0%} ({det_how})"
+        if models.gas_needs_detonator():  # (FIX5, U603)
+            return detonated, f"in a cloud's {life:.1f} s, a Detonator skill alone (1.0; an Ignited or burning boss no longer does): {by_detonators}"
+        duration = conditions_mod.AILMENT_DURATION["Ignite"]
+        read = {"Speed": 0.0, "HitChance": 100.0, "IgniteChancePerHit": 0.0, "IgniteDuration": duration,
+                "_ailment_others": dict(getattr(build, "ailment_others", None) or {}),
+                "_ailment_ground": dict(getattr(build, "ailment_ground", None) or {})}
+        up = ailment_uptime(read, "Ignite")
+        within = models.gas_ignite_within(up, duration, life)
+        burn_how = ""
+        if burning:
+            burn, burn_d, burn_how = self.fire_dot_uptime(main_index)
+            burn_within = models.gas_ignite_within(burn, burn_d, life) if burn > 0 else 0.0
+            within = 1.0 - (1.0 - within) * (1.0 - burn_within)
+            burn_how = f"; Fire DoT: Burning {burn:.0%} of the fight ({burn_how})"
+        return (1.0 - (1.0 - within) * (1.0 - detonated),
+                f"the boss Ignited {up:.0%} of the fight by the build's Ignites{burn_how}, so at some moment of a "
+                f"cloud's {life:.1f} s {within:.0%}; {by_detonators}")
+
     def gas_arrow_share(self, main_index: int, scored: str | None, cloud: tuple[float, float] | None = None,
                         every_use: tuple[str, ...] = ("Arrow",), burning: bool = False,
                         skill: str | None = None, base_seconds: float | None = None, fuse: float = 0.0
@@ -29116,6 +29123,7 @@ class Assumptions:
         ground = dict(getattr(build, "ailment_ground", None) or {})
         own = scored in ("Explosion",) + tuple(every_use) and number(stats.get("IgniteChancePerHit")) > 0
         share, up, within = detonated, 0.0, 0.0
+        burning = burning and not models.gas_needs_detonator()  # (FIX5, U603: nor does a Fire DoT set a 1.0 cloud off)
         burn, burn_d, burn_how = self.fire_dot_uptime(main_index) if burning else (0.0, 0.0, "")
         burn_within = models.gas_ignite_within(burn, burn_d, life) if burn > 0 else 0.0
         detonated = 1.0 - (1.0 - detonated) * (1.0 - burn_within)

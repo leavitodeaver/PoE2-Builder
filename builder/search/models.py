@@ -19205,7 +19205,8 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                 + set_mix_mods("DPS", stabs / best_plain, main.name, entry))
     else:
         mods = set_mix_mods("Damage" if steer else "DPS", factor, main.name, entry)  # (GEM62: Armour as though)
-    _, by_note, by_play = DETONATED_BY.get(main.name, ("",) + DETONATED_TEXT.get(main.name, (
+    of = "Poison Trap" if main.name in GAS_GRENADE_CLOUD and gas_needs_detonator() else main.name  # (U603: 1.0's gas clouds, one text)
+    _, by_note, by_play = DETONATED_BY.get(main.name, ("",) + DETONATED_TEXT.get(of, (
         "a Detonator skill hits the " + word, "a Detonator skill (Detonating Arrow, Explosive Spear, a grenade, ...)")))
     note = {
         "label": (f"{main.name}: its {det_label} needs another skill to "
@@ -20200,6 +20201,19 @@ NECROTIC_CLOUD_SAID = (", one Necrotic Poison held while the boss is inside and 
                        "your Poison limit")  # (U504)
 
 
+# (FIX5, U603; AUD2's find of 31 Dec 2026, an OVERCOUNT) What sets a gas cloud off. 1.0.0.md:886: "Poison clouds no longer detonate when
+# they are touching an ignited enemy", and 1.0's own texts (ActiveSkills, 27643583) name a Detonator skill alone for each: Gas Grenade
+# "Detonator skills will cause the cloud to explode", the Skeletal Sniper's Gas Arrow "will explode if hit by a Detonator Skill",
+# Decompose "Detonator Skills will explode the gas cloud" (0.5, 26650308: "Any Burning effects or Detonator skills"; checked: every
+# ActiveSkills text of 27643583 with an exploding cloud; the one with "Burning effects" left is marked DNT-UNUSED). GEM77 had taken the
+# Ignite out for Gas Arrow and Gas Grenade alone, and kept a Burning that isn't an Ignite. POE2_GAS_DETONATOR_ONLY=0: as before.
+GAS_DETONATOR_ONLY = os.environ.get("POE2_GAS_DETONATOR_ONLY", "1") != "0"
+
+
+def gas_needs_detonator() -> bool:
+    return GAS_DETONATOR_ONLY and rules10.on()
+
+
 def necrotic_cloud_poisons(inside: float, poison_seconds: float, born: float = 1.0, after: float = 1.0) -> float:
     """(R10 GEM77) A cloud's Necrotic Poison in PoB's one-a-use Poisons' worth: (`inside` seconds the boss spends inside
     it (its life on the boss x the share inside) / D (PoB's PoisonDuration of the cloud set; GAS_POISON_EVERY if none)
@@ -20780,7 +20794,8 @@ def gas_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], sh
     if scored == "Poison Cloud" and abs(poisons - 1.0) > 1e-9:  # (its Poisons: one every 2 s while it lives)
         mods.append(raw_mod("AilmentMagnitude", "MORE", 100 * (max(poisons, 0.0) - 1), main.name))
     return mods, [{
-        "label": f"{main.name}: its clouds explode only on an Ignited boss or a Detonation*", "value": f"x{factor:.3f}",
+        "label": (f"{main.name}: its clouds explode only on a Detonation*" if gas_needs_detonator() else  # (U603)
+                  f"{main.name}: its clouds explode only on an Ignited boss or a Detonation*"), "value": f"x{factor:.3f}",
         "confidence": "MEDIUM", "entry": GAS_ARROW_ENTRY,
         # (MECH115, R68-7: the cloud's Poisons on the boss, for poison_pool_model's shared limit)
         "poison_pool": ("AddedGasArrowCloud", cloud_one, cloud_poison / cloud_one if cloud_one > 0 else 0.0),
@@ -20790,8 +20805,8 @@ def gas_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], sh
         "set_shares": {GAS_ARROW_SETS[0]: 1.0, GAS_ARROW_SETS[2]: share},  # (GEM22: strongest_ailment_model)
         "basis": (f"PoB scored the {scored} set alone ({dps[scored]:,.0f} DPS; Arrow {arrow:,.0f}, Poison Cloud "
                   f"{cloud:,.0f} as a hit, Explosion {blast:,.0f}). The game: every use hits with the arrow and leaves a "
-                  f"cloud whose damage is its Poison (no hit); the cloud explodes only if the boss is Ignited while it "
-                  f"lasts or a Detonator hits it: {share:.1%} of clouds ({how}), so Arrow + Explosion x {share:.1%} = "
+                  f"cloud whose damage is its Poison (no hit); the cloud explodes only if "
+                  f"{'' if gas_needs_detonator() else 'the boss is Ignited while it lasts or '}a Detonator hits it: {share:.1%} of clouds ({how}), so Arrow + Explosion x {share:.1%} = "
                   f"{total:,.0f} hit DPS"
                   + ("; the Explosion set's own Ignite stays whole (an OVERCOUNT of it where clouds don't explode)"
                      if scored == "Explosion" and not steer else "")
@@ -20812,9 +20827,11 @@ def gas_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], sh
                       f"; the cloud's Poison: the Poison Cloud set shows no Poison DPS here (none added)"))
                   + ("; with none, the Explosion set is kept 10% under the Arrow so the search keeps a fed set"
                      if steer else "")),
-        "play": ("Gas Arrow's clouds explode only when the boss is Ignited while it stands in them, or a Detonator skill "
-                 "hits them: Ignite the boss with another skill (Flame Wall, a Fire attack), then keep firing; each "
-                 f"explosion can Ignite it again. Without it: {arrow + cloud_poison:,.0f}; with this build's: "
+        "play": (("Gas Arrow's clouds explode only when a Detonator skill hits them (Detonate, Explosive Spear, a grenade, "
+                  "...): use one on the boss while they lie there." if gas_needs_detonator() else
+                  "Gas Arrow's clouds explode only when the boss is Ignited while it stands in them, or a Detonator skill "
+                  "hits them: Ignite the boss with another skill (Flame Wall, a Fire attack), then keep firing; each "
+                  "explosion can Ignite it again.") + f" Without it: {arrow + cloud_poison:,.0f}; with this build's: "
                  f"{total + cloud_poison:,.0f}; every cloud: "
                  f"{arrow + blast + cloud_poison:,.0f} (the cloud's Poison {cloud_poison:,.0f} in each).")}]
 
@@ -26283,14 +26300,16 @@ def decompose_model(cloud: dict, blast: dict, entry_dps: float, explode: float, 
                      f", re-Poisoning every 2 s while the boss stands in it: MEDIUM-LOW; your Poison limit "
                      f"{number(cloud.get('PoisonStacksMax')) or 1:g}")
                   + f"); the Explosion ({blast_dps:,.1f} DPS were every cloud set off) only "
-                  "when \"Burning effects or Detonator skills\" set a cloud off: "
+                  + ('when a Detonator skill sets a cloud off ("Detonator Skills will explode the gas cloud"): '
+                     if gas_needs_detonator() else "when \"Burning effects or Detonator skills\" set a cloud off: ")
                   + ("none (its group's Persistent Ground: ground_effects_cannot_trigger, MEDIUM-HIGH)" if no_trigger
                      else f"{share:.0%} ({explode_how})")
                   + f" = {total:,.1f} DPS; PoB's Full DoT DPS keeps its strongest Poison ({pob_poison:,.1f} from this set, one "
                   f"a use), so the entry keeps the Explosion part: x{scale:.3f} (the cloud's re-Poisoning reading {poison:,.1f} "
                   f"Poison DPS: a row){row}"),
-        "play": ("Decompose's cloud deals its damage as Poison; set the clouds off with a Burning effect (Ignite, a Fire "
-                 "DoT skill) or a Detonator for the fiery explosion")}]
+        "play": ("Decompose's cloud deals its damage as Poison; set the clouds off with a "
+                 + ("Detonator skill" if gas_needs_detonator() else "Burning effect (Ignite, a Fire DoT skill) or a Detonator")
+                 + " for the fiery explosion")}]
 
 # Inevitable Agony (MECHB30, PATCH_CHECK H1-4; plans/term-agony.md, PLANS5): Chronomancer's Inevitability grants it
 # (ActiveSkills inevitable_agony): "Debuff all targets in an area, causing a portion of Damage they take from Hits to be
