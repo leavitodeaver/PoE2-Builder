@@ -62,7 +62,7 @@ def pool(stats: dict) -> float:
     plain = _number(stats.get("Life")) + _number(stats.get("EnergyShield"))
     if total <= 0:
         return plain
-    extra = _number(stats.get("Darkness")) - models.pool_missing(stats)
+    extra = _number(stats.get("Darkness")) - models.pool_missing(stats, models.LIFE_SPENT)
     return sum(value * max((_number(stats.get(f"{kind}TotalHitPool")) or plain) + extra
                            - models.mana_missing(stats, kind, models.MANA_SPENT), 0.0) for kind, value in taken.items()) / total  # (U425)
 

@@ -8954,6 +8954,7 @@ WARD_MISSING = "WardMissing"  # (U412, recovery.ward_missing: the Runic Ward you
 # (U425, mana_curve.spent) the Mana your casts keep you short of, on average and by the fight's end; with ":<damage type>" behind the
 # first, the share of that type taken from Mana before Life (carried beside them: a score doesn't always read PoB's shares)
 MANA_MISSING, MANA_SPENT = "ManaMissing", "ManaSpentInFight"
+LIFE_MISSING, LIFE_SPENT = "LifeMissingCasts", "LifeSpentInFight"  # (U425: the same of the Life that skills cost)
 
 
 def mana_missing(stats: dict, kind: str, field: str) -> float:
@@ -8983,11 +8984,12 @@ def mana_missing(stats: dict, kind: str, field: str) -> float:
     return held(mana) - held(max(mana - gone, 0.0))
 
 
-def pool_missing(stats: dict) -> float:
+def pool_missing(stats: dict, life: str = LIFE_MISSING) -> float:
     """What PoB's hit pools hold and the build doesn't have: the Life Cat O' Nine Tails' cap (LowLifeRecoveryCap, the bridge's) or a Dark
-    Pact on your own Life (U413) keeps empty, and the Runic Ward its skills have spent (U412)."""
+    Pact on your own Life (U413) keeps empty or its casts have spent (U425: stats[`life`]), and the Runic Ward its skills have spent
+    (U412)."""
     lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
-    return max(lost, number(stats.get(MAIN_LIFE_MISSING))) + max(number(stats.get(WARD_MISSING)), 0.0)
+    return max(lost, number(stats.get(MAIN_LIFE_MISSING)), number(stats.get(life))) + max(number(stats.get(WARD_MISSING)), 0.0)
 
 
 def with_darkness(stats: dict) -> dict:

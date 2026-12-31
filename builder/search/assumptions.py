@@ -24799,22 +24799,32 @@ class Assumptions:
         return recovery.note(income) + leech + guard_rows
 
     def mana_spent_rows(self) -> list[dict]:
-        """(U425: mana_curve.SPENT's note) the Mana that has paid for your casts protects you no more: into build.recovery_sources, and
-        its row. The curve is the cost cap's (mana_cap), of this pass or the one before."""
+        """(U425: mana_curve.SPENT's note) the Mana and the Life that have paid for your casts protect you no more: into
+        build.recovery_sources, and their rows. The curves are the cost cap's (mana_cap), of this pass or the one before."""
         from builder.search import objective, recovery
 
-        build, curve = self.build, getattr(self.build, "mana_curve", None)
+        build, curve, rows = self.build, getattr(self.build, "mana_curve", None), []
+        if (life := getattr(self.build, "life_curve", None)) and mana_curve.SPENT:
+            mean, whole, how = mana_curve.spent(life, "Life")
+            if mean > 0:
+                build.recovery_sources.update({models.LIFE_MISSING: mean, models.LIFE_SPENT: whole})
+                rows.append({"label": "Life your casts have spent protects you no more*", "value": f"-{mean:,.0f} of {life['free']:,.0f}",
+                             "confidence": "MEDIUM",
+                             "basis": (f"{how}. The average comes off the biggest hit you survive, the end of the fight off what you can lose "
+                                       "in it. Full Life, before your first casts: the rest back"),
+                             **({"play": "Your skills cost more Life than comes back: before a big hit, stop until it is back"}
+                                if life["off"] > 0 else {})})
         if not curve or not mana_curve.SPENT:
-            return []
+            return rows
         kinds = objective.RECOVERY_DAMAGE_TYPES
         shares = build.call("stats", fields=["sharedMindOverMatter", *(f"{t}MindOverMatter" for t in kinds)]) or {}
         most = {t: s for t, s in recovery.mom_shares(shares).items() if t and s > 0}
         mean, whole, how = mana_curve.spent(curve) if most else (0.0, 0.0, "")
         if mean <= 0:
-            return []
+            return rows
         build.recovery_sources.update({models.MANA_MISSING: mean, models.MANA_SPENT: whole,
                                        **{f"{models.MANA_MISSING}:{t}": 100 * s for t, s in most.items()}})
-        return [{"label": "Mana your casts have spent protects you no more*", "value": f"-{mean:,.0f} of {curve['free']:,.0f}",
+        return rows + [{"label": "Mana your casts have spent protects you no more*", "value": f"-{mean:,.0f} of {curve['free']:,.0f}",
                  "confidence": "MEDIUM",
                  "basis": (f"{how}. Up to {max(most.values()):.0%} of the damage past Energy Shield is taken from Mana before Life"
                            + ("" if len(most) == len(kinds) else f" ({', '.join(most)})")
@@ -29974,7 +29984,8 @@ class Assumptions:
         self.build.cost_cap_drain = {}  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, set below)
         self.build.cost_cap_drain_flow = {}  # (MISSING11, U205: objective.DRAIN_FLOW, set with it)
         self.build.mana_curve = None  # (FIX3, U286: your Mana over the fight, mana_curve.py; set below)
-        self.build.pool_keep_offered = False  # (U425: whether the casts take more Mana than comes back; inner.choose_pool_keep)
+        self.build.life_curve = None  # (U425: the same of the Life that skills cost)
+        self.build.pool_keep_offered = False  # (U425: whether the casts take more than comes back; inner.choose_pool_keep)
         self.build.pays_life = False  # (FIX3, U287: whether something of yours costs Life, for the next pass's Ignites by boss)
         ignites_by_boss = getattr(self.build, "boss_ignite_headline", None) or {}
         mana_taken: dict = {}  # (its hits' part)
@@ -30476,6 +30487,7 @@ class Assumptions:
                 mom_pool_how += (f"; the starting {starts['Life']:,.0f} Life shared with the boss's damage to it "
                                  f"({hit_full + dot:,.1f}/s): the Life costs' {share:.0%} of it")
                 starts["Life"] *= share
+        life_words = mom_pool_how[mana_words:]
         # (MECHB70, the manager's check of MECHB69's item 4) the fight's length is MECH-C's flasks.fight_length: the boss's
         # pool (all its Life bars) over the build's Full DPS with every flask and charm OFF (bridge noFlaskDps: the longer
         # fight, the lower reading), the build's scored share of PoB's Full DPS taken off. The pace's full-pace ratio: the
@@ -30671,14 +30683,26 @@ class Assumptions:
                                 f"damage over time take {mana_flow['taken']:,.1f}/s of the same pool, which lasts {empty_after:,.1f} s"
                                 + mom_pool_how[mana_words:])
                 starts["Mana"] = got_start
-        pool_kept = False
-        if mana_flow is not None and mana_flow["off"] > 0 and number(starts.get("Mana")) > 0 and mana_curve.SPENT:  # (U425)
+        life_flow, pool_kept = None, False  # (U425: mana_curve.SPENT's note)
+        life_free = number(stats.get("Life") if stats.get("LifeUnreserved") is None else stats.get("LifeUnreserved"))
+        if mana_curve.SPENT and "Life" in pools and life_free > 1:  # (Chaos Inoculation: 1 Life, none of it a pool)
+            life_fed = sum(number((f.get("row") or {}).get(models.COST_FEED_FIELDS["Life"]))
+                           * min(number(f.get("used")) / number(f.get("speed")), 1.0) for f in fed if number(f.get("speed")) > 0)
+            life_income, _, life_asks = pools["Life"]
+            life_back, life_taken = (life_start[0], life_start[1] + life_start[2]) if life_start is not None else (life_income, 0.0)
+            if number(life_asks) + life_fed > 0:
+                life_flow = mana_curve.plain(number(stats.get("Life")), life_free, number(stats.get("LifeCost")), number(life_asks) + life_fed,
+                                             number(life_income), number(hits.get("Life")), number(life_back), number(life_taken),
+                                             number(regens.get("Life")), fight, main_share, breaks, phases)
+        short_of = [p for p, flow in (("Mana", mana_flow), ("Life", life_flow))
+                    if flow is not None and flow["off"] > 0 and number(starts.get(p)) > 0 and mana_curve.SPENT]
+        if short_of:
             self.build.pool_keep_offered = True
             pool_kept = bool(getattr(getattr(self.build, "objective", None), mana_curve.KEEP, False))
-            if pool_kept:
-                starts["Mana"] = 0.0
-                mom_pool_how = ("; cast only as fast as Mana comes back, so that the full pool takes its part of each hit (the search's "
-                                "choice)" + mom_pool_how[mana_words:])
+        if pool_kept:
+            starts.update(dict.fromkeys(short_of, 0.0))
+            mom_pool_how = (f"; cast only as fast as {' and '.join(short_of)} comes back, so that a full pool takes the hits (the search's "
+                            "choice)" + (life_words if "Life" not in short_of else ""))
         if main.name == "Shadow Extraction" and "Mana" in pools and number(stats.get("Speed")) > 0:  # (MECHR65)
             from builder.preview import duplicity
 
@@ -30710,6 +30734,12 @@ class Assumptions:
             mana_flow = {**mana_flow, "pace_income": number(pools["Mana"][0]), "pace_own": number(hits.get("Mana"))}
             self.build.mana_curve = (mana_curve.kept(mana_flow, min(scale, other_pace)) if pool_kept  # (U425)
                                      else mana_curve.at_pace(mana_flow, other_pace))
+        if life_flow is not None:
+            rest_of = {p: v for p, v in pools.items() if p != "Life"}
+            other_pace = models.mana_cap_row(rest_of, main.name, fed, bool(main.triggered), starts, fight, breaks, phases, regens, hits,
+                                             main_share, main_share_how)[0] if rest_of else 1.0
+            self.build.life_curve = (mana_curve.kept(life_flow, min(scale, other_pace)) if pool_kept
+                                     else mana_curve.at_pace(life_flow, other_pace))
         if atmos_paid < 1.0:  # (the Mana those uses really take: models.mana_cap_paid_spend's readers)
             self.build.mana_cap_pace *= atmos_paid
         if row is not None and regen_shift_how:

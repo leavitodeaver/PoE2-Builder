@@ -174,7 +174,7 @@ def words(play: dict) -> str:
     if play.get("barrier_parry"):
         parts.append("parry the boss's telegraphed hits for Magic Barriers")
     if play.get("pool_keep"):
-        parts.append("cast only as fast as your Mana comes back, so that a full pool takes its part of each hit")
+        parts.append("cast only as fast as the Mana or Life it costs comes back, so that a full pool takes the hits")
     if play.get("moving"):
         parts.append("walk while using skills")
     if play.get("curse_lapse"):

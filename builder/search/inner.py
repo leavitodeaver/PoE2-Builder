@@ -2952,6 +2952,7 @@ class Search:
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     "mana_curve",  # (FIX3, U286: your Mana over the fight, read by the Low Mana state a round behind)
+                    "life_curve",  # (U425: your Life over the fight, where skills cost Life)
                     "null_trap_mana_pay", "null_trap_throws",  # (MECHR65: duplicity.MANA_PAY, THROWS, a round behind)
                     "cost_cap_drain",  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, the cap's drains on the paying pools)
                     "cost_cap_drain_flow",  # (MISSING11, U205: objective.DRAIN_FLOW, what each of them was made from)
@@ -7439,35 +7440,37 @@ class Search:
         return chosen != before
 
     def choose_pool_keep(self) -> bool:
-        """(U425; mana_curve.SPENT's note) Where Mana both pays for the casts and takes part of each hit, and the casts take more than
-        comes back (build.pool_keep_offered): spend the full pool on casts, or cast only as fast as Mana comes back and keep it full for
-        the hits. Both tried, the higher full score kept (survival included), ties to the choice held. The play note gives both DPS. True
-        if the choice changed."""
+        """(U425; mana_curve.SPENT's note) Where Mana both pays for the casts and takes part of each hit, or Life pays for them, and the
+        casts take more than comes back (build.pool_keep_offered): spend the full pool on casts, or cast only as fast as it comes back and
+        keep it full for the hits. Both tried, the higher full score kept (survival included), ties to the choice held. The play note gives
+        both DPS. True if the choice changed."""
         from builder.search import mana_curve, models as models_module
 
         attr, objective = mana_curve.KEEP, self.build.objective
         before = bool(getattr(objective, attr, False))
         self.play_notes.pop(attr, None)
         sources = getattr(self.build, "recovery_sources", None) or {}
-        if not getattr(self.build, "pool_keep_offered", False) or models_module.MANA_MISSING not in sources:
+        pools = [name for name, key in (("Mana", models_module.MANA_MISSING), ("Life", models_module.LIFE_MISSING)) if key in sources]
+        if not getattr(self.build, "pool_keep_offered", False) or not pools:
             if before:  # (no longer offered: back to casting freely)
                 setattr(objective, attr, False)
                 self.settle()
                 return True
             return False
-        kept, kept_dps = self._guarded_rest("Mana as it is played")
+        pool = " and ".join(pools)
+        kept, kept_dps = self._guarded_rest(f"{pool} as it is played")
         setattr(objective, attr, not before)
-        trial, trial_dps = self._guarded_rest("Mana the other way")
+        trial, trial_dps = self._guarded_rest(f"{pool} the other way")
         better = trial > kept + EPSILON
         if not better:
             setattr(objective, attr, before)
-            self._guarded_rest("Mana as it was")
+            self._guarded_rest(f"{pool} as it was")
         chosen = (not before) if better else before
         full_dps, free_dps = (kept_dps, trial_dps) if before else (trial_dps, kept_dps)
         self.play_notes[attr] = {
-            "label": ("Cast only as fast as your Mana comes back" if chosen else "Spend your Mana on casts from the start"),
+            "label": (f"Cast only as fast as your {pool} comes back" if chosen else f"Spend your {pool} on casts from the start"),
             "value": f"{(full_dps if chosen else free_dps):,.0f} DPS",
-            "basis": (f"casting freely: {free_dps:,.0f} DPS, and the Mana spent protects you no more; only as fast as it comes back: "
+            "basis": (f"casting freely: {free_dps:,.0f} DPS, and the {pool} spent protects you no more; only as fast as it comes back: "
                       f"{full_dps:,.0f} DPS with the full pool taking its part of each hit (the search's choice on the full score, "
                       "survival included)"),
             "confidence": "theory"}

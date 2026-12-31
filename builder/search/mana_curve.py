@@ -37,7 +37,8 @@ ON = os.environ.get("POE2_MANA_CURVE", "1") != "0"
 # models.mana_missing turns it into the part of each damage type's pool that the Mana really held. The sister of U412's Runic Ward.
 # Or you cast only as fast as your Mana comes back, and the full pool stands between you and each hit: a way to play, so the search
 # tries both (inner.choose_pool_keep, KEEP on the objective) and keeps what scores better, its survival counted.
-# POE2_MANA_SPENT=0: the full Mana, as before.
+# Skills that cost Life the same way: the cap hands them the whole starting Life (LIFE_KEY's curve, `plain`), which the floors read full.
+# POE2_MANA_SPENT=0: the full Mana and Life, as before.
 SPENT = os.environ.get("POE2_MANA_SPENT", "1") != "0"
 KEEP = "pool_keep"
 KEY = "_mana_curve"  # (in poba4.POOLS_KEY's dict; on the build: build.mana_curve, carried with the snapshot)
@@ -151,7 +152,19 @@ def area(level: float, seconds: float, top: float, line: float, off: float, on: 
     return sum((b - a) * (x + y) / 2 for a, b, x, y in zip(marks, marks[1:], heights, heights[1:]))
 
 
-def spent(flow: dict) -> tuple[float, float, str]:
+def plain(top: float, free: float, cost: float, asks: float, income: float, own: float, back: float, taken: float, regen: float,
+          fight, main_share: float, breaks: tuple = (), phases: tuple | None = None) -> dict:
+    """(U425) The curve of a pool that no line of yours changes on its way down (Life): `asks` the casts' spend a second, `income` what
+    the cap lets them have of what comes `back`, `taken` the boss's part, `own` what the skill's own hits bring."""
+    off = asks + taken - back
+    return {"top": top, "free": free, "low": 0.0, "off": off, "on": off, "asks": asks, "taken": taken, "back": back, "cost": cost,
+            "low_cost": cost, "uses": asks / cost if cost > 0 else 0.0, "hit_size": 0.0, "hits": 0.0, "spend": asks, "income": income,
+            "own": own, "pace_income": income, "pace_own": own, "ratio": fight[0] if fight else 0.0, "main": main_share, "regen": regen,
+            "phases": [tuple(p) for p in phases[0]] if phases else [],
+            "breaks": sum(max(-free, min(regen * t, free)) for t in breaks) if fight and not phases else 0.0}
+
+
+def spent(flow: dict, pool: str = "Mana") -> tuple[float, float, str]:
     """(U425) (the Mana your casts keep you short of on average over the fight, what they have taken of the full pool by its end that the
     boss's hits didn't get, how). Average: the curve without your casts less the curve with them. The end: the pool's fall less the hits'
     own part. The pool filling up in the breaks of an unphased fight isn't in the average (a little too much missing there)."""
@@ -171,7 +184,8 @@ def spent(flow: dict) -> tuple[float, float, str]:
     without, end, short, whole, took, back = free, free, 0.0, 0.0, 0.0, flow["breaks"]
     for level, seconds, rest in parts:
         dry = min(time_to(level, 0.0, line, off, on), seconds)
-        mine = area(level, seconds, free, line, off, on) + (seconds - dry) * bottom
+        gone = min(time_to(without, 0.0, 0.0, alone, alone), seconds)  # (from here on it would be empty without your casts too)
+        mine = area(level, seconds, free, line, off, on) + max(gone - dry, 0.0) * bottom
         short += max(area(without, seconds, free, 0.0, alone, alone) - mine, 0.0)
         whole += seconds
         took += flow["taken"] * dry + min(flow["taken"], max(flow["back"] - flow["income"], 0.0)) * (seconds - dry)
@@ -180,7 +194,7 @@ def spent(flow: dict) -> tuple[float, float, str]:
             filled = min(free, max(0.0, end + flow["regen"] * rest))
             back, end, without = back + filled - end, filled, min(free, max(0.0, without + flow["regen"] * rest))
     mean, last = min(short / whole, free), min(max(free + back - end - took, 0.0), free)
-    return mean, last, (f"over the {whole:,.1f} s that you fight your casts keep you {mean:,.0f} of {free:,.0f} Mana short on average, and take "
+    return mean, last, (f"over the {whole:,.1f} s that you fight your casts keep you {mean:,.0f} of {free:,.0f} {pool} short on average, and take "
                         f"{last:,.0f} of the full pool by the end")
 
 

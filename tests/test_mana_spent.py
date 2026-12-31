@@ -159,6 +159,46 @@ def test_the_cap_reads_the_choice(monkeypatch):
     assert cap(pool_keep=True)[0] == pytest.approx(free) and not cap()[1].pool_keep_offered
 
 
+def test_the_life_that_skills_cost_goes_the_same_way(monkeypatch):
+    from tests.test_fix3_mana_curve import _stats
+
+    from builder.search import bosses, flasks, recovery
+    monkeypatch.setattr(recovery, "MOM_HEADLINE_HITS", False)
+    monkeypatch.setattr(bosses, "gates", lambda name: ())
+    monkeypatch.setattr(flasks, "fight_length", lambda *a, **k: (60.0, "a test's fight"))
+    stats = _stats(ManaPerSecondCost=0.0, ManaCost=0.0, LifePerSecondCost=100.0, LifeCost=50.0, LifeRegenRecovery=40.0, LifeUnreserved=1000.0, PhysicalTakenHit=0.0)
+
+    def cap(**held):
+        build = SimpleNamespace(stats=stats, objective=SimpleNamespace(**held), recovery_sources={}, call=lambda what, **kw: (
+            {"lines": []} if what == "sourceLines" else {f: stats.get(f) for f in kw["fields"]}))
+        mods, _ = Assumptions.mana_cap(SimpleNamespace(build=build), models.Skill("Comet", group=1, spell=True, triggered=True), {})
+        rows = Assumptions.mana_spent_rows(SimpleNamespace(build=build))
+        return (1 + mods[0]["value"] / 100 if mods else 1.0), build, rows
+    free, build, rows = cap()
+    assert free == pytest.approx(0.48, abs=2e-3) and build.pool_keep_offered and build.mana_curve["off"] <= 0
+    assert rows[0]["label"].startswith("Life your casts") and build.recovery_sources[models.LIFE_MISSING] == pytest.approx(911.7, abs=2)
+    assert build.recovery_sources[models.LIFE_SPENT] == pytest.approx(1000, abs=2)
+    stats["PhysicalTakenHit"] = 400.0  # (the boss takes his part of the same Life: that isn't the casts')
+    hit, build, _ = cap()
+    assert hit < free and build.life_curve["taken"] > 100 and build.recovery_sources[models.LIFE_SPENT] < 500
+    stats["PhysicalTakenHit"] = 0.0
+    full, build, rows = cap(pool_keep=True)
+    assert full == pytest.approx(0.4, abs=2e-3) and build.pool_keep_offered
+    assert build.recovery_sources[models.LIFE_MISSING] == pytest.approx(25) and "play" not in rows[0]
+    monkeypatch.setattr(mana_curve, "SPENT", False)
+    free, build, rows = cap(pool_keep=True)
+    assert free == pytest.approx(0.48, abs=2e-3) and rows == [] and build.life_curve is None
+
+
+def test_spent_life_comes_off_the_biggest_hit_and_the_fight(monkeypatch):
+    stats = {"FireMaximumHitTaken": 4000.0, "FireTotalHitPool": 2000.0, "Life": 1500.0, "EnergyShield": 500.0, models.LIFE_MISSING: 500.0,
+             models.LIFE_SPENT: 1500.0}
+    assert models.with_darkness(dict(stats))["FireMaximumHitTaken"] == pytest.approx(3000.0)
+    monkeypatch.setattr(objective, "boss_taken", lambda s: ({"Fire": 100.0}, 1.0, 1.0))
+    assert lived_hits.pool(stats) == pytest.approx(500.0)  # (the Energy Shield)
+    assert models.pool_missing({**stats, models.MAIN_LIFE_MISSING: 800.0}) == pytest.approx(800.0)  # (the larger, never both)
+
+
 def test_nothing_without_such_a_share_a_curve_or_with_the_switch(monkeypatch):
     assert _rows({}) == ([], {}) and _rows({"sharedMindOverMatter": 100}, None) == ([], {})
     monkeypatch.setattr(mana_curve, "SPENT", False)
