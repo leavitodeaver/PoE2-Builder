@@ -29977,6 +29977,60 @@ def spectre_corpse_mods(groups: list[dict], forbidden: set[str] = frozenset(), c
     return mods, notes
 
 
+# (MON1, an OVERCOUNT) A monster skill's own damage over time (a pool of venom, a Soulrend) stood in every number as if it never
+# stopped: PoB sets TotalDot = TotalDotInstance for a skill without DotCanStack, however rarely it is used (OWN_DOT_ENTRY's note,
+# the player's own skills). It is up for its base_skill_effect_duration out of the time between two uses: 16 of the 52 such skills
+# on offer (27643583) end before the next use, 10 of them in under half of it (The Rabid King's vomit 0.17, Blood Priestess'
+# Soulrend 0.14); 8 say no duration and stay whole. The uses: PoB's own time x the monster models' Speed lines, or the skill's
+# cooldown where longer. MEDIUM-LOW: the block's duration taken as the damage's; more Attack / Cast Speed or duration on the minion isn't read (an UNDERCOUNT). The
+# line has ModFlag.Dot, so an ailment of the skill's own hits is cut with it (an UNDERCOUNT for the few that hit too).
+@functools.lru_cache(maxsize=4)
+def spectre_dot_info(text: str | None = None) -> dict[str, dict]:
+    """{monster skill id: {"seconds": how long its own damage over time lasts, "cast": its use time s (None: the monster's own
+    attack time), "cooldown": s or 0}} from the blocks that deal some and say how long (Data/Skills, or a test's `text`)."""
+    if text is None:
+        from builder.pob import data10
+        text = "\n".join(data10.pob_data_file(f"Skills/{name}.lua").read_text(encoding="utf-8") for name in ("spectre", "minion", "other"))
+    out: dict[str, dict] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        lasts = re.search(r'\{ "base_skill_effect_duration", ([\d.]+) \}', body)
+        if sid in out or not lasts or float(lasts.group(1)) <= 0 or not re.search(r'"base_[a-z]+_damage_to_deal_per_minute"', body):
+            continue
+        cast, cooldown = re.search(r"\bcastTime = ([\d.]+)", body), re.search(r"\bcooldown = ([\d.]+)", body)
+        out[sid] = {"seconds": float(lasts.group(1)) / 1000, "cooldown": float(cooldown.group(1)) if cooldown else 0.0,
+                    "cast": float(cast.group(1)) if cast and "[SkillType.Attack] = true" not in body else None}
+    return out
+
+
+def spectre_dot_mods(groups: list[dict], forbidden: set[str] = frozenset(), pace: dict[int, float] | None = None,
+                     data: dict | None = None, info: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(a Damage-over-Time MORE on each group's minion whose skill's own damage over time ends before its next use, notes): the
+    note above. `pace`: {group: the product of the other monster models' Speed lines}."""
+    if ANIM_ENTRY in forbidden:
+        return [], []
+    data, info = data if data is not None else anim_lengths(), info if info is not None else spectre_dot_info()
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        dot = info.get(sid)
+        row = next((r for k in ("monsters", "triggered") if (r := ((data.get(k) or {}).get(mid) or {}).get(sid))), {})
+        base = number(row.get("table_ms")) / 1000 or number((dot or {}).get("cast"))
+        every = max(base / max((pace or {}).get(index, 1.0), 1e-6), (dot or {}).get("cooldown", 0.0))
+        if not dot or every <= 0 or row.get("how") == "death":
+            continue
+        share = min(dot["seconds"] / every, 1.0)
+        if share > 0.995:
+            continue
+        mods.append({**raw_mod("Damage", "MORE", -100.0 * (1.0 - share), tag=ANIM_ENTRY, minion=True, mod_flags=["Dot"]),
+                     "group": index})
+        notes.append({"label": f"{gem}: {sid}'s damage over time at its uptime*", "value": f"x{share:.2f}",
+                      "confidence": "MEDIUM-LOW", "entry": ANIM_ENTRY,
+                      "basis": f"{mid.split('/')[-1]}'s {sid} lasts {dot['seconds']:.2f} s and is used once every {every:.2f} s, so "
+                               f"the boss takes its damage over time {share:.0%} of the fight. Path of Building counts it as never "
+                               "stopping",
+                      "rows": ["as Path of Building counts it: x1"]})
+    return mods, notes
+
+
 def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                       curse_slots=None, boss_radius: float | None = None,
                       boss: str | None = None, corpses: float = 0.0) -> tuple[list[dict], list[dict]]:
@@ -30062,8 +30116,10 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
     anim_mods, anim_notes = spectre_animation_mods(groups, forbidden)  # (COV84: the animation's length)
     dead_mods, dead_notes = spectre_corpse_mods(groups, forbidden, corpses)  # (MON1: its Detonate Dead's corpses)
-    return (mods + spread_mods + trig_mods + anim_mods + dead_mods,
-            notes + spread_notes + trig_notes + anim_notes + dead_notes + spectre_summon_notes(groups))
+    paced = {g: x["Speed"] for g, x in monster_multipliers(mods + trig_mods + anim_mods).items()}
+    dot_mods, dot_notes = spectre_dot_mods(groups, forbidden, paced)  # (MON1: its damage over time's share of the fight)
+    return (mods + spread_mods + trig_mods + anim_mods + dead_mods + dot_mods,
+            notes + spread_notes + trig_notes + anim_notes + dead_notes + dot_notes + spectre_summon_notes(groups))
 
 
 # (COV77, coverage list B: projectile_spread_radius on 34 spectre skills, 4.72; an OVERCOUNT before) A monster
@@ -56982,13 +57038,32 @@ MONSTER_MODEL_TAGS = frozenset({SPECTRE_ENTRY, SPECTRE_SPREAD_ENTRY, SPECTRE_MIN
 
 
 def monster_multipliers(mods: list[dict]) -> dict[int, dict[str, float]]:
-    """{group index: {"Speed": x, "Damage": x}} of the monster models' MORE lines on each group's minion."""
+    """{group index: {"Speed": x, "Damage": x, "Dot": x}} of the monster models' MORE lines on each group's minion ("Dot": those
+    on damage over time alone, spectre_dot_mods)."""
     out: dict[int, dict[str, float]] = {}
     for m in mods or []:
         if (m.get("tag") in MONSTER_MODEL_TAGS and m.get("minion") and m.get("type") == "MORE"
                 and m.get("name") in ("Speed", "Damage") and m.get("group") is not None):
-            mine = out.setdefault(m["group"], {"Speed": 1.0, "Damage": 1.0})
-            mine[m["name"]] *= max(1.0 + number(m.get("value")) / 100.0, 0.0)
+            mine = out.setdefault(m["group"], {"Speed": 1.0, "Damage": 1.0, "Dot": 1.0})
+            mine["Dot" if m.get("modFlags") == ["Dot"] else m["name"]] *= max(1.0 + number(m.get("value")) / 100.0, 0.0)
+    return out
+
+
+def monster_lines(rates: list[dict], gem_id: str, index: int, forbidden: set[str] = frozenset(), boss_radius: float | None = None,
+                  boss: str | None = None, corpses: float = 0.0) -> dict[str, dict[str, list[dict]]]:
+    """(MON1) {monster id: {skill index: the monster models' lines group `index` would get with that skill chosen}}, for
+    bridge.monsterRates' `lines`: Path of Building itself then says what each is worth."""
+    at, groups = [], []
+    for r in rates:
+        for s in r.get("skills") or []:
+            groups.append({"index": len(at), "skills": [
+                {"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": int(number(s.get("index")) or 1)}]})
+            at.append((r["id"], str(int(number(s.get("index")) or 1))))
+    out: dict[str, dict[str, list[dict]]] = {}
+    for m in spectre_stat_mods(groups, forbidden, None, boss_radius, boss, corpses)[0]:
+        if m.get("group") is not None and m.get("tag") in MONSTER_MODEL_TAGS:
+            mid, k = at[m["group"]]
+            out.setdefault(mid, {}).setdefault(k, []).append({**m, "group": index})
     return out
 
 
@@ -56996,14 +57071,17 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
                           boss_radius: float | None = None, boss: str | None = None,
                           installed: dict[str, float] | None = None, corpses: float = 0.0) -> list[dict]:
     """(FIX2, U326) bridge.monsterRates' answer with each skill's own monster models in it (the note above): new rows with
-    TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone) as the build would get them,
+    TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone, the skill's own, OwnDot, its share of
+    the fight too) as the build would get them,
     "pob" the bare TotalDPS. A cooldown still holds the uses (CastRate: the uses a second without it). `installed`: the
     multipliers of the group's present monster, already in every rated number (they sit on the group), taken out again.
     A Damage multiplier x is taken as it stands, but a bigger physical hit loses a smaller share to the boss's armour
     (armour / (armour + 10 x the hit)), so the build gets between x and x^2 of it: 1.80 for x1.5 (Serpent Shaman), 1.40 for
     x1.3 (Drudge Osseodon), POE2T40302. The ranking reads such a monster 0 to 20 % low there (one with x < 1 high); the
-    build's own number is Path of Building's, with the line in. Exact: rate it with its lines installed (OPEN)."""
-    was = {"Speed": 1.0, "Damage": 1.0, **(installed or {})}
+    build's own number is Path of Building's, with the line in. (MON1) An ailment of a slowed skill's hits is read too high (PoB:
+    fewer hits, fewer of them). So this picks the shortlist; the last choice has each skill rated with its lines in
+    (monster_lines, monster_rates_exact)."""
+    was = {"Speed": 1.0, "Damage": 1.0, "Dot": 1.0, **(installed or {})}
     rows, groups = [], []
     out = [{**r, **({"skills": [dict(s) for s in r["skills"]]} if r.get("skills") else {})} for r in rates]
     for r in out:
@@ -57013,26 +57091,44 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
             rows.append(row)
     own = monster_multipliers(spectre_stat_mods(groups, forbidden, None, boss_radius, boss, corpses)[0])
     for k, row in enumerate(rows):
-        x = own.get(k) or {"Speed": 1.0, "Damage": 1.0}
+        x = own.get(k) or {"Speed": 1.0, "Damage": 1.0, "Dot": 1.0}
+        lasting = number(row.get("OwnDot"))
+        up = x["Dot"] / was["Dot"] if lasting > 0 and was["Dot"] > 0 else 1.0
         total, speed = number(row.get("TotalDPS")), number(row.get("Speed"))
         damage = x["Damage"] / was["Damage"] if was["Damage"] > 0 else 1.0
         pace = x["Speed"] / was["Speed"] if was["Speed"] > 0 else 1.0
         cooldown, free = number(row.get("Cooldown")), max(number(row.get("CastRate")), speed)
         if speed > 0 and cooldown > 0 and speed <= 1.0 / cooldown * (1 + 1e-6):  # (held to its cooldown, or could be)
             pace = min(free * pace, 1.0 / cooldown) / speed
-        if abs(pace * damage - 1.0) < 1e-9 and abs(damage - 1.0) < 1e-9:
+        if abs(pace * damage - 1.0) < 1e-9 and abs(damage - 1.0) < 1e-9 and abs(up - 1.0) < 1e-9:
             continue
         row["pob"] = total
         if row.get("CombinedDPS") is not None:
             row["pobCombined"] = number(row["CombinedDPS"]) - number(row.get("HeldDPS"))
         if row.get("HeldDPS") is not None:  # (a weaker ailment: less of it is held)
-            row["HeldDPS"] = number(row["HeldDPS"]) * min(damage, 1.0)
+            row["HeldDPS"] = number(row["HeldDPS"]) * min(damage * up, 1.0)
         row["TotalDPS"] = total * pace * damage
         if speed > 0:
             row["Speed"] = speed * pace
         if row.get("CombinedDPS") is not None:
-            row["CombinedDPS"] = max(number(row["CombinedDPS"]) - total, 0.0) * damage + row["TotalDPS"]
+            rest = max(number(row["CombinedDPS"]) - total, 0.0)
+            row["CombinedDPS"] = (rest - min(lasting, rest) * (1.0 - up)) * damage + row["TotalDPS"]
+            if lasting > 0:
+                row["OwnDot"] = lasting * damage * up
     return out
+
+
+def monster_rates_exact(rates: list[dict], exact: list[dict]) -> list[dict]:
+    """(MON1) monster_rates_in_game's `rates` with the numbers Path of Building gave each skill with its lines in (`exact`)."""
+    found = {(r.get("id"), s.get("index")): s for r in exact for s in r.get("skills") or []}
+    for r in rates:
+        for s in r.get("skills") or []:
+            if own := found.get((r.get("id"), s.get("index"))):
+                for field in ("TotalDPS", "CombinedDPS", "HeldDPS", "OwnDot", "Speed"):
+                    s.pop(field, None)
+                    if own.get(field) is not None:
+                        s[field] = own[field]
+    return rates
 
 
 def monster_skill_dps(row: dict) -> float:

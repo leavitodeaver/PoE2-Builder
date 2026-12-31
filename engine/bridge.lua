@@ -16896,8 +16896,10 @@ end
 -- args.index: the group; args.active: the gem's position in it; args.ids: monster ids (data.minions keys, PoB
 -- Data/Spectres.lua); args.skills: also score each of the monster's skills chosen in turn (srcInstance.skillMinionSkill,
 -- as minionSkillHit). Gives { kind, rates = { { id, name, CombinedDPS, TotalDPS, Speed, spiritFlat, spiritPercent,
--- skills = { { index, name, CombinedDPS, HeldDPS, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
+-- skills = { { index, name, CombinedDPS, HeldDPS, OwnDot, TotalDPS, Speed, Cooldown } } } } }: each scored with only that monster listed beside the
 -- other gems' own choices, and chosen; the list, the choice, the main group and outputs are put back.
+-- (MON1) args.lines { [id] = { [skill index] = { assumptions } } }, args.tags: each skill scored with these lines in place of the
+-- group's own ones of those tags (Assumptions.rate_monsters' exact pass); the answer then says lined = true.
 bridge.BEST_AILMENT = { ["Best Bleed DPS"] = "BleedDPS", ["Best Corr. Blood DPS"] = "CorruptingBloodDPS", ["Best Ignite DPS"] = "IgniteDPS",
 	["Best Burning Ground DPS"] = "BurningGroundDPS", ["Best Poison DPS"] = "PoisonDPS", ["Best Caustic Ground DPS"] = "CausticGroundDPS" }
 function bridge.monsterRates(args)
@@ -16915,7 +16917,30 @@ function bridge.monsterRates(args)
 	instance.skillMinion = nil
 	local others = monsterList(key)  -- (the other gems' monsters stay listed: their buffs apply in the game too)
 	local rates = { }
-	local function score(id, skill)
+	local kept, installed = { }, assumedMods
+	if args.lines then
+		local tagged = { }
+		for _, tag in ipairs(args.tags or { }) do
+			tagged[tag] = true
+		end
+		for _, mod in ipairs(installed) do
+			if not (mod.group == args.index and tagged[mod.tag or ""]) then
+				kept[#kept + 1] = mod
+			end
+		end
+	end
+	local function score(id, skill, lines)
+		if lines then
+			local mods = { }
+			for i, mod in ipairs(kept) do
+				mods[i] = mod
+			end
+			for _, mod in ipairs((lines[id] or { })[tostring(skill or 1)] or { }) do
+				mods[#mods + 1] = mod
+			end
+			assumedMods = mods
+			build.configTab:BuildModList()
+		end
 		local list = { id }
 		for _, other in ipairs(others) do
 			if other ~= id then
@@ -16977,11 +17002,12 @@ function bridge.monsterRates(args)
 		local entry = { id = id, name = data.minions[id] and data.minions[id].name or id }
 		if data.minions[id] then
 			-- (FIX2, U326: the gem's saved skill number is its present monster's; any other monster is rated by its first)
-			local env = score(id, id == savedMinion and savedSkill or nil)
+			local env = score(id, id == savedMinion and savedSkill or nil, args.lines)
 			if env then
 				local output = env.minion.output or { }
 				read(entry, output, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
 				heldOf(entry, output)
+				entry.OwnDot = (output.TotalDotCalcSection or 0) > 0 and jsonNumber(output.TotalDotCalcSection) or nil
 				for k, minionSkill in ipairs(env.minion.activeSkillList or { }) do
 					if minionSkill == env.minion.mainSkill then
 						entry.skill = k
@@ -16997,13 +17023,15 @@ function bridge.monsterRates(args)
 					entry.skills = { }
 					for k = 1, count do
 						-- (MON1: the one scored above isn't scored twice; CombinedDPS: its damage over time too)
-						local env2 = k == entry.skill and env or score(id, k)
+						local env2 = k == entry.skill and env or score(id, k, args.lines)
 						local row = { index = k }
 						if env2 then
 							local out2 = env2.minion.output or { }
 							row.name = env2.minion.mainSkill and env2.minion.mainSkill.activeEffect.grantedEffect.name or nil
 							read(row, out2, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
 							heldOf(row, out2)
+							-- (its own damage over time, whichever pool PoB puts it in: models.spectre_dot_mods)
+							row.OwnDot = (out2.TotalDotCalcSection or 0) > 0 and jsonNumber(out2.TotalDotCalcSection) or nil
 						end
 						entry.skills[#entry.skills + 1] = row
 					end
@@ -17018,7 +17046,11 @@ function bridge.monsterRates(args)
 	end
 	build[key], instance.skillMinion, instance.skillMinionCalcs = savedList, savedMinion, savedCalcs
 	instance.skillMinionSkill, build.mainSocketGroup, group.mainActiveSkill = savedSkill, saved, oldActive
-	return { kind = key, rates = rates }
+	if args.lines then
+		assumedMods = installed
+		build.configTab:BuildModList()
+	end
+	return { kind = key, rates = rates, lined = args.lines and true or nil }
 end
 
 -- Keeps one: args.id becomes the gem's monster (args.skill: its skill index, else PoB's first), the list is rebuilt from

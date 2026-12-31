@@ -34295,7 +34295,7 @@ class Assumptions:
             if not short:
                 continue
             rates = self.rate_monsters(group["index"], active, skill["id"],
-                                       short + ([default] if default and default not in short else []))
+                                       short + ([default] if default and default not in short else []), exact=True)
             own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), own)
             rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
             room = float("inf") if soul else free + own
@@ -34327,10 +34327,23 @@ class Assumptions:
         return (set(getattr(request, "forbid_ledger_entries", None) or ()), self.spread_boss_radius(),
                 getattr(request, "boss", None))
 
-    def rate_monsters(self, index: int, active: int, gem_id: str, ids: list[str]) -> list[dict]:
-        """(MON1) `ids` rated in the group with each of their skills, as the build would get them (monster_rates). The present
-        monster's own lines sit on the group, in every number: divided out again, but a Damage line of -100 % (a skill that goes
-        off on its death, a Detonate Dead without corpses) can't be: then they are off while the rating runs."""
+    def rate_monsters(self, index: int, active: int, gem_id: str, ids: list[str], exact: bool = False) -> list[dict]:
+        """(MON1) `ids` rated in the group with each of their skills, as the build would get them (monster_rates). `exact`: Path of
+        Building calculates each once more with its own monster models' lines on the group (bridge.monsterRates' `lines`), in place
+        of our estimate of what they do to its bare number."""
+        rates = self.rate_monsters_bare(index, active, gem_id, ids)
+        lines = exact and models.monster_lines(rates, gem_id, index, *self.monster_model_args(),
+                                               corpses=getattr(self, "monster_corpses", 0.0))
+        if not lines:
+            return rates
+        answer = self.build.call("monsterRates", index=index, active=active, ids=ids, skills=True, lines=lines,
+                                 tags=sorted(models.MONSTER_MODEL_TAGS))
+        return models.monster_rates_exact(rates, answer["rates"]) if answer.get("lined") else rates
+
+    def rate_monsters_bare(self, index: int, active: int, gem_id: str, ids: list[str]) -> list[dict]:
+        """(MON1) The rating by our estimate. The present monster's own lines sit on the group, in every number: divided out again,
+        but a Damage line of -100 % (a skill that goes off on its death, a Detonate Dead without corpses) can't be: then they are
+        off while the rating runs."""
         ask = lambda: self.build.call("monsterRates", index=index, active=active, ids=ids, skills=True)["rates"]  # noqa: E731
         mods = getattr(self, "mods", None) or []
         if models.monster_multipliers(mods).get(index, {}).get("Damage", 1.0) > 0:

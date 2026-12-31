@@ -257,9 +257,47 @@ def test_the_set_off_the_dying_and_the_corpse_skill_in_the_build(engine):
         got = engine.call("monsterRates", index=index, ids=[mid], skills=True)["rates"][0]["skills"][at - 1]
         want = models.monster_multipliers(mods)[index]
         print("PROBE MON1", mid.split("/")[-1], sid, bare, got, want, flush=True)
-        assert float(bare["TotalDPS"]) > 0
+        assert float(bare["CombinedDPS"]) > 0  # (The Carnivorous Queen's pounce is damage over time alone)
         if want["Damage"] == 0:
-            assert float(got.get("TotalDPS") or 0) == 0
+            assert float(got.get("CombinedDPS") or 0) == 0
         elif want["Damage"] == 1 and not bare.get("Cooldown"):
-            assert float(got["Speed"]) == pytest.approx(float(bare["Speed"]) * want["Speed"], rel=0.02) and want["Speed"] < 1
+            # (PoB rounds the speed's multiplier to 0.01, CalcOffence.lua: 0.13 for one use in 8 s; 4% at most on these skills)
+            assert abs(float(got["Speed"]) / float(bare["Speed"]) - want["Speed"]) <= 0.005001 and want["Speed"] < 1
     engine.call("setAssumptions", mods=[], fields=[])
+
+
+def test_the_exact_rating_is_the_number_the_build_gets(engine):
+    """(MON1) monsterRates with `lines`: each skill with its own monster models' lines on the group is what Full DPS says once
+    that monster is chosen and its lines are in. And the rating leaves the build, its lines too, as it was."""
+    gem, full = "SummonSpectrePlayer", lambda: float(engine.call("stats", fields=["FullDPS"]).get("FullDPS") or 0)
+    index = group(engine)
+    bare = engine.call("monsterRates", index=index, ids=models.monster_candidates("spectreList"), skills=True)["rates"]
+    guess = {r["id"]: r for r in models.monster_rates_in_game(bare, gem)}
+    top = sorted(guess.values(), key=models.monster_top, reverse=True)
+    cut = [r for r in top if any(m.get("modFlags") for by in models.monster_lines([r], gem, index).values()
+                                 for rows in by.values() for m in rows)]
+    ids = list(dict.fromkeys(r["id"] for r in [*top[:12], *cut[:6]]))
+    lines = models.monster_lines([guess[i] for i in ids], gem, index)
+    first = next(i for i in ids if i in lines)
+    engine.call("setAssumptions", mods=next(iter(lines[first].values())), fields=[])  # (a present monster's lines on the group)
+    before, t0 = full(), time.perf_counter()
+    answer = engine.call("monsterRates", index=index, ids=ids, skills=True, lines=lines, tags=sorted(models.MONSTER_MODEL_TAGS))
+    print(f"PROBE MON1 exact: {len(ids)} monsters, {sum(len(r['skills']) for r in answer['rates'])} skills in "
+          f"{time.perf_counter() - t0:.2f} s")
+    assert answer["lined"] is True and full() == pytest.approx(before)
+    tried = far = 0
+    for r in answer["rates"]:
+        for s in r["skills"]:
+            engine.call("setMonster", index=index, id=r["id"], skill=s["index"])
+            engine.call("setAssumptions", mods=lines.get(r["id"], {}).get(str(s["index"]), []), fields=[])
+            got, said = full(), models.monster_skill_dps(s)
+            about = models.monster_skill_dps(next(x for x in guess[r["id"]]["skills"] if x["index"] == s["index"]))
+            if abs(about - got) > 0.05 * max(got, 0.1):
+                far += 1
+                print(f"PROBE MON1 {r['name']}, {s.get('name')}: estimate {about:.2f}, exact {said:.2f}, the build gets {got:.2f}",
+                      flush=True)
+            tried += 1
+            assert said == pytest.approx(got, rel=1e-3, abs=0.02), (r["name"], s.get("name"))
+    print(f"PROBE MON1 exact: {tried} skills agree with the build; the estimate is more than 5% off on {far}")
+    engine.call("setAssumptions", mods=[], fields=[])
+    assert tried > 12

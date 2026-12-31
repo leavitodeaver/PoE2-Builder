@@ -255,6 +255,35 @@ def test_a_monsters_detonate_dead_goes_by_the_builds_corpses():
     assert rated(0.0) == 0.0 < rated(0.1) < rated(50.0)
 
 
+def priestess() -> str:
+    return next(m for m in models.monster_catalog() if m.endswith("/VaalBloodPriestFemale"))
+
+
+def test_a_monsters_damage_over_time_counts_while_it_is_up():
+    """(an overcount) Path of Building counts a Soulrend that lasts half a second, used every 3.5 s, as never stopping."""
+    mid, sid, info = priestess(), "VaalBloodPriestSoulrend", models.spectre_dot_info()
+    assert info[sid] == {"seconds": 0.5, "cooldown": 0.0, "cast": 3.7}
+    share = 0.5 / (models.anim_lengths()["monsters"][mid][sid]["ms"] / 1000)
+    mods, notes = models.spectre_stat_mods(chosen(mid, sid))
+    line = [m for m in mods if m.get("modFlags") == ["Dot"]]
+    assert [(m["name"], m["type"], m["group"], m["minion"], m["tag"]) for m in line] == [
+        ("Damage", "MORE", 3, True, models.ANIM_ENTRY)]
+    assert line[0]["value"] == pytest.approx(-100 * (1 - share), abs=0.01) and any("uptime" in n["label"] for n in notes)
+    assert models.monster_multipliers(mods)[3]["Dot"] == pytest.approx(share, abs=1e-4)
+    # the ranking: that share of its own damage over time, all of the rest (an ailment)
+    at = models.monster_skill_order(mid).index(sid) + 1
+    row = {"index": at, "TotalDPS": 10.0, "CombinedDPS": 115.0, "OwnDot": 100.0, "Speed": 1 / 3.7}
+    got = models.monster_rates_in_game([{"id": mid, "skills": [row]}], "SummonSpectrePlayer")[0]["skills"][0]
+    assert got["CombinedDPS"] == pytest.approx(got["TotalDPS"] + 100 * share + 5.0, rel=1e-3) and got["pobCombined"] == 115.0
+    # one that is used again before it ends, one that isn't, one its cooldown holds, one that goes off on death, one without a duration
+    data = {"monsters": {mid: {sid: {"ms": 400, "table_ms": 1000}}}}
+    rule = lambda d, i, **kw: [m["value"] for m in models.spectre_dot_mods(chosen(mid, sid), data=d, info=i, **kw)[0]]  # noqa: E731
+    assert rule(data, info, pace={3: 2.5}) == [] and rule(data, info) == [-50.0]
+    assert rule({}, {sid: {"seconds": 2.0, "cooldown": 8.0, "cast": None}}) == [-75.0]
+    assert rule({"triggered": {mid: {sid: {"how": "death", "table_ms": 1000}}}}, info) == [] and rule(data, {}) == []
+    assert models.spectre_dot_mods(chosen(mid, sid), {models.ANIM_ENTRY}) == ([], [])
+
+
 def chooser(monkeypatch, pool: dict[str, list[dict]], mods: list[dict] = ()):
     """An Assumptions over a one-group build whose engine rates `pool` ({monster: its skills' rows})."""
     from builder.search.assumptions import Assumptions
@@ -302,6 +331,33 @@ def test_the_shortlist_goes_by_each_monsters_best_skill(monkeypatch):
     a, calls = chooser(monkeypatch, pool)
     assert a.choose_monsters() is True
     assert [(kw["id"], kw["skill"]) for m, kw in calls if m == "setMonster"] == [("late", 3)]
+
+
+def test_the_last_choice_goes_by_what_path_of_building_makes_of_the_lines(monkeypatch):
+    """The estimate picks the shortlist; then each skill is rated with the lines its choice would put on the group."""
+    mid = priestess()
+    skills = [{"TotalDPS": 40.0, "CombinedDPS": 40.0, "Speed": 1.0} for _ in models.monster_skill_order(mid)]
+    a, calls = chooser(monkeypatch, {mid: skills, "x": [{"TotalDPS": 30.0, "CombinedDPS": 30.0, "Speed": 1.0}]})
+    real = a.build.call
+
+    def call(method, **kw):
+        answer = real(method, **kw)
+        if kw.get("lines"):
+            answer["lined"] = True
+            for r in answer["rates"]:
+                for s in r["skills"]:
+                    s.update({"TotalDPS": 7.0, "CombinedDPS": 9.0, "HeldDPS": 1.0} if r["id"] == mid else {})
+        return answer
+
+    monkeypatch.setattr(a.build, "call", call, raising=False)
+    rates = {r["id"]: r for r in a.rate_monsters(1, 1, "SummonSpectrePlayer", [mid, "x"], exact=True)}
+    asked = [kw for m, kw in calls if m == "monsterRates"]
+    assert len(asked) == 2 and "lines" not in asked[0] and set(asked[1]["tags"]) == models.MONSTER_MODEL_TAGS
+    assert set(asked[1]["lines"]) == {mid} and all(m["group"] == 1 and m["tag"] in models.MONSTER_MODEL_TAGS
+                                                    for rows in asked[1]["lines"][mid].values() for m in rows)
+    assert {models.monster_skill_dps(s) for s in rates[mid]["skills"]} == {8.0} and models.monster_top(rates["x"]) == 30.0
+    assert a.choose_monsters() is True and [kw["id"] for m, kw in calls if m == "setMonster"] == ["x"]
+    assert len([1 for m, kw in calls if m == "monsterRates" and kw.get("lines")]) == 2  # (not in the rating of them all)
 
 
 def test_a_present_monster_that_deals_nothing_doesnt_blank_the_others_ratings(monkeypatch):
