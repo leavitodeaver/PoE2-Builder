@@ -10745,8 +10745,8 @@ TEXT_SHARES = {"descent_fragments"}  # (read the build's source lines: `_texts`,
 # Projectile Deceleration I / II (25% / 30% less; one "Projectile Speed" gem family, so one at a time), Short Shot
 # (-10%), the "Reduced Projectile Speed" small passives (-6%), Ixchel's Torment's random 40% less on the skills it
 # triggers. Deceleration II alone (x0.7: 0.114 s) still sits under the cap; with Short Shot and a -6% node (x0.588:
-# 0.136 s) the boss takes 12% fewer hits. Not modelled: how many of the arrows, landing over a 3.6 m rain, reach the boss
-# (PoB's; this counts every arrow as covering it, as PoB does); whether a new rain really replaces the old one or ends
+# 0.136 s) the boss takes 12% fewer hits. How many of the arrows, landing over a 3.6 m rain, reach the boss is
+# rain_lands.py's (U424, a cut of its own beside this one); not modelled here: whether a new rain really replaces the old one or ends
 # first (UNVERIFIED; either way the boss is hit at the capped rate while rains keep coming). The main skill only (its
 # Speed and projectile numbers are read from the stats); another group's Rain of Arrows keeps PoB's rate (an overcount
 # left, said in the note).

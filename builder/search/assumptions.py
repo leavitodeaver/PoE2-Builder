@@ -52,6 +52,7 @@ from builder.search import missing7  # (MISSING7: what INVENTORY1 showed counted
 from builder.search import missing9  # (MISSING9: rows of MISSING_LIST.md nothing read)
 from builder.search import missing13  # (MISSING13: the small faults of TRAIN196)
 from builder.search import block_main  # (U419: a blow only a Block releases, as the main skill)
+from builder.search import rain_lands  # (U424: Rain of Arrows over its circle)
 from builder.search import near_death  # (U362: skills that only hurt a target under the Cull threshold)
 from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import r10_gem12  # (R10 GEM12: the 1.0 gem models of GEM12)
@@ -16609,6 +16610,10 @@ class Assumptions:
                 number((build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0].get("castRate")), duration)
             hand_mods, hand_notes = hand_mods + storm_mods, hand_notes + storm_notes
             hit_cut(build, storm_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+        rain_mods, rain_notes = rain_lands.lines(self, main, skills, stats, forbidden)  # (U424: the arrows that land on the boss)
+        hand_mods, hand_notes = hand_mods + rain_mods, hand_notes + rain_notes
+        if main is not None and main.name == models.RAIN_SKILL:
+            hit_cut(build, rain_mods, main.name)
         if main is not None and group and main.name == models.FALLING_THUNDER:  # (GEM16: projectiles need Power Charges)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             charges = number(build.call("stats", fields=["RemovablePowerCharges"]).get("RemovablePowerCharges"))

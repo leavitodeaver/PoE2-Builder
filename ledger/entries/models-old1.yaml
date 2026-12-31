@@ -18,3 +18,19 @@
             "https://poe2db.tw/us/Parry", "https://poe2db.tw/us/Redirection", "https://poe2db.tw/us/Kinetic_Overload"]
   test_in_game: "Optional: hold Raise Shield in front of a boss for a minute and count the bashes."
   status: proposed
+
+- id: model-old1-rain-lands
+  title: "Rain of Arrows: its arrows land over a 3.6 m circle, so few of them hit one boss (PoB counts a hit every 0.12 s)"
+  kind: model
+  model: rain_lands
+  skill: [Rain of Arrows]
+  confidence: LOW-MEDIUM
+  notes: >-
+    builder/search/rain_lands.py (U424, AUD1's find; an OVERCOUNT of about x5 on a boss of ordinary size). An arrow each 0.08 s over a circle
+    of 3.6 m, each reaching 0.7 m; 0.12 s is a limit per enemy, which GGG says has "little to no impact outside of boss fights with
+    very large hitboxes" (0.1.0d). Even landing, as Firestorm's bolts (GEM50); one aimed arrow each 1.2 s
+    (rain_of_arrows_target_delay_ms, new in 1.0; UNVERIFIED reading, a row leaves it out). Beside model-gem9-rain-landing.
+  sources: ["builder/search/rain_lands.py", "data/pob-data-1_0/game-27643583/Data/Skills/act_dex.lua (RainOfArrowsPlayer)",
+            "https://poe2db.tw/us/Rain_of_Arrows (31 Dec 2026)", "patch notes 0.1.0d, 1.0.0"]
+  test_in_game: "Fire one Rain of Arrows at a boss that stands still and count its hits: about 1.5 a second are expected, 8 before."
+  status: proposed
