@@ -134,3 +134,73 @@ def test_rime_pays_on_its_own_chilled_ground_only():
     assert [(m["name"], m["type"], m["value"]) for m in mods] == [("EnemyFreezeBuildup", "MORE", 10)]
     assert missing1.rime([["Ice Nova", "Rime"], ["Comet", "Frost Nexus"]], (0.5, "Frost Nexus"))[0] == []
     assert missing1.rime([["Ice Nova", "Frost Nexus"]], (0.5, "Frost Nexus")) == ([], [])
+
+
+# --- FIX3, U371: a skill's own share (Exsanguinate, 200% of Damage Dealt) ------------------------------------------------
+def blood(parts, **more):
+    return missing1.hit_corrupted_blood(parts, "Skill", True, stats(**more), 1.0, (0.0, ""))
+
+
+BESIDE = {"FullDPS": 1_300_000.0, "SkillDPS": [{"name": "Skill", "dps": 1_000_000.0}, {"name": "Exsanguinate", "dps": 300_000.0},
+                                              {"name": "Exsanguinate", "dps": 50_000.0, "source": "an ailment"}]}
+
+
+def test_exsanguinate_beside_the_main_skill_feeds_the_pool_that_the_main_skill_drains():
+    mods, notes = blood([("side", 200.0, 1.0, "Exsanguinate")], **BESIDE)
+    assert notes[0]["cb_inflict"] == pytest.approx(600_000)
+    assert notes[0]["cb_hit_dps"] == pytest.approx(300_000)  # (its own hits can't remove it)
+    assert 0 < models.added_total(mods) <= 600_000 * (1 + 1e-9)
+    half = blood([("side", 200.0, 0.5, "Exsanguinate")], **BESIDE)  # (pressed half as often as Path of Building has it)
+    assert half[1][0]["cb_inflict"] == pytest.approx(300_000)
+    assert models.added_total(half[0]) < models.added_total(mods)
+
+
+def test_exsanguinate_as_the_main_skill_pays_through_the_rest_of_the_build_alone():
+    alone = blood([("own", 200.0, 1.0, "Skill")])
+    assert models.added_total(alone[0]) == 0 and "none removes it" in alone[1][0]["play"]
+    beside = blood([("own", 200.0, 1.0, "Skill")], FullDPS=1_500_000.0, SkillDPS=[{"name": "Skill", "dps": 1_000_000.0},
+                                                                                {"name": "Other", "dps": 500_000.0}])
+    assert beside[1][0]["cb_inflict"] == pytest.approx(2_000_000)
+    assert 0 < models.added_total(beside[0]) <= 500_000 * (1 + 1e-9)  # (what the other skill deals, doubled)
+
+
+def test_exsanguinate_outside_full_dps_gives_nothing():
+    mods, notes = blood([("side", 200.0, 1.0, "Exsanguinate")])
+    assert mods == [] and "not in Full DPS" in notes[0]["basis"]
+
+
+def test_the_skills_own_share_is_asked_of_the_build():
+    from types import SimpleNamespace
+
+    class Build:
+        objective = SimpleNamespace(press_scales={"Exsanguinate": 0.4}, entry_scales={"Exsanguinate": 0.5})
+
+        def call(self, what, **args):
+            assert what == "activeSkills" and args["levelStats"] == ["Exsanguinate"]
+            return {"skills": [{"name": "Exsanguinate", "levelStats": {missing1.SKILL_BLOOD_STAT: 200}}]}
+
+    found = [models.Skill(name="Spark", group=1), models.Skill(name="Exsanguinate", group=2)]
+    assert missing1.skill_blood_parts(Build(), found, found[0]) == [("side", 200.0, pytest.approx(0.2), "Exsanguinate")]
+    assert missing1.skill_blood_parts(Build(), found, found[1]) == [("own", 200.0, 1.0, "Exsanguinate")]
+    assert missing1.skill_blood_parts(None, found[:1], found[0]) == []
+
+
+def test_the_game_gives_no_other_skill_without_a_model_this_share():
+    """Every skill and support of the 1.0 data with the stat: Exsanguinate here, the other two by their own models."""
+    import re
+    from pathlib import Path
+
+    from builder import ROOT
+
+    folders = sorted((ROOT / "data" / "pob-data-1_0").glob("game-*/Data/Skills")) or [
+        p for p in (Path("C:/PROJECTS/PoE2 Builder/data/pob-data-1_0/game-27643583/Data/Skills"),) if p.exists()]
+    if not folders:
+        pytest.skip("no 1.0 data beside this copy")
+    names = set()
+    for file in folders[-1].glob("*.lua"):
+        if not file.name.startswith(("act_", "sup_", "other")):
+            continue
+        for block in re.split(r'(?m)^(?=skills\[")', file.read_text(encoding="utf-8", errors="replace"))[1:]:
+            if missing1.SKILL_BLOOD_STAT in block:
+                names.add(re.search(r'name = "([^"]*)"', block).group(1))
+    assert names == {*missing1.SKILL_BLOOD, "Bloodmoon Beam", "Blood Nova"}

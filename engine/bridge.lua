@@ -1929,7 +1929,7 @@ end
 -- 200% of Damage Dealt"). PoB's export still adds the old damage over time of 1 s as a second one ("Damage over Time",
 -- ExsanguinateDotPlayer's), so what it does was taken to last that second beside the main skill. (checked: every player skill of the
 -- overlay against that table, 31 Dec: no other has a part the game doesn't list.) A saved build that was set to the second part gets
--- the first. Its Corrupted Blood is not counted yet (an UNDERCOUNT beside another skill). POE2_ONE_EXSANGUINATE=0: as before.
+-- the first. Its Corrupted Blood: missing1.skill_blood_parts (U371). POE2_ONE_EXSANGUINATE=0: as before.
 function bridge.dropPart(effect, at, label)
 	local sets = effect and effect.statSets
 	if not (sets and sets[at] and sets[at].label == label) then

@@ -41,6 +41,38 @@ HIT_BLOOD_LINES = (
 )
 
 
+# (FIX3, U371; an UNDERCOUNT) A SKILL's own share: Exsanguinate "Inflicts Corrupted Blood on Hit equal to 200% of Damage Dealt" (poe2db
+# Exsanguinate, 30 Dec 2026; the stat inflict_%_of_damage_as_corrupted_blood_on_hit, 200 at every level), which nothing read, as the main
+# skill or beside it. As the main skill all of its hits inflict it, so it pays through what else the build deals; beside another skill it
+# pays through that one: its entry in Full DPS x the presses it gets. Not in Full DPS: its hits count nowhere, and so does this. (checked:
+# every player skill and support of the 1.0 overlay with an id holding corrupted_blood, 31 Dec: this stat is also Bloodmoon Beam's
+# and Blood Nova's, which have models of their own: r10_gemr1.greatwolfs_bane and blood_nova_flask, whose 100% is still named there.)
+SKILL_BLOOD_STAT = "inflict_%_of_damage_as_corrupted_blood_on_hit"
+SKILL_BLOOD = {"Exsanguinate": 200.0}  # (where the bridge gives no level stat)
+
+
+def skill_blood_parts(build, found: list, main) -> list[tuple[str, float, float, str]]:
+    """hit_blood_parts' rows for the skills that inflict it themselves: ("own", N%, 1, the skill) for the main skill, ("side", N%, the
+    share of its Full DPS entry that its presses get, the skill) for another."""
+    names = {s.name for s in found} & set(SKILL_BLOOD)
+    if not HIT_BLOOD or not names:
+        return []
+    levels = {s.get("name"): number((s.get("levelStats") or {}).get(SKILL_BLOOD_STAT))
+              for s in build.call("activeSkills", levelStats=sorted(names))["skills"] if not s.get("disabled")}
+    objective, out = getattr(build, "objective", None), []
+    for name in sorted(names & set(levels)):
+        pct = levels[name] or SKILL_BLOOD[name]
+        if main is not None and main.name == name:
+            out.append(("own", pct, 1.0, name))
+            continue
+        scale = 1.0
+        for scales in ("press_scales", "entry_scales"):
+            held = (getattr(objective, scales, None) or {}).get(name)
+            scale *= number(held) if held is not None else 1.0
+        out.append(("side", pct, scale, name))
+    return out
+
+
 def hit_blood_parts(entries: list[dict], hands: dict | None = None) -> list[tuple[str, float, float, str]]:
     """[(kind, N%, its hand's weight, the line)] of HIT_BLOOD_LINES over sourceLines entries (a two-line item text joined)."""
     from builder.search import mechr1
@@ -83,8 +115,18 @@ def hit_corrupted_blood(parts: list[tuple[str, float, float, str]], name: str, s
     every = sum(number(v[0]) for v in typed.values())
     physical = number(typed.get("Physical", (0.0,))[0]) / every if every > 0 else 0.0
     inflict, plain, words, beside = 0.0, 1.0, [], 0.0  # (`plain`: the share of the main's hit damage that inflicts none)
+    sides = 0.0  # (FIX3, U371: the hits of the skills beside the main one that inflict it themselves)
     for kind, pct, weight, text in parts:
-        if kind == "empowered":
+        if kind == "side":
+            dealt = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in stats.get("SkillDPS") or []
+                        if e.get("name") == text and not e.get("source"))
+            sides += dealt
+            inflict += pct / 100 * dealt * weight
+            words.append(f"{text}: {pct:g}% of its own {dealt * weight:,.0f} hit DPS" + ("" if dealt > 0 else " (not in Full DPS)"))
+            continue
+        if kind == "own":
+            damage, riding, how = 1.0, 1.0, "its own hits"
+        elif kind == "empowered":
             part, how = (empowered[0], empowered[1]) if spell else (0.0, f"{name} isn't a Spell")
             damage, riding = part, part
         elif kind == "crit":
@@ -104,8 +146,9 @@ def hit_corrupted_blood(parts: list[tuple[str, float, float, str]], name: str, s
             how = "all of it" + (f", and {hits - main:,.0f} of your other hits" if hits - main > 0.5 else "")
         inflict += pct / 100 * damage * main
         plain *= 1 - min(riding, 1.0)
-        words.append(f"\"{text}\": {pct:g}% of {how}")
-    own_hits = main * (1 - plain) + beside * max(hits - main, 0.0)  # (the hits that inflict it can't remove it)
+        words.append(f"{text}: {pct:g}% of {how}" if kind == "own" else f"\"{text}\": {pct:g}% of {how}")
+    others = max(hits - main, 0.0)
+    own_hits = main * (1 - plain) + (others if beside else min(sides, others))  # (the hits that inflict it can't remove it)
     label = f"{name}: Corrupted Blood from your hits (1.0)*"
     base = f"{'; '.join(words)}, of {main:,.0f} hit DPS"
     play = ("Deal damage beside the hits that inflict it (plain hits, damage over time, minions, a second skill): only that "
@@ -131,7 +174,7 @@ def hit_corrupted_blood(parts: list[tuple[str, float, float, str]], name: str, s
                   + f" less the {own_hits:,.0f} of hits that inflict it (they can't remove it)"
                   + (f" and {other_hits:,.0f} of the other sources' hits" if other_hits > 0 else "") + f"; {how}"
                   + ". Not counted: another skill of yours hitting with the same weapon"),
-        "rows": [["without the line", 0.0], ["with it", added]],
+        "rows": [["without it", 0.0], ["with it", added]],
         "play": play if drain > 0 else (f"Every hit of {name} inflicts it, so none removes it, and the build deals no other "
                                         f"damage: 0. {play}")}]
 

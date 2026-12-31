@@ -18236,9 +18236,11 @@ class Assumptions:
                 ms1_bm, ms1_bn = blood_sacrifice(build, main, ms1_levels[missing1.BLOOD_SACRIFICE],
                                                  stat_notes + dot_notes + hand_notes, [e["text"] for e in source_lines])
                 hand_mods, hand_notes = hand_mods + ms1_bm, hand_notes + ms1_bn
-        if main is not None and rules10.on() and missing1.HIT_BLOOD_ENTRY not in forbidden and any(
-                "orrupt" in e["text"] for e in source_lines):  # (MISSING1 U1: hits that inflict Corrupted Blood)
+        if main is not None and rules10.on() and missing1.HIT_BLOOD_ENTRY not in forbidden and (any(
+                "orrupt" in e["text"] for e in source_lines) or any(s.name in missing1.SKILL_BLOOD for s in found)):
+            # (MISSING1 U1: hits that inflict Corrupted Blood; FIX3, U371: a skill's own, Exsanguinate's)
             ms1_parts = missing1.hit_blood_parts(source_lines, ms1_hands := build.call("stats", fields=mechr1.HAND_FIELDS))
+            ms1_parts += missing1.skill_blood_parts(build, found, main)
             if ms1_parts:
                 ms1_paid = models.at_paid(build, stats)
                 ms1_speed = models.number(ms1_paid.get("Speed"))
