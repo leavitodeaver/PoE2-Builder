@@ -16393,15 +16393,30 @@ function bridge.monsterRates(args)
 			return env
 		end
 	end
+	-- (FIX2, U326) CastRate: the uses a second before the cooldown holds them (an attack's sits in its MainHand pass), so
+	-- that the chooser can put the animation's time in place of the table's (models.monster_rates_in_game)
+	local function read(row, output, fields)
+		for _, field in ipairs(fields) do
+			local value = output[field]
+			if field == "CastRate" and value == nil and type(output.MainHand) == "table" then
+				value = output.MainHand.CastRate
+			end
+			if type(value) == "number" then
+				row[field] = jsonNumber(value)
+			end
+		end
+	end
 	for _, id in ipairs(args.ids or { }) do
 		local entry = { id = id, name = data.minions[id] and data.minions[id].name or id }
 		if data.minions[id] then
-			local env = score(id, savedSkill)
+			-- (FIX2, U326: the gem's saved skill number is its present monster's; any other monster is rated by its first)
+			local env = score(id, id == savedMinion and savedSkill or nil)
 			if env then
 				local output = env.minion.output or { }
-				for _, field in ipairs({ "CombinedDPS", "TotalDPS", "Speed" }) do
-					if type(output[field]) == "number" then
-						entry[field] = jsonNumber(output[field])
+				read(entry, output, { "CombinedDPS", "TotalDPS", "Speed", "CastRate", "Cooldown" })
+				for k, minionSkill in ipairs(env.minion.activeSkillList or { }) do
+					if minionSkill == env.minion.mainSkill then
+						entry.skill = k
 					end
 				end
 				local own = envSkill(env, instance)
@@ -16418,11 +16433,7 @@ function bridge.monsterRates(args)
 						if env2 then
 							local out2 = env2.minion.output or { }
 							row.name = env2.minion.mainSkill and env2.minion.mainSkill.activeEffect.grantedEffect.name or nil
-							for _, field in ipairs({ "TotalDPS", "Speed", "Cooldown" }) do
-								if type(out2[field]) == "number" then
-									row[field] = jsonNumber(out2[field])
-								end
-							end
+							read(row, out2, { "TotalDPS", "Speed", "CastRate", "Cooldown" })
 						end
 						entry.skills[#entry.skills + 1] = row
 					end

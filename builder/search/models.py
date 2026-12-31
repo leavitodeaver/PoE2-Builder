@@ -29771,8 +29771,8 @@ def animus_splinters_model(level: int, quality: float, cooldown: float | None, s
 #   minionCurses): the aura reading is PoB's (the boss inside the spectre's doubled curse area while it fights beside it,
 #   MEDIUM): nothing here.
 # Which skill: the group's chosen one (bridge groups' minionSkill; unset: the first, as PoB's CalcActiveSkill). Gaps: the
-# monster CHOOSER (Assumptions.choose_monsters, MECH-B's) rates monsters by PoB's DPS before these mods, so it still
-# undervalues a Searot Harpooner (labelled; ROUTED: its rating could add spectre_stat_mods' gain per candidate).
+# monster CHOOSER (Assumptions.choose_monsters, MECH-B's) counts the Damage and Speed multipliers here (FIX2, U326:
+# monster_rates_in_game) and not the added chances, so it still undervalues a Searot Harpooner's Poison (labelled).
 SPECTRE_POISON_STAT = "chance_to_poison_on_hit_with_attacks_%"
 SPECTRE_VOLL_STAT = "voll_slam_damage_+%_final_at_centre"
 SPECTRE_FAR_STAT = "monster_reverse_point_blank_damage_-%_at_minimum_range"
@@ -29993,7 +29993,8 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
         notes.append({"label": f"{gem}: {sid}'s own stats PoB doesn't read*", "value": f"group {index}",
                       "confidence": "MEDIUM-LOW", "entry": SPECTRE_ENTRY,
                       "basis": f"{mid}'s chosen skill {sid}: " + "; ".join(parts) + " (MECH139; PoB maps none of these "
-                               "spectre stats). The monster chooser rates monsters without them (a GAP)",
+                               "spectre stats). The monster chooser counts their Damage multipliers, not the added "
+                               "chances (Poison, Bleed) and not the damage gained as extra (a GAP)",
                       **({"rows": rows} if rows else {})})
     spread_mods, spread_notes = spectre_spread_mods(groups, forbidden, boss_radius)  # (COV77)
     far_mods, far_notes = spectre_min_distance_mods(groups, forbidden, boss)  # (COV77)
@@ -30389,8 +30390,8 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # timed themselves; LOW, x table / shortest). (U326) An .act list with weights ("attack_01:weight=30, ...") is the mean by them.
 # Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0, and
 # that 0 wins over their skills' own 1 (RESEARCH105 R105-15, MEDIUM-HIGH: GGG's comment shows it takes effect there;
-# R104-18); spectre_groups reads only Spectre / Tamed Companion gems. The monster chooser rates monsters without this (a
-# GAP, as the other spectre models). Re-run the builder on the 1.0 snapshot (its rig.amd / .ao) and commit the JSON.
+# R104-18); spectre_groups reads only Spectre / Tamed Companion gems. The monster chooser ranks by these times too (FIX2,
+# U326: monster_rates_in_game). Re-run the builder on the 1.0 snapshot (its rig.amd / .ao) and commit the JSON.
 ANIM_ENTRY = "model-cov84-spectre-animation-length"
 # (MECHR60: the file is made from the 1.0 files now, snapshot-27491293 with PoB's 1.0 monster lists. Against 0.5.5's, 757
 # timed skills are shared and two changed: the basic attack of HooksMonster and FallenHooksFoundry takes 1.6 s, was
@@ -56840,6 +56841,61 @@ def monster_spirit(rate: dict, total_spirit: float) -> float:
     return number(rate.get("spiritFlat")) + number(rate.get("spiritPercent")) / 100.0 * total_spirit
 
 
+# (FIX2, U326: a wrong choice, both ways) The chooser ranked monsters by Path of Building's bare numbers, and the build then
+# got the chosen one with our monster models on top: its skill's time from its animation, its projectiles' spread on the
+# boss, its least distance, its trigger pair (spectre_stat_mods: a Speed or Damage MORE on that group's minion). So the
+# monster that won the ranking wasn't the one that does the most in the build: the Drudge Osseodon's 5,300 become 2,800, the
+# Diretusk Boar's 5,000 become 7,100. Now each rated skill gets its own multipliers before the ranking.
+MONSTER_MODEL_TAGS = frozenset({SPECTRE_ENTRY, SPECTRE_SPREAD_ENTRY, SPECTRE_MIN_DISTANCE_ENTRY, SPECTRE_TRIGGER_ENTRY,
+                                ANIM_ENTRY})
+
+
+def monster_multipliers(mods: list[dict]) -> dict[int, dict[str, float]]:
+    """{group index: {"Speed": x, "Damage": x}} of the monster models' MORE lines on each group's minion."""
+    out: dict[int, dict[str, float]] = {}
+    for m in mods or []:
+        if (m.get("tag") in MONSTER_MODEL_TAGS and m.get("minion") and m.get("type") == "MORE"
+                and m.get("name") in ("Speed", "Damage") and m.get("group") is not None):
+            mine = out.setdefault(m["group"], {"Speed": 1.0, "Damage": 1.0})
+            mine[m["name"]] *= max(1.0 + number(m.get("value")) / 100.0, 0.0)
+    return out
+
+
+def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = frozenset(),
+                          boss_radius: float | None = None, boss: str | None = None,
+                          installed: dict[str, float] | None = None) -> list[dict]:
+    """(FIX2, U326) bridge.monsterRates' answer with each skill's own monster models in it (the note above): new rows with
+    TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone) as the build would get them,
+    "pob" the bare TotalDPS. A cooldown still holds the uses (CastRate: the uses a second without it). `installed`: the
+    multipliers of the group's present monster, already in every rated number (they sit on the group), taken out again."""
+    was = {"Speed": 1.0, "Damage": 1.0, **(installed or {})}
+    rows, groups = [], []
+    out = [{**r, **({"skills": [dict(s) for s in r["skills"]]} if r.get("skills") else {})} for r in rates]
+    for r in out:
+        for row, at in [(r, r.get("skill")), *((s, s.get("index")) for s in r.get("skills") or [])]:
+            groups.append({"index": len(rows), "skills": [
+                {"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": int(number(at) or 1)}]})
+            rows.append(row)
+    own = monster_multipliers(spectre_stat_mods(groups, forbidden, None, boss_radius, boss)[0])
+    for k, row in enumerate(rows):
+        x = own.get(k) or {"Speed": 1.0, "Damage": 1.0}
+        total, speed = number(row.get("TotalDPS")), number(row.get("Speed"))
+        damage = x["Damage"] / was["Damage"] if was["Damage"] > 0 else 1.0
+        pace = x["Speed"] / was["Speed"] if was["Speed"] > 0 else 1.0
+        cooldown, free = number(row.get("Cooldown")), max(number(row.get("CastRate")), speed)
+        if speed > 0 and cooldown > 0 and speed <= 1.0 / cooldown * (1 + 1e-6):  # (held to its cooldown, or could be)
+            pace = min(free * pace, 1.0 / cooldown) / speed
+        if abs(pace * damage - 1.0) < 1e-9 and abs(damage - 1.0) < 1e-9:
+            continue
+        row["pob"] = total
+        row["TotalDPS"] = total * pace * damage
+        if speed > 0:
+            row["Speed"] = speed * pace
+        if row.get("CombinedDPS") is not None:
+            row["CombinedDPS"] = max(number(row["CombinedDPS"]) - total, 0.0) * damage + row["TotalDPS"]
+    return out
+
+
 def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
                  catalog: dict | None = None) -> tuple[str, int, dict] | None:
     """(id, skill index, note) of the best rated monster and skill within `room` Spirit (bridge.monsterRates with
@@ -56860,6 +56916,9 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
     rows = (f"; with its basic attack only: {basic:,.1f} DPS" if basic is not None and s.get("name") != "Basic Attack"
             else "")
     extra = ("; a tamed Rare keeps up to 4 monster modifiers: counted in its own note (BEAST1)" if kind_beast else "")
+    if s.get("pob") is not None:  # (FIX2, U326)
+        extra += (f"; ranked with its animation's length and the other monster models (Path of Building alone: "
+                  f"{number(s['pob']):,.1f} DPS)")
     return r["id"], int(s.get("index") or 1), {
         "label": f"{r.get('name')}'s {s.get('name') or 'skill'} chosen*", "value": f"{dps:,.1f} DPS",
         "confidence": "LOW", "entry": MONSTER_ENTRY,

@@ -34253,8 +34253,9 @@ class Assumptions:
             # (monster_rated: each one's DPS and Spirit); the room is read each call (it moves with the build).
             rated = self.monster_rated.get((pool, bool(natural)))
             if rated is None:
-                rates = build.call("monsterRates", index=group["index"], active=active,
-                                   ids=models.monster_candidates(pool, bool(natural)))["rates"]
+                rates = self.monster_rates(group["index"], skill["id"], build.call(
+                    "monsterRates", index=group["index"], active=active,
+                    ids=models.monster_candidates(pool, bool(natural)))["rates"])
                 rated = sorted((r for r in rates if number(r.get("CombinedDPS")) > 0),
                                key=lambda r: -number(r.get("CombinedDPS")))
                 self.monster_rated[(pool, bool(natural))] = rated
@@ -34275,6 +34276,7 @@ class Assumptions:
                 continue
             rates = build.call("monsterRates", index=group["index"], active=active, ids=short
                                + ([default] if default and default not in short else []), skills=True)["rates"]
+            rates = self.monster_rates(group["index"], skill["id"], rates)
             own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), own)
             rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
             room = float("inf") if soul else free + own
@@ -34299,6 +34301,34 @@ class Assumptions:
         self.monster_seen = seen
         self.monster_notes = notes
         return changed
+
+    def monster_model_args(self) -> tuple:
+        """(FIX2, U326) What the monster models read beside the group: (forbidden entries, the boss's radius, the boss)."""
+        request = getattr(getattr(self.build, "ctx", None), "request", None)
+        return (set(getattr(request, "forbid_ledger_entries", None) or ()), self.spread_boss_radius(),
+                getattr(request, "boss", None))
+
+    def monster_rates(self, index: int, gem_id: str, rates: list[dict]) -> list[dict]:
+        """(FIX2, U326) The rated monsters as the build would get them: each skill with its own animation's length and the
+        other monster models (models.monster_rates_in_game), the present monster's lines on the group taken out."""
+        return models.monster_rates_in_game(rates, gem_id, *self.monster_model_args(),
+                                            installed=models.monster_multipliers(getattr(self, "mods", None) or []).get(index))
+
+    def read_beast_lines(self, index: int) -> None:
+        """(FIX2, U326) The monster models' lines of the monster group `index` holds NOW, for beast_base: a species under
+        trial was scored with the lines of the one before it (its animation's length, its spread)."""
+        group = [g for g in self.build.groups() if g.get("index") == index]
+        forbidden, radius, boss = self.monster_model_args()
+        self.__dict__.setdefault("beast_lines", {})[index] = [
+            m for m in models.spectre_stat_mods(group, forbidden, None, radius, boss)[0] if m.get("group") == index]
+
+    def beast_base(self, index: int) -> list[dict]:
+        """(BEAST1; FIX2, U326) self.mods with the other companions' kept mods and without group `index`'s own, its
+        monster's lines as read_beast_lines read them (as installed where it didn't)."""
+        own = getattr(self, "beast_lines", {}).get(index)
+        return [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG and not (
+            own is not None and m.get("group") == index and m.get("tag") in models.MONSTER_MODEL_TAGS)] + (own or []) + [
+            m for g, c in self.beast_choices.items() if g != index for m in c.get("lines") or []]
 
     BEAST_MOD_SHORT = 6  # (BEAST1: the best single mods carried into the greedy rounds)
     BEAST_SCREEN = True  # (BEAST3: best_beast_mods' quick screen by kind; False scores every single, the proof arm)
@@ -34331,6 +34361,7 @@ class Assumptions:
             mine = self.beast_choices.get(index)
             if mine is not None and mine["key"][0] == key and mine["mid"] in {mid, *(a[0] for a in alts or [])}:
                 continue
+            self.read_beast_lines(index)
             if mine is not None and mine["mid"] == mid and mine["key"][2] == area:  # (only the supports changed)
                 self.beast_choices[index] = self.reweigh_beast_mods(mine, index, active, (key, mid, area))
                 changed = True
@@ -34343,6 +34374,7 @@ class Assumptions:
                                                 if v > 0 and x not in choice["mods"]]
                 pick = tuple(models.beast_distinct([x for x in order if x in eligible])[:models.BEAST_KEEP])
                 build.call("setMonster", index=index, active=active, id=alt, skill=alt_skill)
+                self.read_beast_lines(index)
                 value = self.beast_score(index, skill, pick, choice["near"], choice["player_near"], mid=alt)
                 if value > choice["full"] * (1 + 1e-9):
                     choice = self.best_beast_mods(index, active, alt, skill, (key, alt, area), area)
@@ -34366,6 +34398,7 @@ class Assumptions:
             choice["key"] = (key, choice["mid"], area)
             self.beast_choices[index] = choice
             changed = True
+        self.__dict__.pop("beast_lines", None)  # (FIX2, U326: true for the choice just made, not for a saved state)
         # (BEAST2) the Shocked Grounds they lay, read by the conditions' Shocked share (conditions.beast_ground_share)
         build.beast_grounds = models.beast_grounds(self.beast_alive_choices())  # (BEAST6: with its alive share)
         build.beast_breaks = models.beast_breaks(self.beast_alive_choices())  # (BEAST3)
@@ -34692,8 +34725,7 @@ class Assumptions:
         `restore` False leaves them installed (the caller restores self.mods once)."""
         build = self.build
         objective = build.objective
-        base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
-            m for g, c in self.beast_choices.items() if g != index for m in c.get("lines") or []]
+        base = self.beast_base(index)
         extra = []
         reach = getattr(self, "beast_reaches", {}).get(index)
         size = self.beast_size()
@@ -34728,8 +34760,7 @@ class Assumptions:
         others = [c for g, c in self.beast_choices.items() if g != index]
         taken = {x for c in others for x in c.get("mods") or []
                  if (catalog["mods"].get(x) or {}).get("kind") in ("ally_aura", "enemy_aura")}
-        base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
-            m for c in others for m in c.get("lines") or []]
+        base = self.beast_base(index)
 
         fire = self.boss_fire_resist() if models.GEYSER_MOD in eligible else 0.0  # (MECHB118: Soulflame Geysers)
 
