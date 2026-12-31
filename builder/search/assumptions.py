@@ -16584,9 +16584,11 @@ class Assumptions:
                 held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
+            from builder.search import bosses as meteor_bosses
+
             meteor_mods, meteor_notes = models.meteor_rate_model(  # (TIME5: its own line divided out, METEOR_TAG)
                 main, sets, up, up_how, forbidden,
-                1.0 if clean_meteor else models.meteor_previous(self.mods, main.name))
+                1.0 if clean_meteor else models.meteor_previous(self.mods, main.name), meteor_bosses.hit_radius(stats))  # (U600)
             hand_mods, hand_notes = hand_mods + meteor_mods, hand_notes + meteor_notes
             hit_cut(build, meteor_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
         wc = next((s for s in found if s.name == models.WALKING_CALAMITY and s.group is not None), None)
@@ -33008,7 +33010,10 @@ class Assumptions:
                 held = models.glory_instance(buff, {"_glory_instances": self.glory_instances()})  # (MECHC83)
                 up = uses * held
                 up_how = f"{uses:.3f} uses a second x its {held:.2f} s; {up_how}"
-            got, got_notes = models.meteor_rate_model(skill, sets, up, up_how, forbidden)
+            from builder.search import bosses as meteor_bosses
+
+            got, got_notes = models.meteor_rate_model(skill, sets, up, up_how, forbidden,
+                                                      boss=meteor_bosses.hit_radius(getattr(build, "stats", None) or {}))  # (U600)
             scored = next((number(x.get("TotalDPS")) for x in sets if x.get("label") == skill.stat_set), 0.0)
             for note in got_notes:  # (set_shares / set_uses are the main skill's, for strongest_ailment_model: dropped)
                 notes.append({**{k: v for k, v in note.items() if k not in ("set_shares", "set_uses")},

@@ -528,6 +528,11 @@ def test_meteors_fall_at_the_games_rate_with_every_15th_large_and_walking_calami
     # (GEM22: strongest_ailment_model reads 1 in 15 large at the game's meteors a second, not PoB's per-set timing)
     assert notes[0]["set_shares"] == {"Small Meteor": pytest.approx(14 / 15), "Large Meteor": pytest.approx(1 / 15)}
     assert notes[0]["set_uses"] == pytest.approx(0.5 / 0.15)
+    assert "Row, the small ones" not in notes[0]["basis"]
+    # (U600: nothing says where the small ones land: a row for landing anywhere in the 8 m, the number as it was)
+    same, notes = models.meteor_rate_model(meteors, sets, 0.5, "half", boss=(0.4, "a test's"))
+    low = (100 * (1.2 / 8) ** 2 * 14 + 300) / 0.15 / 15 * 0.5
+    assert same == mods and f"of them reach a boss of 0.4 m, {low:,.0f} DPS" in notes[0]["basis"]
     stars = [{"label": "Small Star", "TotalDPS": 1000.0, "AverageDamage": 300.0},
              {"label": "Large Star", "TotalDPS": 450.0, "AverageDamage": 900.0}]
     starfall = Skill("Starfall", 1, spell=True, triggered=True, stat_set="Small Star")

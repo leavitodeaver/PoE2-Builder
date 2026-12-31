@@ -14814,6 +14814,11 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
 METEOR_SKILLS = {"Starfall": ("Small Star", "Large Star", 0.3), "Meteors": ("Small Meteor", "Large Meteor", 0.15)}
 METEOR_EVERY = 15  # walking_calamity_large_meteor_every
 METEOR_BUFF = {"Meteors": "Walking Calamity"}  # the triggered skill: the buff skill whose uptime it falls in
+# (U600, AUD2, 31 Dec) Where Walking Calamity's SMALL ones land is in neither the game's data nor the patch notes: Starfall's stat text
+# says "targeting enemies if able", Walking Calamity's nothing (walking_calamity_spawn_meteor_every_ms, 27643583), its gem "meteors
+# rain down around you"; only the large ones are said to aim (0.4.0c line 104; the 2 s same-target limit). The headline keeps them all
+# on the boss (UNVERIFIED), a row reads them landing evenly over its area, as Firestorm's bolts do (firestorm_landing).
+METEOR_AREAS = {"Meteors": (0.8, 8.0)}  # (m: a small one's impact, the area round you; the build's area scales both alike)
 METEOR_ENTRY = "model-gem12-meteor-rates"
 # (TIME5; SEARCH58's POE2T10289 on 68b6d904a1: a two-state CYCLE, Meteors x0.075 <-> x97.5 on every apply) The model's
 # own "DPS" MORE line on the main skill is in the setRates TotalDPS it divides by (the bridge reads the sets with the
@@ -14837,10 +14842,12 @@ def meteor_previous(mods: list[dict] | None, skill: str) -> float:
 
 
 def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None = None, uptime_how: str = "",
-                      forbidden: set[str] = frozenset(), previous: float = 1.0) -> tuple[list[dict], list[dict]]:
+                      forbidden: set[str] = frozenset(), previous: float = 1.0,
+                      boss: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Starfall / Walking Calamity's Meteors at the game's meteor rate and large-meteor share (comment above). `sets`:
     setRates of the main group's skill; `uptime`: the buff's share of the fight (None: PoB's always-on kept);
-    `previous`: the factor this model's own line already puts in those sets' TotalDPS (meteor_previous), divided out."""
+    `previous`: the factor this model's own line already puts in those sets' TotalDPS (meteor_previous), divided out;
+    `boss`: its hit radius in m, how (METEOR_AREAS' row)."""
     if main is None or main.name not in METEOR_SKILLS or METEOR_ENTRY in forbidden:
         return [], []
     small, large, every = METEOR_SKILLS[main.name]
@@ -14884,6 +14891,14 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
     up = 1.0 if uptime is None else min(1.0, uptime)
     dps = active * up
     factor = dps / rows[scored][0]
+    spread = ""
+    if main.name in METEOR_AREAS and boss is not None:  # (U600)
+        impact, area = METEOR_AREAS[main.name]
+        lands = firestorm_landing(impact, area, boss[0])
+        low = (small_hit * lands * (METEOR_EVERY - 1) + large_hit) * rate / METEOR_EVERY * up
+        spread = (f". Every small one is counted on the boss, which nothing in the game's data says (UNVERIFIED). Row, the small ones "
+                  f"landing anywhere in the {area:g} m around you and the large ones aimed: {lands:.1%} of them reach a boss of {boss[0]:g} m, "
+                  f"{low:,.0f} DPS, x{low / rows[scored][0]:.3f}")
     note = {"label": f"{main.name}: one meteor every {every:g} s, every {METEOR_EVERY}th large*", "value": f"x{factor:.3f}",
             "confidence": "MEDIUM" if uptime is None else "LOW", "entry": METEOR_ENTRY,
             # (GEM22: strongest_ailment_model; uses = meteors a second, not PoB's per-set timing)
@@ -14894,7 +14909,7 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
                       + (f", up {up:.0%} of the fight ({uptime_how})" if uptime is not None
                          else f"; {buff}'s duration: none (RESEARCH101 R101-99, MEDIUM-LOW: no duration stat; 'Cannot be cast if already "
                            "active'): always up, as PoB")
-                      + f": {dps:,.0f} DPS against PoB's {scored} set at its own timing ({rows[scored][0]:,.0f})"),
+                      + f": {dps:,.0f} DPS against PoB's {scored} set at its own timing ({rows[scored][0]:,.0f})" + spread),
             "play": (f"Keep {buff} up: its meteors fall {rate:.1f} times a second on the boss. "
                      f"PoB's {scored} set: x1.000; the game's meteor mix" + (" and uptime" if uptime is not None else "")
                      + f": x{factor:.3f}.")}
