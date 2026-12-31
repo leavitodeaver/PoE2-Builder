@@ -10449,7 +10449,13 @@ def corpses_per_use_share(skill: Skill, stats: dict, main: Skill | None = None, 
 # model will give from the boss's hits; 0 with a note while it's missing (no flat guess).
 STUN_BAR_STAT = "PlayerStunBarAverage"
 STUN_BAR_HOW = "_stun_bar_how"  # (MECHC94: Assumptions sets both from recovery.stun_bar_of)
-STUN_BAR_READERS = ("support_max_attack_damage_+%_final_from_current_poise",)  # (MECHC94: who needs the fill)
+# (OLD1, U610, AUD2's find of 31 Dec; an UNDERCOUNT) The live game renamed Retaliate's stat (27643583 sup_str: SupportRetaliatePlayer 35 and
+# ...PlayerTwo 40 hold ..._if_current_poise_is_nonzero; the old name is on neither), so under 1.0 no skill passed this gate: the Raise Shield
+# taps that Retaliate may ask for were never planned, and Spar's and Retaliate II's Stun Buildup (..._stun_multiplier_..., 100) read a bar
+# that nobody had worked out. Spar alone never passed it in 0.5 either.
+RETALIATE_STATS = ("support_max_attack_damage_+%_final_from_current_poise",
+                   "support_max_attack_damage_+%_final_if_current_poise_is_nonzero")
+STUN_BAR_READERS = (*RETALIATE_STATS, "support_hit_damage_stun_multiplier_+%_final_from_current_poise")  # (MECHC94: who needs the fill)
 
 
 def stun_bar_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:

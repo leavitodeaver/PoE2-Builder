@@ -7251,9 +7251,13 @@ def retaliate_taps_of(build: Build, found: list[models.Skill], main: models.Skil
         two_mark = getattr(support10, "RETALIATE_II_MARK", "")
     except ImportError:
         two_mark = ""
-    readers = [s for s in found if any(models.number(s.support_stats.get(t)) for t in models.STUN_BAR_READERS)]
+    readers = [s for s in found if any(models.number(s.support_stats.get(t)) for t in models.RETALIATE_STATS)]
+    if not readers:  # (U610: Spar alone; the taps are weighed by Retaliate's more Attack Damage)
+        return None
     two = any(two_mark and models.number(s.support_stats.get(two_mark)) > 0 for s in readers)
     more = models.RETALIATE_MORE_10[1 if two else 0]
+    if (live := max(models.number(s.support_stats.get(models.RETALIATE_STATS[1])) for s in readers)) > 0:
+        more = live / 100  # (U610: the 1.0 stat says it itself, 35 or 40; Retaliate I beside Spar isn't II)
     stats, _, texts = recovery._heavy_stun_reads(build, models.RAISE_SHIELD)
     stats = {**stats, "_skills": found}
     planned = number(((getattr(build, models.ITEM_PRESSES, None) or {}).get(models.RAISE_SHIELD) or (0.0, ""))[0])

@@ -146,7 +146,7 @@ def gem_stat_10(entry, skill, values: dict[str, float]):
                    "any Stun Buildup (was up to 40%, scaling with the bar's fill); counted at "
                    "support10.stun_buildup_share."))
         more = value("RETALIATE_II_MORE_1_0") if two else value("RETALIATE_I_MORE_1_0")
-        return new, {k: more for k in values}
+        return new, {k: v if k.endswith("_is_nonzero") else more for k, v in values.items()}  # (U610: 1.0's own stat, 35 or 40 as read)
     return entry, values
 
 
