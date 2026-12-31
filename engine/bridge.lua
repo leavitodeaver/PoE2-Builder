@@ -1886,6 +1886,25 @@ do
 	end
 end
 
+-- (FIX3, U367; both ways) Exsanguinate has ONE part in the game (GrantedEffects ExsanguinatePlayer, 27643583: its stat set and no
+-- further one; poe2db Exsanguinate, 30 Dec 2026: since 1.0.0 it deals Physical Damage and "Inflicts Corrupted Blood on Hit equal to
+-- 200% of Damage Dealt"). PoB's export still adds the old damage over time of 1 s as a second one ("Damage over Time",
+-- ExsanguinateDotPlayer's), so what it does was taken to last that second beside the main skill. (checked: every player skill of the
+-- overlay against that table, 31 Dec: no other has a part the game doesn't list.) A saved build that was set to the second part gets
+-- the first. Its Corrupted Blood is not counted yet (an UNDERCOUNT beside another skill). POE2_ONE_EXSANGUINATE=0: as before.
+function bridge.dropPart(effect, at, label)
+	local sets = effect and effect.statSets
+	if not (sets and sets[at] and sets[at].label == label) then
+		return false
+	end
+	table.remove(sets, at)
+	setmetatable(sets, { __index = function(_, asked) return asked == at and rawget(sets, 1) or nil end })
+	return true
+end
+if BRIDGE_DATA10 and data and data.skills and bridge_env("POE2_ONE_EXSANGUINATE") ~= "0" then
+	bridge.dropPart(data.skills.ExsanguinatePlayer, 2, "Damage over Time")
+end
+
 -- (MECHR60; an OVERCOUNT of survival) Sorcery Ward's Barrier: "Barrier can take Elemental Damage equal to 30% of your
 -- Armour and Evasion Rating, up to a maximum of 5,000 (previously 32,000)" (1.0.0 line 632; the 1.0 stat
 -- aegis_unique_shield_max_value_unscalable_cap 5000 on SorceryWardPlayer, game 27491293). PoB's hand-written map gives
@@ -2118,6 +2137,13 @@ bridge.OFFENCE_MENDS = {
 	{ name = "a Critical Hit's own conditions", env = "POE2_CRIT_LINES_OWN",
 		find = 'critCfg.skillCond.CriticalStrike = val == "OnCrit"',
 		put = 'critCfg.skillCond = setmetatable({ CriticalStrike = val == "OnCrit" }, { __index = cfg.skillCond })' },
+	-- (U360; an OVERCOUNT) "Increases and reductions to Thorns Damage apply to Hit Damage with this skill" (Caltrops, Brambleslam,
+	-- Flesh Chunks; poe2db, 27 Dec 2026, the same words): PoB lent the skill every increase that counts for Thorns, so also the
+	-- increases of ALL damage, which it has already: those counted twice. Only what names Thorns is lent, as PoB's own rule for
+	-- Spell Damage lines ("SpellDamageAppliesToAttacks", a few lines above it) asks.
+	{ name = "Thorns Damage lent to a hit", env = "POE2_THORNS_LENT_ONCE",
+		find = 'ipairs(skillModList:Tabulate("INC", { flags = ModFlag.Thorns }, "Damage"))',
+		put = 'ipairs(bridge.naming(skillModList:Tabulate("INC", { flags = ModFlag.Thorns }, "Damage"), ModFlag.Thorns))' },
 	-- (U365) a skill's own attack time, with the main hand too (bridge.ownAttackTime)
 	{ name = "the main hand's own attack time", env = "POE2_OWN_ATTACK_TIME",
 		find = 'label = "Main Hand",',
@@ -2212,17 +2238,42 @@ function bridge.critOwnMagnitude(list, cfg, ailment, output)
 	return byPlain + byCrit > 0 and (plain * byPlain + crit * byCrit) / (byPlain + byCrit) or plain
 end
 
-function bridge.mendOffenceSource(source, off)
+-- (U360) of these lines, the ones that name `flag` (a line without flags answers every question)
+function bridge.naming(rows, flag)
+	local out = { }
+	for _, row in ipairs(rows) do
+		if bit.band(row.mod.flags or 0, flag) ~= 0 then
+			out[#out + 1] = row
+		end
+	end
+	return out
+end
+
+-- The same for PoB's calcs.perform, put in by BRIDGE_R10.installCharmCap with its own two.
+bridge.PERFORM_MENDS = {
+	-- (U368; an OVERCOUNT of up to x1.18) A Mark is no Curse: the game's Mark skills have neither the type AppliesCurse nor Hex
+	-- (ActiveSkills, 27643583: Sniper's, Freezing, Voltaic, Bloodhound's, Predator's, Assassin's Mark), KeywordPopups has Marks as "a
+	-- family of Debuffs" with a limit of their own, and poe2db (31 Dec 2026) tags Snipers_Mark and Freezing_Mark Mark, Enfeeble Curse.
+	-- PoB leaves Marks out of the curses it counts (Multiplier:CurseOnEnemy), but any Mark made the boss "Cursed", so a build with a
+	-- Mark alone had "Targets Cursed by you have at least 15% of Life Reserved" (1 / 0.85) and every other line against Cursed enemies.
+	-- (models.CURSED_LINES took some of them off again; their counter-lines ask for Cursed too, so nothing goes twice.)
+	{ name = "a Mark is no Curse", env = "POE2_MARK_NO_CURSE",
+		find = 'enemyDB.conditions["Cursed"] = true',
+		put = 'enemyDB.conditions["Cursed"] = enemyDB.conditions["Cursed"] or not slot.isMark or nil' },
+}
+
+function bridge.mendOffenceSource(source, off, mends)
 	source = source:gsub("\r\n", "\n")
 	local done = { }
-	for _, mend in ipairs(bridge.OFFENCE_MENDS) do
+	for _, mend in ipairs(mends or bridge.OFFENCE_MENDS) do
 		if not (off and off(mend.env)) then
 			local from, to = source:find(mend.find, 1, true)
 			if from and not source:find(mend.find, to + 1, true) then
 				source = source:sub(1, from - 1) .. mend.put .. source:sub(to + 1)
 				done[#done + 1] = mend.name
 			else
-				engineLog[#engineLog + 1] = "calcs.offence: " .. mend.name .. ": PoB's lines not found once; PoB's reading kept"
+				engineLog[#engineLog + 1] = (mends and "calcs.perform: " or "calcs.offence: ") .. mend.name
+					.. ": PoB's lines not found once; PoB's reading kept"
 			end
 		end
 	end
@@ -8915,6 +8966,7 @@ function BRIDGE_R10.installCharmCap()
 	else
 		engineLog[#engineLog + 1] = "Umbral Well: PoB's list of Umbral Souls not found once; PoB's 0.5 buffs kept (an OVERCOUNT)"
 	end
+	src = bridge.mendOffenceSource(src, function(name) return bridge_env(name) == "0" end, bridge.PERFORM_MENDS)  -- (FIX3, U368)
 	local h1, h2 = src:find(head, 1, true)
 	src = src:sub(1, h1 - 1) .. "local calcs = BRIDGE_R10.charmCapCalcs" .. src:sub(h2 + 1)
 	BRIDGE_R10.charmCapCalcs = setmetatable({ }, { __index = calcs })

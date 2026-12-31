@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 LIST = """
-local block, source = ...
+local block, source, perform = ...
 bridge, engineLog = { }, { }
 assert(loadstring(block, "=mends"))()
 function copyTable(t, flat)
@@ -64,6 +64,8 @@ function cut(text, first, last)  -- (the piece from `first` up to and with `last
 end
 source = source:gsub("\\r\\n", "\\n")
 mended = bridge.mendOffenceSource(source)
+perform = perform:gsub("\\r\\n", "\\n")
+performed = bridge.mendOffenceSource(perform, nil, bridge.PERFORM_MENDS)
 """
 
 
@@ -82,6 +84,7 @@ def _run(code: str) -> str:
     from builder.pob.lua import LuaState
 
     runtime, offence = POB_DIR / "runtime", POB_DIR / "src/Modules/CalcOffence.lua"
+    perform = POB_DIR / "src/Modules/CalcPerform.lua"
     if not runtime.exists() or not offence.exists():
         pytest.skip("no Path of Building here")
     bridge = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
@@ -89,13 +92,16 @@ def _run(code: str) -> str:
     start = bridge.index("bridge.OFFENCE_MENDS = {")
     own = bridge.index("function bridge.fixedAttackTime(activeSkill)")
     hits = bridge.index("local IMPALE_NO_EXTRACT")
+    part = bridge.index("function bridge.dropPart(effect, at, label)")
     block = (READER + bridge[words:bridge.index("-- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes", words)]
              + bridge[own:bridge.index("function bridge.installFixedAttackTime()", own)]
              + bridge[hits:bridge.index("local function setImpale(env)", hits)]
+             + bridge[part:bridge.index("if BRIDGE_DATA10 and", part)]
              + bridge[start:bridge.index("-- (as installCharmCap does with calcs.perform", start)])
     lua = LuaState(runtime)
     try:
-        return b";".join(lua.run(LIST + code, "fix3_offence", block, offence.read_text(encoding="utf-8"))).decode("utf-8")
+        return b";".join(lua.run(LIST + code, "fix3_offence", block, offence.read_text(encoding="utf-8"),
+                                 perform.read_text(encoding="utf-8"))).decode("utf-8")
     finally:
         lua.close()
 
@@ -105,10 +111,13 @@ def test_every_mend_finds_its_place_and_the_module_still_loads():
 local _, done = bridge.mendOffenceSource(source)
 assert(loadstring(source, "=before"))
 local chunk, why = loadstring(mended, "=after")
-return #done .. " of " .. #bridge.OFFENCE_MENDS, tostring(why), table.concat(engineLog, " / ")
+local _, others = bridge.mendOffenceSource(perform, nil, bridge.PERFORM_MENDS)
+local second, whyNot = loadstring(performed, "=perform")
+return #done .. " of " .. #bridge.OFFENCE_MENDS, tostring(why), #others .. " of " .. #bridge.PERFORM_MENDS, tostring(whyNot), table.concat(engineLog, " / ")
 """)
-    count, why, log = told.split(";")
+    count, why, others, why_not, log = told.split(";")
     assert count.split(" of ")[0] == count.split(" of ")[1] and why == "nil" and log == ""
+    assert others.split(" of ")[0] == others.split(" of ")[1] and why_not == "nil"
 
 
 def test_a_mend_can_be_switched_off_and_a_lost_place_is_told():
@@ -295,3 +304,54 @@ return asks(true, { [16] = true }, false), asks(true, { [14] = true, [15] = true
 def test_a_buff_that_is_marked_as_an_attack_makes_no_attack_hits():
     """U366: Ritual Sacrifice (a Buff) and Dreamer's Wrath (no part of it Hits) take no Impale out; an Attack with one part that Hits does."""
     assert _run(HITS).split(";") == ["none", "hits", "none", "hits", "hits", "none"]
+
+
+THORNS = """
+local function lent(text)
+    local list = newList({ { name = "ThornsDamageApplyToAttackDamage", type = "FLAG", value = true }, { name = "Damage", type = "INC", value = 35, flags = 0 },
+        { name = "Damage", type = "INC", value = 20, flags = 4 }, { name = "Damage", type = "INC", value = 7, flags = 1 } })
+    local piece = cut(text, 'if skillModList:Flag(nil, "ThornsDamageApplyToAttackDamage") then', "\\n\\tend\\n")
+    assert(loadstring("local skillModList = ... " .. piece))(list)
+    return list:Sum("INC", { flags = 1 }, "Damage")
+end
+return lent(source), lent(mended)
+"""
+
+
+def test_an_increase_of_all_damage_is_not_lent_from_thorns_as_well():
+    """U360: 35 % increased Damage, 20 % increased Thorns Damage, 7 % increased Attack Damage: 62 %, not 97 %."""
+    assert _run(THORNS).split(";") == ["97", "62"]
+
+
+MARK = """
+local function boss(text, ...)
+    local enemyDB = { conditions = { }, AddList = function() end }
+    local slots = { }
+    for i, mark in ipairs({ ... }) do slots[i] = { isMark = mark } end
+    local piece = cut(text, "for _, slot in ipairs(curseSlots) do\\n\\t\\tenemyDB", 'enemyDB.conditions["Marked"] = true\\n\\t\\tend\\n') .. " end"
+    assert(loadstring("local enemyDB, curseSlots = ... " .. piece))(enemyDB, slots)
+    return (enemyDB.conditions.Cursed and "Cursed" or "") .. (enemyDB.conditions.Marked and "Marked" or "")
+end
+return boss(perform, true), boss(performed, true), boss(performed, true, false), boss(performed, false, true), boss(performed, false)
+"""
+
+
+def test_a_mark_does_not_curse_the_boss():
+    """U368: a Mark alone leaves the boss Marked; beside a real Curse he is both, whichever comes first."""
+    assert _run(MARK).split(";") == ["CursedMarked", "Marked", "CursedMarked", "CursedMarked", "Cursed"]
+
+
+PART = """
+local function skill(...) return { statSets = { { label = "Tendrils" }, ... } } end
+local two, other, one = skill({ label = "Damage over Time" }), skill({ label = "Explosion" }), skill()
+local done = tostring(bridge.dropPart(two, 2, "Damage over Time")) .. " " .. tostring(bridge.dropPart(other, 2, "Damage over Time")) .. " "
+    .. tostring(bridge.dropPart(one, 2, "Damage over Time")) .. " " .. tostring(bridge.dropPart(nil, 2, "Damage over Time"))
+local count = 0
+for _ in ipairs(two.statSets) do count = count + 1 end
+return done, count .. " " .. #two.statSets, two.statSets[2].label, tostring(two.statSets[3]), #other.statSets
+"""
+
+
+def test_a_part_that_the_game_does_not_have_goes():
+    """U367: Exsanguinate's old damage over time; a saved build that was set to it reads the first part."""
+    assert _run(PART).split(";") == ["true false false false", "1 1", "Tendrils", "nil", "2"]
