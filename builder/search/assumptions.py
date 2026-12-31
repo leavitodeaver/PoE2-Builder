@@ -26117,12 +26117,14 @@ class Assumptions:
                 number(m.get("value")) for m in pobafix4.attack_flat_lines(texts, bosses.of({"_boss": boss}).name)[0])}
         row = {**row, "gemLevel": number(skills[spots[0][1]].get("gemLevel")) or row.get("gemLevel")}
         inflicts = models.impale_parts(row)["inflict"] > 0  # (MECHR67: 1.0.1's 2 Impales a hit)
+        stopped, stopped_how, stopping = missing6.sprint_stops(self.build)  # (U307: the presses that end the Sprint)
         rows = models.queens_procession_model(getattr(getattr(self.build, "ctx", None), "level", 1) or 1, stats,
                                               main_dps(getattr(self.build, "stats", None) or {}), texts, pob_row=row,
                                               impales=number(getattr(self.build, "queens_procession_impales", 0.0))
                                               if inflicts else 0.0, blast=missing6.sprint_blast(self.build),
                                               pool=missing6.sprint_pool(self.build),
-                                              sides=missing6.pressed_sides(self.build),
+                                              sides=missing6.pressed_sides(self.build, stopping),
+                                              stops=(stopped, stopped_how), main_left=missing6.main_left(self.build),
                                               off=(number(getattr(self.build, "off_boss", 0.0)),
                                                    getattr(self.build, "off_boss_how", "")),
                                               rolls=number(getattr(self.build, "roll_worth", 0.0)))

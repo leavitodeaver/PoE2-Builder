@@ -36695,6 +36695,18 @@ QP_LOSS_DELAY, QP_BAR_EMPTY = 4.0, 2.0
 #   the time is in it, not on top. Light Stuns aren't in it ("damage you take from other sources while sprinting will not apply Heavy
 #   Stun or interrupt your sprinting", the skill's own text). That a step out ends no bout is taken (LOW: the 4 s until the stacks
 #   go are longer than a step; a roll ends the Sprint and you start it again).
+# (OLD1, U307: an OVERCOUNT, large where the build's states hang on presses) A press of yours ENDS the Sprint: "you will continue to
+#   Sprint ... until you stop moving or use a Skill" (0.3.0.md:596; no stat with "sprint" lets a skill be used in one, checked: every
+#   Stats id of 27643583 that holds it), and a dodge roll starts it again ("... your character will now go into a sprint after they
+#   finish the roll", 0.3.0.md:147). The bouts knew the side skills' own damage as lost (`sides`), but a press the build counts all
+#   through the fight for what it DOES (a Shocked Ground, a curse, a Mark kept up, an Armour Break) cost them nothing: the ledger took
+#   its time off the main skill alone, which stands still in a bout anyway. So such presses (missing6.sprint_stops) are made in the
+#   bout too, evenly spaced, and each takes its own time and the roll (DODGE_ROLL_SECONDS) off the Sprint (`stops`); past the whole
+#   fight there is no Sprint. The stacks live through it (lost 4 s after a Sprint, a press and a roll are about 1.4). The search
+#   reads that at every rate it tries, so it presses as seldom as the effect allows, or not at all. The other way round (an UNDERCOUNT)
+#   the main skill lost its WHOLE damage to a bout, though the presses had taken their part of its time before (`main_left`: the share
+#   the ledger leaves it). LOW: evenly spaced; pressing one more often in the pauses, for nothing, isn't tried. POE2_SPRINT_STOPS=0
+SPRINT_STOPS = os.environ.get("POE2_SPRINT_STOPS", "1") != "0"
 QP_TICK_10 = 0.3
 QP_10 = {  # level: (min, max) self damage, BaseMultiplier (x (1 + value / 10000) on the main-hand weapon's damage)
     1: (6, 9, -7500), 2: (7, 11, -7300), 3: (8, 12, -7000), 4: (9, 14, -6700), 5: (11, 16, -6400), 6: (12, 18, -6200),
@@ -36768,13 +36780,14 @@ def queens_procession_level(character_level: int) -> int:
 
 def queens_procession_model(character_level: int, stats: dict, main_dps: float, texts: list[str] = (),
                             pob_row: dict | None = None, impales: float = 0.0, blast: tuple = (0.0, ()),
-                            pool: float = 0.0, sides: tuple = (), off: tuple = (0.0, ""), rolls: float = 0.0) -> list[dict]:
+                            pool: float = 0.0, sides: tuple = (), off: tuple = (0.0, ""), rolls: float = 0.0,
+                            stops: tuple = (0.0, ""), main_left: float = 1.0) -> list[dict]:
     """The rows for a build granted Queen's Procession (see above): its swarm's unscaled DPS while sprinting at the build's
     own stack reach, against the main skill's DPS; it counts 0 unless sprinting beats the main skill. `texts`: the build's
     lines (its +levels and Cooldown Recovery Rate). `pob_row` (MECHR8): PoB's useRates row for the swarm, when the bridge
     built it (the 1.0 overlay's skill, granted by the node): its scaled hit prices the 1.0 row (queens_procession_priced),
-    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`, `sides`, `off`, `rolls`:
-    queens_procession_priced's."""
+    and PoB's own level stands (the +level rows are the unbuilt reading's). `blast`, `pool`, `sides`, `off`, `rolls`, `stops`,
+    `main_left`: queens_procession_priced's."""
     texts = [str(x).strip() for x in texts or ()]
     own = queens_procession_level(int(character_level or 1))
     bonus = sum(int(m.group(1)) for x in texts if (m := QP_LEVEL_LINE.match(x)))
@@ -36783,7 +36796,7 @@ def queens_procession_model(character_level: int, stats: dict, main_dps: float, 
     if pob_row is not None and rules10.on():
         real = int(number(pob_row.get("gemLevel"))) or own + bonus  # (A67-634)
         return queens_procession_priced(max(1, min(40, real)), character_level, stats, main_dps, pob_row, impales, blast, pool, sides,
-                                        off, rolls)
+                                        off, rolls, stops, main_left)
     rows = _queens_procession_rows(min(40, own + bonus), character_level, stats, main_dps, max(1 + cdr, 0.1),
                                    f"level {min(40, own + bonus)} (character level {character_level}: {own}"
                                    + (f", +{bonus} from your +level lines" if bonus else "") + ")")
@@ -36917,7 +36930,8 @@ def sprint_loss(sides: Iterable[tuple], bout: float, cycle: float) -> tuple[floa
 
 def queens_procession_priced(level: int, character_level: int, stats: dict, main_dps: float,
                              pob_row: dict, impales: float = 0.0, blast: tuple = (0.0, ()), pool: float = 0.0,
-                             sides: tuple = (), off: tuple = (0.0, ""), rolls: float = 0.0) -> list[dict]:
+                             sides: tuple = (), off: tuple = (0.0, ""), rolls: float = 0.0,
+                             stops: tuple = (0.0, ""), main_left: float = 1.0) -> list[dict]:
     """(MECHR8, the manager 16 Dec 18:40) The 1.0 swarm priced from PoB's own row, now that the bridge makes the node grant
     QueensProcessionReservationPlayer (the overlay's skill; the line was {nil} before: an UNDERCOUNT for every Ritualist
     with Devotion to the King). PoB's row is a nonstop use at the attack speed and outside Full DPS (checked: POE2T30168, a
@@ -36936,7 +36950,9 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     fight; its stacks grow over the boss's `pool` (0: the average on the way to 50, the lower reading). "swarm": what a map pack's
     reading needs (missing6.sprint_on_packs). (A67-665) `off`: (the share of the fight you are away from the boss or Frozen, how): no Hit of
     the swarm then, on him or on you. (A67-664) `rolls`: the DPS your dodge-roll copies give a fight without a Sprint: lost while you
-    sprint at him, so part of the choice (their own row carries the loss). "at_boss": the share of the fight you sprint at him."""
+    sprint at him, so part of the choice (their own row carries the loss). "at_boss": the share of the fight you sprint at him.
+    (U307, SPRINT_STOPS' note) `stops`: (the share of a bout your presses and the rolls after them take, how); `main_left`: the main
+    skill's share of the time beside those presses, all it can lose to a bout."""
     rows = _queens_procession_rows(level, character_level, stats, main_dps, 1.0, f"level {level} (character level {character_level}, "
                                    "your +levels in it)")
     row = rows[0]
@@ -36967,15 +36983,19 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
     blown = burst * (rate + others) if ticks > 0 else 0.0
     swarm = per_use * mult * rate + blown if ticks > 0 else 0.0
     away = min(max(number(off[0]), 0.0), 0.95)
-    bout = held / rate / (1 - away) if ticks > 0 else 0.0  # (A67-665: its hits, and the time you are off him between them)
+    stopped = min(max(number(stops[0]), 0.0), 1.0)
+    running = 1 - stopped if stopped < 0.999 else 0.0  # (U307: what your presses leave of a bout; nothing: no Sprint)
+    main_dps, main_whole = main_dps * min(max(number(main_left), 0.0), 1.0), main_dps
+    # (A67-665: its hits, and the time you are off him between them)
+    bout = held / rate / (1 - away) / (running or 1.0) if ticks > 0 else 0.0
     cycle = bout + (0.0 if endless else QP_LOSS_DELAY + QP_BAR_EMPTY)
     share = bout / cycle if cycle > 0 else 0.0
-    at_boss = share * (1 - away)
+    at_boss = share * (1 - away) * running
     impales = number(impales) if ticks > 0 else 0.0  # (MISSING3: below 0 where the main's own lost Extractions cost more)
     lost, lost_how = sprint_loss(sides, bout, math.inf if endless else cycle) if ticks > 0 else (0.0, "")
     gain = at_boss * swarm - share * main_dps - lost
     copies = at_boss * max(number(rolls), 0.0)
-    played = ticks > 0 and gain + impales - copies > 0
+    played = ticks > 0 and running > 0 and gain + impales - copies > 0
     added = gain if played else 0.0
     row["bout"], row["sprint"], row["at_boss"] = (at_boss * rate, played), share, at_boss
     row["swarm"] = {"hit": per_use, "tick": 1 / rate, "ticks": math.inf if endless and ticks > 0 else ticks, "hurt": hurt}
@@ -36999,11 +37019,16 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                        f"({share:.0%} sprinting)")
                     + (f"; {off[1] or 'off the boss'}: {away:.1%} of the fight, in which no Hit of it lands, so it Hits him {at_boss:.0%} "
                        "of the fight" if away > 0 else "")
+                    + (f"; each press ends the Sprint and a dodge roll starts it again: {stopped:.0%} of a bout ({stops[1]}), so you run "
+                       f"{at_boss / (1 - away):.0%} of the fight" + ("" if running > 0 else ": no time is left to sprint")
+                       if stopped > 0 else "")
+                    + (f"; the main skill has {main_dps / main_whole:.0%} of your time beside the presses, {main_dps:,.0f} DPS to lose"
+                       if main_whole > main_dps else "")
                     + f"; the swarm's hits on you cost {hurt * rate:,.0f} Life a second while you sprint"
                     + (f"; the side skills you press stop too, {lost:,.0f} DPS less ({lost_how})" if lost > 0 else "")
                     + (f"; your dodge-roll copies give {copies:,.0f} DPS less, since a roll ends the Sprint (off their own row)"
                        if copies > 0 else "")
-                    + (f": {added:+,.0f} DPS (" + (f"{share:.0%} x ({swarm:,.0f} - {main_dps:,.0f})" if away <= 0 else
+                    + (f": {added:+,.0f} DPS (" + (f"{share:.0%} x ({swarm:,.0f} - {main_dps:,.0f})" if away <= 0 >= stopped else
                                                    f"{at_boss:.0%} x {swarm:,.0f} - {share:.0%} x {main_dps:,.0f}")
                        + (f" - {lost:,.0f}" if lost > 0 else "") + ")" if played else
                        ": it doesn't beat the main skill, so the play doesn't sprint into the boss: 0")
@@ -37017,6 +37042,7 @@ def queens_procession_priced(level: int, character_level: int, stats: dict, main
                    + ("sprint in tight circles through the boss all fight" if endless else
                       f"sprint through the boss in bouts of {ticks} ticks ({bout:.1f} s), stop one short of the self-stun, then the main "
                       f"skill for {QP_LOSS_DELAY + QP_BAR_EMPTY:g} s while the stacks and the bar clear")
+                   + (f"; your other presses ({stops[1]}) each end the Sprint: dodge roll to go on" if stopped > 0 else "")
                    + f": {swarm:,.0f} DPS while sprinting" + (f" ({blown:,.0f} of it Gloomform's explosions)" if blown > 0 else "")
                    + (f", and your Attacks then Extract its Impales for {impales:,.0f} DPS" if impales > 0 else "")
                    if played else f"Without it / with it: the main skill all fight ({swarm:,.0f} DPS while sprinting "
@@ -41658,6 +41684,10 @@ def _player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[d
                    # (MECHD33: each pressed row's uses a second as granted, its asked uses x its fit, keyed
                    # press_uses_key(group, name), for Assumptions.press_mana's Mana: the presses made, not asked)
                    # (ROLES17) before the hold to what its cost pool pays (its spend is read whole: no compounding)
+                   # (OLD1, U307: missing6.sprint_stops) each press as granted: (name, group, uses a second, share of the
+                   # fight, whether it is pressed for its effect alone)
+                   "stops": [(g["rate"]["name"], g["rate"].get("index"), number(g.get("uses")) * uses_fit(g),
+                              g["time"] * g["fit"], any(g is e for e in effects)) for g in spent],
                    "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]):
                             number(g.get("uses")) * uses_fit(g) / (g.get("pool") or 1.0) for g in spent},
                    # (ROLES17: press_charge.pay_order) the damage one use deals, hits + ailments + the models' adds

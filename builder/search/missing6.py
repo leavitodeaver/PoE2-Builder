@@ -3031,10 +3031,52 @@ def own_damage(build: Any, group: dict) -> dict | None:
     return None
 
 
-def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
+def sprint_stops(build: Any) -> tuple[float, str, frozenset[str]]:
+    """(OLD1, U307: models.SPRINT_STOPS' note) (the share of a Sprint your other presses take, each with the dodge roll that starts it
+    again; which, how often; their names) of the presses the build counts all through the fight: those the search chose, those made for an effect
+    alone, the kept-up skills' casts, the Glory skills and the presses a model charges you for (their time alone where nobody says how many
+    they are: LOW, too little). A side skill on its cooldown with damage of its own waits for the pause instead (pressed_sides)."""
+    from builder.search import models
+    from builder.search.models import number
+
+    objective = getattr(build, "objective", None)
+    if not models.SPRINT_STOPS or objective is None:
+        return 0.0, "", frozenset()
+    shares = getattr(build, "player_time_shares", None) or {}
+    chosen = {k: number(v) for k, v in models.press_choices(build, raw=True).items() if number(v) > 0 and not str(k).startswith("_")}
+    rows, names = [], set()
+    for name, index, uses, time, effect in shares.get("stops") or ():
+        if (effect or name in chosen or models.press_group_key(name, index) in chosen) and time > 0:
+            rows.append((uses, time, name))
+            names.add(name)
+    in_ledger = {name for name, *_ in shares.get("stops") or ()}
+    own = {k: v for k, v in chosen.items() if (models.press_group_split(k) or (k,))[0] not in in_ledger}
+    kept = getattr(objective, "upkeep_rates", None) or {}
+    for uses, time, what in ((sum(own.values()), number(getattr(objective, "press_busy", 0.0)), ", ".join(sorted(own))),
+                             (sum(number(v) for v in kept.values()), number(getattr(objective, "upkeep_busy", 0.0)), ", ".join(sorted(kept))),
+                             (0.0, number(getattr(objective, "glory_busy", 0.0)), "your Glory skills"),
+                             *((0.0, number(v), k) for part in ("deducted", "charged") for k, v in (shares.get(part) or {}).items())):
+        if time > 0:
+            rows.append((uses, time, what))
+            names.update(own if what and what == ", ".join(sorted(own)) else ())
+    taken = sum(uses * models.DODGE_ROLL_SECONDS + time for uses, time, _ in rows)
+    return taken, ", ".join(f"{what} {uses:.2g} times a second" if uses > 0 else f"{what} {time:.0%} of the time"
+                            for uses, time, what in rows), frozenset(names)
+
+
+def main_left(build: Any) -> float:
+    """(U307) The share of the time the player-time ledger leaves the main skill beside the presses (1 without a ledger)."""
+    from builder.search import models
+    from builder.search.models import number
+
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    return min(max(number(scales.get(models.MAIN_SHARE, 1.0)), 0.0), 1.0) if models.SPRINT_STOPS else 1.0
+
+
+def pressed_sides(build: Any, leave: frozenset[str] = frozenset()) -> tuple[tuple[float, float, str, float], ...]:
     """((DPS, seconds from one press to the next, 0 where unread; name, its cooldown or 0), ...) of the Full DPS entries a press of yours
     feeds beside the main skill (models.press_model's), for models.sprint_loss. What a model adds for a pressed skill beyond its entry isn't in it (a small
-    OVERCOUNT of the Sprint)."""
+    OVERCOUNT of the Sprint). `leave`: the skills pressed in the Sprint too (sprint_stops), which lose nothing."""
     from builder.search.models import number
     from builder.search.objective import entry_count, press_key
 
@@ -3045,7 +3087,7 @@ def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
     for e in (stats.get("SkillDPS") or ()) if getattr(objective, "full", False) else ():
         name, source = e.get("name"), e.get("source") or e.get("name")
         key = press_key(name, e.get("source"))
-        if key not in presses or main in (name, source):
+        if key not in presses or main in (name, source) or source in leave:
             continue
         pace = number(paces.get(source))
         gap, cooldown = waits.get(source) or (1 / pace if pace > 0 else 0.0, 0.0)
@@ -3097,10 +3139,12 @@ def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
     landed = landed_on_you(build)[0] if immune else 0.0
     if landed + deaths <= 0:
         return 0.0, []
-    main = objective.main_dps(getattr(build, "stats", None) or {})
+    main = objective.main_dps(getattr(build, "stats", None) or {}) * main_left(build)
     away = min(max(number(getattr(build, "off_boss", 0.0)), 0.0), 0.95)  # (A67-665: away from the boss or Frozen, none reaches him)
+    stopped, stopped_how, pressed = sprint_stops(build)  # (U307: each of those presses ends the Sprint)
+    away = 1 - (1 - away) * max(1 - stopped, 0.0)
     total = (landed + deaths) * blast * (1 - away)
-    lost, lost_how = models.sprint_loss(pressed_sides(build), math.inf, math.inf)
+    lost, lost_how = models.sprint_loss(pressed_sides(build, pressed), math.inf, math.inf)
     copies = number(getattr(build, "roll_worth", 0.0)) * (1 - away)  # (A67-664: a roll ends the Sprint; their own row carries it)
     added = total - main - lost if immune and total - main - lost - copies > 0 else 0.0
     what = " and ".join(x for x in (f"{landed:.2f} landed boss hits a second" if landed > 0 else "",
@@ -3110,7 +3154,8 @@ def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
         "label": "Gloomform: sprint through the boss and let yourself be hit*", "value": f"{added:,.1f} DPS", "confidence": "LOW",
         "entry": SPRINT_ENTRY,
         "basis": (f"{what}, each an explosion of {blast:,.0f} while you sprint (no cooldown)"
-                  + (f", but for {away:.1%} of the fight ({getattr(build, 'off_boss_how', '') or 'off the boss'})" if away > 0 else "")
+                  + (f", but for {away:.1%} of the fight ({'; '.join(x for x in (getattr(build, 'off_boss_how', '') or ('' if stopped > 0 else 'off the boss'), stopped_how) if x)})"
+                     if away > 0 else "")
                   + f": {total:,.0f} a second, against the main "
                   f"skill's {main:,.0f}" + (f" and your side skills' {lost:,.0f} ({lost_how}), which stop" if lost > 0 else
                                             ", which stops") + (
@@ -3236,6 +3281,7 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
     blast_m = (getattr(build, "sprint_blast", None) or (0.0, SHADE_BLAST))[1]
     life, speed = objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES)), sprint_speed(stats, texts)
     ticks, tick, pause = swarm["ticks"], swarm["tick"], models.QP_LOSS_DELAY + models.QP_BAR_EMPTY
+    stopped, stopped_how, _ = sprint_stops(build)  # (U307: each of those presses ends the Sprint)
 
     def played(burst: float) -> tuple[float, float, float, float]:
         held, got = 0.0, (math.inf, 0.0)
@@ -3243,11 +3289,13 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
             got = _swarm_packs(*(float(f"{x:.3g}") for x in (life, objective.PACK_RADIUS / 10, speed, tick, swarm["hit"], SWARM_METRES,
                                                              burst, blast_m, held)))
             held = float(models.QP_MAX_STACKS) if ticks == math.inf else min(max((ticks - got[1]) / 2, 0.0), models.QP_MAX_STACKS)
+        got = (got[0] / (1 - stopped) if stopped < 0.999 else math.inf, got[1])
         return (*got, *swarm_cycle(*got, ticks, fight, walk, pause))
 
     alone, hits, seconds, share = played(blast)
     what = f"the swarm's {swarm['hit']:,.0f} within {SWARM_METRES:g} m" + (
-        f" and Gloomform's explosion, {blast:,.0f} within {blast_m:.1f} m," if blast > 0 else "") + f" every {tick:.2f} s"
+        f" and Gloomform's explosion, {blast:,.0f} within {blast_m:.1f} m," if blast > 0 else "") + f" every {tick:.2f} s" + (
+        f" (your presses and the dodge rolls after them take {stopped:.0%} of the Sprint: {stopped_how})" if stopped > 0 else "")
     if seconds >= fight * (1 - 1e-6):
         return 0.0, [{"label": label, "value": "no faster", "confidence": "LOW", "entry": MAP_SPRINT_ENTRY,
                       "basis": f"{what}: a pack takes {alone:.2f} s at a sprint, {fight:.2f} s with {main.name}"

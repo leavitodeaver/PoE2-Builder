@@ -124,6 +124,58 @@ def test_a_side_skill_you_press_stops_while_you_sprint():
     assert _swarm(sides=((10 * plain["added"], 0.0, "Fireball"),))["bout"][1] is False
 
 
+# --- U307 (OLD1): a press ends the Sprint ------------------------------------------------------------------------------------------
+
+def test_a_press_the_build_counts_all_fight_takes_its_time_and_a_roll_off_the_sprint():
+    plain = _swarm()
+    share, swarm = 3.0 / 9.0, (24_000.0 + 100 * 1.09) / 0.3  # (ten hits of 0.3 s, then 6 s for the stacks and the bar)
+    assert plain["added"] == pytest.approx(share * (swarm - 17_000))
+    # one press of 0.6 s in 8 s: (0.6 + 0.75) / 8 of each bout; the bout's ten hits then take 3 / (1 - that) s
+    taken = (0.6 + models.DODGE_ROLL_SECONDS) / 8
+    row = _swarm(stops=(taken, "Lightning Warp 0.12 times a second"))
+    bout = 3.0 / (1 - taken)
+    assert row["added"] == pytest.approx(bout / (bout + 6) * ((1 - taken) * swarm - 17_000)) and 0 < row["added"] < plain["added"]
+    assert row["at_boss"] == pytest.approx(3.0 / (bout + 6)) and row["sprint"] == pytest.approx(bout / (bout + 6))
+    assert "Lightning Warp 0.12 times a second" in row["basis"] and "dodge roll" in row["play"]
+    # presses that fill the whole time leave no Sprint, and the main skill keeps all it had
+    none = _swarm(stops=(1.3, "Lightning Warp 0.77 times a second"))
+    assert none["added"] == 0 and none["bout"][1] is False and none["at_boss"] == 0 and "no time is left to sprint" in none["basis"]
+
+
+def test_a_bout_takes_off_the_main_skill_only_the_time_it_had():
+    plain, half = _swarm(), _swarm(main_left=0.5)
+    assert half["added"] - plain["added"] == pytest.approx(3.0 / 9.0 * 17_000 / 2) and "50% of your time" in half["basis"]
+
+
+def _pressing(monkeypatch=None, **objective):
+    spent = {"stops": [("Lightning Warp", 4, 0.125, 0.075, False), ("Tornado", 5, 0.1, 0.06, True), ("Comet", 6, 0.125, 0.1, False)],
+             "deducted": {"Agony": 0.05}, "charged": {}}
+    keys = {"press_choices": {"Lightning Warp": 0.125, "Mana Tempest": 0.2, "_marker": 1.0}, "press_busy": 0.1,
+            "upkeep_rates": {"Despair": 0.1}, "upkeep_busy": 0.07, "glory_busy": 0.0, "press_scales": {models.MAIN_SHARE: 0.55}, **objective}
+    return SimpleNamespace(player_time_shares=spent, objective=SimpleNamespace(**keys))
+
+
+def test_which_presses_end_a_sprint(monkeypatch):
+    taken, how, names = missing6.sprint_stops(_pressing())
+    # chosen (Lightning Warp; Mana Tempest outside Full DPS), for an effect alone (Tornado), kept up (Despair), a model's own (Agony)
+    rolls = (0.125 + 0.1 + 0.2 + 0.1) * models.DODGE_ROLL_SECONDS
+    assert taken == pytest.approx(0.075 + 0.06 + 0.1 + 0.07 + 0.05 + rolls) and "Comet" not in how
+    assert names == {"Lightning Warp", "Tornado", "Mana Tempest"}  # (Comet, a cooldown with damage of its own, waits for the pause)
+    assert missing6.main_left(_pressing()) == 0.55 and missing6.main_left(SimpleNamespace()) == 1.0
+    assert missing6.sprint_stops(SimpleNamespace()) == (0.0, "", frozenset())
+    monkeypatch.setattr(models, "SPRINT_STOPS", False)
+    assert missing6.sprint_stops(_pressing()) == (0.0, "", frozenset()) and missing6.main_left(_pressing()) == 1.0
+
+
+def test_the_ledger_tells_the_sprint_what_it_granted():
+    rates = [{"index": 1, "name": "Twister", "speed": 2.0, "totalDPS": 1000.0},
+             {"index": 2, "name": "Lightning Warp", "speed": 1.6, "totalDPS": 100.0, "castTime": 0.62}]
+    asks = models.TimeAsks()
+    _, notes = models.press_model(rates, 1, {2}, choices={"Lightning Warp": 0.5}, asks=asks)
+    ((name, index, uses, time, effect),) = next(n["shares"]["stops"] for n in notes if n.get("shares"))
+    assert (name, index, effect) == ("Lightning Warp", 2, False) and uses == pytest.approx(0.5) and time == pytest.approx(0.5 / 1.6)
+
+
 def test_the_pressed_sides_are_the_press_models_entries():
     objective = SimpleNamespace(full=True, main_entry="Twister", entry_scales={"Comet": 0.5}, press_scales={
         "Twister": 0.8, "Comet": 0.4, "Best Ignite DPS from Comet": 0.9, "Best Ignite DPS from Twister": 0.7})
