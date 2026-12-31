@@ -53,14 +53,53 @@ def test_the_presses_another_rule_reads_are_a_ceiling_too():
     assert 0 < slow <= 1 / 60
 
 
-@pytest.mark.parametrize("table, less", [({("Azmerian Wolf", 2): 0.35}, True), ({}, False), (None, False)])
-def test_the_builds_own_share_is_read(table, less):
-    build = SimpleNamespace(groups=lambda: [{"index": 2, "enabled": True, "skills": [{"name": "Azmerian Wolf"}]}], minion_alive=table,
-                            objective=SimpleNamespace(full=False, press_scales={}, entry_scales={}),
-                            call=lambda what, **kw: {"minionSkillHit": dict(HUNT), "stats": {}, "groups": {"groups": []},
-                                                     "activeSkills": {"skills": []}}[what])
-    wolf = models.Skill("Azmerian Wolf", 2, summon={"limit": 1, "persistent": True, "duration": 0, "companion": True, "reviveSpeed": 1.0})
-    dps, _, notes = assumptions.eternal_hunt(build, models.Skill("Stampede", 1, attack=True), None, [wolf], {})
+def _build(group, name, hit, table, dead, limit=1):
+    summon = {"limit": limit, "persistent": True, "duration": 0, "reviveSpeed": 1.0}
+    return SimpleNamespace(groups=lambda: [{"index": group, "enabled": True, "skills": [{"name": name}], "gems": [{"name": name, "level": 20}]}],
+                           minion_alive=table, minion_dead=dead, ailment_uptimes={"Frozen": (0.5, "stub")},
+                           objective=SimpleNamespace(full=False, press_scales={}, entry_scales={}),
+                           call=lambda what, **kw: {"minionSkillHit": dict(hit), "stats": {}, "groups": {"groups": []}, "sourceLines": {"lines": []},
+                                                    "activeSkills": {"skills": [{"name": name, "group": group, "summon": summon}]}}[what])
+
+
+@pytest.mark.parametrize("table, dead, less", [({("Azmerian Wolf", 2): 0.35}, {("Azmerian Wolf", 2): 15.0}, True), ({}, {}, False),
+                                               (None, None, False)])
+def test_the_builds_own_share_is_read(table, dead, less):
+    dps, _, notes = assumptions.eternal_hunt(_build(2, "Azmerian Wolf", HUNT, table, dead), models.Skill("Stampede", 1, attack=True))
     assert (dps < 1000 * 0.75) is less and dps > 0
     if less:
         assert "15 s dead" in notes[0]["basis"]
+
+
+# (U432) its siblings: the other Commands of minions that die ------------------------------------------------------------------------------
+
+def test_a_command_of_several_minions_waits_for_a_living_one():
+    rate, how = models.living_press(4.0, 0.5, 7.5, 1.0, 0.8, "Skeletal Sniper", 3)
+    one = models.living_howls(4.0, 0.5, 7.5, 1.0)[0]
+    assert rate == pytest.approx(3 * one) and "each of your 3 Skeletal Sniper" in how
+    assert models.living_press(4.0, 0.5, 7.5, 1.0, 0.1, "Skeletal Sniper", 3)[0] == 0.1  # (never more than without deaths)
+    assert models.living_press(4.0, 1.0, 0.0, 1.0, 0.25, "Skeletal Sniper") == (0.25, "")
+    assert models.living_press(4.0, 0.0, 7.5, 1.0, 0.25, "Skeletal Sniper")[0] == 0
+
+
+def test_the_brutes_roar_and_the_snipers_arrow_need_a_living_minion():
+    """OVERCOUNTS: both were carried out at every cooldown, dead or not."""
+    roar = {"AverageDamage": 9000.0, "Cooldown": 3.0, "baseDPS": 0.0}
+    name = "Skeletal Brute"
+    main = models.Skill("Stampede", 1, attack=True)
+    whole = assumptions.shattering_roar_hit(_build(2, name, roar, {}, {}), main)
+    part = assumptions.shattering_roar_hit(_build(2, name, roar, {(name, 2): 0.4}, {(name, 2): 7.5}), main)
+    assert 0 < part[0] < 0.6 * whole[0] and "alive 40% of the fight" in part[2][0]["basis"]
+    shot = {"AverageDamage": 2000.0, "Cooldown": 4.0, "CastRate": 1.0}
+    args = (shot, {}, {}, 0.0, "stub", False, 0.0, 0.0, 0.0)
+    whole = models.sniper_gas_arrow_model(*args)
+    part = models.sniper_gas_arrow_model(*args, alive=0.4, dead=7.5)
+    assert 0 < part[0] < 0.6 * whole[0] and "alive 40% of the fight" in part[2][0]["basis"]
+    assert part[2][0]["uses"] == pytest.approx(models.living_howls(max(4.0 * models.sniper_cooldown_scale(), 1.25), 0.4, 7.5, 1.0)[0])
+
+
+def test_the_seconds_dead_are_written_beside_the_share_alive():
+    warriors = models.Skill("Skeletal Warriors", 4, summon={"limit": 4, "persistent": True, "duration": 0, "reviveSpeed": 1.0})
+    stats = {"Speed": 1.0, "Life": 2000.0, models.MINION_BOSS_KILLS_STAT: {("Skeletal Warriors", 4): (0.2, "stub", {})}}
+    _, notes = models.minion_alive_model([warriors], None, stats)
+    assert notes[0][models.MINION_REVIVAL][("Skeletal Warriors", 4)] >= 7.0

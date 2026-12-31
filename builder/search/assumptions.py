@@ -5376,8 +5376,16 @@ def ancestral_spirits(build: Build, main: models.Skill | None) -> tuple[float, l
     return 0.0, []
 
 
-def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | None = None,
-                 found: list[models.Skill] | None = None, stats: dict | None = None) -> tuple[float, list[dict], list[dict]]:
+def minion_lifetime(build: Build, name: str, group: int | None) -> tuple[float, float]:
+    """(U421, U432) (the share of the fight, the seconds dead each time) of the minions `name` of socket group `group`, both written by
+    minion_alive_model earlier in the same pass; (1, 0) where nothing kills them or no reading is there."""
+    alive = number(models.copy_get(getattr(build, "minion_alive", None) or {}, name, group, 1.0))
+    dead = number(models.copy_get(getattr(build, "minion_dead", None) or {}, name, group, 0.0))
+    return (alive, dead) if alive < 1 and dead > 0 else (1.0, 0.0)
+
+
+def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | None = None
+                 ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for an Azmerian Wolf's Eternal Hunt (models.eternal_hunt_model, MECHB20): the bridge's
     minionSkillHit scores the wolf with the hunt chosen. The Command's press costs the main skill's time (the player's
     own DPS, 0 when the wolf is the main skill); the wolf's howl costs its own DPS where the score counts it (it's the
@@ -5392,12 +5400,9 @@ def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | Non
             full = bool(getattr(getattr(build, "objective", None), "full", False))
             counted = wolf_main or (full and group.get("fullDPS"))
             player = 0.0 if wolf_main else per_second(build.call("stats", fields=HUNT_FIELDS))
-            # (U421) the howls that its lives leave room for: build.minion_alive, written earlier in the same pass
-            wolf = next((s for s in found or [] if s.name == models.AZMERIAN_WOLF and s.group in (None, group["index"])), None)
-            alive = number(models.copy_get(getattr(build, "minion_alive", None) or {}, skill["name"], group["index"], 1.0))
-            dead = models.revive_seconds([wolf], stats)[0] if wolf is not None and alive < 1 else 0.0
-            return models.fit_added(*models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted else 0.0, read_rate,
-                                                               alive if dead > 0 else 1.0, dead), time_scales(build))  # (TIME2)
+            return models.fit_added(*models.eternal_hunt_model(  # (U421: the howls that its lives leave room for)
+                hunt, player, number(hunt.get("baseDPS")) if counted else 0.0, read_rate,
+                *minion_lifetime(build, skill["name"], group["index"])), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -5539,8 +5544,10 @@ def shattering_roar_hit(build: Build, main: models.Skill | None, read_rate: floa
             share, how = (frozen[0], str(frozen[1])) if isinstance(frozen, (tuple, list)) else (number(frozen), "")
             level = next((g.get("level") for g in group.get("gems") or [] if g.get("name") == skill["name"]), None)
             return models.fit_added(*models.shattering_roar_hit_model(
-                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level, read_rate),
-                time_scales(build))
+                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level, read_rate,
+                *minion_lifetime(build, skill["name"], group["index"]),  # (U432)
+                next((number((s.get("summon") or {}).get("limit")) for s in build.call("activeSkills")["skills"]
+                      if s.get("name") == skill["name"] and s.get("group") == group["index"]), 1.0)), time_scales(build))
     return 0.0, [], []
 
 
@@ -5579,7 +5586,8 @@ def sniper_gas_arrow(build: Build, main: models.Skill | None, explode, read_rate
             # (MECHD28, R102-8: the Snipers kept, a press going to one whose cooldown is up)
             return models.fit_added(*models.sniper_gas_arrow_model(
                 impact, cloud, blast, share, how, no_trigger, inc, player, number(impact.get("baseDPS")) if counted
-                else 0.0, own, snipers, read_rate), time_scales(build))  # (TIME2)
+                else 0.0, own, snipers, read_rate, *minion_lifetime(build, skill["name"], group["index"])),  # (U432)
+                time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -15670,6 +15678,9 @@ class Assumptions:
         build.minion_alive = {((m.get("skill"), m["group"]) if m.get("group") is not None else m.get("skill")):
                               models.minion_alive_share(m) for m in alive_mods  # (MECHR45: either form)
                               if models.minion_alive_share(m) is not None and m.get("skill")}
+        build.minion_dead = {}  # (U421: seconds dead a death, by copy, as minion_alive's keys)
+        for alive_note in alive_notes:
+            build.minion_dead.update(alive_note.pop(models.MINION_REVIVAL, None) or {})
         for grim_note in alive_notes:  # (MECHR57 row 3: Grim Resurrection's presses, a button: models.GRIM_PRESSES)
             grim_revives = models.number(grim_note.pop(models.GRIM_PRESSES, 0.0))
             grim_rate, grim_share, grim_how = persist_press.grim_resurrection_press(build, grim_revives)
@@ -17724,7 +17735,7 @@ class Assumptions:
                               or models.REPLENISHING.match(t) or models.DIFFERENT_COMMANDS.search(t)
                               or command_boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in command_texts)
         read_rates = models.command_read_rates(found, main, command_general, stats)
-        hunt, hunt_mods, hunt_notes = eternal_hunt(build, main, read_rates.get(models.AZMERIAN_WOLF), found, stats)  # (MECHB20)
+        hunt, hunt_mods, hunt_notes = eternal_hunt(build, main, read_rates.get(models.AZMERIAN_WOLF))  # (MECHB20)
         flock_flight, flock_mods, flock_notes = raven_flock(build, main)  # (MECHB83, A47-3: Spiraling Conspiracy's ravens;
         hand_mods, hand_notes = hand_mods + flock_mods, hand_notes + flock_notes  # MECHB113: its Mad Flight's Hits)
         if flock_flight > 0:  # (a Command press: the button cap counts it, as the Mist Raven's)

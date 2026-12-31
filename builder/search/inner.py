@@ -2911,7 +2911,7 @@ class Search:
     # (BEAST5, on loan; AUDIT53 A53-22 (2) / A53-3: the tamed beasts' grounds / breaks and the Companion limit's dropped
     # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
     # settle read the trial's beasts)
-    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "minion_life_slope", "beast_grounds", "beast_breaks", "companion_dropped",
+    BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_dead", "minion_boss_kills", "minion_life_slope", "beast_grounds", "beast_breaks", "companion_dropped",
                     "main_totem_place", "ledger_pin",  # (TIME5: main_totem_place; SEARCH73: ledger_pin)
                     "ledger_first",  # (SEARCHB48: REQUIRED_PRESS)
                     # (R10 MODEL16, the manager 17:58) the cost shares Assumptions.mana_cap leaves on the Build and
