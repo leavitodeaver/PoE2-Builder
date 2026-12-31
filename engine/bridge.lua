@@ -2021,7 +2021,99 @@ bridge.OFFENCE_MENDS = {
 	{ name = "Inspiring Ally's copy of the types", env = "POE2_COMPANION_TYPES_COPY",
 		find = "tempCfg.skillTypes[SkillType.CreatesCompanion] = true",
 		put = "tempCfg.skillTypes = copyTable(skillCfg.skillTypes or { }, true) tempCfg.skillTypes[SkillType.CreatesCompanion] = true" },
+	-- (U364; both ways) What a line gives "with Critical Hits" (Cruel Fate, Harmonic Generator, Overwhelming Strike, Dreadfist's
+	-- "Critical Hits Impale") counted for EVERY hit in all that PoB works out after Bleeding and Poison, and in what the bridge asks
+	-- later: that loop's copy of the question shares the table of conditions, and its last round leaves "it is a Critical Hit" on.
+	-- The copy gets conditions of its own, and the strength of Shocks and Chills and the buildup of Freeze, Electrocute, Pin
+	-- and Heavy Stun weigh those lines by the share that Critical Hits bring (critOwnBuildup, critOwnMagnitude below).
+	{ name = "a Critical Hit's own conditions", env = "POE2_CRIT_LINES_OWN",
+		find = 'critCfg.skillCond.CriticalStrike = val == "OnCrit"',
+		put = 'critCfg.skillCond = setmetatable({ CriticalStrike = val == "OnCrit" }, { __index = cfg.skillCond })' },
+	{ name = "buildup with Critical Hits", env = "POE2_CRIT_LINES_OWN",
+		find = "local totalAvgPoiseBuildup = poiseAvg * poiseBuildup",
+		put = "local totalAvgPoiseBuildup = poiseAvg * poiseBuildup + bridge.critOwnBuildup(skillModList, cfg, enemyDB, ailment, critAvg * (output.CritChance or 0) / 100, poiseAvg, enemyPoiseThreshold)" },
+	{ name = "what only Critical Hits build up", env = "POE2_CRIT_LINES_OWN",
+		find = "critAvg, poiseAvg = calcMinMaxPoiseSourceDamage(ailment, data.buildupTypes[ailment].ScalesFrom)",
+		put = "critAvg, poiseAvg = calcMinMaxPoiseSourceDamage(ailment, data.buildupTypes[ailment].ScalesFrom) critAvg, poiseAvg = bridge.critOwnSource(calcMinMaxPoiseSourceDamage, skillModList, cfg, output, ailment, critAvg, poiseAvg)" },
+	{ name = "the chance of Critical Hits to Shock and Ignite", env = "POE2_CRIT_LINES_OWN",
+		find = "critElementalAilmentChance = (critElementalAilmentChance + base) * (1 + inc / 100) * more",
+		put = "critElementalAilmentChance = bridge.critOwnChance(skillModList, cfg, enemyDB, ailment, critElementalAilmentChance)" },
+	{ name = "Shocks and Chills of Critical Hits", env = "POE2_CRIT_LINES_OWN",
+		find = 'output[ailment.."EffectMod"] = calcLib.mod(skillModList, cfg, "Enemy"..ailment.."Magnitude", "AilmentMagnitude")',
+		put = 'output[ailment.."EffectMod"] = bridge.critOwnMagnitude(skillModList, cfg, ailment, output)' },
 }
+
+-- The question `cfg` asked for a Critical Hit (or for one that isn't).
+function bridge.critCfg(cfg, on)
+	local own = copyTable(cfg or { }, true)
+	own.skillCond = setmetatable({ CriticalStrike = on }, { __index = own.skillCond })
+	return own
+end
+
+-- The chance to Shock or to Ignite of a Critical Hit whose damage alone gives `fromDamage` (PoB's formula, the lines asked for a
+-- Critical Hit).
+function bridge.critOwnChance(list, cfg, enemyDB, ailment, fromDamage)
+	local own, mine, theirs = bridge.critCfg(cfg, true), "Enemy" .. ailment .. "Chance", "Self" .. ailment .. "Chance"
+	local base = list:Sum("BASE", own, mine, "AilmentChance") + enemyDB:Sum("BASE", nil, theirs)
+	local inc = list:Sum("INC", own, mine, "AilmentChance") + enemyDB:Sum("INC", nil, theirs)
+	return (fromDamage + base) * (1 + inc / 100) * list:More(own, mine, "AilmentChance") * enemyDB:More(nil, theirs)
+end
+
+-- "Physical Spell Critical Hits build Pin" (Touch of the Grave): what Critical Hits alone build up. `measure` is PoB's own
+-- function; it asks by `cfg`, so it is asked once more as a Critical Hit, and what it writes for the plain hits is put back.
+function bridge.critOwnSource(measure, list, cfg, output, ailment, critAvg, poiseAvg)
+	if critAvg > 0 or not (list:Flag(bridge.critCfg(cfg, true), "Can" .. ailment) and not list:Flag(cfg, "Can" .. ailment)) then
+		return critAvg, poiseAvg
+	end
+	local before, was = { }, cfg.skillCond.CriticalStrike
+	for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+		for _, part in ipairs({ "Min", "Max" }) do
+			before[ailment .. kind .. part] = output[ailment .. kind .. part] or false
+		end
+	end
+	cfg.skillCond.CriticalStrike = true
+	local own = select(6, measure(ailment, data.buildupTypes[ailment].ScalesFrom))
+	cfg.skillCond.CriticalStrike = was
+	for field, value in pairs(before) do
+		output[field] = value or nil
+	end
+	return own, poiseAvg + own * (output.CritChance or 0) / 100
+end
+
+-- Your multiplier on what a hit builds up, PoB's formula, for a Critical Hit or for one that isn't.
+function bridge.buildupMult(list, cfg, ailment, crit)
+	local own, name = bridge.critCfg(cfg, crit), "Enemy" .. ailment .. "Buildup"
+	local instead = list:Flag(own, "PinBuildupInsteadOf" .. ailment .. "Buildup")
+	local inc = list:Sum("INC", own, "EnemyImmobilisationBuildup") + (instead and 0 or list:Sum("INC", own, name))
+	return (1 + inc / 100) * list:More(own, name, "EnemyImmobilisationBuildup")
+end
+
+-- What a Critical Hit's own lines ("20% more Stun Buildup with Critical Hits") add to an average hit's buildup (U364). `byCrits`:
+-- the part of the average hit `poiseAvg` that Critical Hits bring (0 where Ailments never come from them: PoB's critAvg). Its share is
+-- kept for heavyStunHitMult.
+function bridge.critOwnBuildup(list, cfg, enemyDB, ailment, byCrits, poiseAvg, threshold)
+	list.ledgerCritBuildup = list.ledgerCritBuildup or { }
+	list.ledgerCritBuildup[ailment] = poiseAvg > 0 and byCrits / poiseAvg or 0
+	local plain, crit = bridge.buildupMult(list, cfg, ailment, false), bridge.buildupMult(list, cfg, ailment, true)
+	if byCrits <= 0 or plain == crit then
+		return 0
+	end
+	return byCrits * (crit - plain) * data.gameConstants[ailment .. "DamageScale"] / threshold * 100
+		* calcLib.mod(enemyDB, nil, ailment .. "Buildup", "ImmobilisationBuildup", ailment == "HeavyStun" and "StunBuildup" or nil)
+end
+
+-- Your multiplier on the Magnitude of a Shock or a Chill (U364): a Critical Hit's own lines for the share of them that Critical
+-- Hits inflict (each kind of hit's share x its chance to inflict it).
+function bridge.critOwnMagnitude(list, cfg, ailment, output)
+	local plain, crit = calcLib.mod(list, bridge.critCfg(cfg, false), "Enemy" .. ailment .. "Magnitude", "AilmentMagnitude"),
+		calcLib.mod(list, bridge.critCfg(cfg, true), "Enemy" .. ailment .. "Magnitude", "AilmentMagnitude")
+	if plain == crit then
+		return plain
+	end
+	local share = math.min(math.max(output.CritChance or 0, 0), 100) / 100
+	local byPlain, byCrit = (output[ailment .. "ChanceOnHit"] or 0) * (1 - share), (output[ailment .. "ChanceOnCrit"] or 0) * share
+	return byPlain + byCrit > 0 and (plain * byPlain + crit * byCrit) / (byPlain + byCrit) or plain
+end
 
 function bridge.mendOffenceSource(source, off)
 	source = source:gsub("\r\n", "\n")
@@ -2590,6 +2682,7 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 			-- (POE2T8989, Lightning Rod anointed): b01's Shock 32.77% -> 35.09% a hit, b14 76.18 -> 77.31, b16 94.71 ->
 			-- 94.99; b05 unchanged (already Lucky: Defy II).
 			local function luck(kind, crits)
+				local cfg = bridge.critCfg(cfg, crits and true or false)  -- (U364: "Spell Damage with Critical Hits to be Lucky")
 				if mods:Flag(cfg, "LuckyHits") or (not crits and kind == "Lightning" and mods:Flag(cfg, "LightningNoCritLucky"))
 					or (crits and mods:Flag(cfg, "CritLucky"))
 					or ((kind == "Lightning" or kind == "Cold" or kind == "Fire") and mods:Flag(cfg, "ElementalLuckHits")) then
@@ -2758,9 +2851,14 @@ local function heavyStunHitMult()
 		return nil
 	end
 	local list, cfg = skill.skillModList, skill.skillCfg
-	local inc = list:Sum("INC", cfg, "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup")
-	local more = list:More(cfg, "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup")
-	return (1 + inc / 100) * more
+	-- (U364: a Critical Hit's own lines for the share of an average hit's buildup that Critical Hits bring)
+	local mult = { }
+	for _, on in ipairs({ true, false }) do
+		local own = bridge.critCfg(cfg, on)
+		mult[on] = (1 + list:Sum("INC", own, "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup") / 100)
+			* list:More(own, "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup")
+	end
+	return mult[false] + (mult[true] - mult[false]) * ((list.ledgerCritBuildup or { }).HeavyStun or 0)
 end
 
 -- (GEM31, RESEARCH42 R42-28c) PoB's alternate gem quality: the Gemling Legionnaire's Advanced Thaumaturgy ("Gem

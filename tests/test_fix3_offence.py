@@ -122,3 +122,42 @@ def test_inspiring_ally_leaves_the_skill_what_it_is():
     before, after = _run(COMPANION).split(";")
     assert before == "40 a Companion's Spell"
     assert after == "40 its own Spell"
+
+
+CRITICAL = """
+calcLib = { mod = function(list, cfg, ...) return (1 + list:Sum("INC", cfg, ...) / 100) * list:More(cfg, ...) end }
+data = { gameConstants = { HeavyStunDamageScale = 2, PinDamageScale = 1, FreezeDamageScale = 1, ElectrocuteDamageScale = 1 },
+    monsterPoiseThresholdTable = { 1000 }, buildupTypes = { } }
+for _, a in ipairs({ "Freeze", "Electrocute", "HeavyStun", "Pin" }) do data.buildupTypes[a] = { ScalesFrom = { Physical = a == "HeavyStun" } } end
+local ONLY = { type = "Condition", var = "CriticalStrike" }
+local function hit(text)
+    local list = newList({ { name = "EnemyShockMagnitude", type = "INC", value = 40, ONLY }, { name = "EnemyHeavyStunBuildup", type = "MORE", value = 20, ONLY },
+        { name = "PoisonChance", type = "BASE", value = 50, ONLY }, { name = "CanPin", type = "FLAG", value = true, ONLY } })
+    local cfg = { skillCond = { CriticalStrike = false } }
+    local out = { CritChance = 25, ShockChanceOnHit = 10, ShockChanceOnCrit = 30 }
+    local chances = cut(text, 'for _, val in ipairs({"OnHit", "OnCrit"}) do', 'output[flatAilment.."Chance" .. val] = chance\\n') .. " end "
+    local built = cut(text, 'for _, ailment in ipairs({"Freeze", "Electrocute", "HeavyStun", "Pin"}) do',
+        'globalOutput[ailment .. "BuildupAvg"] = 0\\n') .. " end end "
+    local shock = cut(text, 'output[ailment.."EffectMod"] = ' .. (text == mended and "bridge" or "calcLib.mod"), "\\n")
+    assert(loadstring([[local skillModList, cfg, output, enemyDB, globalOutput, skillFlags, env = ...
+        local m_min, m_floor, flatAilment = math.min, math.floor, "Poison"
+        -- (Path of Building's own shape: 100 a hit, 200 a Critical one, only of what can build it up)
+        local function calcMinMaxPoiseSourceDamage(ailment, from)
+            local on = from.Physical or skillModList:Flag(cfg, "Can" .. ailment)
+            local plain, crit = on and 100 or 0, on and 200 or 0
+            return plain, plain, plain, crit, crit, crit, plain * (1 - output.CritChance / 100) + crit * output.CritChance / 100
+        end
+        ]] .. chances .. built .. ' local ailment = "Shock" ' .. shock, "=piece"))(list, cfg, out, newList({ }), out, { hit = true }, { enemyLevel = 1 })
+    return string.format("poison %g %g shock %.4f stun %.4f pin %.4f mark %s", out.PoisonChanceOnHit, out.PoisonChanceOnCrit, out.ShockEffectMod,
+        out.HeavyStunBuildupAvg, out.PinBuildupAvg, tostring(cfg.skillCond.CriticalStrike))
+end
+return hit(source), hit(mended)
+"""
+
+
+def test_what_holds_with_critical_hits_counts_for_their_share():
+    """U364: a quarter of the hits are Critical Hits (200 for 100). Before, every hit had what only they have."""
+    before, after = _run(CRITICAL).split(";")
+    assert before == "poison 0 50 shock 1.4000 stun 30.0000 pin 12.5000 mark true"
+    # Shocks: 10 % of three quarters, 30 % of a quarter: half of them by Critical Hits. Stun: (75 + 50 x 1.2) x 2 / 1000; Pin: 50 of 125
+    assert after == "poison 0 50 shock 1.2000 stun 27.0000 pin 5.0000 mark false"
