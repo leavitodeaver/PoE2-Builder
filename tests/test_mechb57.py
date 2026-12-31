@@ -44,7 +44,8 @@ def test_fissures_are_hits_a_use_with_molten_crashs_slam_beside_them():
     assert models.hits_per_use_of(mods, skill="Molten Crash") == pytest.approx(1 + 3)  # the slam + 3 Fissures
 
 
-def test_spectral_volleys_projectiles_are_hits_spread_over_the_attacks():
+def test_spectral_volleys_projectiles_are_hits_spread_over_the_attacks(monkeypatch):
+    monkeypatch.setattr(models, "SPECTRAL_STORE", False)  # (R41-15's reading; U608's: tests/test_fix3_spectral.py)
     bow = Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
                                                                   models.SPECTRAL_MORE_STAT: 20})
     mods, _ = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 2.0, "TotalDPS": 800.0,

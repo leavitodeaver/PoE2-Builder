@@ -222,8 +222,9 @@ def test_wildshards_novas_add_nothing_on_a_lone_boss_with_rows():
     assert models.wildshards_note(spark, ["Controlled Destruction"]) == []
 
 
-def test_spectral_volley_fires_its_five_every_three_seconds():
+def test_spectral_volley_fires_its_five_every_three_seconds(monkeypatch):
     """R41-15: 5 Spectral Projectiles every 3 s at 1.2x a projectile, PoB's projectiles at 0.4x counted already."""
+    monkeypatch.setattr(models, "SPECTRAL_STORE", False)  # (R41-15's reading; U608's: tests/test_fix3_spectral.py)
     bow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
                                                                           models.SPECTRAL_MORE_STAT: 20})
     mods, notes = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 2.0, "TotalDPS": 800.0,

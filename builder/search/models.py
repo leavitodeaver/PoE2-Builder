@@ -9508,6 +9508,12 @@ def gem_stat_skills() -> list[str]:
     # repeat_interval_model read their level stats; GEM31: mirror_of_refraction_model)
 
 
+# (U609, AUD2's find, an UNDERCOUNT: Spectral Twinshot counted x0.70 where the game gives x1.40) r10_gemr1.spectral_family_model
+# reads the store's three numbers (SPECTRAL_FAMILY_STATS) from the main's support_stats and stands still without them, and
+# nothing asked the engine for them, so it never ran. POE2_SPECTRAL_FAMILY=0: as before.
+SPECTRAL_FAMILY_ASKED = os.environ.get("POE2_SPECTRAL_FAMILY", "1") != "0"
+
+
 def gem_stat_support_stats() -> list[str]:
     """Support stats the bridge must sum on each active skill for `support: true` gem_stat entries."""
     from builder.ledger import gem_stat_entries
@@ -9519,7 +9525,8 @@ def gem_stat_support_stats() -> list[str]:
                                          VOLT_PER_METRE_STAT, VOLT_MAX_STAT, VOLT_GAIN_STAT, VOLT_CHAIN_STAT, RATHA_DODGE_STAT,
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
-                                         COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, *RISING_TEMPEST_STATS})  # (gem_stat_life_loss and muster_kinds_model read these;
+                                         COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, *RISING_TEMPEST_STATS}
+                  | (set(SPECTRAL_FAMILY_STATS) if SPECTRAL_FAMILY_ASKED else set()))  # (gem_stat_life_loss and muster_kinds_model read these;
     # GEM42: vruun_combo_share reads the Combo decay)
 
 
@@ -58622,6 +58629,47 @@ def wildshards_note(main: Skill | None, supports: list[str], projectiles: float 
 # 20% through support_part_scale "spectral"), all reaching the boss (aimed shots: MEDIUM).
 SPECTRAL_VOLLEY, SPECTRAL_ENTRY = "Spectral Volley", "model-mechb51-spectral-volley"
 SPECTRAL_MAX, SPECTRAL_WAIT = 5.0, 3.0
+# (U608, AUD2's find, an OVERCOUNT: x1.80 where x1.34 fits at 2 uses a second) The game's sentence is "Spectral Projectiles
+# will fire if no Spectral Projectiles have been created in the last 3 seconds" (stat support_spectral_arrows_base_duration_ms,
+# 27643583; the gem: "which will linger and fire a short duration after no new Spectral Projectiles have been created").
+# R41-15 read it as "3 s since the last VOLLEY was created"; no source says that, and each attack makes one, so attacks
+# closer together than the wait hold them back. What the build's own rate gives (d = 1 / uses a second):
+#  - d >= the wait: every use's Projectile has fired before the next use: one a use;
+#  - d < the wait: the store has to fill first ("Maximum 5 Spectral Projectiles", the word maximum, not the game's Limit, whose
+#    keyword lets the oldest disappear: so a full store makes no new one, MEDIUM-LOW, UNVERIFIED), then the wait, then the shots,
+#    each a delay apart: most in (most x d + wait + (most - 1) x delay) s. The headline.
+# Rows: R41-15's reading (a volley every wait); and the other reading of a full store (a new one takes the oldest's place, so
+# nothing fires while you go on attacking), with the best pattern of attacks and pauses under it (spectral_pauses).
+# POE2_SPECTRAL_STORE=0: R41-15's reading, as before.
+SPECTRAL_STORE = os.environ.get("POE2_SPECTRAL_STORE", "1") != "0"
+SPECTRAL_DELAY = 0.1  # s (support_spectral_arrows_delay_between_projectiles_ms 100)
+SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "support_spectral_arrows_base_duration_ms",
+                         "support_spectral_arrows_delay_between_projectiles_ms")  # (U609: Staggershot's and Twinshot's too)
+
+
+def spectral_fire(speed: float, most: float, wait: float, delay: float) -> tuple[float, float, str]:
+    """(U608) (volleys a second, Spectral Projectiles in each, how) of a store of at most `most` that one use fills by one and
+    that fires `wait` s after the last was made, `delay` s apart, at `speed` uses a second (see above)."""
+    if speed <= 0 or most <= 0:
+        return 0.0, 0.0, "no uses"
+    if speed * wait <= 1.0 + 1e-9:
+        return speed, 1.0, f"your uses are {1.0 / speed:.2f} s apart, longer than the {wait:g} s wait, so each use's fires before the next"
+    return 1.0 / (most / speed + wait + (most - 1.0) * delay), most, (
+        f"your uses are {1.0 / speed:.2f} s apart, closer than the {wait:g} s wait, so they hold the store back until it is full "
+        f"({most:g} uses), then the wait and the shots {delay:g} s apart")
+
+
+def spectral_pauses(speed: float, most: float, wait: float, strength: float, projectiles: float = 1.0) -> float:
+    """(U608's other reading: a new one takes the oldest's place, so nothing fires while you go on attacking) the factor on
+    the attack's hits of the best pattern of n uses and then a pause till they fire; 1 where no pause pays."""
+    if speed <= 0:
+        return 1.0
+    if speed * wait <= 1.0 + 1e-9:
+        return 1.0 + strength / max(projectiles, 1.0)
+    per = strength / max(projectiles, 1.0)
+    return max([1.0] + [(n + n * per) / ((n - 1) + speed * wait) for n in range(1, int(most) + 1)])
+
+
 SPECTRAL_OWN_STAT = "support_spectral_arrows_damage_+%_final_with_non_spectral_projectiles"
 SPECTRAL_MORE_STAT = "support_spectral_arrows_damage_+%_final_with_spectral_projectiles"
 
@@ -58653,6 +58701,25 @@ def spectral_volley_model(main: Skill | None, supports: list[str], stats: dict,
     def factor(cycle: float, n: float = SPECTRAL_MAX) -> float:
         return 1.0 + n * one / cycle / hits
     head, row = factor(SPECTRAL_WAIT, stored), factor(SPECTRAL_WAIT + SPECTRAL_MAX / speed)
+    if SPECTRAL_STORE:  # (U608)
+        volleys, each, why = spectral_fire(speed, SPECTRAL_MAX, SPECTRAL_WAIT, SPECTRAL_DELAY)
+        every, old, head = 1.0 / volleys, head, factor(1.0 / volleys, each)
+        pauses = spectral_pauses(speed, SPECTRAL_MAX, SPECTRAL_WAIT, one * speed * projectiles / hits, projectiles)
+        return [with_per_use(raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=SPECTRAL_ENTRY),
+                             1.0 + each * volleys / speed)], [{
+            "label": f"{main.name}: Spectral Volley's {each:g} Spectral Projectile{'s' if each != 1 else ''} every {every:.3g} s*",
+            "value": f"x{head:.3f}", "confidence": "MEDIUM-LOW", "entry": SPECTRAL_ENTRY,
+            "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). The game: 'Spectral "
+                      f"Projectiles will fire if no Spectral Projectiles have been created in the last {SPECTRAL_WAIT:g} seconds', "
+                      f"one a use, at most {SPECTRAL_MAX:g}: {why}: {each:g} every {every:.3g} s at {speed:.2f} uses a second, each "
+                      f"at {more:.2f}x a projectile of the attack ({one:,.1f} a hit: PoB's use split over its {projectiles:g} "
+                      f"projectiles, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Rows: a volley every "
+                      f"{SPECTRAL_WAIT:g} s whatever you do (RESEARCH41 R41-15's reading, which no source words so) x{old:.3f}; a "
+                      f"new one taking the place of the oldest in a full store (UNVERIFIED): nothing fires while you go on "
+                      f"attacking, and the best pattern of attacks and pauses gives x{pauses:.3f}; without the support "
+                      f"x{1 / max(1.0 + own / 100.0, 1e-6):.3f} on the attack's own damage"),
+            "play": (f"Keep attacking with {main.name}: its Spectral Projectiles fire {SPECTRAL_WAIT:g} s after the last one "
+                     "was made.")}] + part_notes
     # (MECHB57, the brief's item 1, an UNDERCOUNT for the hit readers: the volley's projectiles are hits on the boss,
     # SPECTRAL_MAX every SPECTRAL_WAIT s over the attack's uses a second, beside each use's one; HIT_CUT_PER_USE, the
     # attack used as often. They land 0.1 s apart in a volley, not with every use: read as spread over the uses (LOW;

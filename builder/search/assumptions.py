@@ -15251,9 +15251,12 @@ class Assumptions:
             hit_cut(build, sv_mods, main.name)  # (MECHB57: its Spectral Projectiles' hits, models.HIT_CUT_PER_USE)
             hand_mods, hand_notes = hand_mods + sv_mods, hand_notes + sv_notes
             if sv_mods:  # (GEM36: the Spectral Projectiles' stronger hits carry the strongest Ignite / Bleed)
+                volleys = (models.spectral_fire(number(sv_stats.get("Speed")), models.SPECTRAL_MAX, models.SPECTRAL_WAIT,
+                                                models.SPECTRAL_DELAY)[:2] if models.SPECTRAL_STORE  # (U608)
+                           else (1.0 / models.SPECTRAL_WAIT, models.SPECTRAL_MAX))
                 st_mods, st_notes = models.stronger_hits_ailment_model(
                     main, build.call("stats", fields=models.STRONGER_FIELDS), models.SPECTRAL_VOLLEY,
-                    models.spectral_strength(main), 1.0 / models.SPECTRAL_WAIT, models.SPECTRAL_MAX,
+                    models.spectral_strength(main), *volleys,
                     "a Spectral Projectile over the attack's own projectile, spectral_volley_model's reading", forbidden)
                 hand_mods, hand_notes = hand_mods + st_mods, hand_notes + st_notes
         if main is not None and main.name == models.ICE_SHARDS:  # (MECHB51: R41-13, rows only; MECHB67: R61-11)
