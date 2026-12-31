@@ -104,3 +104,41 @@ def test_the_ancestral_flame_needs_your_boosted_hits_as_the_main_skill_too(main_
     notes = follow_ups.ngamahu_flame(_me(build), main, {"Speed": 1.0}, [])
     assert build.objective.entry_scales[follow_ups.FLAME] == pytest.approx(0.0)
     assert notes[0]["value"].startswith("0.0 DPS")
+
+
+TIPPED = {"skills": [{"name": models.ICE_TIPPED, "id": "IceTippedArrowsPlayer"},
+                     {"name": models.ICE_TIPPED_FRAGMENT, "id": models.ICE_TIPPED_FRAGMENT_ID}],
+          "gems": [{"name": models.ICE_TIPPED}], "fullDPS": True, "mainActiveSkill": 2, "index": 1, "main": True}
+BOW = {"index": 2, "gems": [{"name": "Bow Shot"}], "skills": [{"name": "Bow Shot", "id": "MeleeBowPlayer"}], "mainActiveSkill": 1}
+
+
+def _tipped(groups, disabled=False, **bow):
+    ita = {"name": models.ICE_TIPPED, "group": 1, "disabled": disabled, "cooldown": 12.0, "cooldownRecovery": 1.0, "castTime": 0.7,
+           "levelStats": {models.ICE_TIPPED_EMPOWERS: 4, models.ICE_TIPPED_CONVERT: 100}}
+    build = Build(groups, [{"name": models.ICE_TIPPED_FRAGMENT, "dps": 600.0}],
+                  {(1, 2): {"speed": 1.2, "TotalDPS": 600.0, "triggered": True}, (1, 1): {"speed": 0.08, "TotalDPS": 0.0},
+                   (2, 1): {"speed": 1.5, "HitChance": 100.0, **bow}}, total=600.0, raw=[ita])
+    build.ctx.gems = {"Bow Shot": {"skillTypes": ["Attack", "Projectile"], "weaponTypes": ["Bow"]},
+                      "Boneshatter": {"skillTypes": ["Attack", "Melee"], "weaponTypes": ["One Handed Mace"]}}
+    added, mods, notes = assumptions.ice_tipped(build, models.Skill(models.ICE_TIPPED_FRAGMENT, 1, attack=True))
+    _me(build).cut_entries(notes[0].get("entry_cut") or {})
+    return build, added, mods, notes[0]
+
+
+def test_ice_tipped_arrows_as_the_main_skill_bursts_only_at_the_attacks_it_empowers():
+    """An OVERCOUNT: Path of Building throws the Ice Fragments 1.2 times a second, no Bow Attack asked."""
+    build, added, mods, note = _tipped([TIPPED, BOW])
+    assert build.objective.entry_scales[models.ICE_TIPPED_FRAGMENT] == pytest.approx(4 / 12 / 1.2)
+    assert added == 0 and mods == [] and "Bow Shot" in note["play"]
+    assert build.ice_tipped_hits == (pytest.approx(4 / 12), 1)
+    build, *_ = _tipped([TIPPED, BOW], HitChance=50.0)  # (a burst needs a Hit)
+    assert build.objective.entry_scales[models.ICE_TIPPED_FRAGMENT] == pytest.approx(0.5 * 4 / 12 / 1.2)
+    build, *_ = _tipped([TIPPED, BOW], speed=0.2)  # (four slow attacks take longer than its cooldown)
+    assert build.objective.entry_scales[models.ICE_TIPPED_FRAGMENT] == pytest.approx(4 / 20.7 / 1.2)
+
+
+@pytest.mark.parametrize("groups, disabled", [([TIPPED], False), ([TIPPED, {**BOW, "enabled": False}], False), ([TIPPED, BOW], True),
+                                              ([TIPPED, {**BOW, "skills": [{"name": "Boneshatter", "id": "BoneshatterPlayer"}]}], False)])
+def test_ice_tipped_arrows_with_nothing_to_empower_throw_none(groups, disabled):
+    build, _, _, note = _tipped(groups, disabled)
+    assert build.objective.entry_scales[models.ICE_TIPPED_FRAGMENT] == pytest.approx(0.0) and note["value"] == "0 DPS"

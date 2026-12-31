@@ -6001,11 +6001,67 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
     return mods, notes
 
 
+def ice_tipped_takes(build: Build, name: str) -> bool:
+    """Whether Ice-Tipped Arrows Empowers the attack `name`: a Repeatable Bow or Projectile Spear Attack (not a Channel)."""
+    types, weapons = set(skill_types_of(build.ctx, name)), set(gem_named(build.ctx, name).get("weaponTypes") or [])
+    return ("Bow" in weapons or ("Spear" in weapons and "Projectile" in types)) and not types & {"Channel", "Sustained"}
+
+
+def ice_tipped_main(build: Build) -> tuple[float, list[dict], list[dict]]:
+    """(U408; AUD1, real-search build 0143: 5,581 DPS where 4 bursts a 12 s are about 1,550; an OVERCOUNT) (0, [], notes) for Ice-Tipped
+    Arrows' own Ice Fragments as the main skill: PoB throws them nonstop as an attack of yours (1.2 a second), the game only where an
+    attack it Empowers Hits. So: pressed each time it's ready, its next attacks being the build's fastest Repeatable Bow / Projectile
+    Spear Attack in another group (you play for the Fragments, so you use it for them), models.ice_tipped_cycle's bursts x that attack's hit
+    chance; none beside it: 0. The attack's own damage isn't counted here (its group's entry has it where it is pressed)."""
+    from builder.search import missing3, r10_patch101
+
+    group = build.main_group() or {}
+    at = max(int(number(group.get("mainActiveSkill")) or 1), 1)
+    build.ice_tipped_hits = None
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[at])["rates"]), None) or {}
+    pob, speed = number(row.get("TotalDPS")), number(row.get("speed"))
+    raw = build.call("activeSkills", levelStats=[models.ICE_TIPPED], supportStats=[models.OLROTH_EMPOWERS])["skills"]
+    ita = next((s for s in raw if s["name"] == models.ICE_TIPPED and s.get("group") == group["index"] and not s.get("disabled")), None)
+    spots = [(g["index"], n, x["name"]) for g in build.groups() if g.get("enabled") is not False
+             for n, x in enumerate(g.get("skills") or [], start=1)
+             if not (g["index"] == group["index"] and n == at) and not x.get("disabled") and ice_tipped_takes(build, x["name"])]
+    rows = build.call("useRates", indices=[i for i, _, _ in spots], actives=[n for _, n, _ in spots])["rates"] if spots else []
+    feeds = [(number(r.get("speed")), models.hit_fraction(r), name) for r, (_, _, name) in zip(rows, spots)
+             if not r.get("triggered") and number(r.get("speed")) > 0]
+    label = "Ice-Tipped Arrows: Ice Fragments at the attacks it Empowers*"
+    if ita is None or not feeds:
+        why = ("Ice-Tipped Arrows can't be used here (Path of Building marks it disabled: the build's weapon)" if ita is None else
+               "no Repeatable Bow or Projectile Spear Attack in the build to Empower")
+        return 0.0, [], [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry_cut": {models.ICE_TIPPED_FRAGMENT: pob},
+                          "basis": f"{why}: PoB's {pob:,.1f} DPS of Fragments thrown nonstop is taken out",
+                          "play": "Ice Fragments need a Bow or Projectile Spear Attack that Hits: put one beside Ice-Tipped Arrows"}]
+    level = ita.get("levelStats") or {}
+    empowers = (number(level.get(models.ICE_TIPPED_EMPOWERS)) or 4.0) + number((ita.get("supportStats") or {}).get(models.OLROTH_EMPOWERS))
+    cooldown = (number(ita.get("cooldown")) or models.ICE_TIPPED_COOLDOWN) / (number(ita.get("cooldownRecovery")) or 1.0)
+    cast = number(ita.get("castTime")) or models.ICE_TIPPED_CAST
+    best = max(feeds, key=lambda f: empowers / max(cooldown, cast + empowers / f[0]) * f[1])
+    period = max(cooldown, cast + empowers / best[0])
+    bursts, bursts_how = models.ice_tipped_bursts(empowers / period, empowers)
+    wide, wide_how = r10_patch101.made_at_the_boss(build, group, row, 5.0, missing3.throw(models.ICE_TIPPED), 1.8)
+    keep = min(bursts * best[1] * wide / speed, 1.0) if speed > 0 else 1.0
+    build.ice_tipped_hits = (bursts * best[1], group["index"])  # (MECHB83, as beside another main skill)
+    return 0.0, [], [{
+        "label": label, "value": f"{pob * keep:,.1f} DPS (PoB's {pob:,.1f} at {speed:.2f}/s x {keep:.0%})", "confidence": "MEDIUM",
+        **({"entry_cut": {models.ICE_TIPPED_FRAGMENT: pob * (1 - keep)}} if keep < 1 else {}),
+        "basis": (f"pressed each time it's ready, every {period:.2f} s (its cooldown {cooldown:.2f} s, at least its {cast:g} s cast and the attacks); "
+                  f"then {empowers:g} Empowered attacks with {best[2]} ({best[0]:.2f}/s, {best[1]:.0%} to hit): each Hit Triggers one burst"
+                  f"{bursts_how}{wide_how}. Its Frenzy-Charge cooldown bypass isn't counted (an UNDERCOUNT)"),
+        "play": (f"Press Ice-Tipped Arrows each time it's ready, then use {best[2]} {empowers:g} times: every Hit throws Ice Fragments. "
+                 f"Without attacks: 0; as built: {pob * keep:,.1f} DPS")}]
+
+
 def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
     """(MECH-B, MECHB32) (the Ice Fragments' added DPS, mods, notes) for Ice-Tipped Arrows beside a Repeatable Bow or
     Projectile Spear main attack (models.ice_tipped_cycle; PoB counts 0): its time share, its Physical-to-Cold
     conversion on the Empowered share, and one Ice Fragment hit per Empowered hit (PoB's own fragment hit, read with
     useRates on the gem's fragment skill)."""
+    if follow_ups.scored(build, models.ICE_TIPPED_FRAGMENT_ID):
+        return ice_tipped_main(build)
     ita = empower_skill(build, models.ICE_TIPPED)
     build.ice_tipped_hits = None  # (MECHB83: (Empowered hits a second, its group), Assumptions.salvo_makers reads it)
     main_index = (build.main_group() or {}).get("index")
@@ -6033,8 +6089,7 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
         return none("Ice-Tipped Arrows itself can't be used here (PoB marks it disabled: the build's weapon)")
     if main is None or not main.attack:
         return none("its fragments come from Empowered attacks, and the main skill isn't an attack")
-    types, weapons = set(skill_types_of(build.ctx, main.name)), set(gem_named(build.ctx, main.name).get("weaponTypes") or [])
-    if not ("Bow" in weapons or ("Spear" in weapons and "Projectile" in types)) or types & {"Channel", "Sustained"}:
+    if not ice_tipped_takes(build, main.name):
         return none(f"it Empowers Repeatable Bow / Projectile Spear attacks, and {main.name} isn't one")
     level = ita.get("levelStats") or {}
     empowers = (number(level.get(models.ICE_TIPPED_EMPOWERS)) or 4.0) + number(

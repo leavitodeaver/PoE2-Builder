@@ -27796,6 +27796,7 @@ def unleash_factor(speed: float, repeats: float, cooldown_pct: float, recovery: 
 # charges are MECH-C's; an undercount where the build has Frenzy Charges to spend).
 ICE_TIPPED = "Ice-Tipped Arrows"
 ICE_TIPPED_FRAGMENT = "Ice Fragments"
+ICE_TIPPED_FRAGMENT_ID = "IceTippedArrowsIceFragmentPlayer"  # (U408: this gem's own, not Escape Shot's or Shred's)
 ICE_TIPPED_EMPOWERS = "shearing_bolts_number_of_empowered_attacks"
 ICE_TIPPED_CONVERT = "shearing_bolts_non_skill_base_physical_damage_%_to_convert_to_cold"
 ICE_TIPPED_COOLDOWN = 12.0  # s (its level cooldown)
