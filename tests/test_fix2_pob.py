@@ -67,5 +67,6 @@ def test_the_two_steps_of_gain_stand_in_pobs_own_offence(engine):
     fresh(engine, SPEAR, "Rapid Assault 20/0 1")
     engine.call("stats", fields=["TotalDPS"])
     got = engine.lua.run("return tostring(bridge.gainInStepsInstalled) .. ' ' .. tostring(bridge.gainInStepsFound)", "fix2_gain")
-    assert str(got[0] if isinstance(got, (list, tuple)) else got).split() == ["true", "true"]
+    said = got[0] if isinstance(got, (list, tuple)) else got
+    assert (said.decode() if isinstance(said, bytes) else str(said)).split() == ["true", "true"]
 
