@@ -31,7 +31,7 @@ from builder.request.schema import WeaponSwap, weapon_set_points
 from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
-    moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach,
+    moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach, around_places,
     sprint_stance,
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
@@ -6636,6 +6636,13 @@ class Search:
                              nova_reach(self.build, scored_boss(self.build))[0])
             if (edge := nova_stand(far, slash)) < far:
                 candidates = list(dict.fromkeys([edge, far, *candidates[1:]]))
+        # (U416: conditions.around_places) what goes off around you beside the main skill: also tried within its reach
+        stands = candidates[0] if candidates else nova_stand(
+            natural_distance(conditions.main_types, getattr(conditions, "main_skill", "")),
+            nova_reach(self.build, scored_boss(self.build))[0] if "Nova" in conditions.main_types else None)
+        around = around_places(self.build, stands)
+        if around:
+            candidates = list(dict.fromkeys([stands, *candidates[1:], *around]))
         before = conditions.distance
         if not candidates:
             conditions.distance = None
@@ -6653,7 +6660,9 @@ class Search:
             scores[metres], keys[metres] = ahead[metres] if metres in ahead else Search.distance_arm(self, metres, natural)
         best = max(candidates, key=lambda m: (keys[m], m == natural))
         tried = ", ".join(f"{m:g} m {scores[m]:,.0f}" for m in candidates)
-        if best <= MELEE_DISTANCE:
+        if best != natural and best in around:
+            why = around[best]
+        elif best <= MELEE_DISTANCE:
             why = "close range: the build leans into Presence, close-range or support lines"
         elif slash is not None and best > slash:
             why = "standing back: worth more here than Deadly Resolve's slashes, which don't reach this far"

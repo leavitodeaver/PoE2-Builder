@@ -8304,10 +8304,17 @@ def trail_of_caltrops(build: Build, stats: dict, main: models.Skill | None = Non
     level = (main_row(build.call("activeSkills", levelStats=[models.CALTROPS])["skills"], models.CALTROPS,
                       group["index"]) or {}).get("levelStats") or {}  # (COVP3: the gem's quality Limit)
     travel, travel_how = caltrops_travel_uses(build, main) if rules10.on() else (0.0, "")  # (R10 MECHBB1: 1066)
+    from builder.search import conditions as conditions_mod, missing6
+    touch, metres = models.CALTROPS_A_ROLL, 0.0
+    if conditions_mod.AROUND_YOU:  # (U416: they lie in your wake)
+        metres = missing6.boss_metres(build, main)
+        wide = bosses.hit_radius({"_boss": conditions_mod.scored_boss(build)})[0]
+        touch = models.caltrops_touch(metres, max((models.number(x.get("AreaOfEffectRadius")) for x in sets), default=0.0) / 10
+                                      or models.CALTROP_RADIUS, wide)
     return models.trail_of_caltrops_model(hit, projectiles, moving, how, main_dps=main_dps, roll_seconds=roll,
                                           charged=charged, main=main.name if main is not None else "",
                                           allowed=models.caltrops_allowed(level),
-                                          travel=travel, travel_how=travel_how)
+                                          travel=travel, travel_how=travel_how, touch=touch, metres=metres)
 
 
 def caltrops_travel_uses(build: Build, main: models.Skill | None) -> tuple[float, str]:
@@ -8446,7 +8453,7 @@ def _illusion(build: Build, stats: dict, main: models.Skill | None, name: str) -
     return None
 
 
-def gale_force(build: Build, stats: dict) -> tuple[float, list[dict]]:
+def gale_force(build: Build, stats: dict, main: models.Skill | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Wind Dancer's Gale Force (GEM27's models.gale_force_model): in the first enabled group
     holding it, its useRates row (TotalDPS / speed, cooldown), Wind Dancer's stage interval (its level stat), the boss's
     landed hits a second (MECH-C's wind_dancer_stages reading: boss_hits.land_share / bosses.benefit_skill_time) and
@@ -8468,6 +8475,16 @@ def gale_force(build: Build, stats: dict) -> tuple[float, list[dict]]:
     landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
     pob = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
     dps, notes = models.gale_force_model(landed, every, blast, models.number(row.get("cooldown")), pob)
+    if conditions_mod.AROUND_YOU and dps > 0:  # (U416: it goes off around you)
+        from builder.search import missing6
+
+        metres = missing6.boss_metres(build, main)
+        reach, _ = conditions_mod.around_reach(build, models.number(row.get("areaRadius")) / 10 or conditions_mod.GALE_FORCE_METRES)
+        if metres > reach + 1e-9:
+            notes[0] = {**notes[0], "value": "0 DPS", "play": f"Gale Force goes off around you: from {metres:g} m it doesn't reach the boss.",
+                        "basis": f"it reaches the boss from {reach:.1f} m and this build fights from {metres:g} m: 0. Row, within reach "
+                                 f"({dps:,.1f} DPS): " + notes[0]["basis"]}
+            dps = 0.0
     from builder.search import decay_hits  # (MECHR63: its own rate, for the readers of the build's Attack hits)
 
     if blast > 0:
@@ -17931,7 +17948,7 @@ class Assumptions:
         hand_notes += void_notes
         for note in void_notes:  # (its own group's entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
-        gale, gale_notes = gale_force(build, stats)  # (GEM27: a Gale Force a landed boss hit; PoB's flat rate out)
+        gale, gale_notes = gale_force(build, stats, main)  # (GEM27: a Gale Force a landed boss hit; PoB's flat rate out)
         hand_mods += [models.added_input("GaleForce", gale)] if gale > 0 else []
         hand_notes += gale_notes
         for note in gale_notes:
@@ -22539,7 +22556,8 @@ class Assumptions:
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
         from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
-        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_10(self.build)
+        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_10(
+            self.build, models.Skill.of(info) if info is not None else None)
         mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
         # (MECHR56 row 1, an OVERCOUNT of the main's time and a button never counted) Blood Reservoir's presses: one a
         # cycle (its own model's), each its 1 s cast (castTime 1; the build's cast speed not read: the higher time)

@@ -628,11 +628,13 @@ BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions
 
 
 def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0, *, leech_how: str = "",
-                          remnant_how: str = "", char_level: int | None = None) -> tuple[float, list[dict]]:
+                          remnant_how: str = "", char_level: int | None = None,
+                          place: tuple[float, float] | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` the Life recovered from Leech a second;
     `remnant_life` the Life a second the build gains from Life Remnants (this pass's recovery income); `leech_how` /
     `remnant_how` where each comes from (blood_reservoir_10); `char_level` the character's level, for the granted
-    skill's level (granted_level; unread: GRANTED_LEVEL_UNKNOWN, said)."""
+    skill's level (granted_level; unread: GRANTED_LEVEL_UNKNOWN, said); `place` (U416: the metres you stand from the boss, the metres
+    from which it reaches him), None: beside him."""
     from builder.search import granted_level
     if not rules10.on() or not has_node:
         return 0.0, []
@@ -654,6 +656,16 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
         return cap * active / max(cap / (store * leech + remnant * remnant_life), active, cooldown)
     fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
+    if place is not None and place[0] > place[1] + 1e-9:  # (U416: conditions.AROUND_YOU's note)
+        return 0.0, [{
+            "label": label, "value": 0, "confidence": "MEDIUM",
+            "basis": (f"it damages enemies within {BLOOD_RESERVOIR_METRES_10:g} m around you, so it reaches the boss from {place[1]:.1f} m, and this "
+                      f"build fights from {place[0]:g} m: 0. Row, standing within reach: {dps:,.0f} a second. The search tries standing "
+                      "there and keeps what scores better (without your area modifiers: an UNDERCOUNT of the reach where you have them)"),
+            "play": (f"Blood Reservoir reaches {BLOOD_RESERVOIR_METRES_10:g} m around you. From {place[0]:g} m: 0; step within {place[1]:.1f} m "
+                     f"of the boss for it: {dps:,.0f} DPS.")}]
+    where = (f"you stand {place[0]:g} m from the boss, within the {place[1]:.1f} m it reaches" if place is not None else
+             "the boss taken within 3 m (row: 0 at range)")
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
     rows += "".join(f"; gem level {lv} (cap {c:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=c):,.0f}"
                     for lv, c in cap_rows)
@@ -668,8 +680,8 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
                   f"({BLOOD_RESERVOIR_SECONDS_10:g} s, +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store; no Armour "
                   f"against damage over time) within {BLOOD_RESERVOIR_METRES_10:g} m of "
                   "you, no cooldown (the 1.0 skill rows have none): "
-                  f"{dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
-                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
+                  f"{dps:,.0f} a second over the fight; rows: {rows}. {where}. "
+                  "1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
                   "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap); the installed 1.0's LeechBearerPlayer "
                   f"rows: 100% / 200% at every level, cap {cap:,.0f} at {level_how} ("
                   f"{granted_level.GRANTED_LEVEL_LABEL})"),
@@ -689,9 +701,11 @@ def _number(value) -> float:
         return 0.0
 
 
-def blood_reservoir_10(build) -> tuple[float, list[dict]]:
+def blood_reservoir_10(build, main=None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Reservoir from the build's own sources, this pass's (the note above): call it AFTER
-    Assumptions.life_mana_income (it reads build.recovery_sources). 0.5, or no Sanguine Tides: (0, [])."""
+    Assumptions.life_mana_income (it reads build.recovery_sources). `main`: the main skill, for where you stand. 0.5, or no Sanguine
+    Tides: (0, [])."""
+    from builder.search import conditions, missing6
     if not rules10.on():
         return 0.0, []
     if not any(p.get("name") == SANGUINE_TIDES for p in build.call("facts", fields=[]).get("passives") or []):
@@ -707,8 +721,10 @@ def blood_reservoir_10(build) -> tuple[float, list[dict]]:
     remnant_how = ("this pass's recovery income: Sanguimancy's Life Remnants, every Blood Mage's, at the build's hits, "
                    "with any Remnant pickup lines (a small OVER where they're on other Remnants, LOW)")
     char_level = int(_number(getattr(getattr(build, "ctx", None), "level", 0)))  # (the granted skill's level)
+    place = ((missing6.boss_metres(build, main), conditions.around_reach(build, BLOOD_RESERVOIR_METRES_10)[0])
+             if conditions.AROUND_YOU else None)  # (U416)
     return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how,
-                                 char_level=char_level)
+                                 char_level=char_level, place=place)
 
 
 # --- Meginord's Girdle's 1.0 lines (1.0.0 line 455; MECHC103's routing, the manager 8 Dec 20:27) ---------------------

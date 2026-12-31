@@ -22879,17 +22879,35 @@ def caltrops_life(spread: float = 0.0, controlled: bool = False) -> float:
 # same 20-active cap. The Travel uses' own time is their skills' (the main skill's, or the press model's), not charged here.
 
 
+# (U416, AUD1, 31 Dec: an OVERCOUNT, all of it on a build that fights from 5 m) Where they lie: "Scatters caltrops in your wake" (the skill's
+# text), at 5 / 25 / 45% of the roll (caltrops_on_dodge_first_trigger_at_%_dodge 5, the interval 20), only sideways
+# (caltrops_only_spawn_laterally), so from 5 m the last of a 3.7 m roll straight at the boss still lies 3.3 m from him. Beside him (2 m) all
+# 3 are taken, as before: you choose how you roll past him. Further off: those of a roll at him that touch him. A player on the forum
+# reads them as thrown at where the target was (3852574, no staff reply), which would make the distance not matter: a row, UNVERIFIED.
+CALTROPS_AT = (0.05, 0.25, 0.45)
+CALTROPS_ROLL_METRES = 3.7  # (poe2wiki's dodge roll; "Dodge roll distance enhancements do not modify caltrops drop positions", the same thread)
+
+
+def caltrops_touch(metres: float, radius: float, wide: float) -> float:
+    """(U416) How many of a roll's 3 Caltrops the boss (hit radius `wide`) sets off, each `radius` round itself, when you roll at him from
+    `metres` away; all of them from beside him (2 m)."""
+    if metres <= 2.0 + 1e-9:
+        return CALTROPS_A_ROLL
+    return float(sum(1 for at in CALTROPS_AT if metres - at * CALTROPS_ROLL_METRES <= radius + wide + 1e-9))
+
+
 def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, moving_how: str = "",
                             every: float = DODGE_EVERY, main_dps: float = 0.0, roll_seconds: float = DODGE_ROLL_SECONDS,
                             charged: bool = False, main: str = "",
-                            allowed: float = CALTROPS_MAX, travel: float = 0.0, travel_how: str = ""
-                            ) -> tuple[float, list[dict], list[dict]]:
+                            allowed: float = CALTROPS_MAX, travel: float = 0.0, travel_how: str = "",
+                            touch: float = CALTROPS_A_ROLL, metres: float = 0.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Trail of Caltrops (see above): `hit` one Caltrop's damage on the boss (PoB's),
     `allowed` the build's active Caltrops (COVP3: caltrops_allowed, the gem's quality line on top of the 20),
     `travel` the build's Travel-skill uses a second (1.0, line 1066; 0 under 0.5), `travel_how` whose,
     `projectiles` its projectile count, `moving` the most of the fight the boss moves (bosses.moving_ceiling); the rolls'
     time comes off `main` (the user, 7 Nov: a build that relies on rolling loses the time its rolls take; `charged`: another
-    model already charges it), and the player rolls for them only when the Caltrops beat that lost time."""
+    model already charges it), and the player rolls for them only when the Caltrops beat that lost time. `touch` (U416: caltrops_touch)
+    how many of a roll's 3 the boss sets off from the `metres` you stand away."""
     hit = max(number(hit), 0.0)
     if hit <= 0:
         return 0.0, [], []
@@ -22897,7 +22915,17 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
     allowed = max(number(allowed), 1.0)
     travel = max(number(travel), 0.0) if rules10.on() else 0.0
     laid = min(per * (1 / every + travel), allowed / caltrops_life(TRAIL_CALTROPS_SPREAD))
-    dps = laid * hit
+    beside, share = laid * hit, min(max(number(touch), 0.0) / CALTROPS_A_ROLL, 1.0)
+    dps = beside * share
+    if share <= 0:
+        return 0.0, [], [{
+            "label": "Trail of Caltrops: none reaches the boss from here*", "value": "0 DPS", "confidence": "LOW", "entry": TRAIL_CALTROPS_ENTRY,
+            "basis": (f"it scatters Caltrops in your wake, at 5, 25 and 45% of a {CALTROPS_ROLL_METRES:g} m roll, and this build fights from "
+                      f"{metres:g} m: rolling straight at the boss, the last one still lies {metres - CALTROPS_AT[-1] * CALTROPS_ROLL_METRES:.1f} m "
+                      f"from him. Row, rolling past him from close by: {beside:,.1f} DPS less the rolls' time (the search tries standing "
+                      "there); row, if they were thrown at the target, as one forum post reads it (UNVERIFIED): the same"),
+            "play": f"Your Caltrops lie where you rolled: roll past the boss, from close by, for {beside:,.1f} DPS of them. From {metres:g} m: 0."}]
+    laid *= share
     moving = min(max(number(moving), 0.0), 1.0)
     busy = 0.0 if charged else min(roll_seconds / every, 0.95)
     if dps <= busy * max(number(main_dps), 0.0):
@@ -22919,7 +22947,9 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
                   f"projectiles), one roll every {every:g} s (the user's default against a boss)"
                   + (f" and each Travel-skill use, {travel:.2f} a second ({travel_how}; 1.0.0 line 1066)" if travel > 0
                      else "") + ", at most "
-                  f"{allowed:g} active for {caltrops_life(TRAIL_CALTROPS_SPREAD):g} s: {laid:.2f} a second, each set off by the boss where "
+                  f"{allowed:g} active for {caltrops_life(TRAIL_CALTROPS_SPREAD):g} s: "
+                  + (f"{number(touch):g} of each 3 lie under the boss from {metres:g} m away, " if share < 1 else "")
+                  + f"{laid:.2f} a second, each set off by the boss where "
                   f"it stood (RESEARCH35 R35-23: they hit a boss that stands still, MEDIUM-LOW), at {hit:,.1f} each"),
         "play": (f"Roll past a boss that's standing still: your Caltrops land where it was. Boss standing still: {dps:,.1f} "
                  f"DPS; moving as much as it can ({moving_how or f'{moving:.0%} of the fight'}): {dps * (1 - moving):,.1f}; "

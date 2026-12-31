@@ -2778,6 +2778,42 @@ def scored_boss(build) -> str:
     return getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
 
 
+# (U416, AUD1, 31 Dec: an OVERCOUNT, the whole of it on a build that fights from 5 m) What goes off around YOU beside the main skill reaches
+# the boss only from close by, as a Nova main skill (nova_reach), Plague Bearer and Deadly Resolve's slash (slash_reach) already do: Blood
+# Reservoir ("damaging enemies around you", LeechBearerActivePlayer's radius 30 = 3 m), Wind Dancer's Gale Force (1.6 m) and Trail of
+# Caltrops ("scatters caltrops in your wake", 0.5 m each: models.caltrops_touch). Each reads the distance the build stands at
+# (missing6.boss_metres); the search tries standing within reach (Search.choose_distance) and pays for it with the boss's closer hits.
+# Not tried: taking Blood Reservoir's passive AND stepping in at once, two changes the search makes one at a time (an UNDERCOUNT).
+# POE2_AROUND_YOU=0: at any distance, as before.
+AROUND_YOU = os.environ.get("POE2_AROUND_YOU", "1") != "0"
+BLOOD_RESERVOIR_METRES, GALE_FORCE_METRES = 3.0, 1.6
+
+
+def around_reach(build, radius: float) -> tuple[float, float]:
+    """(metres from the boss's middle at which something `radius` metres round you still reaches him, his hit radius)."""
+    wide, _ = bosses.hit_radius({"_boss": scored_boss(build)})
+    return max(radius + wide, MELEE_DISTANCE), wide
+
+
+def around_places(build, natural: float) -> dict[float, str]:
+    """(U416) {a distance nearer than `natural` worth a trial: what reaches the boss from there} for choose_distance."""
+    if not AROUND_YOU:
+        return {}
+    found = {}
+    groups = [g for g in build.groups() if g.get("enabled", True)]
+    if any(x.get("name") == models.TRAIL_OF_CALTROPS and x.get("enabled", True) for g in groups for x in g.get("gems") or []):
+        found[MELEE_DISTANCE] = f"rolling past the boss, so {models.TRAIL_OF_CALTROPS}'s Caltrops lie under him"
+    if any(s.get("name") == models.GALE_FORCE for g in groups for s in g.get("skills") or []):
+        found.setdefault(nova_stand(natural, around_reach(build, GALE_FORCE_METRES)[0]), "within reach of Gale Force")
+    try:
+        nodes = {p.get("name") for p in (build.call("facts", fields=[]) or {}).get("passives") or []}
+    except Exception:  # (a stand-in build)
+        nodes = set()
+    if "Sanguine Tides" in nodes:
+        found.setdefault(nova_stand(natural, around_reach(build, BLOOD_RESERVOIR_METRES)[0]), "within reach of Blood Reservoir")
+    return {metres: why for metres, why in found.items() if metres < natural}
+
+
 def slash_reach(build, boss: str | None = None) -> tuple[float | None, str]:
     """(metres from the boss's middle at which Deadly Resolve's slash still reaches it, how), or (None, "") when the main skill isn't
     a channelled one that carries it (the note above)."""
