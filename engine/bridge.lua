@@ -2381,7 +2381,23 @@ bridge.PERFORM_MENDS = {
 	{ name = "a counted line about the boss counts once", env = "POE2_ENEMY_ONCE",
 		find = "if mod and not cache[mod] then",
 		put = "mod = mod and bridge.enemyModOnce(cache, value, mod) if mod and not cache[mod] then" },
+	-- (U431) Rage regenerated as a share of your MAXIMUM Rage (bridge.rageOfMaximum)
+	{ name = "Rage regenerated is a share of the maximum", env = "POE2_RAGE_OF_MAXIMUM",
+		find = "output.MaximumRage = maxStacks",
+		put = "output.MaximumRage = maxStacks bridge.rageOfMaximum(modDB, stacks, maxStacks)" },
 }
+
+-- (U431; an UNDERCOUNT, and an income that jumps from pass to pass) "Regenerate 6% of your maximum Rage per second" (Furious
+-- Wellspring, Tree 35762; checked: the one passive with such a line in the 1.0 tree, none in PoB's lists of item lines and uniques).
+-- PoB takes a resource's share from its output of that name (CalcDefence, Regeneration): for Life, Mana, Energy Shield and Ward the
+-- maximum, for Rage the Rage HELD. So a build that spends its Rage read an income near 0, waited, was full again and read the whole
+-- one: 0.3 and 4.8 a second in turn on a recorded build. The share of what is missing is added here, before the increases.
+function bridge.rageOfMaximum(modDB, held, most)
+	local percent = modDB:Sum("BASE", nil, "RageRegenPercent")
+	if percent > 0 and most > held then
+		modDB:NewMod("RageRegen", "BASE", (most - held) * percent / 100, "of your maximum Rage")
+	end
+end
 
 -- (U414; an OVERCOUNT of the whole line) PoB puts your lines about the boss (EnemyModifier) onto him twice in a pass, the second time
 -- for those that the pass itself brought, and tells an old one by its table. A line that counts something ("per Power Charge", our

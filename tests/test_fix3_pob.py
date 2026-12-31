@@ -294,6 +294,19 @@ def test_the_two_storm_lines_count_at_their_share(engine):
     assert hurt[0] < hurt[1] < hurt[2] and hurt[2] == pytest.approx(plain, rel=0.001)
 
 
+def test_rage_regenerated_is_a_share_of_the_maximum(engine):
+    """(U431) Furious Wellspring's line gives the same at any Rage held."""
+    def income(held):
+        fresh(engine, MACE, "Boneshatter 20/0 1", lines=("Regenerate 6% of your maximum Rage per second", "Skills have +5 to Rage cost"))
+        engine.call("setConfig", vars={"multiplierRage": held})
+        return told(engine, "RageRegenRecovery", "MaximumRage", "Rage")
+
+    some, none = income(30), income(1)
+    print("FIX3 rage", some, none, flush=True)
+    assert some["Rage"] > none["Rage"] and none["RageRegenRecovery"] == pytest.approx(some["RageRegenRecovery"], abs=0.051)
+    assert some["RageRegenRecovery"] == pytest.approx(some["MaximumRage"] * 0.06, abs=0.051)
+
+
 def test_what_low_mana_would_change_is_told(engine):
     """(U286) the cost, the regeneration and Mind over Matter's share with Low Mana flipped (bridge.regenFlips)."""
     fresh(engine, None, "Spark 20/0 1", lines=("25% increased Mana Cost Efficiency while on Low Mana",
