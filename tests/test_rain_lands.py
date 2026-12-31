@@ -76,3 +76,12 @@ def test_the_switch_and_a_ban(monkeypatch):
 def test_no_rain_no_line():
     lead = Skill("Lightning Arrow", 2, attack=True)
     assert rain_lands.lines(SimpleNamespace(build=None), lead, [lead], STATS, set()) == ([], [])
+
+
+def test_the_models_hand_on_the_parsed_skills():
+    """(OLD1, 31 Dec) `lines` reads Skill objects (`s.name`): with the bridge's rows every build without a main Rain of Arrows broke."""
+    import inspect
+    import re
+    from builder.search.assumptions import Assumptions
+    calls = re.findall(r"rain_lands\.lines\(self, (\w+), (\w+),", inspect.getsource(Assumptions.models))
+    assert calls == [("main", "found")]

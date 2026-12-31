@@ -16659,7 +16659,7 @@ class Assumptions:
                 number((build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0].get("castRate")), duration)
             hand_mods, hand_notes = hand_mods + storm_mods, hand_notes + storm_notes
             hit_cut(build, storm_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
-        rain_mods, rain_notes = rain_lands.lines(self, main, skills, stats, forbidden)  # (U424: the arrows that land on the boss)
+        rain_mods, rain_notes = rain_lands.lines(self, main, found, stats, forbidden)  # (U424: the arrows that land on the boss)
         hand_mods, hand_notes = hand_mods + rain_mods, hand_notes + rain_notes
         if main is not None and main.name == models.RAIN_SKILL:
             hit_cut(build, rain_mods, main.name)
