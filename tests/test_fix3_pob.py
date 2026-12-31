@@ -161,3 +161,80 @@ def test_a_mark_is_no_curse(engine):
         engine.call("addSkillGroup", text=f"{gem} 20/0 1", main=False)
         seen.append(told(engine, "ReservationDpsMultiplier")["ReservationDpsMultiplier"])
     assert seen[0] == pytest.approx(1) and seen[1] == pytest.approx(1 / 0.85, abs=0.001), seen
+
+
+def test_each_hands_rolls_are_its_own(engine):
+    """(U372) two weapons alike have one Critical Damage Bonus: the off hand's no longer holds the main hand's rolls as well."""
+    for line in ("Inevitable Critical Hits", "Bifurcates Critical Hits"):
+        fresh(engine, MACE, "Rolling Slam 20/0 1", lines=(line, "20% increased Critical Hit Chance"))
+        engine.call("equip", slot="Weapon 2", raw=MACE)
+        got = told(engine, "MainHand.CritMultiplier", "OffHand.CritMultiplier")
+        print("FIX3 hands", line, got, flush=True)
+        assert got["OffHand.CritMultiplier"] > 1
+        assert got["MainHand.CritMultiplier"] == pytest.approx(got["OffHand.CritMultiplier"])
+
+
+def test_converted_damage_arrives_whole(engine):
+    """(U373) what the skill leaves of each kind and 75 % of all of it: the parts of Physical add up to all of it, Fire at 75 % of the whole at least."""
+    fresh(engine, MACE, "Shattering Spite 20/0 1", lines=("75% of Damage Converted to Fire Damage",))
+    parts = lua(engine, """local row, out = build.calcsTab.mainEnv.player.mainSkill.conversionTable.Physical, { }
+        for _, kind in ipairs({ "Fire", "Lightning", "Cold", "Chaos", "mult" }) do out[#out + 1] = tostring(row[kind] or 0) end return table.concat(out, " ")""").split()
+    print("FIX3 conversion", parts, flush=True)
+    fire, *others = (float(v) for v in parts)
+    assert fire + sum(others) == pytest.approx(1, abs=0.011) and fire >= 0.75
+
+
+def test_a_command_counts_the_kinds_of_persistent_minions(engine):
+    """(U374) two kinds: 20 % more of what the Command does alone; the minion's other skills gain nothing."""
+    ids = None
+    found = []
+    for lines in ((), ("Minions deal 10% increased Damage with Command Skills for each different type of Persistent Minion in your Presence",)):
+        fresh(engine, None, "Skeletal Sniper Minion 20/0 1", lines=lines)
+        engine.call("addSkillGroup", text="Skeletal Warrior Minion 20/0 1", main=False)
+        ids = ids or lua(engine, "return table.concat(build.calcsTab.mainEnv.minion.minionData.skillList, ' ')").split()
+        index = next(g["index"] for g in engine.call("groups")["groups"] if "Sniper" in str(g))
+        found.append({i: engine.call("minionSkillHit", index=index, skill=i).get("AverageDamage") or 0 for i in ids})
+    ratios = {i: found[1][i] / found[0][i] for i in ids if found[0][i]}
+    print("FIX3 kinds", ratios, flush=True)
+    assert max(ratios.values()) == pytest.approx(1.2, abs=0.01) and min(ratios.values()) == pytest.approx(1)
+
+
+def test_broken_armour_is_one_state_of_the_boss(engine):
+    """(U375, U376) Fully Broken Armour: 20 % more Physical damage taken by Path of Building's rule, once; broken below 0 also for a minion's hit."""
+    taken = """local boss, sum = build.calcsTab.mainEnv.enemyDB, 0
+        for _, row in ipairs(boss:Tabulate("INC", { flags = ModFlag.Hit }, "PhysicalDamageTaken")) do if row.mod.source == "Fully Broken Armour" then sum = sum + row.value end end
+        return tostring(sum)"""
+    hits = []
+    for lines in ((), ("You can Break Enemy Armour to below 0",)):
+        fresh(engine, None, "Skeletal Warrior Minion 20/0 1", lines=lines)
+        engine.call("setConfig", vars={"enemyArmour": 5000, "conditionEnemyArmourBroken": True})
+        hits.append(told(engine, "Minion.PhysicalHitAverage", "Minion.MainHand.PhysicalHitAverage"))
+        assert lua(engine, taken) == "20"
+    print("FIX3 armour", hits, flush=True)
+    plain, below = (h.get("Minion.PhysicalHitAverage") or h.get("Minion.MainHand.PhysicalHitAverage") for h in hits)
+    assert below > plain * 1.02
+
+
+def test_what_the_data_says_of_traps_runes_and_fixed_times(engine):
+    """(U377, U380) as the bridge leaves Path of Building's data. (U378) Black Powder Blitz's own 0.7 s."""
+    said = lua(engine, """local function cools(gem)
+            for _, g in pairs(data.gems) do
+                if g.name == gem then
+                    for _, e in ipairs(g.additionalGrantedEffects) do if e.id == "EngulfedInDarknessPlayer" then return tostring(e.levels[20].cooldown) end end
+                end
+            end
+        end
+        return table.concat({ cools("Null Trap"), cools("Blade of Night"), cools("Duplicity"), tostring(data.skills.FireRuneFireDjinn.levels[2].critChance) }, " ")""").split()
+    assert said == ["5", "nil", "nil", "7"], said
+    fresh(engine, MACE, "Black Powder Blitz 20/0 1")
+    got = told(engine, "CastRate", "Time", "Speed")
+    print("FIX3 fixed", got, flush=True)
+    assert got["CastRate"] == pytest.approx(1 / 0.7, rel=0.01)
+
+
+def test_a_skills_own_counting_lines_are_told(engine):
+    """(U379) "5% more ... per Raven" stands in the skill's own list."""
+    fresh(engine, None, "Spiralling Conspiracy 20/0 1")
+    got = engine.call("multiplierLines", vars=["MistRavenCount"])
+    print("FIX3 counts", got, flush=True)
+    assert {(line["name"], line["value"]) for line in got["lines"] if line.get("skill")} >= {("Damage", 5), ("AreaOfEffect", 5)}
