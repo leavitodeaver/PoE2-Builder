@@ -242,7 +242,11 @@ class PriceFeed:
 
     def _fetch(self, url: str, cache_file: Path, max_age: float, force: bool) -> tuple[dict | list, str]:
         """Return (payload, status) where status is 'cached', 'not-modified' or 'fetched'."""
-        cached = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else None
+        try:
+            cached = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else None
+            cached = cached if isinstance(cached, dict) and {"fetched_at", "payload"} <= cached.keys() else None
+        except ValueError:  # (U302) a file cut off by an older version of the tool: asked for again as if it weren't there
+            cached = None
         if cached and not force and time.time() - cached["fetched_at"] < max_age:
             return cached["payload"], "cached"
         headers = {"User-Agent": self.user_agent, "Accept": "application/json"}

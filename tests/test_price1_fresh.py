@@ -296,6 +296,18 @@ def test_a_market_told_oddly_is_passed_over_and_the_others_still_price():
     assert compact(digest(0, *odd, whole)) == compact(digest(0, whole)) == {L: {RUNE: {DIV: [1, 2]}}}
 
 
+@pytest.mark.parametrize("left", ['{"fetched_at": 1.0, "payl', "", "[]", '{"etag": "e"}'])
+def test_a_list_cut_off_on_disk_is_asked_for_again(tmp_path, names, awake, monkeypatch, left):
+    """(U302) Neither the refresh by itself nor the button got past a file that an older version had cut off."""
+    write_lists(tmp_path, NOW)
+    path = tmp_path / L / "exchange" / "Currency.json"
+    path.write_text(left, encoding="utf-8")
+    monkeypatch.setattr(prices.urllib.request, "urlopen", Net(lambda url: ninja_list("Currency", (("exalted", "Exalted Orb", 0.005),))))
+    payload, status = prices.PriceFeed(tmp_path)._fetch("https://poe.ninja/x", path, 1e9, False)
+    assert status == "fetched" and payload["lines"][0]["primaryValue"] == 0.005
+    assert json.loads(path.read_text(encoding="utf-8"))["payload"] == payload
+
+
 # Before a search ------------------------------------------------------------------------------
 
 def test_a_search_asks_for_todays_prices_before_it_reads_them(tmp_path):
