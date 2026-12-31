@@ -23,6 +23,9 @@ What this module counts, from the build (CLAUDE.md: no flat rates), split by wha
   cap (CalcDefence 2863-2869) is right. KeywordPopups LowLife / LowMana "35% of its Maximum ... or less" (26650308); the
   build's "You are considered on Low Life / Mana while at N% ... instead" lines move the threshold (the highest, as
   LOWLIFE1's lowlife.thresholds; its Low<pool>Percentage correction isn't repeated here).
+  (FIX3, U286 / U264) Mana goes by mana_curve.low_share where the cost cap has made this build's curve: what the boss's hits take
+  from it counts there too, in time, and the casts it can't pay are read from the same curve. The rule above stays for Life, and for
+  Mana without a curve (a minion main skill that you pay no Mana for).
 - COUNT AS (the bridge's Condition flag, LIFE_FLAG_VAR / MANA_FLAG_VAR: never the box, whose cap cuts the hit pool to 35%
   of Life while Life isn't low: AUDIT69 A67-75):
   - "You count as on Low Life while not on Full Life" (you_count_as_low_life_while_not_on_full_life): 1 - the Full Life
@@ -48,6 +51,7 @@ from __future__ import annotations
 
 import re
 
+from builder.search import mana_curve
 from builder.search.traced import Traced
 
 LOW_SHARE = 0.35  # KeywordPopups LowLife / LowMana (26650308)
@@ -98,6 +102,8 @@ def pool_low_share(stats: dict, pool: str, at: float) -> tuple[float, str]:
     or below Low<pool>Percentage or 35%) and LOWLIFE1's lowlife.all_fight owns that case (the manager's 10 Dec 02:05
     ruling, AUDIT69 A67-60 / A67-75), so it is never counted twice; the unreserved part is still the top a use spends from."""
     pools = stats.get(POOLS_KEY) or None
+    if pool == "Mana" and pools and (flow := pools.get(mana_curve.KEY)):  # (FIX3, U286: the curve that pays the casts)
+        return mana_curve.low_share(flow, at)
     read = {**stats, **pools} if pools else stats
     top, unreserved = _num(read.get(pool)), read.get(f"{pool}Unreserved")
     if top <= 0:

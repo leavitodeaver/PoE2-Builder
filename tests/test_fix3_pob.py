@@ -137,9 +137,10 @@ def test_charged_staffs_buff_takes_no_impale_out(engine):
 
 def test_an_increase_of_all_damage_counts_once_for_brambleslam(engine):
     """(U360) "Increases and reductions to Thorns Damage apply to Hit Damage with this skill"."""
-    fresh(engine, MACE, "Rolling Slam 20/0 1", "Brambleslam 1/0 1")
-    skills = [s["name"] for s in next(g for g in engine.call("groups")["groups"])["skills"]]
-    at = next(i for i, name in enumerate(skills, 1) if "Brambles" in name)
+    fresh(engine, MACE, "Earthquake 20/0 1", "Brambleslam 1/0 1")
+    skills = [s["name"] for s in engine.call("groups")["groups"][0]["skills"]]
+    at = next((i for i, name in enumerate(skills, 1) if "Brambles" in name), None)
+    assert at, skills
     index = engine.call("groups")["groups"][0]["index"]
     engine.call("setGroup", index=index, main=True, mainActiveSkill=at)
     hit = lambda: (lambda got: got.get("AverageHit") or got.get("MainHand.AverageHit"))(told(engine, "AverageHit", "MainHand.AverageHit"))
@@ -204,8 +205,9 @@ def test_a_command_counts_the_kinds_of_persistent_minions(engine):
         index = next(g["index"] for g in engine.call("groups")["groups"] if "Sniper" in str(g))
         found.append({i: engine.call("minionSkillHit", index=index, skill=i).get("AverageDamage") or 0 for i in ids})
     ratios = {i: found[1][i] / found[0][i] for i in ids if found[0][i]}
-    print("FIX3 kinds", ratios, flush=True)
-    assert max(ratios.values()) == pytest.approx(1.2, abs=0.01) and min(ratios.values()) == pytest.approx(1)
+    print("FIX3 kinds", ratios, found, flush=True)
+    best = max(ratios, key=ratios.get)  # (its Hits are counted in whole points: one point more or less of a small one)
+    assert ratios[best] == pytest.approx(1.2, abs=1.1 / found[0][best]) and min(ratios.values()) == pytest.approx(1)
 
 
 def test_broken_armour_is_one_state_of_the_boss(engine):
@@ -258,3 +260,65 @@ def test_wayfarer_counts_every_waypoint_at_level_90(engine):
     after = told(engine, *fields)
     print("FIX3 wayfarer", before, after, flush=True)
     assert all(after[f] - before[f] == pytest.approx(103) for f in fields[:3]) and after["Armour"] > before["Armour"]
+
+
+def test_a_skill_that_cannot_inflict_an_ailment_inflicts_none(engine):
+    """(U260) Elemental Focus on a skill whose every damage type could Chill and Shock."""
+    lines = ("Adds 200 to 400 Lightning Damage to Attacks", "All Damage from Hits Contributes to Shock Chance",
+             "All Damage from Hits Contributes to Chill Magnitude")
+    fields = ("MainHand.ShockChanceOnHit", "ChillHitDamage", "TotalDPS")
+    fresh(engine, MACE, "Rolling Slam 20/0 1", lines=lines)
+    free = told(engine, *fields)
+    fresh(engine, MACE, "Rolling Slam 20/0 1", "Elemental Focus 1/0 1", lines=lines)
+    held = told(engine, *fields)
+    print("FIX3 cannot", free, held, flush=True)
+    assert free[fields[0]] > 0 and free[fields[1]] > 0 and free[fields[2]] > 0 and held[fields[2]] > 0
+    assert not held[fields[0]] and not held[fields[1]]
+
+
+def test_the_two_storm_lines_count_at_their_share(engine):
+    """(U370) the ledger's stand-ins: Skill Speed while you stand in your own Storm, the boss's Elemental Resistances while he does."""
+    from builder.search import models
+
+    def dps(line, var, share, field):
+        fresh(engine, None, "Spark 20/0 1", lines=(line,))
+        engine.call("setAssumptions", mods=[models.raw_mod(f"Multiplier:LedgerShare{var}", "BASE", share)], fields=[])
+        return told(engine, field)[field]
+
+    speed = [dps("LedgerShare:OwnStorm 10% increased Skill Speed", "OwnStorm", s, "Speed") for s in (0, 50, 100)]
+    hurt = [dps("LedgerShare:BossInOwnStorm Nearby Enemies have -20% to all Elemental Resistances", "BossInOwnStorm", s, "TotalDPS")
+            for s in (0, 50, 100)]
+    plain = dps("Nearby Enemies have -20% to all Elemental Resistances", "BossInOwnStorm", 0, "TotalDPS")
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("FIX3 storm", speed, hurt, plain, flush=True)
+    assert speed[1] / speed[0] == pytest.approx(1.05, abs=0.005) and speed[2] / speed[0] == pytest.approx(1.10, abs=0.005)
+    assert hurt[0] < hurt[1] < hurt[2] and hurt[2] == pytest.approx(plain, rel=0.001)
+
+
+def test_what_low_mana_would_change_is_told(engine):
+    """(U286) the cost, the regeneration and Mind over Matter's share with Low Mana flipped (bridge.regenFlips)."""
+    fresh(engine, None, "Spark 20/0 1", lines=("25% increased Mana Cost Efficiency while on Low Mana",
+                                              "50% increased Mana Regeneration Rate while on Low Mana"))
+    got = engine.call("regenFlips", vars=["LowMana"])
+    print("FIX3 flips", got, flush=True)
+    assert got["state"]["LowMana"] is False and got["cost"]["LowMana"] == pytest.approx(0.8, abs=0.001)
+    assert got["flips"]["Mana"]["LowMana"] > 0 and got["mom"]["LowMana"] == 0
+
+
+def test_a_monsters_skill_is_what_the_games_table_says(engine):
+    """(U366) the Spearfisher's Spear Throw is a Spell with its own damage, a Parasite's leaps hit nothing, the Vaal Skeletal Archer's
+    Burning Arrow is an Attack."""
+    ids = {"Spearfisher": "MPSSpearfisherSpearThrow", "Kreth Parasite": "DTTParasiteSwarmLeap", "Vaal Skeletal Archer": "MPSBoneRabbleBurningArrow"}
+    fresh(engine, None, "Summon Spectre 20/0 1")
+    rows = {}
+    for name, skill in ids.items():
+        mid = lua(engine, f"""for id, m in pairs(data.minions) do if m.name == [[{name}]] and type(id) == "string" and id:match("^Metadata") then
+            for _, s in ipairs(m.skillList) do if s == [[{skill}]] then return id end end end end return "none" """)
+        at = int(lua(engine, f"""for k, s in ipairs(data.minions[ [[{mid}]] ].skillList) do if s == [[{skill}]] then return tostring(k) end end"""))
+        got = engine.call("monsterRates", index=1, ids=[mid], skills=True)["rates"][0]["skills"]
+        rows[name] = (at, got)
+        print("FIX3 monster", name, mid, at, got, flush=True)
+    dps = lambda name, k=None: float(rows[name][1][(k or rows[name][0]) - 1].get("TotalDPS") or 0)  # noqa: E731
+    assert dps("Spearfisher") > 0 and dps("Kreth Parasite") == 0 and dps("Kreth Parasite", 1) > 0 and dps("Vaal Skeletal Archer") > 0
+    flags = lua(engine, """local f = data.skills.MPSSpearfisherSpearThrow.statSets[1].baseFlags return tostring(f.attack) .. " " .. tostring(f.spell)""")
+    assert flags == "nil true"

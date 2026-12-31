@@ -624,7 +624,7 @@ end
 --     not 1.0's "You are Unaffected by Ignite"; so with Chill, Shock and Freeze.
 -- Left out: "Totems' Action Speed cannot be modified to below base value" (Arohongui's Crescent): nothing PoB or the tool has slows a
 -- Totem (checked: TotemActionSpeed has no writer in PoB's Modules, SkillStatMap, Data/Skills or builder). "Your Totems grant Onslaught
--- ..." (Ramako's Solstice) is missing13's (U217). "increased Skill Speed while in Storm Skills you use yourself" (a Blood ring) is open.
+-- ..." (Ramako's Solstice) is missing13's (U217). "increased Skill Speed while in Storm Skills you use yourself" (a Blood ring): the ledger's (in_storm.py).
 bridge.WORDS_10 = {
 	{ "^([%d%.]+)%% of damage with werewolf and ice fragment skills converted to lightning damage$", function(n)
 		local out = { }
@@ -1929,7 +1929,7 @@ end
 -- 200% of Damage Dealt"). PoB's export still adds the old damage over time of 1 s as a second one ("Damage over Time",
 -- ExsanguinateDotPlayer's), so what it does was taken to last that second beside the main skill. (checked: every player skill of the
 -- overlay against that table, 31 Dec: no other has a part the game doesn't list.) A saved build that was set to the second part gets
--- the first. Its Corrupted Blood is not counted yet (an UNDERCOUNT beside another skill). POE2_ONE_EXSANGUINATE=0: as before.
+-- the first. Its Corrupted Blood: missing1.skill_blood_parts (U371). POE2_ONE_EXSANGUINATE=0: as before.
 function bridge.dropPart(effect, at, label)
 	local sets = effect and effect.statSets
 	if not (sets and sets[at] and sets[at].label == label) then
@@ -2252,6 +2252,16 @@ bridge.OFFENCE_MENDS = {
 	{ name = "the chance of Critical Hits to Shock and Ignite", env = "POE2_CRIT_LINES_OWN",
 		find = "critElementalAilmentChance = (critElementalAilmentChance + base) * (1 + inc / 100) * more",
 		put = "critElementalAilmentChance = bridge.critOwnChance(skillModList, cfg, enemyDB, ailment, critElementalAilmentChance)" },
+	-- (U260; an OVERCOUNT) A skill that cannot inflict an Ailment at all. PoB asks "Cannot Chill" for Cold alone, and for the other
+	-- types only whether they can: with Shaper of Storms (AscendancySorceress1Notable6: all_damage_can_shock, all_damage_can_chill) a
+	-- skill under Elemental Focus still Chilled and Shocked the boss with its Fire. The support: "unable to inflict Elemental Ailments"
+	-- (cannot_inflict_elemental_ailments, no type named; poe2db and poe2wiki Elemental_Focus, 31 Dec 2026, the same words); the
+	-- passive: "All Damage from Hits Contributes to Chill Magnitude" says which damage counts, not that a skill may. So the
+	-- prohibition holds for every type (a reading of the texts, MEDIUM-HIGH: no page states the case). So for never_ignite,
+	-- never_shock, never_freeze of a skill's own part too. "Cold damage cannot Chill" (a type's own) stays as it was.
+	{ name = "a skill that cannot inflict an Ailment", env = "POE2_CANNOT_INFLICT",
+		find = "local function canDoAilment(ailmentType, damageType, defaultDamageTypes)",
+		put = 'local function canDoAilment(ailmentType, damageType, defaultDamageTypes) if skillModList:Flag(cfg, "Cannot"..ailmentType) then return false end' },
 	{ name = "Shocks and Chills of Critical Hits", env = "POE2_CRIT_LINES_OWN",
 		find = 'output[ailment.."EffectMod"] = calcLib.mod(skillModList, cfg, "Enemy"..ailment.."Magnitude", "AilmentMagnitude")',
 		put = 'output[ailment.."EffectMod"] = bridge.critOwnMagnitude(skillModList, cfg, ailment, output)' },
@@ -4871,6 +4881,50 @@ function bridge.installAttackTimes()
 	bridge.giveAttackTimes(data.minions, times)
 end
 
+-- (FIX3, U366's second half; an OVERCOUNT, one an UNDERCOUNT to 0) A monster's skill is an Attack or a Spell as the game's table says
+-- (GrantedEffects -> ActiveSkills.ActiveSkillTypes, 27643583; poe2db's monster pages, 31 Dec 2026, print the same types). PoB's
+-- hand-written export says otherwise for these:
+-- * flagged attack, but Spells in the game: the Spearfisher's Spear Throw (its own 104 to 155 base damage at level 84, where PoB
+--   put the monster's weapon damage, 375 x 1.04: about 3 times too much), the Mantis Rat's Leap and the Parasites' two leaps (Movement,
+--   without Hit or Damage among their types and without any damage of their own: PoB let each hit as hard as the basic attack), and
+--   the Devourer's Dive (deals no damage either way);
+-- * flagged spell, but Attacks without a spell's damage: the Vaal Skeletal Archer's Burning Arrow (0 in PoB; poe2db prints the
+--   monster's own 164 to 304), the Vaal cannon's shot (deals no damage), the Devourer's goop.
+-- (checked, 31 Dec: every skill of spectre.lua and minion.lua, 311 in all, flags against types. Left alone: five beams typed both
+-- Attack and Spell that carry a spell's damage; the Skeletal Arsonist's command, which bridge.minionSkillHit reads itself.)
+-- Monsters of the game's list only ("Metadata/Monsters/"). POE2_MONSTER_SKILL_KINDS=0: as before.
+function bridge.giveSkillKinds(skills, minions, Type)
+	local given = 0
+	if bridge_env("POE2_MONSTER_SKILL_KINDS") == "0" then
+		return given
+	end
+	local function spellDamage(set)
+		for _, stat in ipairs(set.stats or { }) do
+			if type(stat) == "string" and stat:match("^spell_minimum_base_") then
+				return true
+			end
+		end
+	end
+	local seen = { }
+	for id, minion in pairs(minions) do
+		for _, name in ipairs(type(id) == "string" and id:match("^Metadata/Monsters/") and minion.skillList or { }) do
+			local skill = not seen[name] and skills[name]
+			seen[name] = true
+			local types = skill and skill.skillTypes
+			for _, set in ipairs(types and skill.statSets or { }) do
+				local flags = set.baseFlags
+				if flags and flags.attack and types[Type.Spell] and not types[Type.Attack] then
+					flags.attack, flags.spell, given = nil, true, given + 1
+				elseif flags and flags.spell and not flags.attack and types[Type.Attack] and not types[Type.Spell]
+						and not spellDamage(set) then
+					flags.attack, flags.spell, given = true, nil, given + 1
+				end
+			end
+		end
+	end
+	return given
+end
+
 -- (MISSING2 U13, 24 Dec 2026; an UNDERCOUNT to 0) Skittering Stone I / II's and the Bloodforged suffix's minion: PoB lists
 -- the three triggered skills with their limit (maximum_hatching_elementals_allowed: ActiveSkitteringStoneLimit) and the
 -- "1% increased Damage per 1 Strength" of yours mapped, but no minionList. The monster: MonsterVarieties
@@ -6531,8 +6585,10 @@ local function setChillDamage(env)
 	local hit, crit = 0, 0
 	for _, t in ipairs(CHILL_TYPES) do
 		local allowed
-		if t == "Cold" then
-			allowed = not (mods:Flag(cfg, "ColdCannotChill") or mods:Flag(cfg, "CannotChill"))
+		if mods:Flag(cfg, "CannotChill") and (t == "Cold" or bridge_env("POE2_CANNOT_INFLICT") ~= "0") then  -- (U260, OFFENCE_MENDS)
+			allowed = false
+		elseif t == "Cold" then
+			allowed = not mods:Flag(cfg, "ColdCannotChill")
 		else
 			allowed = mods:Flag(cfg, t .. "CanChill") or mods:Flag(cfg, "CanChill")
 		end
@@ -10569,6 +10625,9 @@ local function installDerived()
 	bridge.installWerewolfPack()  -- (MISSING2 U5: Alpha's Howl)
 	bridge.installSkitteringStone()  -- (MISSING2 U13)
 	bridge.installAttackTimes()  -- (U308: no monster without an attack time; after every monster of our own)
+	if data and data.skills and data.minions then
+		bridge.giveSkillKinds(data.skills, data.minions, SkillType)  -- (FIX3, U366: a monster's Spells are no Attacks)
+	end
 	installCannotChill()
 	bridge.installCullName()  -- (TRAIN194, A67-627)
 	bridge.installShroudNoAilments()  -- (RECHECK7: Hotfix 4, TEMPORARY)
@@ -20933,7 +20992,7 @@ end
 -- cfg.overrideCond (ModStore:GetCondition), so no recalculation. Left out (LOW): the "legacy chain breaker" INC moves
 -- and the regeneration a flipped condition adds through mods CalcDefence itself creates mid-pass (Arcane Surge's MORE is
 -- already in the modDB by then). args.vars: PoB condition names. Returns { state = {var: on now}, flips = {pool: {var:
--- regeneration with it flipped - now}} } (only nonzero deltas).
+-- regeneration with it flipped - now}} } (only nonzero deltas), cost and mom (FIX3, below).
 function bridge.regenFlips(args)
 	local out = { state = { }, flips = { } }
 	local env = build.calcsTab and build.calcsTab.mainEnv
@@ -20963,6 +21022,26 @@ function bridge.regenFlips(args)
 				out.flips[resource][var] = delta
 			end
 		end
+		-- (FIX3, U286: search/mana_curve.py) the main skill's Mana cost with it flipped / now (its increases, its more and its
+		-- Cost Efficiency, CalcOffence's three factors, without their rounding), and the change of the damage taken from Mana
+		-- before Life, in percent
+		local main = env.player.mainSkill
+		if main and main.skillModList then
+			local flipped = copyTable(main.skillCfg or { }, true)
+			flipped.overrideCond = setmetatable({ [var] = not now }, { __index = (main.skillCfg or { }).overrideCond })
+			local function costAt(cfg)
+				return calcLib.mod(main.skillModList, cfg, "ManaCost", "Cost")
+					/ math.max(calcLib.mod(main.skillModList, cfg, "ManaCostEfficiency", "CostEfficiency"), 0.01)
+			end
+			local was = costAt(main.skillCfg)
+			if was > 0 then
+				out.cost = out.cost or { }
+				out.cost[var] = costAt(flipped) / was
+			end
+		end
+		out.mom = out.mom or { }
+		out.mom[var] = modDB:Sum("BASE", { overrideCond = { [var] = not now } }, "DamageTakenFromManaBeforeLife")
+			- modDB:Sum("BASE", nil, "DamageTakenFromManaBeforeLife")
 	end
 	return out
 end

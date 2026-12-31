@@ -167,6 +167,24 @@ def test_the_blasts_dps_at_its_cooldown(monkeypatch):
     assert "3.50 s cooldown" in notes[0]["basis"]
 
 
+def test_as_the_main_skill_the_blast_is_rolled_for_on_purpose(monkeypatch):
+    """(U381) Known build 1517: the note said 0 DPS at 5 m beside a main skill's number that counts a blast each cooldown."""
+    from builder.search import conditions
+
+    group = {"index": 1, "main": True, "fullDPS": True, "skills": [{"name": "Black Powder Blitz", "id": follow_ups.BLITZ_ID}]}
+    build = Build([group], {(1, 1): {"speed": 1 / 0.7, "cooldown": 3.63, "TotalDPS": 100.0 / 0.7}},
+                  entries=[{"name": "Black Powder Blitz", "dps": 100.0 / 0.7}])
+    monkeypatch.setattr(assumptions, "roll_rate", lambda b, t, **k: {"rolls": 0.19, "how": "the fight's rolls"})
+    monkeypatch.setattr("builder.search.packs.is_mapping_build", lambda b: False)
+    cuts = {}
+    me = SimpleNamespace(build=build, cut_entries=lambda c, side=False: cuts.update(c), fight_metres=lambda: (5.0, "stub"))
+    mods, notes = follow_ups.black_powder_blitz(me, [])
+    assert mods == [] and cuts == {} and notes[0]["value"] == f"{100.0 / 3.63:,.1f} DPS" and "on purpose" in notes[0]["basis"]
+    assert notes[0]["rows"][0].endswith(f"{100.0 * follow_ups.blitz_rate({'rolls': 0.19}, 3.63):,.1f} DPS")
+    assert conditions.natural_distance({"Attack", "Area"}, "Black Powder Blitz") == conditions.MELEE_DISTANCE
+    assert conditions.natural_distance({"Attack", "Area"}, "Explosive Growth") == conditions.RANGED_DISTANCE
+
+
 def test_toxic_domains_pustule_is_one_a_fuse_over_the_1_0_data(monkeypatch):
     """An OVERCOUNT: 1.0 names it "Toxic Pustule", its own skill, so the one-a-fuse cap (keyed on 0.5's name) never read it."""
     name = models.PUSTULE_DOMAIN_1_0

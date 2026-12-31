@@ -1,0 +1,19 @@
+- id: model-near-death-only
+  title: "Lightning Warp, His Vile Intrusion, Power Siphon, Detonate Living: only against a target under the Cull threshold"
+  kind: model
+  model: near_death
+  match: '^$'
+  stats: []
+  skill: [Lightning Warp, His Vile Intrusion, Power Siphon, Detonate Living]
+  confidence: HIGH
+  notes: >-
+    U362, an OVERCOUNT. By their own text these four need a target under the Cull threshold; Path of Building counts a hit
+    at every use. They count at the share of the target's Life under the threshold (5% x Life / (Life + Energy Shield) of a
+    boss, each map monster's own on a mapping build): an upper bound, as the first such hit ends the fight. Lightning Warp
+    also explodes on your own Ball Lightnings, one Warp a ball: at the balls the build makes a second, or, as the main skill,
+    played in turn with casts of Ball Lightning, whose time and Mana are taken off (LOW: each ball taken to be within 3 m of the boss).
+    Before, a Spark search delivered 180,414 damage by His Vile Intrusion (30 Dec 2026). Not counted: adds and Corpses that
+    explode beside the boss (a row says how many adds), the damage a destroyed ball no longer deals,
+    "increased Culling Strike Threshold" lines.
+  sources: ["builder/search/near_death.py", "ActiveSkills lightning_warp, vile_disruption, power_siphon, detonate_living, game 27643583", "poe2db Lightning_Warp, His_Vile_Intrusion, Power_Siphon, Detonate_Living, 31 Dec 2026", "patch notes 0.2.0, 0.4.0, 0.5.0 (Lightning Warp)"]
+  status: proposed

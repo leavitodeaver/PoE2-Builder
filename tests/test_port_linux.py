@@ -91,6 +91,10 @@ def test_no_new_windows_only_call_in_the_product():
     """The audit's list (PORT1 report, step 1): every Windows API use in builder/ is behind an os.name check. A new
     `ctypes.windll` / `WinDLL` / `add_dll_directory` elsewhere fails here, so it gets a Linux path when it's added."""
     allowed = {"builder/clock.py", "builder/pob/pool.py", "builder/pob/slots.py", "builder/pob/lua.py",
+               # (TRAIN198, WIN1's window; each looked at: start.py's message box and web/__main__.py's right to the front stand behind
+               # the system's check; windows.py is started on Windows alone (window/link.py command()), linux.py is its other half and
+               # takes only the sums and the file of place.py, whose calls windows.py makes)
+               "builder/start.py", "builder/web/__main__.py", "builder/window/place.py", "builder/window/windows.py",
                "builder/settings.py"}  # (TRAIN187: perf-186 7549ee417 job_memory_limit_mb / available_memory_mb, each behind os.name != "nt")
     found = set()
     for path in (ROOT / "builder").rglob("*.py"):

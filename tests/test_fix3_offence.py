@@ -578,3 +578,30 @@ def test_wayfarer_counts_the_waypoints_up_to_your_level():
     lines, by_level, at_90 = _run(WAYPOINTS).split(";")
     assert lines == "Armour 5 WaypointsDiscovered, ElementalResist 1 WaypointsDiscovered, Evasion 5 WaypointsDiscovered"
     assert by_level == "0 7 103 103" and at_90 == "103"
+
+
+CANNOT = """
+local cannot = { Chill = true, Shock = true, Ignite = true }  -- (Elemental Focus)
+local function asked(text, flags, ailment, kind, default)
+    local piece = cut(text, "local function canDoAilment(ailmentType, damageType, defaultDamageTypes)", "\\n\\t\\tend\\n")
+    local list = { Flag = function(_, _, name) return flags[name] or false end }
+    local can = assert(loadstring("local skillModList, cfg, canDeal, ailmentData = ... " .. piece .. " return canDoAilment"))(
+        list, { }, { Fire = true, Cold = true }, { Chill = { associatedType = "Cold" }, Shock = { associatedType = "Lightning" } })
+    return can(ailment, kind, default) and "yes" or "no"
+end
+local focus = { CannotChill = true, CannotShock = true, FireCanChill = true, FireCanShock = true }
+local passive = { FireCanChill = true, ColdCannotChill = true }
+local function all(text)
+    return asked(text, focus, "Chill", "Fire") .. " " .. asked(text, focus, "Shock", "Fire") .. " " .. asked(text, focus, "Chill", "Cold")
+        .. " " .. asked(text, passive, "Chill", "Fire") .. " " .. asked(text, passive, "Chill", "Cold") .. " " .. asked(text, { }, "Chill", "Cold")
+end
+return all(source), all(mended)
+"""
+
+
+def test_a_skill_that_cannot_inflict_an_ailment_inflicts_none():
+    """U260: Elemental Focus beside "All Damage from Hits Contributes to Chill Magnitude": no Chill and no Shock from Fire either. A
+    type's own "Cold cannot Chill" leaves Fire its Chill, and a skill without the support keeps all."""
+    before, after = _run(CANNOT).split(";")
+    assert before == "yes yes no yes no yes"
+    assert after == "no no no yes no yes"

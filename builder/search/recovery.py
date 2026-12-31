@@ -2283,6 +2283,52 @@ def mom_ignite_presets(stats: dict) -> list[str]:
     return [n for n in names if n in bosses.HIT_EVERY]
 
 
+# (FIX3, U287; the manager's ruling of 26 Dec 2026, "ONE BOSS AT A TIME": each real boss is worked out whole, its hits AND its
+# Ignites on you, and the worst of them counts) On the worst-case pinnacle the costs' reading took the boss whose HITS drain the most
+# (for Life costs without Mind over Matter: the one that hits most often, whatever its hits do), and for Life its Ignites were the
+# worst case's own, a mix no real boss has: they were read boss by boss only for a build with Mind over Matter. Now each pool that
+# pays costs takes the real boss that leaves its casts the least, with that boss's own Ignites. The lowest pace over the pools is
+# then the pace against the worst boss (the least over bosses of the least over pools is the least over both), so no pool mixes two
+# bosses. POE2_ONE_BOSS=0: as before.
+ONE_BOSS = os.environ.get("POE2_ONE_BOSS", "1") != "0"
+
+
+def with_ignites(read: dict, ignites: dict, preset: str | None) -> dict:
+    """`read` with the Ignites on you of `preset` ({preset: (Fire a second, Ignited share)}, build.boss_ignite_headline), where given."""
+    from builder.search import objective
+
+    own = (ignites or {}).get(preset)
+    if own is None or objective.BOSS_IGNITE_PER_SECOND not in read:
+        return read
+    return {**read, objective.BOSS_IGNITE_PER_SECOND: own[0], objective.BOSS_IGNITED_SHARE: own[1]}
+
+
+def worst_boss(stats: dict, ignites: dict, pool: str, income: float, cost: float) -> str | None:
+    """(U287, the note above) the real boss that leaves the casts the least of `pool` ("Mana", "Life"): `income` a second before the
+    boss's damage, `cost` one use's; None where one boss is asked for anyway (or the switch is off)."""
+    from builder.search import objective
+
+    names = mom_ignite_presets(stats) if ONE_BOSS else []
+    if len(names) < 2:
+        return None
+    parts, best = mom_drain_parts if pool == "Mana" else life_drain_parts, None
+    usual = objective.recoup(stats, objective.boss_taken(stats)[0], pool)
+    for name in names:
+        read, uses, _, how, _ = mom_hit_reading(stats, name)
+        if not how:
+            continue
+        read = with_ignites(read, ignites, name)
+        hit, steady = parts(read)
+        back = income + objective.recoup(read, objective.boss_taken(read)[0], pool) - usual
+        ignite, share = objective.boss_ignite_taken(read), min(max(_num(read.get(objective.BOSS_IGNITED_SHARE)), 0.0), 1.0)
+        burst = ((steady * ignite / (ignite + objective.own_nonhit_loss(read)), share) if steady > 0 and ignite > 0 and 0 < share < 1
+                 else None)
+        left = back - mom_cost_drain(hit, back, cost, uses, steady, burst=burst)[0]
+        if best is None or (left, -hit - steady, -uses) < best[0]:
+            best = ((left, -hit - steady, -uses), name)
+    return best[1] if best else None
+
+
 # (R10 MODEL22; the manager 12 Dec 11:14 (a) / 11:56 (1): a mapping request's drain reads ITS OWN fight, never the
 # pinnacle boss's) The MAPPING damage profile, for the cost cap's Mind over Matter drain on a request whose objective is
 # "mapping" and that names no boss (MAPPING_KEY in the stats; Assumptions.cap_stats). No mapping profile existed (bosses.py,

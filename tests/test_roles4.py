@@ -24,7 +24,7 @@ def _stand_ins(monkeypatch, life_cost_main=0.0, on=True):
         return LIFE_A_USE * each, f"Glacial Cascade {LIFE_A_USE:g} Life x {each:.3g}/s"
     monkeypatch.setattr(a.Assumptions, "press_life", press_life)
     monkeypatch.setattr(_rec, "mom_mana_drain", lambda stats: (0.0, ""))
-    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats: (stats, 0.0, 0.0, "", None))
+    monkeypatch.setattr(_rec, "mom_hit_reading", lambda stats, preset=None: (stats, 0.0, 0.0, "", None))
     monkeypatch.setattr(_rec, "life_drain_parts", lambda stats: (0.0, 0.0))
     monkeypatch.setattr(_obj, "boss_taken",
                         lambda stats, every=None: ({t: 0.0 for t in _obj.RECOVERY_DAMAGE_TYPES}, 1.0, 1.0))
