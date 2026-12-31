@@ -16809,6 +16809,10 @@ class Assumptions:
                                                              previous=self.mods)
             hand_mods, hand_notes = hand_mods + ail_mods, hand_notes + ail_notes
             hit_cut(build, ail_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+        if main is not None and group and main.name == SNAP:  # (FIX3, U418: each cast needs an ailment to Consume)
+            snap_mods, snap_notes = self.snap_sets(main, group, main, forbidden)
+            hand_mods, hand_notes = hand_mods + snap_mods, hand_notes + snap_notes
+            hit_cut(build, snap_mods, main.name)
         side_ail_mods, side_ail_notes = self.side_ailment_sets(found, main, forbidden)  # (TIME9: SIDE_AILMENT_SETS)
         hand_mods, hand_notes = hand_mods + side_ail_mods, hand_notes + side_ail_notes
         det_split = None  # (MECHB48: the detonated share, for the Fissure count below)
@@ -36408,6 +36412,24 @@ class Assumptions:
                     "model to come)")})
         return changed
 
+    def snap_sets(self, snap, group: dict, main, forbidden) -> tuple[list[dict], list[dict]]:
+        """(FIX3, U418) (mods, notes): snap_sets.model for the Snap `snap` in `group`, the main skill or one pressed beside it."""
+        from builder.search import snap_sets
+
+        if not snap_sets.SNAP_SETS or snap_sets.ENTRY in forbidden:
+            return [], []
+        build, beside = self.build, snap is not main
+        active = group.get("mainActiveSkill") or 1
+        sets = build.call("setRates", index=group["index"], active=active, without=models.clean_rows(snap_sets.ENTRY))["sets"]
+        if beside:
+            row = next(iter(build.call("useRates", indices=[group["index"]], actives=[active])["rates"] or []), None) or {}
+            uses = models.press_use_rate(row, models.press_choice(row, models.press_choices(build)))[0] if row else 0.0
+        else:
+            stats = with_main_share(build, build.call("stats", fields=["Speed"]), main)
+            uses = number(models.at_main_share(stats).get("Speed"))
+        return snap_sets.model(snap, snap.stat_set, sets, uses, snap_sets.sources(build, snap_stats(build)),
+                               snap_sets.bolts(build, main) if not beside else (0.0, ""), forbidden, self.mods, beside)
+
     def side_ailment_sets(self, found: list[models.Skill], main: models.Skill | None,
                           forbidden: set[str]) -> tuple[list[dict], list[dict]]:
         """(TIME9; models.SIDE_AILMENT_SETS' note) (mods, notes): ailment_set_model for each enabled Full DPS side group
@@ -36426,12 +36448,17 @@ class Assumptions:
             if not 0 < own <= len(listed):
                 continue
             name = listed[own - 1].get("name")
-            if name not in models.AILMENT_SETS or name in done:
+            if (name not in models.AILMENT_SETS and name != SNAP) or name in done:
                 continue
             skill = next((s for s in found if s.group == side["index"] and s.name == name), None)
             if skill is None:
                 continue
             done.add(name)  # (one mod a skill name: PoB's entries carry no group, MECHB87's note)
+            if name == SNAP:  # (FIX3, U418: which blast its casts make; consume_cap holds how many find one)
+                mods, notes = self.snap_sets(skill, side, main, forbidden)
+                out_mods += mods
+                out_notes += [{**n, "label": n["label"].replace(f"{name}:", f"{name} (pressed beside the main skill):", 1)} for n in notes]
+                continue
             sets = build.call("setRates", index=side["index"], active=own,
                               without=models.clean_rows(models.AILMENT_SETS[name]))["sets"]
             up, how = models.ailment_up_of(build)
