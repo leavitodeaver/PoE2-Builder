@@ -13359,6 +13359,20 @@ def presence_fight(samples: list[tuple[float, float]], pool: float) -> tuple[flo
     return fight, samples[-1][0]
 
 
+def presence_kill(samples: list[tuple[float, float]], pool: float, wait: float) -> tuple[float, float]:
+    """(FIX2, U338) presence_fight for an enemy that was near you `wait` s before you turned to it: (its kill time from then on,
+    the seconds in your Presence whose DPS is the average over that time). 0 seconds where they change nothing."""
+    if not samples or max(d for _, d in samples) - min(d for _, d in samples) <= SAME_DPS * max(d for _, d in samples):
+        return presence_fight(samples, pool)
+    start = samples[-1][1]
+    for (s0, d0), (s1, d1) in zip(samples, samples[1:]):
+        if s0 <= wait < s1:
+            start = d0 + (d1 - d0) * (wait - s0) / (s1 - s0)
+            break
+    fight, seconds = presence_fight([(0.0, start), *((s - wait, d) for s, d in samples if s > wait)], pool)
+    return fight, wait + seconds if fight > 0 else 0.0
+
+
 def _ailment_up(ailment: str):
     return lambda s: ailment_uptime(s, ailment) >= MIN_UPTIME
 
@@ -20699,6 +20713,10 @@ class Conditions:
         radius = number(stats.get("PresenceRadius")) / 10
         if radius < metres:
             return 0.0, (f"the boss {metres:g} m away, outside your {radius:.1f} m Presence: never in it (0)")
+        from builder.search import packs as map_packs
+
+        if map_packs.MAP_ENEMY and map_packs.is_mapping_build(self.build):
+            return self._rare_presence_seconds(metres, radius)
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         pool = boss_pool(boss)
         before = self.build.call("getConfig")["input"].get(PRESENCE_SECONDS_VAR)
@@ -20720,6 +20738,36 @@ class Conditions:
             f"{samples[-1][0]:g} s): its average DPS is the ramp's at {seconds} s (MEDIUM; a Culling Strike from N s "
             f"counts only if N <= {seconds}, though the real one lands at the end of the {fight:.0f} s fight: an "
             "undercount between the two)")
+
+    def _rare_presence_seconds(self, metres: float, radius: float) -> tuple[float, str]:
+        """(FIX2, U338; the manager's ruling, 30 Dec: "the seconds the Rare lives near you by the map model's own time to kill, no
+        flat number") presence_seconds on a map. PoB scores one Normal monster there, whose damage no such line moves, so
+        the seconds read 0, and packs.rare_credit, which reads the map's Rares with the seconds standing in this box, gave
+        Attrition and the like nothing. Now the box holds a Rare's own seconds: the damage read with PoB's "Is the enemy
+        Rare?" box on, over one Rare's Life (packs.rare_life), from the time it stood near you already (packs.rare_wait)."""
+        from builder.search import objective, packs
+
+        fields = [p + f for p in ("", "Minion.") for f in packs.KILL_FIELDS]
+        before = self.build.call("getConfig")["input"]
+        samples = []
+        try:
+            for s in PRESENCE_SAMPLES:
+                got = self.build.call("setConfig", vars={packs.RARE_BOX: True, PRESENCE_SECONDS_VAR: s}, fields=fields)["stats"]
+                samples.append((float(s), objective.main_dps(got)))
+        finally:
+            self.build.call("setConfig", vars={var: before.get(var) if before.get(var) is not None else False
+                                               for var in (packs.RARE_BOX, PRESENCE_SECONDS_VAR)}, fields=["FullDPS"])
+        life = packs.rare_life(number(self.build.boss_stats.get("_mapping_level")))
+        wait = packs.rare_wait(self.build)
+        fight, average = presence_kill(samples, life, wait)
+        if fight <= 0:
+            return 0.0, "no DPS or no Rare's Life read: 0"
+        seconds = math.floor(average)
+        return float(seconds), (
+            f"a map's Rare in your {radius:.1f} m Presence ({metres:g} m away): it stands there {wait:.1f} s while you kill the "
+            f"others of its pack and dies in {fight:.1f} s more ({life:,.0f} Life, your damage against a Rare {samples[0][1]:,.0f} "
+            f"at 0 s, {samples[-1][1]:,.0f} at {samples[-1][0]:g} s): on average {average:.1f} s, whole seconds count: "
+            f"{seconds} (MEDIUM-LOW: the clear's own time to kill; only the map's Rares take it)")
 
     def _kurgal_commands(self) -> tuple[float, str]:
         """(MECHC27) Commands a second of the minion skills Kurgal's Leash supports (each in an enabled group with it, at

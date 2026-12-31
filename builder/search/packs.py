@@ -626,6 +626,26 @@ def monster_life(level: float, stats: dict | None = None) -> float:
     return table[lv - 1] * MONSTER_LIFE_MULT * sum(shares[r] * RARITY_LIFE[r] for r in shares)
 
 
+def rare_life(level: float) -> float:
+    """One Rare map monster's Life at `level` (monster_life's table, at a Rare's own Life); 0 without PoB's table."""
+    from builder.pob import data10
+    from builder.search import recovery
+
+    table = _life_table(str(data10.pob_data_file("Misc.lua")))
+    lv = int(min(max(round(level), 1), recovery.MAPPING_MAX_LEVEL, max(len(table), 1)))
+    return table[lv - 1] * MONSTER_LIFE_MULT * RARITY_LIFE["Rare"] if table else 0.0
+
+
+def rare_wait(build) -> float:
+    """(FIX2, U338) The seconds a map's Rare stands near you before you turn to it, on average, by the clear's own fight
+    (kill_stats): a pack dies in size / targets rounds, and the Rare is in any of them alike. 0 where one round takes the
+    whole pack. (MEDIUM-LOW: a player who takes the Rare first waits 0, one who leaves it for last twice this)"""
+    seen = kill_stats(build)
+    fight, size, targets = (_num(seen.get(k)) for k in ("_map_fight", "_map_size", "_map_targets"))
+    rounds = size / targets if targets > 0 else 0.0
+    return fight * (1 - 1 / rounds) / 2 if rounds > 1 else 0.0
+
+
 def survive_hits(level: float, juice_value: object = None) -> dict[str, float]:
     """{type: the survive floor's burst of that type} (THE USER: "Several hits + Rare mods"): one Rare's whole hit with
     its damage modifiers (RARE_HIT_MULT) + the other members on you at once (the ranged ones + BURST_MELEE_SHARE of the

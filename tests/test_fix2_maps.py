@@ -82,3 +82,58 @@ def test_no_clear_read_keeps_the_boss_pace():
     assert packs.hit_every(Build(clear={"CombinedDPS": 0.0}), {**SEEN, **MAPPING}) == {}
 
 
+# --- U338
+
+def ramp(seconds: float) -> float:
+    return 1000.0 * (1 + min(seconds / 2, 59) / 100)
+
+
+def test_the_seconds_of_an_enemy_that_waited():
+    samples = [(float(s), ramp(s)) for s in conditions.PRESENCE_SAMPLES]
+    fight, at = conditions.presence_kill(samples, 60000.0, 0.0)
+    assert (fight, at) == pytest.approx(conditions.presence_fight(samples, 60000.0))
+    later, there = conditions.presence_kill(samples, 60000.0, 10.0)
+    assert later < fight and there == pytest.approx(10.0 + later / 2)  # (a straight ramp: the middle of its kill time)
+    far = conditions.presence_kill(samples, 1000.0, 500.0)  # (past the last sample: flat from there)
+    assert far[0] == pytest.approx(1000.0 / ramp(180)) and far[1] == pytest.approx(500.0)
+    flat = [(s, 1000.0) for s, _ in samples]
+    assert conditions.presence_kill(flat, 60000.0, 10.0)[1] == 0.0  # (they change nothing: 0, not the wait)
+    assert conditions.presence_kill([], 60000.0, 10.0) == (0.0, 0.0)
+
+
+def test_a_maps_rare_counts_the_seconds_it_lives_near_you(monkeypatch):
+    var = conditions.PRESENCE_SECONDS_VAR
+
+    class OnMap(Build):
+        ctx = SimpleNamespace(gems={}, request=SimpleNamespace(boss=None))
+        dps = 2e5
+
+        def __init__(self):
+            super().__init__()
+            self.input = {}
+
+        def call(self, name, fields=None, **kw):
+            if name == "getConfig":
+                return {"input": dict(self.input)}
+            if name == "setConfig":
+                self.input.update(kw["vars"])
+                # Attrition's bonus is for Rares and Uniques: PoB's plain map monster takes none of it
+                bonus = ramp(self.input.get(var) or 0) / 1000 if self.input.get(packs.RARE_BOX) else 1.0
+                return {"stats": {"CombinedDPS": self.dps * bonus}}
+            return super().call(name, fields)
+
+    near, far = ({"PresenceRadius": 40, "_distance_choice": (m, "chosen")} for m in (2.0, 6.0))
+    build = OnMap()
+    seconds, how = conditions.Conditions(build, "Fireball").presence_seconds([], near)
+    life, wait = packs.rare_life(80), packs.rare_wait(build)
+    assert life == pytest.approx(8 * packs.monster_life(80, MAPPING)
+                                 / sum(s * packs.RARITY_LIFE[r] for r, s in packs.mix(MAPPING)[0].items()))
+    assert wait > 0  # (one monster a use: the Rare stands there while the others die)
+    samples = [(float(s), build.dps * ramp(s) / 1000) for s in conditions.PRESENCE_SAMPLES]
+    fight, average = conditions.presence_kill(samples, life, wait)
+    assert seconds == int(average) > 0 and "Rare" in how and fight > 0
+    assert build.input == {packs.RARE_BOX: False, var: False}  # (both boxes given back)
+    build.dps = 2e8  # a build that kills it at once: no seconds, so nothing from them
+    build.clear["CombinedDPS"], build._map_kills = 2e8, None
+    assert conditions.Conditions(build, "Fireball").presence_seconds([], near)[0] < seconds
+    assert conditions.Conditions(build, "Fireball").presence_seconds([], far)[0] == 0.0  # (outside your Presence)
