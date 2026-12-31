@@ -9,6 +9,7 @@ import pytest
 
 OVERLAY = Path(__file__).resolve().parents[1] / "data" / "pob-data-1_0" / "game-27643583"
 MACE = "Rarity: Rare\nProbe Mace\nSlim Mace\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
+SPEAR = "Rarity: Rare\nProbe Spear\nHardwood Spear\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
 SWORD = "Rarity: Rare\nProbe Sword\nCorroded Longsword\nImplicits: 0\nAdds 40 to 80 Physical Damage\n"
 
 
@@ -94,9 +95,10 @@ def test_an_ignite_you_are_unaffected_by_has_no_effect(engine):
 
 
 def test_a_line_for_critical_hits_counts_for_their_share(engine):
-    """(U364) 80 % more Shock from Critical Hits alone: with 5 % of them, not with every hit; with 100 %, in full."""
+    """(U364) 80 % more Shock from Critical Hits alone, for the share of the Shocks that they inflict. (An Attack's Critical Hit must pass the
+    boss's Evasion a second time, so +100 % makes 80 % of the hits critical here.)"""
     fresh(engine, MACE, "Rolling Slam 20/0 1", lines=("Adds 200 to 400 Lightning Damage to Attacks",))
-    fields = ("MainHand.ShockEffectMod", "MainHand.CritChance", "ShockEffectMod", "CritChance")
+    fields = [f"MainHand.{f}" for f in ("ShockEffectMod", "CritChance", "ShockChanceOnHit", "ShockChanceOnCrit")]
     before = told(engine, *fields)
     wear(engine, "Adds 200 to 400 Lightning Damage to Attacks", "80% increased Magnitude of Shock you inflict with Critical Hits")
     few = told(engine, *fields)
@@ -104,8 +106,15 @@ def test_a_line_for_critical_hits_counts_for_their_share(engine):
          "+100% to Critical Hit Chance")
     many = told(engine, *fields)
     print("FIX3 critical", before, few, many, flush=True)
-    mod = lambda got: got.get("MainHand.ShockEffectMod") or got.get("ShockEffectMod")
-    assert mod(before) == pytest.approx(1.0) and 1.0 < mod(few) < 1.4 and mod(many) == pytest.approx(1.8, abs=0.02)
+
+    def right(got):
+        _, crit, on_hit, on_crit = (got[f] for f in fields)
+        plain, critical = on_hit * (100 - crit), on_crit * crit
+        return (plain + 1.8 * critical) / (plain + critical)
+
+    assert before[fields[0]] == pytest.approx(1.0) and few["MainHand.CritChance"] < 10 and many["MainHand.CritChance"] > 60
+    assert few[fields[0]] == pytest.approx(right(few), abs=0.001) and many[fields[0]] == pytest.approx(right(many), abs=0.001)
+    assert few[fields[0]] < 1.2 and many[fields[0]] > 1.5
 
 
 def test_worldcutter_takes_its_own_time(engine):
@@ -130,7 +139,7 @@ def test_an_increase_of_all_damage_counts_once_for_brambleslam(engine):
     """(U360) "Increases and reductions to Thorns Damage apply to Hit Damage with this skill"."""
     fresh(engine, MACE, "Rolling Slam 20/0 1", "Brambleslam 1/0 1")
     skills = [s["name"] for s in next(g for g in engine.call("groups")["groups"])["skills"]]
-    at = next(i for i, name in enumerate(skills, 1) if "Brambleslam" in name)
+    at = next(i for i, name in enumerate(skills, 1) if "Brambles" in name)
     index = engine.call("groups")["groups"][0]["index"]
     engine.call("setGroup", index=index, main=True, mainActiveSkill=at)
     hit = lambda: (lambda got: got.get("AverageHit") or got.get("MainHand.AverageHit"))(told(engine, "AverageHit", "MainHand.AverageHit"))
@@ -176,7 +185,7 @@ def test_each_hands_rolls_are_its_own(engine):
 
 def test_converted_damage_arrives_whole(engine):
     """(U373) what the skill leaves of each kind and 75 % of all of it: the parts of Physical add up to all of it, Fire at 75 % of the whole at least."""
-    fresh(engine, MACE, "Shattering Spite 20/0 1", lines=("75% of Damage Converted to Fire Damage",))
+    fresh(engine, SPEAR, "Shattering Spite 20/0 1", lines=("75% of Damage Converted to Fire Damage",))
     parts = lua(engine, """local row, out = build.calcsTab.mainEnv.player.mainSkill.conversionTable.Physical, { }
         for _, kind in ipairs({ "Fire", "Lightning", "Cold", "Chaos", "mult" }) do out[#out + 1] = tostring(row[kind] or 0) end return table.concat(out, " ")""").split()
     print("FIX3 conversion", parts, flush=True)
@@ -189,8 +198,8 @@ def test_a_command_counts_the_kinds_of_persistent_minions(engine):
     ids = None
     found = []
     for lines in ((), ("Minions deal 10% increased Damage with Command Skills for each different type of Persistent Minion in your Presence",)):
-        fresh(engine, None, "Skeletal Sniper Minion 20/0 1", lines=lines)
-        engine.call("addSkillGroup", text="Skeletal Warrior Minion 20/0 1", main=False)
+        fresh(engine, None, "Skeletal Sniper 20/0 1", lines=lines)
+        engine.call("addSkillGroup", text="Skeletal Warrior 20/0 1", main=False)
         ids = ids or lua(engine, "return table.concat(build.calcsTab.mainEnv.minion.minionData.skillList, ' ')").split()
         index = next(g["index"] for g in engine.call("groups")["groups"] if "Sniper" in str(g))
         found.append({i: engine.call("minionSkillHit", index=index, skill=i).get("AverageDamage") or 0 for i in ids})
@@ -206,7 +215,7 @@ def test_broken_armour_is_one_state_of_the_boss(engine):
         return tostring(sum)"""
     hits = []
     for lines in ((), ("You can Break Enemy Armour to below 0",)):
-        fresh(engine, None, "Skeletal Warrior Minion 20/0 1", lines=lines)
+        fresh(engine, None, "Skeletal Warrior 20/0 1", lines=lines)
         engine.call("setConfig", vars={"enemyArmour": 5000, "conditionEnemyArmourBroken": True})
         hits.append(told(engine, "Minion.PhysicalHitAverage", "Minion.MainHand.PhysicalHitAverage"))
         assert lua(engine, taken) == "20"
