@@ -466,6 +466,9 @@ def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     if main is None:
         return [], [], 0.0
     base_notes = held_base_notes(build, main)
+    half_mods, half_notes = granted_main(build, main, stats)  # (U411)
+    if half_notes:
+        return half_mods, base_notes + half_notes, 0.0
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     granted = [(g, s["name"]) for g in groups if g.get("fromItem") and not g.get("main")
                for s in g.get("skills") or [] if s.get("name") in TRAP_GRANTED_10]
@@ -524,6 +527,43 @@ def granted_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
     if added > 0:
         mods.append(models.added_input("PreviewTrapGranted", added))
     return mods, notes, added
+
+
+# (U411; an OVERCOUNT, the whole number: AUD1's sample build 1269, 488 DPS without a Trap) A trap weapon's own skill as the build's main
+# skill: PoB fires it at your weapon's speed; the game when a Trap goes off, thrown from the same Weapon Set
+# (skill_is_triggered_after_trap_from_same_weapon_set).
+TRAP_HALVES = {"TrapConduitBeamPlayer": "Conduit", "ReleaseToxinsPlayer": "Release Toxins"}
+
+
+def granted_main(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(U411) (mods, notes): Conduit or Release Toxins as the main skill, at the triggers of the build's own Traps (follow_ups.fed_by),
+    one a cooldown at most; 0 without a Trap skill, or without a trap weapon that grants it in hand."""
+    from builder.search import follow_ups, models
+
+    name = TRAP_HALVES.get(getattr(main, "skill_id", None) or "")
+    if name is None or not follow_ups.scored(build, main.skill_id):
+        return [], []
+    held = (getattr(build, "equipped", None) or {}).get("Weapon 1")
+    bases = sorted(base for base, lines in TRAP_IMPLICITS_10.items()
+                   if any(line.startswith("Grants Skill") and line.endswith(name) for line in lines))
+    grants = getattr(held, "base", None) in bases or bool((build.main_group() or {}).get("fromItem"))
+    throws, _, how, best = (follow_ups.fed_by(build, main, lambda s: "TrapThrow" in (s.get("id") or "")) if grants
+                            else (0.0, 0.0, "", ""))
+    info = next((s for s in build.call("activeSkills")["skills"]
+                 if s.get("group") == main.group and s.get("skillId") == main.skill_id), None) or {}
+    cooldown = (models.number(info.get("cooldown")) or TRAP_GRANTED_10[name]) / (models.number(info.get("cooldownRecovery")) or 1.0)
+    rearm = models.number(stats.get("HazardRearmChance"))
+    used, triggers = granted_rate(throws, rearm, cooldown)
+    if used <= 0:
+        basis = f"it fires when a Trap goes off. Here: {'no Trap skill in the build' if grants else 'no weapon in hand that grants it'}, so 0"
+        play = f"{name} needs a weapon that grants it in hand ({' or '.join(bases)}) and a Trap skill to throw"
+    else:
+        basis = (f"it fires when a Trap goes off: {how}, x{1 + min(rearm, 100) / 100:g} for the re-arm = {triggers:.3f} a second, at most "
+                 f"one a {cooldown:g} s cooldown. One trigger a throw, the boss standing in the Trap (LOW)")
+        play = f"Throw {best} where the boss stands: each Trap that goes off fires {name}, at most once every {cooldown:g} s. Without Traps: 0"
+    return follow_ups.at_rate(main.name, used, main.group), [{
+        "label": f"{name}: only when a Trap goes off{ASTERISK}", "value": f"{used:.3f} a second", "confidence": "LOW" if used > 0 else "MEDIUM",
+        "basis": basis + ASTERISK, "play": play + ASTERISK}]
 
 
 def _preview_rows() -> list[dict]:

@@ -98,6 +98,38 @@ def at_share(name: str, share: float, group: int | None = None) -> list[dict]:
     return models.in_group([models.with_hit_cut(models.raw_mod("DPS", "MORE", round((share - 1) * 100, 4), name), share)], group, {name})
 
 
+def fed_by(build, main, takes) -> tuple[float, float, str, str]:
+    """(U410, U411) (uses a second, those that Hit, how, the best one's name) of the build's other skills that set the main skill `main`
+    off: `takes(skill)` says which (a bridge group's skill entry). What the build presses anyway (Full DPS) at its pressed rate, and the
+    best of the rest used in the time that is left (you play for the main skill, so you use it for that)."""
+    from builder.search import assumptions
+
+    group = build.main_group() or {}
+    at = max(int(number(group.get("mainActiveSkill")) or 1), 1)
+    spots = [(g, n, s["name"]) for g in build.groups() if g.get("enabled") is not False for n, s in enumerate(g.get("skills") or [], start=1)
+             if not (g["index"] == group.get("index") and n == at) and not s.get("disabled") and takes(s)]
+    rows = (build.call("useRates", indices=[g["index"] for g, _, _ in spots], actives=[n for _, n, _ in spots])["rates"] or []) if spots else []
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    ctx = getattr(build, "ctx", None)
+    counted, spare = [], []
+    for row, (g, _, name) in zip(rows, spots):
+        speed = number(row.get("speed"))
+        if row.get("triggered") or speed <= 0:
+            continue
+        if g["index"] != group.get("index") and assumptions.pressed_group(g, getattr(ctx, "gems", None) or {}, getattr(ctx, "all_gems", None)):
+            uses = speed * number(scales.get(name, 1.0))
+            counted.append((uses, uses * models.hit_fraction(row), f"{name} {uses:.2f}/s as you use it", name))
+        else:
+            spare.append((speed, speed * models.hit_fraction(row), name))
+    if spare:
+        free = assumptions.main_time_share(build, main, hits=False)
+        uses, hits, name = max(spare, key=lambda f: (f[1], f[0]))
+        counted.append((uses * free, hits * free, f"{name} {uses * free:.2f}/s in the {free:.0%} of the fight that is left", name))
+    if not counted:
+        return 0.0, 0.0, "nothing else in the build does", ""
+    return sum(c[0] for c in counted), sum(c[1] for c in counted), ", ".join(c[2] for c in counted), max(counted)[3]
+
+
 def second_part(name: str) -> bool:
     """Whether `name` is a second part child_keep may rate."""
     from builder.search.r10_gemr1 import SIEGE_DASH

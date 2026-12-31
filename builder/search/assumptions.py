@@ -8190,6 +8190,45 @@ def lunar_moonbeam(skill: dict) -> bool:
     return sid == LUNAR_MOONBEAM_ID if sid else skill.get("name") == models.MOONBEAM
 
 
+def moonbeam_main(build: Build, main: models.Skill, stats: dict) -> list[dict]:
+    """(U410; AUD1, sample build 1343: 865 DPS with no Werewolf attack in the build; an OVERCOUNT) The note, with its "mods", for Lunar
+    Blessing's Moonbeam as the main skill: PoB lets one fall at each cooldown, the game on the Hits of your Werewolf Melee Attacks while
+    the Buff is active. So: the Hits of the build's own ones beside it (follow_ups.fed_by), one a cooldown at most, x the Buff's share of
+    the fight x the chance that the boss is still there when it lands (as moonbeam, beside another main skill); none: 0."""
+    from builder.search import bosses
+
+    group = build.main_group() or {}
+    raw = build.call("activeSkills", levelStats=[models.LUNAR_BLESSING])["skills"]
+    beam = next((s for s in raw if s.get("group") == group.get("index") and s.get("skillId") == models.MOONBEAM_ID), None) or {}
+    buff = next((s for s in raw if s["name"] == models.LUNAR_BLESSING and not s.get("disabled")), None)
+    _, hits, how, best = follow_ups.fed_by(
+        build, main, lambda s: models.WEREWOLF_MELEE_TYPES <= set(skill_types_of(build.ctx, s["name"])))
+    label = "Lunar Blessing: Moonbeams at the Hits of your Werewolf Melee Attacks*"
+    if hits <= 0 or buff is None:
+        why = "Lunar Blessing can't be used here" if buff is None else "no Werewolf Melee Attack in the build"
+        return [{"label": label, "value": "0 DPS", "confidence": "MEDIUM", "entry": models.MOONBEAM_ENTRY,
+                 "mods": follow_ups.at_rate(main.name, 0.0, group.get("index")),
+                 "basis": f"{why}: nothing calls a Moonbeam down, so PoB's own, one a cooldown all fight, are taken out",
+                 "play": "Moonbeams need a Werewolf Melee Attack that Hits while Lunar Blessing is active: put one beside it"}]
+    got = {**stats, **build.call("stats", fields=["MaximumRage"])}
+    up, up_how, _ = models.lunar_blessing_uptime(models.Skill.of(buff), got)
+    cap = (models.number(beam.get("cooldownRecovery")) or 1.0) / (models.number(beam.get("cooldown")) or 1.0)
+    boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
+            bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+    at = max(int(models.number(group.get("mainActiveSkill")) or 1), 1)
+    sets = build.call("setRates", index=group["index"], active=at)["sets"] or [{}]
+    radius = max(models.number(s.get("AreaOfEffectRadius")) for s in sets) / 10 or models.MOONBEAM_RADIUS
+    there, there_how = bosses.still_there(boss, radius, models.MOONBEAM_DELAY)
+    rate = min(hits, cap) * min(up, 1.0) * there
+    return [{"label": label, "value": f"{rate:.3f} a second", "confidence": "MEDIUM-LOW", "entry": models.MOONBEAM_ENTRY,
+             "mods": follow_ups.at_rate(main.name, rate, group["index"]),
+             "basis": (f"{hits:.2f} Hits a second from {how}; at most {cap:.2f} beams a second (their cooldown), while Lunar Blessing is up "
+                       f"{up:.0%} of the fight ({up_how}); each lands {models.MOONBEAM_DELAY:g} s later: {there:.0%} find the boss still there "
+                       f"({there_how}). PoB let one fall at each cooldown all fight"),
+             "play": (f"Keep Lunar Blessing up with full Rage and hit the boss with {best} in Werewolf form: each Hit calls a Moonbeam down, "
+                      "one a second at most. Without the attack or the Buff: 0")}]
+
+
 def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Lunar Blessing's Moonbeam (GEM31's models.moonbeam_model): in the first enabled group
     holding it, Moonbeam's setRates row (its cooldown rate as Speed, TotalDPS / Speed a beam) and PoB's Full DPS entry;
@@ -8202,12 +8241,19 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
                   and any(models.is_lunar_moonbeam(s) for s in g.get("skills") or [])), None)
     if group is None or main is None:
         return 0.0, []
+    if follow_ups.scored(build, models.MOONBEAM_ID):
+        return 0.0, moonbeam_main(build, main, stats)
     types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
-    if not models.WEREWOLF_MELEE_TYPES <= types:
-        return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
-                      "entry": models.MOONBEAM_ENTRY,
-                      "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"}]
     n = next(i for i, s in enumerate(group["skills"], 1) if models.is_lunar_moonbeam(s))
+    if not models.WEREWOLF_MELEE_TYPES <= types:
+        taken = 0.0  # (U410, an OVERCOUNT: PoB's own entry, a beam at each cooldown, stayed whole)
+        if follow_ups.MAIN_HALF and group.get("fullDPS"):
+            full = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
+            taken = models.number(full.get("TotalDPS")) * _child_left(build, group)
+        return 0.0, [{"label": "Lunar Blessing: Moonbeams*", "value": "0 DPS", "confidence": "MEDIUM-LOW",
+                      "entry": models.MOONBEAM_ENTRY, "entry_cut": {models.MOONBEAM: taken} if taken > 0 else {},
+                      "basis": f"{main.name} isn't a Werewolf Melee Attack, so it calls down no Moonbeams"
+                               + (f"; PoB's own {taken:,.1f} DPS entry (one a cooldown all fight) taken out" if taken > 0 else "")}]
     sets = build.call("setRates", index=group["index"], active=n)["sets"] or [{}]
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
@@ -17858,6 +17904,7 @@ class Assumptions:
         hand_mods += [models.added_input("Moonbeam", beams)] if beams > 0 else []
         hand_notes += beam_notes
         for note in beam_notes:  # (its own group's entry, MECHB45's tally)
+            hand_mods += note.pop("mods", None) or []  # (U410: as the main skill)
             self.cut_entries(note.pop("entry_cut", None) or {})
         from builder.search import r10_gemr1 as gemr23_r1  # (GEMR23: Blessing of Lunaris' Cold gain and Moonbeams)
         gemr23_lb_mods, gemr23_lb_notes = gemr23_r1.lunaris_for(self, main, stats, forbidden)
