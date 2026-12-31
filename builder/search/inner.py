@@ -28,7 +28,7 @@ from builder.ledger.parse_audit import GATED_FIELDS
 from builder.pob import codes
 from builder.request.constraints import FACT_FIELDS, meta_socketed
 from builder.request.schema import WeaponSwap, weapon_set_points
-from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
+from builder.search.assumptions import MANA_CAP_TAG, Assumptions, fold_granted_twins, press_places, pressed_group, publish_cost_cut
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
     moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach,
@@ -756,6 +756,19 @@ NAMED_LINE_MARGIN = 0.02  # (two points over half: the delivered build's re-sett
 # reads its LOWER state, the manager's 3 Dec ~08:40 ruling; a slide reads where its passes end), so the reading is the
 # state the build is left in. OFF (0) until gated: it costs settles (2 for a build at rest, up to PRESS_REST_PASSES + 1)
 PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
+# (U288; R2's find, traced on real PoB in POE2T40491, an UNDERCOUNT: setups thrown out) A main skill that pays its costs with
+# what its own hits bring can come to rest in two ways. Cross Slash with The Hollow Mask and The Covenant pays 90% of its Life
+# costs while it hits: it crits and makes the boss Bleed, so Sanguine Revelry's Remnants give Rage and 5% of the damage it takes
+# comes back. Put on afresh, the same items read the first state with none of that: the cost cap holds the skill at nothing,
+# so it never hits, crits or Bleeds anything, and the next reading finds nothing to pay with again. The search's put-backs
+# (restore) kept whichever state was saved: "damage or none by the order of its three granted skills" was the mark of an item
+# put on afresh, not the cause. A fight starts on a full pool (THE USER's rule of 27 Nov 2026, REGEN_CRIT_BOXES' note, which
+# mended the same loop for Critical Hits' Mana regeneration alone), so the build gets the state it reaches from its full
+# pace: a settle that ends with the main held at nothing lifts the cap's line, reads the conditions and the models again, and
+# keeps what the cap then says. Once for each build (pool_key), and at most FULL_POOL_SHARE of the search's time past the first
+# FULL_POOL_FREE. A totem main, whose cut is its totem count, isn't read again (a gap). POE2_FULL_POOL_START=0: as before.
+FULL_POOL_START = os.environ.get("POE2_FULL_POOL_START", "1") != "0"
+FULL_POOL_ROUNDS, FULL_POOL_SHARE, FULL_POOL_FREE = 2, 0.1, 6
 # (8: a slide can run past 4 settles, c050647a8a POE2T11259: a Shockwave Totem trial read 18,596 after 4 and fell to
 # 1,495 four settles later ('not enough Rage'); a build at rest stops at 2, a cycle at 3-4, so only slides use them all)
 PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "8") or "8"))
@@ -3428,6 +3441,56 @@ class Search:
             unfinished.done(build, "settle", SETTLE_CYCLE_PART)
         return out
 
+    def held_dead(self) -> bool:
+        """(U288: FULL_POOL_START's note) The cost cap holds the main skill at nothing in the state PoB holds."""
+        name = (getattr(self.build, "main_cost_cut_of", None) or (None, None))[0]
+        return name is not None and any(
+            isinstance(m, dict) and m.get("tag") == MANA_CAP_TAG and m.get("skill") == name and number(m.get("value")) <= -100 + 1e-9
+            for m in getattr(self.assumptions, "mods", None) or [])
+
+    def pool_key(self) -> str:
+        """(U288) What decides whether a dead reading holds: the lines, the skills and how they are played."""
+        import hashlib
+        import json
+
+        build = self.build
+        parts = [sorted(line["text"] for line in build.call("sourceLines")["lines"]),
+                 [[g.get("main"), g.get("enabled"), g.get("mainActiveSkill"), [(n["name"], n.get("level"), n.get("quality"), n.get("enabled"))
+                                                                            for n in g.get("gems") or []]]
+                  for g in sorted(build.groups(), key=lambda g: str([n["name"] for n in g.get("gems") or []]))],
+                 press_choices(build), getattr(self.conditions, "distance", None)]
+        return hashlib.blake2b(json.dumps(parts, sort_keys=True, default=str).encode("utf-8", "replace"), digest_size=12).hexdigest()
+
+    def from_full_pool(self) -> bool:
+        """(U288: FULL_POOL_START's note) A main skill held at nothing is read once more from its full pace. True where it then pays."""
+        build, assume, began = self.build, self.assumptions, clock.now()
+        spent, tried = getattr(self, "full_pool_seconds", 0.0), self.__dict__.setdefault("full_pool_tried", {})
+        if len(tried) >= FULL_POOL_FREE and spent > FULL_POOL_SHARE * max(began - getattr(build, "started", began), 0.0):
+            return False
+        key = Search.pool_key(self)
+        if key in tried:
+            return False
+        tried[key] = moved = False
+        try:
+            for _ in range(FULL_POOL_ROUNDS):
+                assume.mods = [m for m in assume.mods or [] if not (isinstance(m, dict) and m.get("tag") == MANA_CAP_TAG)]
+                publish_cost_cut(build, assume.mods)
+                build._committed(build.call("setAssumptions", mods=assume.mods, fields=build.objective.fields))
+                more = self.conditions.resolve()
+                moved = moved or more
+                assume.apply()
+                if not Search.held_dead(self):
+                    tried[key] = True
+                    return True
+                if not more:
+                    break  # (its hits bring nothing that the last reading missed)
+            if moved:  # (it doesn't pay from there either: back to the reading at nothing)
+                self.conditions.resolve()
+                assume.apply()
+            return False
+        finally:
+            self.full_pool_seconds = spent + clock.now() - began
+
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
         began = clock.now()
@@ -3437,6 +3500,8 @@ class Search:
         pressed = self.press_sync()  # (before the models read the choices: a skill that left the build loses its own)
         changed = self.conditions.resolve()
         changed = self.assumptions.apply() or changed
+        if FULL_POOL_START and callable(getattr(self, "from_full_pool", None)) and self.held_dead():
+            changed = self.from_full_pool() or changed
         self.follow_uptimes()
         if WEIGHED_SETTLE:
             # (SEARCH56; RAMP8's measured line) the fight length the ramp models read (fight_ramp.real_fight: the last
