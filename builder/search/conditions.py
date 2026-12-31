@@ -11563,6 +11563,30 @@ def takes_whole(main_gems, consumes) -> set[str]:
     return {"Freeze"} if rules10.on() and models.FROSTFIRE in main_gems and "Freeze" in (consumes or {}) else set()
 
 
+# (U278, E3's finding 6; an OVERCOUNT of the time the boss is Electrocuted) Zalatl's Ire: "Your Skills treat Electrocuted targets as though
+# also Frozen / Can Consume Electrocution from targets as though it was Freeze" (one stat, skills_treat_electrocuted_targets_as_frozen,
+# 27643583; poe2db Zalatls_Ire the same words, 28 Dec 2026). U363 reads the first half in the bridge: what holds against a Frozen boss holds
+# while he is Electrocuted. But the skills that end a Freeze for their gain end the Electrocution too, and it stayed on him whole. Now each
+# skill that Consumes Freeze (the main one's Hits, the others' uses) Consumes it, after as many as an Electrocution takes on a Unique (3,
+# models.consumes_to_remove). Where the boss is Frozen as well, a Hit takes one of the two (KeywordPopups Consume: "Only one Consumption
+# benefit can occur at once") and both are cut here: the lower reading. Not counted: Snap casting on an Electrocuted boss (snap_sets asks for
+# a Freeze). POE2_CONSUME_ELECTROCUTION=0: before.
+CONSUME_ELECTROCUTION = os.environ.get("POE2_CONSUME_ELECTROCUTION", "1") != "0"
+ELECTROCUTION_AS_FREEZE = re.compile(r"^Can Consume Electrocution from (?:targets|enemies) as though it was Freeze$", re.I)
+
+
+def electrocution_as_freeze(texts: list[str], stats: dict) -> None:
+    """(U278) With the line, whatever Consumes the boss's Freeze in `stats` ("_consumes", "_side_consumes", "_consumes_whole") Consumes his
+    Electrocution as well."""
+    if not CONSUME_ELECTROCUTION or not any(ELECTROCUTION_AS_FREEZE.match(t.strip()) for t in texts):
+        return
+    for key in ("_consumes", "_side_consumes"):
+        if "Freeze" in (stats.get(key) or {}):
+            stats[key] = {"Electrocute": stats[key]["Freeze"], **stats[key]}
+    if "Freeze" in (stats.get("_consumes_whole") or ()):
+        stats["_consumes_whole"] = {*stats["_consumes_whole"], "Electrocute"}
+
+
 def freeze_consume_chills(build, main_skill: str) -> bool:
     """(MECH108) Does the main skill (its own stats or a support's) carry FREEZE_CONSUME_CHILL_STAT (Biting Frost II)?"""
     raw = build.call("activeSkills", levelStats=[main_skill], supportStats=[FREEZE_CONSUME_CHILL_STAT])
@@ -21828,6 +21852,7 @@ class Conditions:
             stats["_consumes"] = {**(stats.get("_consumes") or {}), "Pin": gemr5_dt.DARKTONGUE}
         if side := side_consumes(self.build, self.main_skill):  # (MECH53: skills beside the main one)
             stats["_side_consumes"] = side
+        electrocution_as_freeze(texts, stats)  # (U278: Zalatl's Ire)
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
         hazard = models.hazard_skill(gem_named(self.build.ctx, self.main_skill) or None, self.main_skill)
