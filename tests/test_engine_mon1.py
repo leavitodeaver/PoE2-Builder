@@ -243,10 +243,12 @@ def test_the_set_off_the_dying_and_the_corpse_skill_in_the_build(engine):
     data = models.anim_lengths()
     offered = models.monster_candidates("spectreList")
     known = lambda mid, sid: mid in offered and sid in models.monster_skill_order(mid)  # noqa: E731
-    pick = lambda how: next((m, s) for m, v in data["triggered"].items() for s, t in v.items()  # noqa: E731
-                            if t["how"] == how and known(m, s) and not models.spectre_trigger_pair(m, s))
-    corpse = next((m, s) for m in offered for s in models.monster_skill_order(m) if s in data["corpse_skills"])
     index = group(engine)
+    bare_of = {r["id"]: r["skills"] for r in engine.call("monsterRates", index=index, ids=offered, skills=True)["rates"]}
+    deals = lambda m, s: float(bare_of[m][models.monster_skill_order(m).index(s)].get("CombinedDPS") or 0) > 0  # noqa: E731
+    pick = lambda how: next((m, s) for m, v in data["triggered"].items() for s, t in v.items()  # noqa: E731
+                            if t["how"] == how and known(m, s) and not models.spectre_trigger_pair(m, s) and deals(m, s))
+    corpse = next((m, s) for m in offered for s in models.monster_skill_order(m) if s in data["corpse_skills"])
     for mid, sid in (pick("by"), pick("at_most"), pick("death"), corpse):
         at = models.monster_skill_order(mid).index(sid) + 1
         assert engine.call("setMonster", index=index, id=mid, skill=at)["ok"] is True
