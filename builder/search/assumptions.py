@@ -1403,6 +1403,14 @@ CHARGED_STAFF_MS = "charged_staff_buff_duration_per_stack_ms"
 CHARGED_STAFF_TAG = "ChargedStaff"
 CHARGED_STAFF_IGNORED = "active_skill_is_ignored_by_charged_staff"
 CHARGED_STAFF_IGNORES = ("Frozen Locus",)
+# (U613, AUD1's find; an OVERCOUNT over (maximum / 6) Power Charges spent a second, an UNDERCOUNT under it) The buff "grants {0} to {1}
+# Added Quarterstaff Attack Lightning damage per Power Charge Consumed, up to your maximum Power Charges", "duration is 6 seconds per
+# Power Charge Consumed", and "Reusing this skill while the Buff is active adds to the Buff's duration and damage" (charged_staff.csd,
+# 27643583; poe2wiki: "does not allow you to bypass the max"): ONE counted buff, as Slicing Winds', whose sentence is the same for Frenzy
+# Charges: up = min(1, charges a second x the seconds each buys); stacks = the maximum while it never ends, else what a press consumes.
+# Ours was charges x seconds, without an end. POE2_CHARGED_STAFF_CAP=0: as before.
+CHARGED_STAFF_CAP = os.environ.get("POE2_CHARGED_STAFF_CAP", "1") != "0"
+POWER_CHARGES_BASE = 3.0  # (the game's own maximum, where PoB gives none)
 # (MECHC54; RESEARCH47 R47-3 row 9, the manager 12:05 22 Nov; a possible OVERCOUNT) a live bug: maxroll (Whirling
 # Assault guide, 4 Sep) says Charged Staff with a TALISMAN equipped "appears to be active, but provides no damage or
 # buffs"; no patch line fixes it (grep_notes.py --history "Charged Staff": the last entry 0.5.4f, a shapeshift fix), so
@@ -21875,7 +21883,7 @@ class Assumptions:
         # the Ailments' stats) (GEM67: Durability's extra Hits a Bell, from the Bell's supports)
         bell_lasts = max((number((x.get("supportStats") or {}).get(models.DURABILITY_STAT)) for x in bell_rows), default=0.0)
         per = number(level.get(models.BELL_AILMENT_STAT))
-        threshold = number(level.get(models.BELL_THRESHOLD_STAT))
+        threshold = models.bell_threshold(level)  # (U611)
         gain = {"label": "Shockwave", "percent": per, "types": list(models.BELL_AILMENT_TYPES)} if per > 0 else None
         sets = {str(x.get("label")): x for x in build.call("setRates", index=group["index"], gainAs=gain)["sets"]}
         impact = number((sets.get("Impact") or {}).get("AverageDamage"))
@@ -29286,6 +29294,8 @@ class Assumptions:
         seconds = (number(level.get(CHARGED_STAFF_MS)) or 6000.0) / 1000
         spent, _presses, how = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(
             CHARGED_STAFF, (0.0, 0.0, "no Power Charge source, or Charged Staff has no press rate"))
+        if CHARGED_STAFF_CAP:  # (U613: a stack lasts as long here as in the buff, Skill Effect Duration and all)
+            seconds *= number((next(iter(build.call("useRates", indices=[wave.group])["rates"]), None) or {}).get("durationMod")) or 1.0
         staff = main.attack and not main.triggered and "Staff" in (gem_named(build.ctx, main.name).get("weaponTypes") or [])
         share = main_time_share(build, main)
         uses = number(stats.get("Speed")) * share
@@ -29624,7 +29634,14 @@ class Assumptions:
         rows = build.call("useRates", indices=[group])["rates"] if group else []
         scale = number((rows[0] if rows else {}).get("durationMod")) or 1.0
         flat = number(spent) * seconds
-        stacks = flat * scale
+        stacks, every, shape = flat * scale, flat * scale, ""
+        if CHARGED_STAFF_CAP:  # (U613)
+            from builder.search import r10_gemr1
+
+            most = number(build.call("stats", fields=["PowerChargesMax"]).get("PowerChargesMax")) or POWER_CHARGES_BASE
+            up, stacks, _ = r10_gemr1.slicing_winds_shape(number(spent), seconds * scale, most, number(presses))
+            shape = (f", ONE buff of at most your {most:g} maximum Power Charges: up {up:.0%} of the time at {stacks / up:.1f} stacks = "
+                     f"{stacks:.1f} on average" if up > 0 else "")
         config = build.call("getConfig")["input"]
         held = number(config.get("overridePowerCharges")) if config.get("usePowerCharges") else 0.0
         attack = bool(main is not None and main.attack) and not ignored
@@ -29643,14 +29660,15 @@ class Assumptions:
                           else "no effect on the main skill (not an Attack)")),
             "basis": (f"{how}; each spent charge is a {seconds:g} s stack x its Skill Effect Duration x{scale:.2f} (one "
                       f"shared buff, RESEARCH41 R41-6; the duration RESEARCH44 R44-5, MEDIUM-HIGH): {number(spent):.2f}/s "
-                      f"x {seconds * scale:.2f} s = {stacks:.1f}. Rows: the flat {seconds:g} s (LOW): {flat:.1f} stacks; "
+                      f"x {seconds * scale:.2f} s = {every:.1f}{shape}. Rows: the flat {seconds:g} s (LOW): {flat:.1f} stacks; "
                       f"PoB's reading, the {held:g} Power Charges held as stacks ({low * held:.0f}-{high * held:.0f})"
                       + (f". A Talisman is equipped ({talisman}): maxroll (4 Sep) reports Charged Staff with a Talisman "
                          "\"appears to be active, but provides no damage or buffs\" and no patch line fixes it "
                          "(UNVERIFIED on 0.5.5h), so the buff counts 0; if it works: "
                          f"{stacks:.1f} stacks, {low * stacks:.0f}-{high * stacks:.0f} added Lightning"
                          if attack and talisman else "")),
-            "confidence": "MEDIUM (game numbers; the stacks as charges spent x 6 s)",
+            "confidence": ("MEDIUM (game numbers; one counted buff)" if CHARGED_STAFF_CAP else
+                           "MEDIUM (game numbers; the stacks as charges spent x 6 s)"),
             "play": (f"Charged Staff: press it to spend your Power Charges as they come (its press rate "
                      f"{number(presses):.2f}/s): {stacks:.1f} stacks up; without it, none"
                      + (f". Take the Talisman out of {talisman}: with one equipped the buff is reported to do nothing "

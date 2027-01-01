@@ -10425,6 +10425,10 @@ def corpses_per_use_share(skill: Skill, stats: dict, main: Skill | None = None, 
 STUN_BAR_STAT = "PlayerStunBarAverage"
 STUN_BAR_HOW = "_stun_bar_how"  # (MECHC94: Assumptions sets both from recovery.stun_bar_of)
 STUN_BAR_READERS = ("support_max_attack_damage_+%_final_from_current_poise",)  # (MECHC94: who needs the fill)
+# (U452, an UNDERCOUNT) 1.0's Retaliate carries its bonus under another name, so the plan's Raise Shield taps for it
+# (assumptions.retaliate_taps_of, made for 1.0's rule) were never asked for over the 1.0 data. POE2_RETALIATE_10=0: as before.
+if os.environ.get("POE2_RETALIATE_10", "1") != "0":
+    STUN_BAR_READERS += ("support_max_attack_damage_+%_final_if_current_poise_is_nonzero",)
 
 
 def stun_bar_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
@@ -12968,6 +12972,18 @@ BELL_WEAPON_UNCOUNTED = re.compile(r"^Hits with this weapon do not count towards
 # Hit (k > h: R63-3's next-hit rule) for the rest of the Bell (the Freeze / Electrocute taken to outlast the Bell, and the
 # buildup not decaying between Hits: MEDIUM-LOW); a type both give is present when either is (independent).
 BELL_AILMENT_STAT, BELL_THRESHOLD_STAT = "tempest_bell_physical_damage_%_as_elemental_per_ailment", "bell_ailment_threshold"
+# (U611, AUD1's find, an UNDERCOUNT) 1.0 has the threshold under another name (TempestBellPlayer, 27643583: 18 .. 6,357, the Molten
+# Forge anvil's too); the old one is gone from Stats.json, so the Ailments on the Bell gave nothing. POE2_BELL_THRESHOLD_10=0: as before.
+BELL_THRESHOLD_STAT_10 = "spawned_object_ailment_threshold"
+BELL_THRESHOLD_10 = os.environ.get("POE2_BELL_THRESHOLD_10", "1") != "0"
+
+
+def bell_threshold(level: dict | None) -> float:
+    """The Bell's ailment threshold from its `level` stats, by either name."""
+    level = level or {}
+    return number(level.get(BELL_THRESHOLD_STAT)) or (number(level.get(BELL_THRESHOLD_STAT_10)) if BELL_THRESHOLD_10 else 0.0)
+
+
 BELL_AILMENT_TYPES = {"Fire": "Ignite", "Cold": "Chill", "Lightning": "Shock"}
 BELL_BUILDUP_TYPES = {"Cold": "Freeze", "Lightning": "Electrocute"}  # (MECHB69, R64-8)
 

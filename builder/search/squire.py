@@ -442,7 +442,7 @@ def moves_of(build, index: int, his_texts: list[str] = (), boss: bool = False, s
     levels = {x["name"]: x for x in build.call("activeSkills", levelStats=names)["skills"]
               if x.get("group") == index and x["name"] in names}
     rules, moves = usage_rules(build), []
-    threshold = number(((levels.get(models.TEMPEST_BELL) or {}).get("levelStats") or {}).get(models.BELL_THRESHOLD_STAT))
+    threshold = models.bell_threshold((levels.get(models.TEMPEST_BELL) or {}).get("levelStats"))  # (U611)
     group = next((g for g in build.groups() if g.get("index") == index), None) or {}
     gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
     seen = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT}
