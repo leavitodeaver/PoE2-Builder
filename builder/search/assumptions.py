@@ -17413,7 +17413,9 @@ class Assumptions:
             aa_mods, aa_notes = r10_gemr1.advantage_10(
                 main, aa_strike, "Slam" in aa_types,
                 min(aa_plan.box * models.hits_per_second(aa_st),  # (at most one consume a Parried: a hit that keeps
-                    aa_plan.parries) if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
+                    aa_plan.parries + mechr1.greentusk_consumes(build)  # (FIX3, U442: its main-hand hits all count)
+                    * aa_plan.box * models.hits_per_second(aa_st))
+                if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
                 else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
                 aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate, m10_aa)
             hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes

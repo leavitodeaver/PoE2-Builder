@@ -33380,6 +33380,31 @@ def map_stun_held(life: dict | None) -> float | None:
     return min(1.0, held / alive)
 
 
+# (FIX3, U441, an UNDERCOUNT) With Brink I / II on the main skill and nothing else that stuns, the bar fills to just under 100%
+# and stays there (27643583, SupportBrinkPlayerTwo: "Stun buildup caused by Supported Skills cannot reach 100%"): no Heavy Stun
+# comes, so none empties the bar or makes the next one six times as dear, and a Unique enemy is Primed from 70% of it
+# (KeywordPopups PrimedStun) to the fight's end. Read as "no stuns, never at 70%" before. Who needs a Primed boss and no stun of
+# its own: Moment of Vulnerability (checked by LOOP1, 31 Dec: every line with "Primed" in the export's skills, supports, passives,
+# uniques, runes and bases; the others cause the stun themselves and are counted there; poe2db Brink_II and
+# Moment_of_Vulnerability, the same words). POE2_BRINK_PRIMED=0: as before.
+BRINK_PRIMED = os.environ.get("POE2_BRINK_PRIMED", "1") != "0"
+
+
+def brink_primed_after(stats: dict) -> float:
+    """(FIX3, U441) The seconds after which Brink's main skill has the boss Primed for Stun for good; math.inf where it hasn't
+    Brink, another source finishes the bar (its stuns are counted), or its hits build none."""
+    if not BRINK_PRIMED or not stats.get(f"Flag:{MECH_BRINK}") or stats.get("Flag:CannotStun") or heavy_stun_rate(stats)[0] > 0:
+        return math.inf
+    stats = at_main_share(stats)
+    hits = hits_per_second(stats)
+    dazed = min(1.0, max(0.0, number(stats.get("_dazed_share"))))
+    daze = (1 + DAZED_STUN_MORE * max(0.0, 1 + number(stats.get("_daze_magnitude")) / 100) * dazed) / (
+        (1 + DAZED_STUN_MORE) if stats.get("_dazed_box") else 1.0)  # (as _heavy_stun)
+    fill = own_stun_per_hit(stats) * stun_uncold(stats) * hits * bosses.threshold_scale(stats) * daze
+    net = fill - bosses.poise_decay(hits, False, fill)[0] if fill > 0 else 0.0
+    return PRIMED_UNIQUE / net if net > 0 else math.inf
+
+
 def _heavy_stun(stats: dict) -> tuple:
     stats = at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     if stats.get("Flag:CannotStun"):  # (MECH84: PoB's CannotHeavyStun beside it zeroes the buildup too)
@@ -44794,9 +44819,14 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     if stuns > 0:
         kinds.append(("Heavy Stun", 1.0 / stuns, bosses.of(stats).heavy_stun_s))
     seconds = min(fight, MOV_FIGHT_CAP) if fight and fight > 0 else MOV_FIGHT_CAP
+    primed_at, brink = PRIMED_FREEZE_UNIQUE, brink_primed_after(stats)
+    held = brink < seconds and not kinds  # (FIX3, U441: Primed from `brink` seconds on to the end, no stun ever)
+    if held:
+        kinds.append(("Heavy Stun (Brink)", 4 * seconds + bosses.of(stats).heavy_stun_s, bosses.of(stats).heavy_stun_s))
+        primed_at = brink / (4 * seconds)
     rows = []
     for kind, period, duration in kinds:
-        up, made = mov_visages(period, duration, fight, immune)
+        up, made = mov_visages(period, duration, fight, immune, primed_at)
         rows.append((up, kind, period, duration, seconds / made if made else math.inf))
     note = {"label": f"{MOV}: the boss's visage takes your damage too*", "entry": MOV_ENTRY,
             "confidence": "MEDIUM-LOW (R49-8)"}
@@ -44810,7 +44840,7 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     reach, reach_why = mov_reach(area, radius, passes)
     hits = hits_per_second(stats)
     lasts, lasts_bare, life_why = mov_visage_life(life, average_hit(stats), hits, duration)  # (MECH123: an attack's hands)
-    up = mov_visages(period, duration, fight, immune, lasts=lasts)[0]  # (MECH103: until it dies)
+    up = mov_visages(period, duration, fight, immune, primed_at, lasts)[0]  # (MECH103: until it dies)
     gain = share / 100 * up * reach
     cost = min(1.0, cast / every) if gain > 0 else 0.0
     total = (1 + gain) * (1 - cost) - 1
@@ -44818,13 +44848,15 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     def at(b: float, u: float) -> float:
         return (1 + share / 100 * u * b) * (1 - (min(1.0, cast / every) if u * b > 0 else 0.0)) - 1
     reach_rows = ", ".join(f"{b:g}: {at(b, up):+.1%}" for b in (1.0, MOV_SMALL_REACH, 0.0) if b != reach)
-    up_bare = mov_visages(period, duration, fight, immune, lasts=lasts_bare)[0]
+    up_bare = mov_visages(period, duration, fight, immune, primed_at, lasts_bare)[0]
     # (the other reading of R49-8's open point: making the visage spends the buildup, so one visage a cycle at most)
-    spent = mov_visages(period, duration, fight, max(period, immune), lasts=lasts)[0]
+    spent = mov_visages(period, duration, fight, max(brink if held else period, immune), primed_at, lasts)[0]
     row_spent = at(reach, spent)
     others = "; ".join(f"{k}: every {e:.1f} s, up {u:.0%}" for u, k, _, _, e in sorted(rows, reverse=True)[1:])
-    basis = (f"Primed by {kind}: the build's own cycle {period:.1f} s ({duration:g} s each, the boss Primed from 70% of "
-             f"the refill), so a visage every {every:.1f} s on average over the {seconds:.0f} s fight (its {immune:g} s "
+    basis = ((f"Primed by {kind}: the bar fills to just under 100% and no stun ever empties it, so the boss is Primed from "
+              f"{brink:.1f} s to the end of the fight" if held else
+              f"Primed by {kind}: the build's own cycle {period:.1f} s ({duration:g} s each, the boss Primed from 70% of "
+              f"the refill)") + f", so a visage every {every:.1f} s on average over the {seconds:.0f} s fight (its {immune:g} s "
              f"immunity), up {up_full:.0%} of the fight if it lived its whole {duration:g} s; it dies sooner: "
              f"{life_why} (R52-3: a monster with its own Life, deleted when it dies; whether the skill raises its Life: "
              f"UNVERIFIED), so it takes damage {up:.1%} of the fight; {share:g}% of the damage dealt to it also dealt "
