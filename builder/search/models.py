@@ -19824,6 +19824,30 @@ BONESTORM_MAX = 20  # base_number_of_allowed_bone_storm_projectiles
 # is bonestorm_spikes(...) spikes for the hit readers (with_per_use, handed to hit_cut only, no mod installed in PoB),
 # times multi_set_model's 2 where the explosion stays on the boss (Pierce / Chain / Fork move it: the spikes alone).
 # Under a Spells-in-a-circle line (bonestorm_circle) one spike a release reaches the boss: no tag (PoB's one).
+# (U514, an OVERCOUNT of about x2.5 to x4 on the headline boss) R59-4's "all spikes land" is for a boss of 1.5 m hit radius or more; its own
+# row for a smaller one is "about min(1, boss diameter / 4 m)", and the presets are 0.3 to 1.0 m (bosses.HIT_RADIUS). A release's spikes are
+# spread over 4 m (bone_spear_target_rectangle_length 40, the same in 27643583; no width stat) and the player's guide says so for 0.5.1: "If
+# the target is a smaller size, only channel Bonestorm long enough for all projectiles to hit, as each added projectile spreads out in a
+# wider range". So each spike of a channel comes down anywhere along those 4 m, centred on the boss: it hits if it comes down on his body,
+# its blast if within its radius of it (PoB's, with your area and Power Charges: more area is more hits here). LOW, the lower of two
+# readings; the other, a spike aimed past him passes through him, and the old one are rows. Short channels (3 spikes that all hit) come to
+# about x0.27 with the ~1 s that a release took one player (R30-2 (d)), so they don't beat it. POE2_BONESTORM_SPREAD=0: every spike, as before.
+BONESTORM_SPREAD = os.environ.get("POE2_BONESTORM_SPREAD", "1") != "0"
+BONESTORM_LENGTH = 4.0  # m
+
+
+def bonestorm_on_boss(spikes: float, boss_radius: float, sets: list[dict]) -> dict | None:
+    """(U514) {"Projectile", "Explosion": the share of a release's spikes / blasts that reach a boss of `boss_radius` m, "how"}; None where
+    every one does (one spike a release, aimed at him). `sets`: setRates' rows, for the blast's radius (0.5 m unread)."""
+    if not BONESTORM_SPREAD or spikes <= 1:
+        return None
+    blast = number(next((x.get("AreaOfEffectRadius") for x in sets if x.get("label") == "Explosion"), 0)) / 10 or 0.5
+    at = {"Projectile": boss_radius, "Explosion": boss_radius + blast}
+    lands = {k: min(1.0, 2 * reach / BONESTORM_LENGTH) for k, reach in at.items()}
+    through = {k: min(1.0, 0.5 + reach / BONESTORM_LENGTH) for k, reach in at.items()}
+    return {**lands, "through": through, "how": (
+        f"The {spikes:g} spikes of a release come down anywhere along {BONESTORM_LENGTH:g} m, and the boss is {2 * boss_radius:g} m wide: "
+        f"{lands['Projectile']:.0%} come down on him and {lands['Explosion']:.0%} of the {blast:.2g} m blasts reach him (LOW, the lower reading)")}
 
 
 def bonestorm_model(main: Skill | None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
@@ -53081,9 +53105,10 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
 
 
 def multi_set_model(main: str | None, scored: str | None, sets: list[dict], movement: float = 1.0,
-                    free_runup: bool = True, action: float = 1.0) -> tuple[list[dict], list[dict]]:
+                    free_runup: bool = True, action: float = 1.0, lands: dict | None = None) -> tuple[list[dict], list[dict]]:
     """A main skill whose one use performs several damaging stat sets (MULTI_SET_SKILLS), PoB scoring one: a DPS "more"
-    of their summed TotalDPS over the scored set's. `sets`: the bridge's setRates for the main group's skill."""
+    of their summed TotalDPS over the scored set's. `sets`: the bridge's setRates for the main group's skill. `lands` (U514): the
+    share of each set's hits that reach the boss (bonestorm_on_boss), None: all."""
     want = MULTI_SET_SKILLS.get(main or "")
     if not want or scored not in want:
         return [], []
@@ -53092,6 +53117,8 @@ def multi_set_model(main: str | None, scored: str | None, sets: list[dict], move
         return stampede_model(scored, sets, dps, movement, free_runup, action)
     if dps.get(scored, 0) <= 0 or any(dps.get(label, 0) <= 0 for label in want):
         return [], []
+    if lands:
+        return landed_sets(main, scored, sets, dps, want, lands)
     more = sum(dps[label] for label in want) / dps[scored]
     parts = " + ".join(f"{label} {dps[label]:,.0f}" for label in want)
     moved = MULTI_SET_MOVED.get(main or "")
@@ -53116,6 +53143,28 @@ def multi_set_model(main: str | None, scored: str | None, sets: list[dict], move
         "basis": f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS); each use does both ({parts} DPS, each set "
                  f"calculated by PoB), {len(want)} hits a use for the hit readers. {MULTI_SET_WHY[main][0]}",
         "confidence": MULTI_SET_WHY[main][1]}]
+
+
+def landed_sets(main: str, scored: str, sets: list[dict], dps: dict, want: tuple, lands: dict) -> tuple[list[dict], list[dict]]:
+    """(U514) multi_set_model where only a share of each set's hits reaches the boss (`lands`): the factor over PoB's one set, and the hits
+    a use that the hit readers see (below 1: fewer than PoB's one a spike)."""
+    moved = MULTI_SET_MOVED.get(main)
+    moves = sorted({m for s in sets if moved for m in moved(s)})
+    counted = want[:1] if moves else want  # (R60-1: with Pierce, Chain or Fork the blast comes at the flight's end, off the boss)
+
+    def factor(share: dict) -> float:
+        return sum(dps[x] * share.get(x, 1.0) for x in counted) / dps[scored]
+
+    more, hits = factor(lands), sum(lands.get(x, 1.0) for x in counted)
+    parts = " + ".join(f"{x} {dps[x]:,.0f} x {lands.get(x, 1.0):.0%}" for x in counted)
+    away = f"; {' / '.join(moves)} moves the {want[-1]} to the end of the flight, off him (R60-1), so it isn't counted" if moves else ""
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * (more - 1), main), hits)], [{
+        "label": f"{main}: what reaches the boss of {' and '.join(want)}*", "value": f"x{more:.3f}",
+        "basis": f"{lands['how']}{away}: {parts} DPS against PoB's {scored} alone ({dps[scored]:,.0f}), {hits:.2f} hits a spike for the hit "
+                 f"readers. Rows: a spike aimed past him passes through him, x{factor(lands['through']):.3f}; every one hits, as on a boss "
+                 f"3 m wide, x{factor({}):.3f}. Without the boss under it: 0",
+        "confidence": "LOW (the 4 m and the blast's radius are the game's; where a spike comes down isn't in the files)",
+        "play": f"Aim {main} at the boss's middle; more area, and a Power Charge, let more of its blasts reach him"}]
 
 
 # Tornado Shot's copied projectiles (MECHB17; FIX_QUEUE "Tornado Shot's copies", plans/term-projectile-range.md item 2;

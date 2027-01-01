@@ -16494,7 +16494,7 @@ class Assumptions:
             gts_mods, gts_notes = models.guided_tempest_freezing_model(  # (COVU1: the Tempest / Freezing shrines' hits)
                 texts, number(build.call("summary").get("level")) or number(getattr(build.ctx, "level", 0)),
                 resists if resists.get("found") else None, bosses.hit_radius(stats),
-                number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or None)  # (U439: where you stand)
+                number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or ""))  # (U439)
             hand_mods, hand_notes = hand_mods + gts_mods, hand_notes + gts_notes
             # (MECHB76, A42-40: the meteor lands ~3 s after its circle is drawn; the boss still inside it or not)
             there, there_how = bosses.still_there(stats, models.METEOR_RADIUS, models.METEOR_DELAY)
@@ -16562,8 +16562,12 @@ class Assumptions:
             stampede_main = main.name == models.STAMPEDE  # (MECHB104: the run-up's inputs, Stampede only)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               **({"without": [models.STAMPEDE_RUNUP_TAG]} if stampede_main else {}))["sets"]
+            storm_lands = None
+            if main.name == models.BONESTORM:  # (U514: how many of a release's spikes and blasts the boss's width meets)
+                storm_mods, _ = models.bonestorm_circle([e["text"] for e in source_lines], *models.bonestorm_model(main, forbidden))
+                storm_lands = models.bonestorm_on_boss(models.bonestorm_spikes(storm_mods), bosses.hit_radius(stats)[0], sets)
             slam_mods, slam_notes = models.multi_set_model(main.name, main.stat_set, sets,
-                                                           *(self.stampede_run(group) if stampede_main else ()))
+                                                           *(self.stampede_run(group) if stampede_main else ()), lands=storm_lands)
             hand_mods, hand_notes = hand_mods + slam_mods, hand_notes + slam_notes
             # (MECHBB6, AUDIT65 A65-212: 04cc09273's hits-a-use tag reached no reader: build.main_hits_per_use, through
             # hit_cut. Only the tagged mods: the untagged ones are damage, not hits (Bonestorm's moved-explosion rescale,
