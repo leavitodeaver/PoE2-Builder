@@ -65,6 +65,7 @@ def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine,
 
     from builder import rules10
 
+    monkeypatch.setenv("POE2_OLD_CODES", "0")  # (U278: else this old code's passives are joined anew and 38 make room: another build)
     engine.call("loadXml", xml=codes.decode((CODES / "example15_comet_three_meta_groups.txt").read_text().strip()))
     budget = engine.call("pointBudget")
     if rules10.on():

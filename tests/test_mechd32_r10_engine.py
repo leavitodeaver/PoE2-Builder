@@ -129,7 +129,8 @@ def test_own_model_commands_take_the_read_rate_and_ice_armour_is_charged(engine)
         assert models.SNIPER in search.assumptions.commands["read"]
         if models.number(sniper.get("value")) > 0:
             assert models.READ_RATE_HOW in sniper["basis"]
-            assert presses["Command: Skeletal Sniper"][0] == pytest.approx(sniper["uses"], rel=1e-6)
+            # (U432: shots come only from a living Sniper; the press time is still charged for the dead one, U825)
+            assert 0 < sniper["uses"] <= presses["Command: Skeletal Sniper"][0] * (1 + 1e-6)
         time_note = next(n for n in notes if str(n.get("label")).startswith("Your minions' Command presses"))
         assert "Gas Arrow" in time_note["basis"] and "Ice Bomb" in time_note["basis"]
         search.command_round(float("inf"))

@@ -54,6 +54,7 @@ def engine():
 def test_example_15_loses_from_nothings_four_notables(engine, monkeypatch):
     xml = codes.decode(EXAMPLE15.read_text().strip())
     monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setenv("POE2_OLD_CODES", "0")  # (U278: else this old code's passives are joined anew, and the jewel holds other ones)
     engine.call("loadXml", xml=xml)
     rows = import10.radius_losses(engine, xml)
     lost = {r["name"] for r in rows if r.get("jewel")}
