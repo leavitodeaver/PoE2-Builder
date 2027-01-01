@@ -369,10 +369,32 @@ BACK_IN_10 = {"Thunderstep": "Thunderous Impact", "The Fallen Formation": "Endur
 # already holds Refutation, AUDIT66 A66-40 / TRAIN_BINDINGS 23:23)
 
 
-def gone_unique(name: str, raw: str | None) -> bool:
-    """A unique no league character can get (GONE_UNIQUES), unless 1.0 brought it back and `raw` is its 1.0 text."""
+# (FIX5, U830; an OVERCOUNT: a sword nobody has, on nine of the 1,912 recorded builds) 1.0 uniques the game doesn't drop YET.
+# Echo of Kalandra: its notes line (1.0.0, 10 Dec) makes it a new unique, but the players met its secret condition only on
+# 23 Dec and GGG then kept its drop off because of a bug that crashes the game; "as soon as" it is mended they will say so.
+# Checked on 31 Dec 2026, search summaries of three pages that agree: poe2wiki's page (drop-disabled before its release),
+# allthings.how (of 29 Dec: 1.0.1 Hotfix 9 doesn't turn it on), games.gg (swords and daggers of 1.0); and no listing of it,
+# trade site 16 Dec, poe.ninja 31 Dec. RE-CHECK with each patch: once it drops, take its row out (POE2_WAITING_UNIQUES=0:
+# offered, as before).
+WAITING_UNIQUES_10: dict[str, str] = {
+    "Echo of Kalandra": "can't drop yet: GGG keeps it off until a crash is mended (31 Dec 2026)",
+} if os.environ.get("POE2_WAITING_UNIQUES", "1") != "0" else {}
+
+
+def waiting_unique(name: str) -> str | None:
+    """(U830) Why nobody can have this 1.0 unique yet (WAITING_UNIQUES_10), else None."""
     from builder import rules10
 
+    return WAITING_UNIQUES_10.get(name) if rules10.on() else None
+
+
+def gone_unique(name: str, raw: str | None) -> bool:
+    """A unique no league character can get (GONE_UNIQUES, or not yet: WAITING_UNIQUES_10), unless 1.0 brought it back and
+    `raw` is its 1.0 text."""
+    from builder import rules10
+
+    if waiting_unique(name):
+        return True
     if name not in GONE_UNIQUES:
         return False
     return not (rules10.on() and name in BACK_IN_10 and raw is not None and BACK_IN_10[name] in raw)

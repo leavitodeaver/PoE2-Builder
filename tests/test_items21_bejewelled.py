@@ -1,6 +1,6 @@
 """ITEMS21 (16 Dec 2026): 'Bejewelled' weapons carry jewel sockets the jewel code can fill. Oro's Sacrifice (Twilight
 Longsword): ONE, as 5 of 5 live listings show; Echo of Kalandra (Primordial Blade, a new 1.0 unique: game rows
-IterExsilium* + poe2db) joins with its per-jewel lines and three sockets (best judgment, UNVERIFIED: no live listing).
+IterExsilium* + poe2db) joins with its per-jewel lines and three sockets (FIX5, U700: the game's own count; no live listing).
 Pure: no PoB."""
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def test_echo_of_kalandra_joins_under_1_0_only():
     assert echo["base"] == "Primordial Blade" and echo["type"] == "Two Hand Sword"
     assert "Echo of Kalandra" not in five
     raw = echo["raw"]
-    assert item_jewel_sockets(raw)[0] == 1  # (the cautious count; RE-CHECK: the game field reads 3)
+    assert item_jewel_sockets(raw)[0] == 3  # (U700: the game's count)
     for gem in ("Ruby", "Sapphire", "Emerald"):
         assert f"% of Physical Damage as Extra" in raw and f"per {gem} Socketed" in raw
     assert "Gain 10% of Physical Damage as each Damage Types per Diamond Socketed" in raw
@@ -68,16 +68,16 @@ def _base(name: str, rules: str) -> dict:
             os.environ["POE2_RULES"] = before
 
 
-@pytest.mark.parametrize("name", ["Twilight Longsword", "Ornate Longsword", "Primordial Blade"])
-def test_a_bejewelled_base_has_a_jewel_socket_and_no_rune_socket(name, monkeypatch):
+@pytest.mark.parametrize("name, count", [("Twilight Longsword", 1), ("Ornate Longsword", 1), ("Primordial Blade", 3)])
+def test_a_bejewelled_base_has_a_jewel_socket_and_no_rune_socket(name, count, monkeypatch):
     from builder.search.rares import bejewelled_sockets, rare_text, socket_count
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     base = _base(name, "1.0")
     assert "Bejewelled" in (base.get("implicit") or "")
-    assert socket_count(base, False) == 0 and bejewelled_sockets(base) == 1
+    assert socket_count(base, False) == 0 and bejewelled_sockets(base) == count
     raw = rare_text("Weapon 1", base, 82, [])
-    assert "Sockets: J" in raw and item_jewel_sockets(raw)[0] == 1
+    assert "Sockets: J" in raw and item_jewel_sockets(raw)[0] == count
     assert socket_count(base, True, raw) == 0  # (a unique on it too: Oro's, Echo)
 
 
