@@ -12620,6 +12620,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
     # (U306) the finish's own choices can leave it a little short again: once more, where a pass over the changed build still fits
     if whole and not score_only and promise.fired is None:
+        from builder.search import gap  # (FIX6, 1 Jan 2027: it was missing, so a whole finish ended in a NameError here)
+
         after = one_pass + owed(light, "finish pass") + rest_seconds
         if not steps_clock.past(after + gap.LEAST) and gap_step(search, steps_clock, after, trace):
             finished_pass()
