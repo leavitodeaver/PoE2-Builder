@@ -11510,6 +11510,17 @@ function bridge.mainDamageInc()
 		chaos = jsonNumber(list:Sum("INC", cfg, "Damage", "ChaosDamage")) }
 end
 
+-- (FIX3 U703, stealth.duration_mods) The player's own modifiers to Skill Effect Duration that hold for every skill (no
+-- skill asked: a line tied to one kind of skill, or to one support, isn't in it): summed increases and the "more" product.
+function bridge.playerDuration()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local mods = env and env.player and env.player.modDB
+	if not mods then
+		return { found = false }
+	end
+	return { found = true, inc = jsonNumber(mods:Sum("INC", nil, "Duration")), more = jsonNumber(mods:More(nil, "Duration")) }
+end
+
 -- (POBA1, pobaudit1.attack_speed_cost_model) The main skill's modifiers to attack speed (its skillModList's "Speed" INC
 -- sum and MORE product; the gem's own attackSpeedMultiplier is applied apart, to AttackRate, CalcOffence 2874) and
 -- whether it carries attack_speed_modifiers_apply_to_over_time_cost (SkillStatMap 438: flag AttackSpeedScalesCost,

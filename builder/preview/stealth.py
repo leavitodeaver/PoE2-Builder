@@ -23,6 +23,7 @@ Grim Bargain's 3 a second while the main skill has Crit Recently (RECHECK2 P3), 
 from __future__ import annotations
 
 import math
+import os
 import re
 from typing import Any
 
@@ -555,6 +556,32 @@ def _concealed(group: dict | None) -> bool:
 # (PoB parses nothing; still5.tsv). Its Shades never expire: the Shade Limit (shade_limit) binds, and only the boss's
 # Hits (Perfect Crime's soak, shades_at_ambush) remove them. Real PoB POE2T29773.
 SHADE_INFINITE = re.compile(r"^Shade duration is infinite$", re.IGNORECASE)
+# (FIX3, U703; 27643583, KeywordPopups Shade) "Shades have a default duration of 6 seconds (unless killed faster), affected
+# by modifiers to Skill Effect Duration": the build's general increases of it count beside the "increased Shade duration"
+# lines (a stat of their own, shade_duration_+%), which alone counted before. Two increases add, as the game's increases do
+# (UNVERIFIED for this pair: no text says how these two meet). Not read: a duration support on the skill that leaves the
+# Shade (UNVERIFIED whether it reaches the Shade; the lower side). =0: as before.
+SHADE_SKILL_DURATION = os.environ.get("POE2_SHADE_SKILL_DURATION", "1") != "0"
+
+
+def duration_mods(build: Any) -> tuple[float, float]:
+    """(the build's general % increased Skill Effect Duration, its "more" product); (0, 1) without the bridge's read."""
+    from builder.search.models import number
+
+    if not SHADE_SKILL_DURATION:
+        return 0.0, 1.0
+    try:
+        read = build.call("playerDuration") or {}
+    except Exception:  # noqa: BLE001 (a stand-in build in a unit test)
+        return 0.0, 1.0
+    return (number(read.get("inc")), number(read.get("more", 1.0))) if read.get("found") else (0.0, 1.0)
+
+
+def shade_scale(build: Any, duration: float) -> float:
+    """What a Shade's seconds are multiplied by, from its `duration` % increased Shade duration and the build's Skill Effect
+    Duration."""
+    inc, more = duration_mods(build)
+    return max(0.0, 1 + (inc + duration) / 100) * more
 
 
 def shade_inputs(build: Any) -> tuple[float, float, str]:
@@ -569,10 +596,12 @@ def shade_inputs(build: Any) -> tuple[float, float, str]:
         return SHADE_SECONDS, SHADE_DAMAGE, ""
     duration, damage = inputs.total("ShadeDuration"), inputs.total("ShadeDamage")
     infinite = any(SHADE_INFINITE.match(str(e.get("text") or "").strip()) for e in lines or [])
-    seconds = math.inf if infinite else SHADE_SECONDS * max(0.0, 1 + duration / 100)
+    seconds = math.inf if infinite else SHADE_SECONDS * shade_scale(build, duration)
     part = SHADE_DAMAGE * max(0.0, 1 + damage / 100)
     how = ", ".join(s for s in (("Shade duration infinite (Sorrowshroud): the Shade Limit binds" if infinite else
-                                 f"Shade duration {duration:+g}%: {seconds:.2f} s" if duration else ""),
+                                 f"Shade duration {duration:+g}%"
+                                 + (" with Skill Effect Duration" if duration_mods(build) != (0.0, 1.0) else "")
+                                 + f": {seconds:.2f} s" if duration or duration_mods(build) != (0.0, 1.0) else ""),
                                 (f"damage with Shades {damage:+g}%: each Shade x{part:.3f}" if damage else "")) if s)
     return seconds, part, how
 

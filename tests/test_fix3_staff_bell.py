@@ -1,4 +1,4 @@
-"""FIX3: U613 (Charged Staff is one buff, up to your maximum Power Charges), U611 and U452 (names that 1.0 changed). Pure: no PoB."""
+"""FIX3: U613 (Charged Staff is one buff, up to your maximum Power Charges), U611 and U840 (names that 1.0 changed). Pure: no PoB."""
 from types import SimpleNamespace
 
 import pytest

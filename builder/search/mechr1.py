@@ -2593,7 +2593,7 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
 # - PoB's own duration for the copy skill (its useRates row: base_skill_effect_duration 2000 x the build's Skill Effect
 #   Duration modifiers; KW 1108 Shade: "affected by modifiers to Skill Effect Duration"), else the 2 s base;
 # - x the build's "N% increased Shade duration" (stealth.shade_inputs' ShadeDuration total, which PoB can't read; summed
-#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM);
+#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM; FIX3, U703: in one sum with them);
 # - "Shade duration is infinite" (UniqueShadesDoNotExpire1, shades_do_not_expire): the Shade stands until destroyed.
 # 1.0 only (0.5's copy isn't a Shade).
 SHADES_NEVER_EXPIRE = re.compile(r"^Shade duration is infinite$|^Shades do not expire$", re.I)
@@ -2619,6 +2619,9 @@ def void_shade_seconds(build, row: dict | None) -> tuple[float, str]:
 
     shade_s, _, how = stealth.shade_inputs(build)
     scale = shade_s / stealth.SHADE_SECONDS if stealth.SHADE_SECONDS > 0 else 1.0
+    # (FIX3, U703) PoB's seconds hold the build's Skill Effect Duration already: the Shade lines join that sum, once
+    if pob > 0 and (mods := stealth.duration_mods(build)) != (0.0, 1.0):
+        scale /= mods[1] * (1 + mods[0] / 100) if mods[1] > 0 and mods[0] > -100 else 1.0
     seconds = base * scale
     parts = [f"PoB's {pob:.2f} s with the build's Skill Effect Duration" if pob > 0 and abs(pob - VOID_COPY_SECONDS) > 1e-6
              else "", f"x{scale:.2f} from {how}" if abs(scale - 1) > 1e-9 else ""]

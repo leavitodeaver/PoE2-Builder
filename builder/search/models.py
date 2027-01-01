@@ -10441,7 +10441,7 @@ def corpses_per_use_share(skill: Skill, stats: dict, main: Skill | None = None, 
 STUN_BAR_STAT = "PlayerStunBarAverage"
 STUN_BAR_HOW = "_stun_bar_how"  # (MECHC94: Assumptions sets both from recovery.stun_bar_of)
 STUN_BAR_READERS = ("support_max_attack_damage_+%_final_from_current_poise",)  # (MECHC94: who needs the fill)
-# (U452, an UNDERCOUNT) 1.0's Retaliate carries its bonus under another name, so the plan's Raise Shield taps for it
+# (U840, an UNDERCOUNT) 1.0's Retaliate carries its bonus under another name, so the plan's Raise Shield taps for it
 # (assumptions.retaliate_taps_of, made for 1.0's rule) were never asked for over the 1.0 data. POE2_RETALIATE_10=0: as before.
 if os.environ.get("POE2_RETALIATE_10", "1") != "0":
     STUN_BAR_READERS += ("support_max_attack_damage_+%_final_if_current_poise_is_nonzero",)
