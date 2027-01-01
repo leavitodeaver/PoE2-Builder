@@ -121,15 +121,18 @@ def test_a_shield_beside_a_staff_is_blocked():
     assert ("hands", "error") in _hands_rules(require={"uniques": [_first(data, "Staff"), _first(data, "Shield")]})
 
 
-# (UI7; AUDIT74 A67-102) the level rule: a warning under the 1.0 rules until the 1.0 item data is in ------------------
+# (UI7; AUDIT74 A67-102) the level rule: a warning under the 1.0 rules while the levels were 0.5's (U706: they are the live cards')
 
-def test_the_level_rule_warns_under_1_0_and_blocks_under_0_5(monkeypatch):
+def test_the_level_rule_blocks_with_the_live_levels_and_warned_without(monkeypatch):
+    from builder.data import unique_levels
     from tests.test_ui5 import _rules
 
     def level_findings():
         return {f for f in _rules(require={"uniques": ["Rathpith Globe"]}, level=70)[0] if f[0] == "unique_level"}
 
     monkeypatch.setenv("POE2_RULES", "1.0")
+    assert level_findings() == {("unique_level", "error")}
+    monkeypatch.setattr(unique_levels, "ON", False)
     assert level_findings() == {("unique_level", "warning")}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert level_findings() == {("unique_level", "error")}
