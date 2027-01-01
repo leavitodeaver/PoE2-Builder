@@ -1923,7 +1923,8 @@ def test_ravenous_swarm_and_hollow_focus_follow_their_repeat_interval(monkeypatc
     assert far[0][0]["scale"] == pytest.approx(-100) and "none hits it" in far[1][0]["basis"]
     bells = Skill(name="Hollow Focus", attack=True, cast_time=1.0, level_stats={models.REPEAT_STAT: 2050})
     mods, notes = models.repeat_interval_model([bells], bells, {"Speed": 1.14}, {"enemyDistance": 20})
-    assert mods[0]["value"] == pytest.approx(100 * ((1 / 2.05) / 1.14 - 1), abs=0.01)
+    share = models.bells_reaching(2.0, models.bosses.hit_radius({"Speed": 1.14})[0])  # (U508: of the bells round you, those by the boss)
+    assert 0.4 < share < 0.7 and mods[0]["value"] == pytest.approx(100 * (share * (1 / 2.05) / 1.14 - 1), abs=0.01)
     assert models.repeat_interval_model([bells], bells, {"Speed": 1.14}, {"enemyDistance": 90})[0][0]["value"] == -100
     assert models.repeat_interval_model([swarm], melee, {}, {}, {models.REPEAT_ENTRY}) == ([], [])
     assert {models.RAVENOUS_SWARM, models.HOLLOW_FOCUS} <= set(models.gem_stat_skills())

@@ -53,6 +53,7 @@ FIELDS: dict[str, tuple[Any, Any, Any]] = {
     "remnant_skip": (False, bool, bool),  # (choose_remnant_walk)
     "communion_feed": (False, bool, bool),  # (choose_communion_feed)
     "pool_keep": (False, bool, bool),  # (choose_pool_keep)
+    "free_drink": (False, bool, bool),  # (choose_free_drink)
     "remnant_press": ({}, _rates, _rates),  # (choose_remnant_press)
     "raised_taps": (True, bool, bool),  # (fit_buttons: Raise Shield tapped for its raised-shield lines)
     "barrier_parry": (False, bool, bool),  # (barrier_round: parrying for Magic Barriers)

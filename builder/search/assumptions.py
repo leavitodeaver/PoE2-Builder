@@ -3497,7 +3497,9 @@ BLOODWELL_ENTRY = "model-items14-cradle-of-blood-bloodwell"
 
 
 def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
-    """(ITEMS14; r10_models10.BLOODWELL_LINE's note) Cradle of Blood's Bloodwell from the build's upfront Life costs."""
+    """(ITEMS14; r10_models10.BLOODWELL_LINE's note) Cradle of Blood's Bloodwell from the build's upfront Life costs. (U452) Sets
+    build.bloodwell_seconds, the drinks' interval where a Bloodwell is held (flasks.free_drink_every, a round behind)."""
+    build.bloodwell_seconds = 0.0
     if not rules10.on() or BLOODWELL_ENTRY in set(build.ctx.request.forbid_ledger_entries):
         return [], []
     gain_m = next((m for t in texts if (m := r10_models10.LIFE_COST_CHARGES.match((t or "").strip()))), None)
@@ -3524,14 +3526,25 @@ def cradle_of_blood(build: Build, main, texts: list[str]) -> tuple[list[dict], l
                 per_second = (number(rate.get("speed")) if rate.get("triggered") else
                               models.granted_use_rate(rate, choices)[0])
                 uses.append((str(rate.get("name") or "another skill"), per_second, cost))
-    pct, how = r10_models10.bloodwell_gain(float(gain_m.group(1)), uses, life, cap, float(well_m.group(1)))
+    from builder.search import flasks
+
+    well = (float(gain_m.group(1)), uses, life, cap, float(well_m.group(1)))
+    (pct, how), (each, _) = r10_models10.bloodwell_gain(*well), r10_models10.bloodwell_gain(*well, every=flasks.FREE_EVERY)
+    play = ""
+    if flasks.FREE_FLASK and pct > 0:  # (U452: a Bloodwell to hold, so how often you drink is a choice: inner.choose_free_drink)
+        build.bloodwell_seconds = well[-1]
+        play = (f" Rows: drunk as each Bloodwell ends {pct:.1f}%, every {flasks.FREE_EVERY:g} s (each \"when you use a Flask\" line that often, "
+                f"the newest Bloodwell counted, LOW) {each:.1f}%.")
+        if getattr(getattr(build, "objective", None), flasks.FREE_DRINK, False):
+            pct, how = r10_models10.bloodwell_gain(*well, every=flasks.FREE_EVERY)
     note = {"label": "Cradle of Blood: Bloodwell from your Life costs (1.0)*", "entry": BLOODWELL_ENTRY,
             "confidence": "MEDIUM", "value": f"{pct:.1f}% of Damage as Extra Physical",
             "basis": how + ". PoB reads only its maximum Charges; whole 1%s of maximum Life a use (the lower reading, "
                            "UNVERIFIED); increased Flask Charges gained not applied to these (UNVERIFIED); the main's uses "
                            "read as PoB's Life cost a second over one use's cost (AUDIT92 A67-289: off for a skill "
-                           "paying Life per second, and for a Crossbow, whose rate PoB charges per reload: UNVERIFIED)",
-            "play": ("Drink Cradle of Blood each time Bloodwell ends (it needs no charges); its charges come from your "
+                           "paying Life per second, and for a Crossbow, whose rate PoB charges per reload: UNVERIFIED)." + play,
+            "play": (("Drink Cradle of Blood every second (it needs no charges)" if play and pct == each else
+                      "Drink Cradle of Blood each time Bloodwell ends (it needs no charges)") + "; its charges come from your "
                      "skills' Life costs. Without Life costs: nothing." + f" This build: {pct:.1f}%.")}
     if pct <= 0:
         return [], [note]
@@ -5735,7 +5748,31 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     build.mad_flight_rate = number((flight or {}).get("rate")) if flight_dps > 0 else 0.0  # (MECHB114: command_uses)
     mods, notes = models.raven_flock_model(interval, inside, presence.get("_boss_presence_how", ""), seconds,
                                            seconds_how, commands, carry, kills, per_power, flight)
+    if notes and conditions_mod.AROUND_YOU and conditions_mod.FLOCK_REACH:
+        far_mods, notes[0] = flock_out_of_reach(build, main, number(mods[0]["value"]) if mods else 0.0, notes[0])
+        mods = mods + far_mods
     return flight_dps, mods + flight_mods, notes + flight_notes
+
+
+def flock_out_of_reach(build: Build, main: models.Skill | None, ravens: float, note: dict) -> tuple[list[dict], dict]:
+    """(U507, conditions.FLOCK_REACH) (the lines that take the flock's damage over time off where the boss stands out of its reach, the
+    note with the reach said) for the flock at `ravens`."""
+    metres = missing6.boss_metres(build, main)
+    mods, said = [], ""
+    for index, place in conditions_mod.flock_groups(build):
+        radius = conditions_mod.flock_metres(build, index, place, ravens)
+        reach, _ = conditions_mod.around_reach(build, radius)
+        if metres > reach + 1e-9:
+            mods.append({**models.raw_mod("Damage", "MORE", -100, tag=models.RAVEN_ENTRY, minion=True, mod_flags=["Dot"]), "group": index})
+            said = (f"The flock hurts what stands within {radius:.1f} m of you, so it reaches the boss from {reach:.1f} m; this build fights "
+                    f"from {metres:g} m: its damage over time counts 0. ")
+        elif not said:
+            said = (f"The flock hurts what stands within {radius:.1f} m of you: it reaches the boss from {reach:.1f} m and this build "
+                    f"fights from {metres:g} m. ")
+    if not mods:
+        return mods, {**note, "basis": said + str(note.get("basis"))}
+    return mods, {**note, "value": "0 damage over time on the boss (out of its reach)", "basis": said + str(note.get("basis")),
+                  "play": "The flock circles you: from this distance it doesn't reach the boss. " + str(note.get("play"))}
 
 
 def mad_flight(build: Build, main: models.Skill | None, joins: float, seconds: float, seconds_how: str,
@@ -33945,6 +33982,13 @@ class Assumptions:
                     ls_stay, ls_fixed, ls_how = models.linger_stay(stats, ls_radius, ls_duration, presses[name], spec[1])
                 ls_tick, ls_tick_how = models.storm_tick_share(name, next((1 / number(s_.get("HitSpeed")) for s_ in got
                                                                            if number(s_.get("HitSpeed")) > 0), 0.0))
+                lands, lands_how = models.side_storm_lands(name, got, number(presses[name]), bosses.hit_radius(stats)[0])
+                if lands < 1.0 - 1e-9:  # (U512: the bolts that land on him)
+                    objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * lands
+                    notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): the bolts that land on the boss*",
+                                  "value": f"x{lands:.3f}", "confidence": "LOW-MEDIUM (even landing over the storm)",
+                                  "basis": f"{name}: {lands_how}",
+                                  "play": f"Cast {name} right on the boss: its bolts fall over the whole area. More area spreads them wider."})
                 if ls_tick < 1.0 - 1e-9:  # (MECHR65: its bolts' tick against the per-target lock)
                     objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * ls_tick
                     notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): its bolts on one boss*",

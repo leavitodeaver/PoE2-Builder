@@ -388,9 +388,10 @@ BLOODWELL_PER_CHARGE = 0.1  # % of Damage as Extra Physical per charge consumed 
 
 
 def bloodwell_gain(per_pct: float, uses: list[tuple[str, float, float]], life: float, cap: float,
-                   duration: float) -> tuple[float, str]:
+                   duration: float, every: float = 0.0) -> tuple[float, str]:
     """(% of Damage as Extra Physical held, how) for Cradle of Blood (the note above). `uses`: (skill, uses a second, its
-    upfront Life cost a use); `cap`: the flask's maximum charges; `duration`: Bloodwell's seconds."""
+    upfront Life cost a use); `cap`: the flask's maximum charges; `duration`: Bloodwell's seconds; `every` (U452): seconds between two
+    drinks where it is drunk more often than that (0: as each Bloodwell ends)."""
     if life <= 0 or duration <= 0 or per_pct <= 0:
         return 0.0, "no maximum Life or Bloodwell duration read"
     rate, parts = 0.0, []
@@ -404,10 +405,12 @@ def bloodwell_gain(per_pct: float, uses: list[tuple[str, float, float]], life: f
         return 0.0, "no skill of the build has an upfront Life cost of 1% of maximum Life or more: no charges, no Bloodwell"
     if cap <= 0:  # (AUDIT92 A67-289: no maximum charges read, nothing known to hold them: the lower reading, 0)
         return 0.0, f"{rate:.2f} charges a second, but the flask's maximum charges weren't read: 0 (the lower reading)"
-    held = min(rate * duration, cap)
+    often = 0 < every < duration
+    held = min(rate * (every if often else duration), cap)
     pct = held * BLOODWELL_PER_CHARGE
-    return pct, (f"{rate:.2f} charges a second ({'; '.join(parts)}); drunk as each {duration:g} s Bloodwell ends: "
-                 f"{held:.0f} charges a drink (maximum {cap:.0f}) = {pct:.1f}% of Damage as Extra Physical all fight")
+    return pct, (f"{rate:.2f} charges a second ({'; '.join(parts)}); "
+                 + (f"drunk every {every:g} s, the newest Bloodwell counted: " if often else f"drunk as each {duration:g} s Bloodwell ends: ")
+                 + f"{held:.0f} charges a drink (maximum {cap:.0f}) = {pct:.1f}% of Damage as Extra Physical all fight")
 
 
 # --- Power Charge Remnants (Powertread) ---------------------------------------------------------------------------------

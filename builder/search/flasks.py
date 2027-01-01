@@ -123,6 +123,7 @@ class Charges:
     self_curses_how: str = ""
     main_skill: str = ""  # (a Concoction main skill spends the Mana Flask's charges: THROW_CHARGES, thrown)
     communion_feed: bool = False  # (ITEMS11: the Mana Flask's charges fed to Vile Communion, not drunk: COMMUNION_FEED)
+    free_every: float = 1.0  # (U452: seconds between two drinks of a flask that needs no charge: FREE_DRINK)
     # (ITEMS12: VILE_POWER's note) Vile Communion's Mana Flask charges a burst (before the room cap) and seconds between
     vile_burst: float = 0.0
     vile_every: float = 0.0
@@ -362,6 +363,10 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, communion_feed=True)
+        if (every := free_drink_every(build)) != FREE_EVERY:  # (U452: FREE_DRINK's note)
+            from dataclasses import replace
+
+            gain = replace(gain, free_every=every)
         if getattr(build, "consume_all", None):  # (ITEMS12: VILE_POWER's note)
             burst, every = vile_power_burst(build, texts if texts is not None else None)
             if burst > 0 and every > 0:
@@ -1966,6 +1971,32 @@ def charm_not_consume(texts: list[str]) -> float:
     return sum(float(m.group(1)) for t in texts for m in CHARM_NOT_CONSUME.finditer(t))
 
 
+# (U452, LOOP1 31 Dec; an UNDERCOUNT, large on a build that wears it) Cradle of Blood "Requires no charge to use / Cannot be used more than
+# once per second" (ModItemExclusive UniqueFlaskUsesNoCharges1, 27643583: the one modifier of that data with the line, checked: grep of
+# "no charge" over its Mod*.lua; patch notes 1.0.0c Hotfix 4: "now cannot be used more than once per second"). Its 0 charges a use read as
+# "never drunk", so each "when you use a Flask" line of the build got nothing from it. It is drunk each second you are below full Mana
+# (pool_dips, as any Mana flask), or, where your Life costs fill it, as each Bloodwell ends (assumptions.cradle_of_blood): each drink
+# empties it, so drinking each second keeps a Bloodwell of one second's charges alone (the newest one counted, LOW). The search tries both
+# (inner.choose_free_drink). "No Mana Recovery" is the bridge's (flaskData). POE2_FREE_FLASK=0: never drunk, as before.
+FREE_FLASK = os.environ.get("POE2_FREE_FLASK", "1") != "0"
+FREE_DRINK = "free_drink"
+FREE_EVERY = 1.0
+
+
+def free_flask(info: dict) -> bool:
+    """(U452) Whether this flask is drunk without charges."""
+    return FREE_FLASK and bool(info.get("noChargeNeeded")) and info.get("kind") == "Flask"
+
+
+def free_drink_every(build) -> float:
+    """(U452) Seconds between two drinks of it: one, or a Bloodwell's own where one is held (build.bloodwell_seconds, a round behind)
+    and the search didn't choose drinking each second."""
+    well = float(getattr(build, "bloodwell_seconds", 0.0) or 0.0)
+    if well <= FREE_EVERY or getattr(getattr(build, "objective", None), FREE_DRINK, False):
+        return FREE_EVERY
+    return well
+
+
 def charges_per_use(info: dict, gain: Charges) -> float:
     """Charges a use costs on average: a Flask's after "N% chance for Flasks you use to not consume Charges" (MECHC5;
     flasks_%_chance_to_not_consume_charges; PoB parses it, FlaskChanceNotConsumeCharges, but only shows it in its calcs
@@ -2072,6 +2103,8 @@ def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = ""
     used = charges_per_use(info, gain)
     rate = drink_charges(info, gain, pool)
     if used <= 0:
+        if free_flask(info):  # (U452: each drink's own seconds)
+            return min(1.0, uses_per_second(info, gain, trigger, pool)[0] * duration(info, gain))
         return 1.0
     uses = rate / used
     if trigger_only(info, trigger) and (event := trigger_uses(info, trigger, gain)) is not None:
@@ -2219,7 +2252,8 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
         return 0.0, "can't be used against a lone boss (waits for a kill, or can't be used)"
     if (free := free_charm_uses(info, gain, raw)) is not None:
         return free
-    if used <= 0:
+    free_drunk = free_flask(info)
+    if used <= 0 and not free_drunk:
         return 0.0, "no charges per use read"
     # (MECHC3, merged in MECHC4: Reverie's "Cannot use Life Flasks"; a Mana Flask whose charges a Concoction main skill
     # throws. Life and Mana flask effects queue (RESEARCH A5-6, MEDIUM-HIGH: "Life Flask Effects do not Queue" exists only
@@ -2241,8 +2275,11 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
         pool_inc = 0.0 if charm else gain.life_gain_inc if pool == "Life" else gain.mana_gain_inc if pool == "Mana" else 0.0
         made += own * (gain.charm_gain_more if charm else 1.0) * (1 + ((gain.charm_gain_inc if charm else gain.flask_gain_inc)
                                                                       + pool_inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
-    uses, how = made / used, f"{made:.2f} charges/s / {used:g} per use"
-    if (stock := stock_charges(info, gain)) > 0:  # (MECHC66: STOCK's note)
+    if free_drunk:
+        uses, how = 1 / gain.free_every, f"it needs no charge: drunk every {gain.free_every:g} s"
+    else:
+        uses, how = made / used, f"{made:.2f} charges/s / {used:g} per use"
+    if not free_drunk and (stock := stock_charges(info, gain)) > 0:  # (MECHC66: STOCK's note)
         how += f" (its {stock_uses(info, gain)} starting uses over the {gain.fight:,.0f} s fight in it: {stock:.3f}/s)"
     if pool in ("Life", "Mana") and info.get("kind") == "Flask" and (dips := pool_dips(gain, pool)) is not None:
         if dips[0] <= 0:

@@ -12771,8 +12771,7 @@ def concoction_speed_note(main: Skill | None, speed: float, forbidden: set[str] 
 #   shockwave. PoB scores the shockwave at the skill's own attack rate (probe POE2T5793: Speed 1.14 a second, no Cooldown,
 #   35.5 DPS with or without +50% Cooldown Recovery) where the game gives at most 1 / I (0.49 a second at base): an
 #   OVERCOUNT of x2.3 at base, falling with Cooldown Recovery. Rate = min(1 / I, PoB's rate) x the share of shockwaves
-#   reaching the boss (bells appear within 3 m of you, the shockwave is 2.3 m: LOW, 1 for a melee build at the boss, 0
-#   for a ranged one beyond 3 m + 2.3 m + the boss's radius; a row at 0.5). As DPS MORE rate x share / PoB's rate.
+#   reaching the boss (bells_reaching). As DPS MORE rate x share / PoB's rate.
 RAVENOUS_SWARM = "Ravenous Swarm"
 HOLLOW_FOCUS = "Hollow Focus"
 REPEAT_STAT = "base_cooldown_modifiable_repeat_interval_ms"
@@ -12780,6 +12779,22 @@ SWARM_MAX_STAT = "ravenous_swarm_maximum_swarm_count"
 SWARM_RADIUS_STAT = "active_skill_base_area_of_effect_radius"
 REPEAT_ENTRY = "model-gem30-repeat-interval-skills"
 BELL_SPAWN_METRES, BELL_WAVE_METRES = 3.0, 2.3  # (R39-13: bells within 3 m of you; the shockwave's 2.3 m radius)
+# (U508, AUD1 31 Dec; an OVERCOUNT, x25 from 5 m) Every bell's shockwave counted as reaching the boss up to 3 + 2.3 m + his radius away:
+# only a bell at the very edge on his side does from there. The bells fall evenly over their circle round you ("periodically summons a
+# Spectral Bell at a random nearby location", poe2wiki Hollow_Focus_Technique; "randomly placed ... within a 3 metre radius around you",
+# mobalytics' Bellshatter guide; the gem: "periodically appear near you"; that the spread is even: LOW), so the share is that of the
+# circle within the wave + the boss's radius of his middle: on the worst case's 0.3 m 48% from 2 m and 4% from 5 m. As the main skill
+# you stand in melee for it (conditions.natural_distance), beside another one the search tries that (conditions.around_places). The
+# build's area widens the wave and the circle alike, read for a main Hollow Focus alone. POE2_BELLS_SPREAD=0: before.
+BELLS_SPREAD = os.environ.get("POE2_BELLS_SPREAD", "1") != "0"
+
+
+def bells_reaching(metres: float, radius: float, wave: float = BELL_WAVE_METRES) -> float:
+    """(U508) The share of Hollow Focus's bells whose shockwave, `wave` metres wide, reaches a boss `metres` away and `radius` wide."""
+    spawn = BELL_SPAWN_METRES * wave / BELL_WAVE_METRES
+    if not BELLS_SPREAD:
+        return 1.0 if metres <= spawn + wave + radius else 0.0
+    return min(1.0, disc_overlap(wave + radius, spawn, metres) / (math.pi * spawn * spawn))
 # 1.0 (R10 MECHBB1; 1.0.0 line 982, an UNDERCOUNT before: "Ravenous Swarm: Swarms now attack 40% faster, and no longer
 # expire after a Duration"): the swarms alive are the cap (min(cap, D / I) without D; the ramp-up to it at the fight's
 # start not counted, as before); while PoB's data is 0.5's (the swarms still carry a duration) the 40% faster attacks as
@@ -12881,7 +12896,8 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
     if units > 0:
         metres, where = units / 10, "the fight distance this build is calculated at"
     else:
-        metres = MELEE_DISTANCE if main is not None and main.melee else RANGED_DISTANCE
+        beside = main is not None and (main.melee or (BELLS_SPREAD and main.name == HOLLOW_FOCUS))
+        metres = MELEE_DISTANCE if beside else RANGED_DISTANCE
         where = "the main skill's natural distance"
     radius = bosses.hit_radius(stats)[0]
     mods, notes, done = [], [], set()
@@ -12931,7 +12947,8 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
             if pob_rate <= 0:
                 continue
             rate = min(1 / interval, pob_rate)
-            share = 1.0 if metres <= BELL_SPAWN_METRES + BELL_WAVE_METRES + radius else 0.0
+            wave = (number(stats.get("AreaOfEffectRadius")) / 10 if BELLS_SPREAD and main is skill else 0.0) or BELL_WAVE_METRES
+            share = bells_reaching(metres, radius, wave)
             factor = rate * share / pob_rate
             mods.append(raw_mod("DPS", "MORE", 100 * (factor - 1), skill.name, tag=REPEAT_ENTRY))
             notes.append({
@@ -12940,10 +12957,10 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
                 "basis": (f"a bell every {base:g} s / {recovery:.2f} Cooldown Recovery = {interval:.2f} s; each one your "
                           f"Hits destroy makes one shockwave: at most {1 / interval:.2f} a second, not PoB's "
                           f"{pob_rate:.2f}" + ("" if main is skill else " (beside the main skill: PoB's rate read as 1 / its cast time, LOW)")
-                          + f" (R39-13): {rate:.2f} a second; bells appear within {BELL_SPAWN_METRES:g} m of "
-                          f"you and the shockwave reaches {BELL_WAVE_METRES:g} m, so at {metres:g} m ({where}) "
-                          f"{share:.0%} of them reach the boss (LOW): x{factor:.3f}. Rows: half the shockwaves reaching "
-                          f"x{rate * 0.5 / pob_rate:.3f}; every attack a shockwave (PoB) x1"),
+                          + f" (R39-13): {rate:.2f} a second; bells appear within {BELL_SPAWN_METRES * wave / BELL_WAVE_METRES:.3g} m of "
+                          f"you and the shockwave reaches {wave:.3g} m, so at {metres:g} m ({where}) "
+                          f"{share:.0%} of them reach the boss (LOW: as if they fall evenly round you): x{factor:.3f}. Rows: every shockwave "
+                          f"reaching him x{rate / pob_rate:.3f}; every attack a shockwave (PoB) x1"),
                 "play": (f"{skill.name}: fight at the boss and hit the bells as they appear; Cooldown Recovery makes "
                          f"them come faster (here {1 / interval:.2f} a second).")})
     return mods, notes
@@ -34002,11 +34019,12 @@ def bell_crush_rate(level_stats: dict, cooldown_recovery: float, hits: float, di
     if hits <= 0:
         return 0.0, f"{HOLLOW_FOCUS}: no Hits of yours to break its bells"
     metres = (distance or POWER_FALLBACK_DISTANCE) / 10
-    if metres > BELL_SPAWN_METRES + BELL_WAVE_METRES + radius:
+    share = bells_reaching(metres, radius)
+    if share <= 0:
         return 0.0, (f"{HOLLOW_FOCUS}: the boss {metres:g} m away, beyond the bells' {BELL_SPAWN_METRES:g} m + the "
                      f"shockwave's {BELL_WAVE_METRES:g} m + its {radius:g} m (LOW)")
-    rate = min(bells, hits)
-    return rate, (f"{HOLLOW_FOCUS} {rate:.3f} shockwaves/s (a bell every {base:g} s / {cooldown_recovery or 1.0:.2f} "
+    rate = min(bells, hits) * share
+    return rate, (f"{HOLLOW_FOCUS} {rate:.3f} shockwaves/s on the boss ({share:.0%} of its bells from {metres:g} m, LOW; a bell every {base:g} s / {cooldown_recovery or 1.0:.2f} "
                   f"Cooldown Recovery" + (f", less {eaten:.2f}/s Devoured" if eaten > 0 else "")
                   + f", each broken by one of your {hits:.2f} Hits/s; crushing_blow)")
 
@@ -38231,8 +38249,8 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 # on press_scales, which many readers take as its USES, and a walked-off boss doesn't change how often it is cast),
 # its presses press_model's (the note's "presses", a round behind), with the same radius keys (its group's setRates):
 # Thunderstorm's AreaOfEffectRadius, Firestorm's and Icestorm's
-# AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share PoB's DPS already scores at every
-# bolt: not read here, the higher reading), Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
+# AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share, side_storm_lands since U512),
+# Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
 # Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
 # Storm / Starfall (their own models), and Volcano as a SIDE skill (MECHBB6: volcano_side_model, R102-50; Spear of
 # Solaris and Storm Lance: settled by R99-4, LINGER_STAY_PARTS below, MECH149). Rows: the boss standing still.
@@ -38284,6 +38302,32 @@ STORM_TICKS = {"Thunderstorm": (0.35, 0.5), "Stormshroud": (0.35, 0.5)} if os.en
 # LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning): missing3.storm_buff.
 LINGER_CHILDREN = ({"Stormshroud": ("Stormhunt", "AreaOfEffectRadius", 2)}
                    if os.environ.get("POE2_LINGER_CHILDREN", "1") != "0" else {})
+
+
+# (U512, AUD1 31 Dec; an OVERCOUNT of x3 to x5 on the storm's damage) An Icestorm or Firestorm pressed beside another main skill hit with every
+# bolt: PoB scores one each 0.15 s (0.2 s) on the boss, while the bolts fall over the whole storm ("a hail of icy bolts over the targeted
+# area"). As the MAIN skill both count the bolts that land (icestorm_reach_model, firestorm_infusion_model; GEM50 / R57-7), and the side
+# one's Ailments have since MECH127 (conditions.lingering_hits); now its damage does, by the same reading: p = ((a bolt's impact + the
+# boss's radius) / the storm's radius)^2, one hit per 0.15 s at most over all the storms up at once (press_model counts one of them).
+# {name: (s between bolts, s between hits on one enemy, its Limit of storms)}. Rain of Arrows at the side is rain_lands.py's. A side
+# Firestorm's Infusions aren't read here (an UNDERCOUNT where the build makes them). POE2_SIDE_STORM_LANDS=0: every bolt.
+SIDE_STORM_BOLTS = ({"Icestorm": (ICESTORM_DELAY, ICESTORM_LIMIT, ICESTORM_MOST), "Firestorm": (FIRESTORM_DELAY, FIRESTORM_LIMIT, 1)}
+                    if os.environ.get("POE2_SIDE_STORM_LANDS", "1") != "0" else {})
+
+
+def side_storm_lands(name: str, sets: list[dict], presses: float, boss: float) -> tuple[float, str]:
+    """(U512) (the share of PoB's hits that a pressed side storm's bolts land on a boss of `boss` m, how): `sets` its group's setRates."""
+    every, lock, most = SIDE_STORM_BOLTS.get(name, (0.0, 0.0, 0))
+    own = next((s for s in sets if number(s.get("AreaOfEffectRadius")) > 0 and number(s.get("AreaOfEffectRadiusSecondary")) > 0), {})
+    impact, storm = number(own.get("AreaOfEffectRadius")) / 10, number(own.get("AreaOfEffectRadiusSecondary")) / 10
+    if every <= 0 or not own:
+        return 1.0, ""
+    p = firestorm_landing(impact, storm, max(number(boss), 0.0))
+    up = max(1.0, min(float(most), number(presses) * number(own.get("Duration"))))
+    share = min(1.0, limited_landings(up / every, p, lock) * max(every, lock))
+    return share, (f"a bolt each {every:g} s falls somewhere in the storm's {storm:.2f} m and reaches {impact:.2f} m: {p:.0%} of them hit a "
+                   f"boss of {number(boss):g} m" + (f"; {up:.2f} storms up at once" if up > 1 else "")
+                   + f"; one hit per {lock:g} s at most: x{share:.3f} (row: every bolt, PoB's, x1)" if share < 1 - 1e-9 else "")
 
 
 def storm_tick_share(name: str, hit_time: float) -> tuple[float, str]:

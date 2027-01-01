@@ -34,3 +34,25 @@
             "https://poe2db.tw/us/Rain_of_Arrows (31 Dec 2026)", "patch notes 0.1.0d, 1.0.0"]
   test_in_game: "Fire one Rain of Arrows at a boss that stands still and count its hits: about 1.5 a second are expected, 8 before."
   status: proposed
+
+- id: model-old1-blind-haunted
+  model: mechr1.BLIND_HAUNTED_ENTRY
+  title: 'Gloves'' "Inflict Haunted for 6 seconds on Blinding an enemy" at the boss''s Blinded share (U481)'
+  kind: model
+  confidence: MEDIUM (the model's note)
+  status: proposed
+  sources: ["builder/search/mechr1.py BLIND_HAUNTED_ENTRY"]
+  notes: >-
+    The ban id of the model; a request forbidding it turns the model off. Haunted (KeywordPopups: 10% more damage over time from
+    Damaging Ailments) for 1 - (1 - b)^(6 s / the Blind's seconds) of a fight in which the boss is Blinded a share b. Evidence: the
+    comment above the constant.
+- id: model-old1-molten-gold
+  model: mechr1.MOLTEN_GOLD_ENTRY
+  title: 'Goldshaper''s Molten Gold: half of each Physical, Cold and Lightning Hit taken as Fire (U482)'
+  kind: model
+  confidence: MEDIUM (the model's note)
+  status: proposed
+  sources: ["builder/search/mechr1.py MOLTEN_GOLD_ENTRY", "engine/bridge.lua takenAsFire"]
+  notes: >-
+    The ban id of the model; a request forbidding it turns the model off. On the boss for 18 s from each of the build's own Heavy Stuns
+    of him; a gain or a loss by his Armour and resistances against his Fire Resistance. Evidence: the comment above the constant.
