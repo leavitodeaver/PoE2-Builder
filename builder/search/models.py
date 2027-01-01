@@ -37927,8 +37927,8 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 # on press_scales, which many readers take as its USES, and a walked-off boss doesn't change how often it is cast),
 # its presses press_model's (the note's "presses", a round behind), with the same radius keys (its group's setRates):
 # Thunderstorm's AreaOfEffectRadius, Firestorm's and Icestorm's
-# AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share PoB's DPS already scores at every
-# bolt: not read here, the higher reading), Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
+# AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share, side_storm_lands since U512),
+# Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
 # Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
 # Storm / Starfall (their own models), and Volcano as a SIDE skill (MECHBB6: volcano_side_model, R102-50; Spear of
 # Solaris and Storm Lance: settled by R99-4, LINGER_STAY_PARTS below, MECH149). Rows: the boss standing still.
@@ -37980,6 +37980,32 @@ STORM_TICKS = {"Thunderstorm": (0.35, 0.5), "Stormshroud": (0.35, 0.5)} if os.en
 # LINGER_STAY's storms. Its buff (30% more Electrocute buildup, 30% of Physical damage taken as Lightning): missing3.storm_buff.
 LINGER_CHILDREN = ({"Stormshroud": ("Stormhunt", "AreaOfEffectRadius", 2)}
                    if os.environ.get("POE2_LINGER_CHILDREN", "1") != "0" else {})
+
+
+# (U512, AUD1 31 Dec; an OVERCOUNT of x3 to x5 on the storm's damage) An Icestorm or Firestorm pressed beside another main skill hit with every
+# bolt: PoB scores one each 0.15 s (0.2 s) on the boss, while the bolts fall over the whole storm ("a hail of icy bolts over the targeted
+# area"). As the MAIN skill both count the bolts that land (icestorm_reach_model, firestorm_infusion_model; GEM50 / R57-7), and the side
+# one's Ailments have since MECH127 (conditions.lingering_hits); now its damage does, by the same reading: p = ((a bolt's impact + the
+# boss's radius) / the storm's radius)^2, one hit per 0.15 s at most over all the storms up at once (press_model counts one of them).
+# {name: (s between bolts, s between hits on one enemy, its Limit of storms)}. Rain of Arrows at the side is rain_lands.py's. A side
+# Firestorm's Infusions aren't read here (an UNDERCOUNT where the build makes them). POE2_SIDE_STORM_LANDS=0: every bolt.
+SIDE_STORM_BOLTS = ({"Icestorm": (ICESTORM_DELAY, ICESTORM_LIMIT, ICESTORM_MOST), "Firestorm": (FIRESTORM_DELAY, FIRESTORM_LIMIT, 1)}
+                    if os.environ.get("POE2_SIDE_STORM_LANDS", "1") != "0" else {})
+
+
+def side_storm_lands(name: str, sets: list[dict], presses: float, boss: float) -> tuple[float, str]:
+    """(U512) (the share of PoB's hits that a pressed side storm's bolts land on a boss of `boss` m, how): `sets` its group's setRates."""
+    every, lock, most = SIDE_STORM_BOLTS.get(name, (0.0, 0.0, 0))
+    own = next((s for s in sets if number(s.get("AreaOfEffectRadius")) > 0 and number(s.get("AreaOfEffectRadiusSecondary")) > 0), {})
+    impact, storm = number(own.get("AreaOfEffectRadius")) / 10, number(own.get("AreaOfEffectRadiusSecondary")) / 10
+    if every <= 0 or not own:
+        return 1.0, ""
+    p = firestorm_landing(impact, storm, max(number(boss), 0.0))
+    up = max(1.0, min(float(most), number(presses) * number(own.get("Duration"))))
+    share = min(1.0, limited_landings(up / every, p, lock) * max(every, lock))
+    return share, (f"a bolt each {every:g} s falls somewhere in the storm's {storm:.2f} m and reaches {impact:.2f} m: {p:.0%} of them hit a "
+                   f"boss of {number(boss):g} m" + (f"; {up:.2f} storms up at once" if up > 1 else "")
+                   + f"; one hit per {lock:g} s at most: x{share:.3f} (row: every bolt, PoB's, x1)" if share < 1 - 1e-9 else "")
 
 
 def storm_tick_share(name: str, hit_time: float) -> tuple[float, str]:

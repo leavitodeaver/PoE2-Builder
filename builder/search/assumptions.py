@@ -33649,6 +33649,13 @@ class Assumptions:
                     ls_stay, ls_fixed, ls_how = models.linger_stay(stats, ls_radius, ls_duration, presses[name], spec[1])
                 ls_tick, ls_tick_how = models.storm_tick_share(name, next((1 / number(s_.get("HitSpeed")) for s_ in got
                                                                            if number(s_.get("HitSpeed")) > 0), 0.0))
+                lands, lands_how = models.side_storm_lands(name, got, number(presses[name]), bosses.hit_radius(stats)[0])
+                if lands < 1.0 - 1e-9:  # (U512: the bolts that land on him)
+                    objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * lands
+                    notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): the bolts that land on the boss*",
+                                  "value": f"x{lands:.3f}", "confidence": "LOW-MEDIUM (even landing over the storm)",
+                                  "basis": f"{name}: {lands_how}",
+                                  "play": f"Cast {name} right on the boss: its bolts fall over the whole area. More area spreads them wider."})
                 if ls_tick < 1.0 - 1e-9:  # (MECHR65: its bolts' tick against the per-target lock)
                     objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * ls_tick
                     notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): its bolts on one boss*",
