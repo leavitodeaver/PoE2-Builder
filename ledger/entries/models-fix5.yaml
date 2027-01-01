@@ -1,0 +1,18 @@
+# FIX5 (31 Dec 2026): models of the fix-5 branch that a note or a request names by id.
+
+- id: model-fix5-acute-affliction-no-duration
+  title: "Acute Affliction: its 50% more damage over time needs a duration of one second or less, and this skill states none"
+  kind: model
+  model: acute_affliction_for
+  skill: [Acute Affliction]
+  stats: ["support_swift_affliction_non_ailment_damage_over_time_+%_final_if_duration_below_1_second"]
+  confidence: LOW
+  notes: >-
+    builder/search/r10_gemr1.py (acute_affliction_for) and the bridge's acuteAfflictionRow (U501, an OVERCOUNT of up to x1.5). The
+    gem's text: "Causing effects with a duration of one second or less to deal more non-Ailment damage over time". Path of Building
+    reads a skill without a duration as 0 seconds, so it gave the 50% to damage over time that lasts as long as you keep it up. Not
+    counted there; the row says what it would be worth if the game reads it so too (UNVERIFIED). A skill that states a second or less
+    keeps it.
+  sources: ["builder/search/r10_gemr1.py (acute_affliction_for)", "engine/bridge.lua (acuteAfflictionRow)", "1.0.0 notes line 1359"]
+  test_in_game: "Optional: a channelled damage-over-time skill with and without Acute Affliction on a boss: does its damage rise by half?"
+  status: proposed
