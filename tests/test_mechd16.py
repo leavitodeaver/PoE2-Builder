@@ -9,13 +9,14 @@ BELLS = {models.REPEAT_STAT: 2050}
 
 def test_bell_shockwaves_at_the_bell_rate_capped_by_your_hits():
     rate, how = models.bell_crush_rate(BELLS, 1.0, 3.0, 15.0, 1.0)
-    assert rate == pytest.approx(1 / 2.05) and "crushing_blow" in how
-    assert models.bell_crush_rate(BELLS, 1.5, 3.0, 15.0, 1.0)[0] == pytest.approx(1.5 / 2.05)  # Cooldown Recovery
-    assert models.bell_crush_rate(BELLS, 1.0, 0.2, 15.0, 1.0)[0] == pytest.approx(0.2)  # too few Hits
+    near = models.bells_reaching(1.5, 1.0)  # (U508: the share of the bells round you that lies by the boss)
+    assert rate == pytest.approx(near / 2.05) and "crushing_blow" in how and 0.7 < near < 0.9
+    assert models.bell_crush_rate(BELLS, 1.5, 3.0, 15.0, 1.0)[0] == pytest.approx(near * 1.5 / 2.05)  # Cooldown Recovery
+    assert models.bell_crush_rate(BELLS, 1.0, 0.2, 15.0, 1.0)[0] == pytest.approx(near * 0.2)  # too few Hits
 
 
 def test_bell_shockwaves_less_devoured_out_of_reach_or_no_hits():
-    assert models.bell_crush_rate(BELLS, 1.0, 3.0, 15.0, 1.0, eaten=0.3)[0] == pytest.approx(1 / 2.05 - 0.3)
+    assert models.bell_crush_rate(BELLS, 1.0, 3.0, 15.0, 1.0, eaten=0.3)[0] == pytest.approx(models.bells_reaching(1.5, 1.0) * (1 / 2.05 - 0.3))
     rate, how = models.bell_crush_rate(BELLS, 1.0, 3.0, 80.0, 1.0)
     assert rate == 0.0 and "beyond" in how
     assert models.bell_crush_rate(BELLS, 1.0, 0.0, 15.0, 1.0)[0] == 0.0
@@ -69,9 +70,10 @@ def _bell_crush(build, stats):
 def test_conditions_reads_hollow_focus_bells_from_the_build():
     skill = {"name": models.HOLLOW_FOCUS, "levelStats": BELLS, "cooldownRecovery": 1.25}
     rate, how = _bell_crush(_Build([models.HOLLOW_FOCUS, "Boneshatter"], [skill]), {"Speed": 2.0, "HitChance": 90.0})
-    assert rate == pytest.approx(1.25 / 2.05) and "Hollow Focus" in how
+    near = models.bells_reaching(2.0, models.bosses.hit_radius({})[0])  # (U508: beside the boss, the share of the bells round you by him)
+    assert rate == pytest.approx(near * 1.25 / 2.05) and "Hollow Focus" in how
     eaten = _Build([models.HOLLOW_FOCUS], [skill], {"Devour": (0.2, "x"), "Killing Palm": (0.1, "y")})
-    assert _bell_crush(eaten, {"Speed": 2.0})[0] == pytest.approx(1.25 / 2.05 - 0.2)  # Killing Palm's strike is a Hit
+    assert _bell_crush(eaten, {"Speed": 2.0})[0] == pytest.approx(near * (1.25 / 2.05 - 0.2))  # Killing Palm's strike is a Hit
     assert _bell_crush(_Build(["Boneshatter"], [skill]), {"Speed": 2.0}) == (0.0, "")
 
 

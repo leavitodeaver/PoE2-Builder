@@ -56,10 +56,11 @@ def test_comet_lands_after_its_fall_on_the_boss_still_there():
     assert models.delayed_landing_model(comet, boss, 0.0) == ([], [])
 
 
-def test_a_cloud_poisons_on_landing_and_every_2_s_with_no_tail_past_its_applications():
+def test_a_cloud_poisons_on_landing_and_every_2_s_with_no_tail_past_its_applications(monkeypatch):
     """RESEARCH67 R67-1 (THE USER's clip): n = ceil(life / 2.02) applications, (n - 1) x min(2.02, d) + d s covered at
     the default limit; an 8 s cloud covers 8 s (not 10), a 4 s cloud gives 2 Poisons (not 2.5); overlapping clouds
     hold one; a raised limit stacks n x d; a changed duration shows both readings, the lower the headline."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (U504: 0.5's re-Poisoning cloud; 1.0's one Necrotic Poison: test_fix3_necrotic_clouds)
     assert models.cloud_poison_cover(8.0, 2.0, models.CLOUD_REPOISON) == (4, pytest.approx(8.0))
     assert models.cloud_poison_cover(4.0, 2.0, models.CLOUD_REPOISON) == (2, pytest.approx(4.0))
     assert models.cloud_poison_cover(7.02, 2.0, models.CLOUD_REPOISON)[0] == 4  # (R67-1's clouds: 4 Poisons each)
@@ -85,8 +86,8 @@ def test_the_bodach_attacks_the_boss_in_your_presence_unscaled():
     assert models.bodach_rate(20, random=models.BODACH_RANDOM) == pytest.approx(1 / 1.75)
     assert models.bodach_hit(90, 15) == pytest.approx(103125, rel=0.01)  # (R65-23's table: the mean of six at 90)
     dps, mods, notes = models.bodach_model(texts, 20, 90, 82, 0.0, 0.0, True, "inside")
-    # (MECHB71, R68-9: the AREA level 82 and the middle attack, base 15, the headline)
-    assert dps == pytest.approx(models.bodach_rate(20) * models.bodach_hit(82, 15)) and mods
+    # (MECHB71, R68-9: the AREA level 82 and the middle attack, base 15, the headline; OLD1, U401: at its DamageMultiplier)
+    assert dps == pytest.approx(models.bodach_rate(20) * models.bodach_hit(82, 15) * 0.67) and mods
     assert "your level 90" in notes[0]["basis"] and "Moth Meteor" not in notes[0]["basis"]
     assert "a '2' helmet" in notes[0]["basis"] and "x0.67" in notes[0]["basis"] and "re-equip" in notes[0]["play"]
     armoured, _, _ = models.bodach_model(texts, 20, 90, 82, 50000.0, 0.0, True, "inside")
@@ -94,6 +95,19 @@ def test_the_bodach_attacks_the_boss_in_your_presence_unscaled():
     out, mods, notes = models.bodach_model(texts, 20, 90, 82, 0.0, 0.0, False, "outside")
     assert out == 0.0 and not mods and "outside your Presence" in notes[0]["basis"]
     assert models.bodach_model(["Enemies in your Presence are Blinded"], 20, 90, 82, 0.0, 0.0, True, "") == (0.0, [], [])
+
+
+def test_the_bodachs_headline_is_the_hit_the_video_shows(monkeypatch):
+    """(OLD1, U401) R68-9's 25 single hits on a level-64 map boss: the headline's mean within 3%, every hit within its rolls."""
+    seen = [16184, 9366, 9341, 10055, 11799, 11273, 14409, 12593, 13455, 9422, 9320, 10459, 13982, 11323, 8677, 10731, 12783, 12239,
+            8899, 9769, 10677, 16545, 13955, 10527, 8926]
+    hit = models.bodach_hit(64, 15) * models.BODACH_MULT
+    assert hit == pytest.approx(sum(seen) / len(seen), rel=0.03) and models.bodach_hit(64, 10) == pytest.approx(hit, rel=0.01)
+    assert sum(x < 0.8 * models.bodach_hit(64, 15) for x in seen) == 19  # (the headline before)
+    dps, _, notes = models.bodach_model(["The Bodach haunts your Presence"], 20, 90, 64, 0.0, 0.0, True, "inside")
+    assert dps == pytest.approx(hit / 1.5) and f"{models.bodach_hit(64, 15) / 1.5:,.0f}" in notes[0]["basis"]  # (the upper row)
+    monkeypatch.setattr(models, "BODACH_MULT", 1.0)
+    assert models.bodach_model(["The Bodach haunts your Presence"], 20, 90, 64, 0.0, 0.0, True, "")[0] == pytest.approx(dps / 0.67)
 
 
 def test_dark_pact_is_pressed_from_the_builds_minions_when_a_cast_gains():

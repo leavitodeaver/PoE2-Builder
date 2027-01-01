@@ -7,6 +7,7 @@ builder.rules10.on() and keep the 0.5 reading in the else (imported 0.5 builds, 
 """
 from __future__ import annotations
 
+import os
 import re
 from collections import ChainMap
 
@@ -256,15 +257,21 @@ def kalguur_events(stats: dict, melee: bool) -> tuple[float, str]:
 # now require 100 Glory to use (previously 200), and Banners now generate half as much Glory per Hit. Banners Skills now
 # have a 10 second duration at all gem levels (previously 6-9.8 seconds at levels 4-20), and the Banner Aura radius is
 # now 4.5-6.1 metres at gem levels 4-20 (previously 6 metres at all gem levels). Banner Skills now generate 50% less
-# Glory from attacking Unique Monsters." On the boss (a Unique): 20 a hit (100% of its 20 Power) x 0.5 (half) x 0.5
-# (50% less from a Unique) = 5 a hit, at 100 a placement: 20 hits a banner (0.5: 10). Each type counts its own limit of
+# Glory from attacking Unique Monsters." On the boss (a Unique): 20 a hit (100% of its 20 Power) x 0.5 (50% less from a Unique) = 10
+# a hit, at 100 a placement: 10 hits a banner. (FIX5, U605; AUD2's find of 31 Dec 2026, an UNDERCOUNT: 5 before) The notes' "half as much
+# Glory per Hit" has no stat of its own beside the "50% less": the three Banners' sets hold active_skill_requires_X_glory 100,
+# active_skill_generates_mp_%_glory_per_attack_hit 100 (0.5's own number) and glory_generated_from_unique_monsters_+%_final -50 (game
+# 27643583), and poe2db's War Banner prints the same three (31 Dec: "generates 100% of Monster Power as Glory", "50% less Glory from Unique
+# Monsters", "Requires 100 Glory"), as Sandblast's and the Chariot's do, which count 10. Notes and files disagree: the files and poe2db
+# are followed, the notes' 5 is a row. POE2_BANNER_GLORY=0: 5, as before. Each type counts its own limit of
 # 1, so War, Defiance and Dread Banner can all stand at once: conditions.banner_limit's shared cut doesn't apply (its
 # "+N to maximum number of placed Banners" / "no Limit" lines no longer change it; 1.0.0 line 625 moves Whoever Pays
 # Best's no-limit line to "as this is now standard behaviour"). Duration: 10 s x the build's duration modifiers (PoB's
 # DurationMod on the banner's useRates row), not PoB's 0.5 level duration. Radius: 6.1 m at gem level 20 (the gem level
 # isn't read: lower levels down to 4.5 m, an overcount of the stay share below level 20, small).
 BANNER_GLORY_COST_10 = 100.0  # (1.0.0 line 1050)
-BANNER_GLORY_PER_HIT_10 = 20.0 * 0.5 * 0.5  # (1.0.0 line 1050: half a hit, 50% less from a Unique; at 20 Power)
+BANNER_GLORY_FILES = os.environ.get("POE2_BANNER_GLORY", "1") != "0"  # (U605)
+BANNER_GLORY_PER_HIT_10 = 20.0 * 0.5 * (1.0 if BANNER_GLORY_FILES else 0.5)  # (100% of 20 Power, 50% less from a Unique)
 BANNER_SECONDS_10 = 10.0  # (1.0.0 line 1050)
 BANNER_METRES_10 = 6.1  # (1.0.0 line 1050, gem level 20)
 BANNER_NAMES = ("War Banner", "Defiance Banner", "Dread Banner")

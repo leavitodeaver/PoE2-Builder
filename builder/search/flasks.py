@@ -63,10 +63,21 @@ RECOVERY_FIELDS = {"Life": "FlaskLifeRecoveryRate", "Mana": "FlaskManaRecoveryRa
 KILL_TRIGGER = "used when you kill"  # charm triggers that need enemies to die (Golden Charm: a Rare or Unique)
 
 
+# (U454; LOOP1's card N108, an UNDERCOUNT: read nowhere before) "Use a Random Charm when you Deflect a Hit": Elevore's helmet in 1.0 and the
+# rune Legacy of Elevore (1.0.1 line 1408). Each Hit of the boss that you Deflect (his landed Hits at the "when hit" pace x your Deflect
+# chance: boss_hits.gain_hits) uses one of the charms you wear, each as likely as the other ("Random": that it can pick one whose effect is
+# up, or that has no charges, is UNVERIFIED; taken so, the lower reading), beside that charm's own trigger: one more source of its
+# events (trigger_rate). So a Golden Charm, whose own trigger waits for a kill, is used on a lone boss too. Its charges are the charm's own
+# (Elevore's "Charms use no Charges": none). POE2_RANDOM_CHARM=0: as before.
+RANDOM_CHARM_ON = os.environ.get("POE2_RANDOM_CHARM", "1") != "0"
+RANDOM_CHARM = re.compile(r"^\s*(?:\{[^}]*\})*use a random charm when you deflect a hit\s*$", re.I)
+
+
 def waits_for_a_kill(raw: str | None, gain) -> bool:
     """(MISSING6, U89) A charm used on killing a Rare or Unique, in a fight where none dies: never used. On a map the packs'
-    Rares die (Charges.rare_kills; before, 0 there too: an UNDERCOUNT)."""
-    return KILL_TRIGGER in (raw or "").lower() and float(getattr(gain, "rare_kills", 0.0) or 0.0) <= 0
+    Rares die (Charges.rare_kills; before, 0 there too: an UNDERCOUNT). (U454) Nor where your Deflected Hits use it."""
+    return (KILL_TRIGGER in (raw or "").lower() and float(getattr(gain, "rare_kills", 0.0) or 0.0) <= 0
+            and float(getattr(gain, "random_charm", 0.0) or 0.0) <= 0)
 
 
 # (R10 UNIQ10, AUDIT82 A67-158) A line that stops every charm's use: PoB's "cannot use charms" (ModParser 5664, CharmLimit
@@ -123,6 +134,7 @@ class Charges:
     self_curses_how: str = ""
     main_skill: str = ""  # (a Concoction main skill spends the Mana Flask's charges: THROW_CHARGES, thrown)
     communion_feed: bool = False  # (ITEMS11: the Mana Flask's charges fed to Vile Communion, not drunk: COMMUNION_FEED)
+    free_every: float = 1.0  # (U452: seconds between two drinks of a flask that needs no charge: FREE_DRINK)
     # (ITEMS12: VILE_POWER's note) Vile Communion's Mana Flask charges a burst (before the room cap) and seconds between
     vile_burst: float = 0.0
     vile_every: float = 0.0
@@ -232,6 +244,8 @@ class Charges:
     bow_attacks: float = 0.0
     # (MECHC103, AUDIT66 A66-28) Trarthan Ingenuity: Mana Flask charges a Grenade main skill consumes a use (0 without it)
     grenade_charges: float = 0.0
+    # (U612, models.FLASK_FED_STATS) charges a second that Ambrosia / Concoct on the main skill eat of the Mana / Life flask: ((pool, rate), ...)
+    fed: tuple = ()
     life_flask_to_es: bool = False
     life_flask_es_instead: bool = False
     es_recovery_mod: float = 1.0
@@ -287,6 +301,7 @@ class Charges:
     # Last, with a default: from_bridge fills the earlier fields by position
     charms_unusable: bool = False
     rare_kills: float = 0.0  # (MISSING6, U89: packs.rare_kills, read by waits_for_a_kill and trigger_rate)
+    random_charm: float = 0.0  # (U454: RANDOM_CHARM's note) the uses a second that your Deflected Hits give each charm you wear
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -313,7 +328,9 @@ class Charges:
         emp_share = float(getattr(build, "empowered_threshold_share", 0.0) or 0.0) if emp_inc > 0 else 0.0
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
                                empowered=(emp_inc, emp_share),
-                               blind_kept=getattr(build, "blind_kept", None))  # (PARSE13: Solerai, a resolve behind)
+                               blind_kept=getattr(build, "blind_kept", None),  # (PARSE13: Solerai, a resolve behind)
+                               random_charms=(sum((getattr(build, "equipped", None) or {}).get(s) is not None for s in CHARM_SLOTS) or 1)
+                               if RANDOM_CHARM_ON and any(RANDOM_CHARM.match(str(t)) for t in texts or ()) else 0)  # (U454)
         if (rares := packs.rare_kills(build, kills)) > 0:  # (MISSING6, U89)
             from dataclasses import replace
 
@@ -360,12 +377,20 @@ class Charges:
             from dataclasses import replace
 
             gain = replace(gain, communion_feed=True)
+        if (every := free_drink_every(build)) != FREE_EVERY:  # (U452: FREE_DRINK's note)
+            from dataclasses import replace
+
+            gain = replace(gain, free_every=every)
         if getattr(build, "consume_all", None):  # (ITEMS12: VILE_POWER's note)
             burst, every = vile_power_burst(build, texts if texts is not None else None)
             if burst > 0 and every > 0:
                 from dataclasses import replace
 
                 gain = replace(gain, vile_burst=burst, vile_every=every)
+        if fed := getattr(build, "flask_fed", None):  # (U612: a round behind)
+            from dataclasses import replace
+
+            gain = replace(gain, fed=tuple(sorted(fed.items())))
         if trarthan := trarthan_draw(build, gain, texts if texts is not None else _texts(build)):  # (A66-28)
             from dataclasses import replace
 
@@ -459,7 +484,7 @@ class Charges:
     @classmethod
     def from_bridge(cls, data: dict, add_kills: float = 0.0, boss: str | None = None,
                     deflect_stops: tuple = (), light_immune: bool = False,
-                    empowered: tuple[float, float] = (0.0, 0.0), blind_kept: float | None = None) -> Charges:
+                    empowered: tuple[float, float] = (0.0, 0.0), blind_kept: float | None = None, random_charms: int = 0) -> Charges:
         every = float(data.get("enemySkillTime") or 0.0)
         # (red-flash hits land whatever the evade and block: builder/search/boss_hits.py, MECHC5). `boss`: the request's
         # (MECHC13, an over- or undercount for a named boss: before, the shares and the per-type weights in taken_per_hit
@@ -533,6 +558,8 @@ class Charges:
                    life_used_more=float(data.get("lifeChargesUsedMore") or 1.0),
                    life_gain_inc=float(data.get("lifeFlaskGainInc") or 0.0),
                    mana_gain_inc=float(data.get("manaFlaskGainInc") or 0.0),
+                   random_charm=(_bh.gain_hits(hit)[0] * min(hit["DeflectChance"], 100.0) / 100 / random_charms
+                                 if random_charms > 0 and every > 0 and hit["DeflectChance"] > 0 else 0.0),  # (U454)
                    **bloom_fields(data.get("blooms") or {}))
 
 
@@ -881,6 +908,14 @@ def perfect_timing_rates(build, gain: Charges, groups: list[int]) -> Charges:
 
 
 def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
+    """own_trigger_rate, and (U454: RANDOM_CHARM's note) the uses your Deflected Hits give each charm."""
+    got, more = own_trigger_rate(trigger, gain), float(getattr(gain, "random_charm", 0.0) or 0.0)
+    if got is None or more <= 0:
+        return got
+    return got[0] + more, f"{got[1]}; and {more:.3f}/s as the random charm each time you Deflect a Hit"
+
+
+def own_trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     """Events per second that can fire a charm's "Used when ..." trigger on a lone boss, and how; None when the text has no
     trigger this reads (its charges alone decide, as before)."""
     import re
@@ -889,7 +924,7 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
         rares = float(getattr(gain, "rare_kills", 0.0) or 0.0)
         return rares, f"{rares:.3f} Rare monsters killed a second"
     if gain.own_off and (off := next((g for raw, g in gain.own_off if raw == trigger), None)) is not None:
-        got = trigger_rate(trigger, off)  # (MECHC88: OWN_OFF's note; `off` carries no own_off of its own)
+        got = own_trigger_rate(trigger, off)  # (MECHC88: OWN_OFF's note; `off` carries no own_off of its own)
         return got if got is None else (got[0], got[1] + OWN_OFF_MARK)
     text = trigger.lower()
     if m := re.search(r"used when you take (fire|cold|lightning|chaos|physical) damage from a hit", text):
@@ -1305,7 +1340,12 @@ def _texts(build) -> list[str]:
 
 
 def drink_charges(info: dict, gain: Charges, pool: str | None) -> float:
-    """Charges a second left for drinking the flask: charges_per_second less what The Lethal Draw's Bow Attacks consume
+    """Charges a second left for drinking the flask: what unfed_charges leaves, less what Ambrosia / Concoct eat (U612)."""
+    return max(unfed_charges(info, gain, pool) - sum(rate for of, rate in gain.fed if of == pool), 0.0)
+
+
+def unfed_charges(info: dict, gain: Charges, pool: str | None) -> float:
+    """charges_per_second less what The Lethal Draw's Bow Attacks consume
     from the Life flask first (MECHC27; COV31's G4-1: its damage, assumptions.lethal_draw_share, and drinking the flask
     both counted the same charges, a double credit). It consumes "if possible" on every Bow Attack, so it takes the
     charges as they come: min(made, attacks x N% x the flask's maximum charges)."""
@@ -1955,6 +1995,32 @@ def charm_not_consume(texts: list[str]) -> float:
     return sum(float(m.group(1)) for t in texts for m in CHARM_NOT_CONSUME.finditer(t))
 
 
+# (U452, LOOP1 31 Dec; an UNDERCOUNT, large on a build that wears it) Cradle of Blood "Requires no charge to use / Cannot be used more than
+# once per second" (ModItemExclusive UniqueFlaskUsesNoCharges1, 27643583: the one modifier of that data with the line, checked: grep of
+# "no charge" over its Mod*.lua; patch notes 1.0.0c Hotfix 4: "now cannot be used more than once per second"). Its 0 charges a use read as
+# "never drunk", so each "when you use a Flask" line of the build got nothing from it. It is drunk each second you are below full Mana
+# (pool_dips, as any Mana flask), or, where your Life costs fill it, as each Bloodwell ends (assumptions.cradle_of_blood): each drink
+# empties it, so drinking each second keeps a Bloodwell of one second's charges alone (the newest one counted, LOW). The search tries both
+# (inner.choose_free_drink). "No Mana Recovery" is the bridge's (flaskData). POE2_FREE_FLASK=0: never drunk, as before.
+FREE_FLASK = os.environ.get("POE2_FREE_FLASK", "1") != "0"
+FREE_DRINK = "free_drink"
+FREE_EVERY = 1.0
+
+
+def free_flask(info: dict) -> bool:
+    """(U452) Whether this flask is drunk without charges."""
+    return FREE_FLASK and bool(info.get("noChargeNeeded")) and info.get("kind") == "Flask"
+
+
+def free_drink_every(build) -> float:
+    """(U452) Seconds between two drinks of it: one, or a Bloodwell's own where one is held (build.bloodwell_seconds, a round behind)
+    and the search didn't choose drinking each second."""
+    well = float(getattr(build, "bloodwell_seconds", 0.0) or 0.0)
+    if well <= FREE_EVERY or getattr(getattr(build, "objective", None), FREE_DRINK, False):
+        return FREE_EVERY
+    return well
+
+
 def charges_per_use(info: dict, gain: Charges) -> float:
     """Charges a use costs on average: a Flask's after "N% chance for Flasks you use to not consume Charges" (MECHC5;
     flasks_%_chance_to_not_consume_charges; PoB parses it, FlaskChanceNotConsumeCharges, but only shows it in its calcs
@@ -2061,6 +2127,8 @@ def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = ""
     used = charges_per_use(info, gain)
     rate = drink_charges(info, gain, pool)
     if used <= 0:
+        if free_flask(info):  # (U452: each drink's own seconds)
+            return min(1.0, uses_per_second(info, gain, trigger, pool)[0] * duration(info, gain))
         return 1.0
     uses = rate / used
     if trigger_only(info, trigger) and (event := trigger_uses(info, trigger, gain)) is not None:
@@ -2208,7 +2276,8 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
         return 0.0, "can't be used against a lone boss (waits for a kill, or can't be used)"
     if (free := free_charm_uses(info, gain, raw)) is not None:
         return free
-    if used <= 0:
+    free_drunk = free_flask(info)
+    if used <= 0 and not free_drunk:
         return 0.0, "no charges per use read"
     # (MECHC3, merged in MECHC4: Reverie's "Cannot use Life Flasks"; a Mana Flask whose charges a Concoction main skill
     # throws. Life and Mana flask effects queue (RESEARCH A5-6, MEDIUM-HIGH: "Life Flask Effects do not Queue" exists only
@@ -2230,8 +2299,11 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
         pool_inc = 0.0 if charm else gain.life_gain_inc if pool == "Life" else gain.mana_gain_inc if pool == "Mana" else 0.0
         made += own * (gain.charm_gain_more if charm else 1.0) * (1 + ((gain.charm_gain_inc if charm else gain.flask_gain_inc)
                                                                       + pool_inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
-    uses, how = made / used, f"{made:.2f} charges/s / {used:g} per use"
-    if (stock := stock_charges(info, gain)) > 0:  # (MECHC66: STOCK's note)
+    if free_drunk:
+        uses, how = 1 / gain.free_every, f"it needs no charge: drunk every {gain.free_every:g} s"
+    else:
+        uses, how = made / used, f"{made:.2f} charges/s / {used:g} per use"
+    if not free_drunk and (stock := stock_charges(info, gain)) > 0:  # (MECHC66: STOCK's note)
         how += f" (its {stock_uses(info, gain)} starting uses over the {gain.fight:,.0f} s fight in it: {stock:.3f}/s)"
     if pool in ("Life", "Mana") and info.get("kind") == "Flask" and (dips := pool_dips(gain, pool)) is not None:
         if dips[0] <= 0:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
+import os
 import random
 import re
 from types import SimpleNamespace
@@ -1262,15 +1263,90 @@ IDLE_SPEED_STAT = "skill_speed_+%_from_idle_hands_per_number_of_different_spells
 IDLE_WINDOW_STAT = "gain_idle_hands_per_number_of_different_spells_used_in_last_x_seconds_by_clone"
 
 
+# (OLD1, U402, AUD1's find; mostly an OVERCOUNT) WHAT A COPY'S SPELL NEEDS. Both texts end "Puppets / Visages can only cast damaging
+# ... Spells you could cast": each copy cast counted as a whole hit, whatever the Spell asks for.
+# - A Spell that needs a Corpse (Decompose, Detonate Dead, Volatile Dead, Bitter Dead, Profane Ritual: Skill.corpses, the game's
+#   own skill types, less models.CORPSE_OPTIONAL) is cast as often as a Corpse is left: models.corpse_supply less what your own
+#   casts take (corpse_model's shares: the main skill's at its Speed, a side skill's in Full DPS whole). A lone boss leaves none.
+# - A Glory skill (Skyfall) can't be cast before its Glory is full: the casts its Glory pays for, less your own (you press it, or
+#   it is the main skill: none left). LOW: no source says whether a copy's cast spends the Glory (UNVERIFIED), named in the note.
+# - A Spell with neither the type Damage nor DamageOverTime isn't "damaging": it isn't picked, and makes nothing come sooner (an
+#   UNDERCOUNT of the others). The game's own type is the reading of "damaging" (MEDIUM: that the game asks this type is in no
+#   data). Of the Spells of the 27643583 gem list that pass the other tests these have neither type: Conductivity, Consecrate,
+#   Despair, Detonate, Dominate, Elemental Weakness, Enfeeble, Flammability, Hypothermia, Mana Drain, Reflection, Repulsion,
+#   Temporal Chains, Vulnerability, Wardbound Minions. (Repulsion's Curse triggers an explosion when YOU hit; that isn't its cast.)
+# A turn that finds its Spell short is lost: whether the copy picks another Spell then is in no source (UNVERIFIED); if it does, the
+# other Spells are cast more often (an UNDERCOUNT of them). POE2_COPIES_NEEDS=0: as before.
+COPIES_NEEDS = os.environ.get("POE2_COPIES_NEEDS", "1") != "0"
+
+
+def idle_level(level: dict) -> dict:
+    """Idle Hands' level stats, its own numbers where the skill's aren't read."""
+    from builder.search import models
+
+    return {models.ALIGN_INTERVAL_STAT: live_stats.value(IDLE_SET, models.ALIGN_INTERVAL_STAT, IDLE_INTERVAL, 20),
+            models.ALIGN_PER_SPELL_STAT: live_stats.value(IDLE_SET, models.ALIGN_PER_SPELL_STAT, IDLE_PER_SPELL),
+            **{k: v for k, v in level.items() if models.number(v)}}
+
+
+def copies_share(search: Any, build: Any, main: Any, found: list, owner: str, valid: list[str], level: dict, recovery: float,
+                 stats: dict, spent: dict[str, float] | None = None) -> dict[str, tuple[float, str]]:
+    """{Spell: (the share of its turns one of `owner`'s copies really casts it, why)} for the `valid` Spells that need something at
+    each cast (the note above); a Spell that isn't in it: every turn. `spent` {"corpses" / a Glory skill: a second}, filled here:
+    what the other owner's copies took."""
+    from builder.search import models
+
+    if not COPIES_NEEDS or not valid:
+        return {}
+    spent = {} if spent is None else spent
+    each = models.align_fate_rate(idle_level(level) if owner == IDLE_HANDS else level, len(valid), recovery)[0] / len(valid)
+    needy = {s.name: s for s in found if s.name in valid and s.corpses and s.name not in models.CORPSE_OPTIONAL}
+    glory = [name for name in valid if name in models.GLORY_SKILLS or name in models.GLORY_FROM_LIFE]
+    if each <= 0 or not (needy or glory):
+        return {}
+    groups = {g["index"]: g for g in build.groups() or []}
+    pressed = {s.name for s in found if s.group is not None and (groups.get(s.group) or {}).get("fullDPS")
+               and (groups.get(s.group) or {}).get("enabled", True)} - {main.name if main is not None else None}
+    out = {}
+    if needy:
+        users = {s.name for s in found if s.corpses and not s.wrong_weapon} - set(models.CORPSE_OPTIONAL)
+        unearth = any(s.name == models.UNEARTH and s.corpses for s in found)
+        supply = models.corpse_supply({s.name for s in found}, stats)
+        part = supply / max(len(users) + unearth, 1)  # (corpse_model's even split)
+        own = part * (len(users & pressed) + unearth)
+        if main is not None and main.name in users:
+            own += min(part, max(models.number(stats.get("Speed")), 1 / main.cast_time if main.cast_time > 0 else 0.0))
+        spare = max(supply - own - spent.get("corpses", 0.0), 0.0)
+        for name, skill in sorted(needy.items()):
+            uses = spare / len(needy) * models.corpse_keep_support(stats, skill)
+            share = min(1.0, uses / each)
+            spent["corpses"] = spent.get("corpses", 0.0) + min(spare / len(needy), each)
+            out[name] = (share, f"it needs a Corpse each time: {supply:.3g} a second here ({models.add_corpses_note(stats)}), "
+                                f"{min(own, supply):.3g} of them for your own casts, so {share:.0%} of its turns")
+    if glory:
+        pays = search.glory_caps()
+        for name in glory:
+            uses = models.number((pays.get(name) or (0.0,))[0])
+            mine = name in pressed or (main is not None and main.name == name)
+            left = 0.0 if mine else max(uses - spent.get(name, 0.0), 0.0)
+            spent[name] = spent.get(name, 0.0) + min(left, each)
+            out[name] = (min(1.0, left / each), f"it needs full Glory each time: {uses:.3g} casts a second"
+                         + (", which your own casts use" if mine else "") + f", so {min(1.0, left / each):.0%} of its turns (whether a "
+                         "copy's cast spends the Glory isn't known; if it doesn't, up to every turn)")
+    return out
+
+
 def copies_cast(search: Any, build: Any, main: Any, found: list, owner: str) -> tuple[list[str], dict, dict[str, float], float]:
     """(the Spells `owner`'s copies of you may cast, `owner`'s level stats, each other Spell's hit, its cooldown recovery): a
-    Spell that isn't triggered, Channelling, a Buff or on a cooldown. Shared by Align Fate and Idle Hands (their texts agree)."""
+    damaging Spell that isn't triggered, Channelling, a Buff or on a cooldown. Shared by Align Fate and Idle Hands (their texts
+    agree). What a Spell needs at each cast: copies_share."""
     from builder.search.context import skill_types_of
     from builder.search.models import number
 
     def can(s: Any) -> bool:
+        kinds = set(skill_types_of(build.ctx, s.name))
         return (s.spell and not s.triggered and not s.cooldown and s.group is not None and s.name != owner
-                and not set(skill_types_of(build.ctx, s.name)) & {"Channel", "Buff", "Cooldown"})
+                and not kinds & {"Channel", "Buff", "Cooldown"} and bool(kinds & {"Damage", "DamageOverTime"} or not COPIES_NEEDS))
     valid = sorted({s.name for s in found if can(s)})
     level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[owner])["skills"]
                   if x["name"] == owner), {})
@@ -1290,9 +1366,9 @@ def different_spells(spells: int, casts: float) -> float:
 
 
 def idle_hands(main: Any, valid: list[str], level: dict, speed: float, hits: dict[str, float], recovery: float = 1.0,
-               forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+               forbidden=frozenset(), shares: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) of Idle Hands' Puppets: [the main Spell's free casts, a MORE that is also uses], each other Spell's free
-    casts, then the Skill Speed."""
+    casts, then the Skill Speed. `shares`: copies_share."""
     from builder.search import models
     from builder.search.models import number
 
@@ -1303,33 +1379,35 @@ def idle_hands(main: Any, valid: list[str], level: dict, speed: float, hits: dic
         return [], [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": IDLE_ENTRY,
                      "basis": "Puppets cast only damaging, non-Channelling, non-Buff Spells with no cooldown; the build has none",
                      "play": "Idle Hands needs a damaging Spell with no cooldown in the build to do anything."}]
-    level = {models.ALIGN_INTERVAL_STAT: live_stats.value(IDLE_SET, models.ALIGN_INTERVAL_STAT, IDLE_INTERVAL, 20),
-             models.ALIGN_PER_SPELL_STAT: live_stats.value(IDLE_SET, models.ALIGN_PER_SPELL_STAT, IDLE_PER_SPELL),
-             **{k: v for k, v in level.items() if number(v)}}
-    rate, interval = models.align_fate_rate(level, n, recovery)
-    each = rate / n
+    rate, interval = models.align_fate_rate(idle_level(level), n, recovery)
+    each, shares = rate / n, shares or {}
+    part = {name: shares.get(name, (1.0, ""))[0] for name in valid}
     window = live_stats.value(IDLE_SET, IDLE_WINDOW_STAT, IDLE_WINDOW)
-    kinds = different_spells(n, window * rate)
+    kinds = (different_spells(n, window * rate) if not shares else
+             min(sum(1 - (1 - part[name] / n) ** (window * rate) for name in valid), window * each * sum(part.values())))
     quick = kinds * live_stats.value(IDLE_SET, IDLE_SPEED_STAT, IDLE_SPEED)
     mods, parts, added = [], [], 0.0
     own = bool(main.spell and main.name in valid and speed > 0)
+    mine = each * part.get(main.name, 1.0)
     if own:
-        mods.append({**models.raw_mod("DPS", "MORE", 100 * each / speed, main.name, tag=IDLE_ENTRY),
-                     models.USES_RAISE: 1 + each / speed})
-        parts.append(f"{main.name}: {each:.3f} free casts a second beside your {speed:.2f} (x{1 + each / speed:.3f})")
+        mods.append({**models.raw_mod("DPS", "MORE", 100 * mine / speed, main.name, tag=IDLE_ENTRY),
+                     models.USES_RAISE: 1 + mine / speed})
+        parts.append(f"{main.name}: {mine:.3f} free casts a second beside your {speed:.2f} (x{1 + mine / speed:.3f})"
+                     + (f" ({shares[main.name][1]})" if main.name in shares else ""))
     for name in valid:
         if own and name == main.name:
             continue
-        dps = each * number(hits.get(name))
-        parts.append(f"{name}: {each:.3f} a second x its {number(hits.get(name)):,.0f} hit = {dps:,.0f} DPS" if dps > 0 else
-                     f"{name}: its hit not read, 0")
+        dps = each * part[name] * number(hits.get(name))
+        parts.append((f"{name}: {each * part[name]:.3f} a second x its {number(hits.get(name)):,.0f} hit = {dps:,.0f} DPS" if dps > 0 else
+                      f"{name}: 0" if part[name] <= 0 else f"{name}: its hit not read, 0")
+                     + (f" ({shares[name][1]})" if name in shares else ""))
         if dps > 0:
             added += dps
             mods.append(models.added_input(f"IdleHands{re.sub(r'[^A-Za-z]', '', name)}", dps))
     mods.append(models.line("1% increased Skill Speed", quick))
     return mods, [{
         "label": label, "confidence": "LOW", "entry": IDLE_ENTRY,
-        "value": ((f"x{1 + each / speed:.3f} + " if own else "") + (f"{added:,.0f} DPS + " if added else "")
+        "value": ((f"x{1 + mine / speed:.3f} + " if own else "") + (f"{added:,.0f} DPS + " if added else "")
                   + f"{quick:.1f}% Skill Speed"),
         "basis": (f"a Puppet every {interval:.1f} s ({n} Spell{'s' if n != 1 else ''} it may cast: {', '.join(valid)}; Cooldown "
                   f"Recovery Rate x{recovery:.2f}), casting one of them at random at your damage (both LOW). " + "; ".join(parts)
@@ -2922,14 +3000,25 @@ SWARM_METRES = 3.5
 
 
 def sprint_blast(build: Any) -> tuple[float, tuple]:
-    """(Gloomform's explosion, the Minion deaths that go on while you sprint, where Heartbound Loop turns each into a Hit on you that sets
-    it off: models.minion_died_alone's)."""
+    """(Gloomform's explosion, the Hits you deal to yourself that go on while you sprint and set it off: the Minion deaths Heartbound Loop
+    turns into one each, models.minion_died_alone's, and Fireflower's burns, models.fireflower_feeds')."""
     from builder.search.models import number
 
     got = getattr(build, "sprint_blast", None)
     if not got:
         return 0.0, ()
-    return got[0], tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
+    loop = tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
+    return got[0], (*loop, *(getattr(build, "fireflower_feeds", None) or ()))  # (U444)
+
+
+def self_hits(build: Any, how: str) -> str:
+    """(U444) The words for the Hits you deal to yourself in a Sprint (sprint_blast's), `how` their sources."""
+    feeds = getattr(build, "fireflower_feeds", None) or ()
+    return " ".join(x for x in (
+        f"({how})" if how else "",
+        "(Heartbound Loop as your Minions die: the deaths that need a button stop)" if "minions" in how.lower() or "Witchtoads" in how else "",
+        "(each explosion that Ignites burns you again and sets off one more: not counted, no source says how many a second the game allows)"
+        if feeds else "") if x)
 
 
 def own_damage(build: Any, group: dict) -> dict | None:
@@ -2953,10 +3042,52 @@ def own_damage(build: Any, group: dict) -> dict | None:
     return None
 
 
-def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
+def sprint_stops(build: Any) -> tuple[float, str, frozenset[str]]:
+    """(OLD1, U307: models.SPRINT_STOPS' note) (the share of a Sprint your other presses take, each with the dodge roll that starts it
+    again; which, how often; their names) of the presses the build counts all through the fight: those the search chose, those made for an effect
+    alone, the kept-up skills' casts, the Glory skills and the presses a model charges you for (their time alone where nobody says how many
+    they are: LOW, too little). A side skill on its cooldown with damage of its own waits for the pause instead (pressed_sides)."""
+    from builder.search import models
+    from builder.search.models import number
+
+    objective = getattr(build, "objective", None)
+    if not models.SPRINT_STOPS or objective is None:
+        return 0.0, "", frozenset()
+    shares = getattr(build, "player_time_shares", None) or {}
+    chosen = {k: number(v) for k, v in models.press_choices(build, raw=True).items() if number(v) > 0 and not str(k).startswith("_")}
+    rows, names = [], set()
+    for name, index, uses, time, effect in shares.get("stops") or ():
+        if (effect or name in chosen or models.press_group_key(name, index) in chosen) and time > 0:
+            rows.append((uses, time, name))
+            names.add(name)
+    in_ledger = {name for name, *_ in shares.get("stops") or ()}
+    own = {k: v for k, v in chosen.items() if (models.press_group_split(k) or (k,))[0] not in in_ledger}
+    kept = getattr(objective, "upkeep_rates", None) or {}
+    for uses, time, what in ((sum(own.values()), number(getattr(objective, "press_busy", 0.0)), ", ".join(sorted(own))),
+                             (sum(number(v) for v in kept.values()), number(getattr(objective, "upkeep_busy", 0.0)), ", ".join(sorted(kept))),
+                             (0.0, number(getattr(objective, "glory_busy", 0.0)), "your Glory skills"),
+                             *((0.0, number(v), k) for part in ("deducted", "charged") for k, v in (shares.get(part) or {}).items())):
+        if time > 0:
+            rows.append((uses, time, what))
+            names.update(own if what and what == ", ".join(sorted(own)) else ())
+    taken = sum(uses * models.DODGE_ROLL_SECONDS + time for uses, time, _ in rows)
+    return taken, ", ".join(f"{what} {uses:.2g} times a second" if uses > 0 else f"{what} {time:.0%} of the time"
+                            for uses, time, what in rows), frozenset(names)
+
+
+def main_left(build: Any) -> float:
+    """(U307) The share of the time the player-time ledger leaves the main skill beside the presses (1 without a ledger)."""
+    from builder.search import models
+    from builder.search.models import number
+
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    return min(max(number(scales.get(models.MAIN_SHARE, 1.0)), 0.0), 1.0) if models.SPRINT_STOPS else 1.0
+
+
+def pressed_sides(build: Any, leave: frozenset[str] = frozenset()) -> tuple[tuple[float, float, str, float], ...]:
     """((DPS, seconds from one press to the next, 0 where unread; name, its cooldown or 0), ...) of the Full DPS entries a press of yours
     feeds beside the main skill (models.press_model's), for models.sprint_loss. What a model adds for a pressed skill beyond its entry isn't in it (a small
-    OVERCOUNT of the Sprint)."""
+    OVERCOUNT of the Sprint). `leave`: the skills pressed in the Sprint too (sprint_stops), which lose nothing."""
     from builder.search.models import number
     from builder.search.objective import entry_count, press_key
 
@@ -2967,7 +3098,7 @@ def pressed_sides(build: Any) -> tuple[tuple[float, float, str, float], ...]:
     for e in (stats.get("SkillDPS") or ()) if getattr(objective, "full", False) else ():
         name, source = e.get("name"), e.get("source") or e.get("name")
         key = press_key(name, e.get("source"))
-        if key not in presses or main in (name, source):
+        if key not in presses or main in (name, source) or source in leave:
             continue
         pace = number(paces.get(source))
         gap, cooldown = waits.get(source) or (1 / pace if pace > 0 else 0.0, 0.0)
@@ -3019,20 +3150,23 @@ def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
     landed = landed_on_you(build)[0] if immune else 0.0
     if landed + deaths <= 0:
         return 0.0, []
-    main = objective.main_dps(getattr(build, "stats", None) or {})
+    main = objective.main_dps(getattr(build, "stats", None) or {}) * main_left(build)
     away = min(max(number(getattr(build, "off_boss", 0.0)), 0.0), 0.95)  # (A67-665: away from the boss or Frozen, none reaches him)
+    stopped, stopped_how, pressed = sprint_stops(build)  # (U307: each of those presses ends the Sprint)
+    away = 1 - (1 - away) * max(1 - stopped, 0.0)
     total = (landed + deaths) * blast * (1 - away)
-    lost, lost_how = models.sprint_loss(pressed_sides(build), math.inf, math.inf)
+    lost, lost_how = models.sprint_loss(pressed_sides(build, pressed), math.inf, math.inf)
     copies = number(getattr(build, "roll_worth", 0.0)) * (1 - away)  # (A67-664: a roll ends the Sprint; their own row carries it)
     added = total - main - lost if immune and total - main - lost - copies > 0 else 0.0
     what = " and ".join(x for x in (f"{landed:.2f} landed boss hits a second" if landed > 0 else "",
-                                    f"{deaths:.2f} from Heartbound Loop as your Minions die ({how}; the deaths that need a button stop)"
+                                    f"{deaths:.2f} you deal to yourself {self_hits(build, how)}"
                                     if deaths > 0 else "") if x)
     return added, [{
         "label": "Gloomform: sprint through the boss and let yourself be hit*", "value": f"{added:,.1f} DPS", "confidence": "LOW",
         "entry": SPRINT_ENTRY,
         "basis": (f"{what}, each an explosion of {blast:,.0f} while you sprint (no cooldown)"
-                  + (f", but for {away:.1%} of the fight ({getattr(build, 'off_boss_how', '') or 'off the boss'})" if away > 0 else "")
+                  + (f", but for {away:.1%} of the fight ({'; '.join(x for x in (getattr(build, 'off_boss_how', '') or ('' if stopped > 0 else 'off the boss'), stopped_how) if x)})"
+                     if away > 0 else "")
                   + f": {total:,.0f} a second, against the main "
                   f"skill's {main:,.0f}" + (f" and your side skills' {lost:,.0f} ({lost_how}), which stop" if lost > 0 else
                                             ", which stops") + (
@@ -3158,6 +3292,7 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
     blast_m = (getattr(build, "sprint_blast", None) or (0.0, SHADE_BLAST))[1]
     life, speed = objective.MONSTER_LIFE / (sum(PACK_LIVES) / len(PACK_LIVES)), sprint_speed(stats, texts)
     ticks, tick, pause = swarm["ticks"], swarm["tick"], models.QP_LOSS_DELAY + models.QP_BAR_EMPTY
+    stopped, stopped_how, _ = sprint_stops(build)  # (U307: each of those presses ends the Sprint)
 
     def played(burst: float) -> tuple[float, float, float, float]:
         held, got = 0.0, (math.inf, 0.0)
@@ -3165,11 +3300,13 @@ def sprint_on_packs(build: Any, main: Any, chains: float = 0.0, forbidden=frozen
             got = _swarm_packs(*(float(f"{x:.3g}") for x in (life, objective.PACK_RADIUS / 10, speed, tick, swarm["hit"], SWARM_METRES,
                                                              burst, blast_m, held)))
             held = float(models.QP_MAX_STACKS) if ticks == math.inf else min(max((ticks - got[1]) / 2, 0.0), models.QP_MAX_STACKS)
+        got = (got[0] / (1 - stopped) if stopped < 0.999 else math.inf, got[1])
         return (*got, *swarm_cycle(*got, ticks, fight, walk, pause))
 
     alone, hits, seconds, share = played(blast)
     what = f"the swarm's {swarm['hit']:,.0f} within {SWARM_METRES:g} m" + (
-        f" and Gloomform's explosion, {blast:,.0f} within {blast_m:.1f} m," if blast > 0 else "") + f" every {tick:.2f} s"
+        f" and Gloomform's explosion, {blast:,.0f} within {blast_m:.1f} m," if blast > 0 else "") + f" every {tick:.2f} s" + (
+        f" (your presses and the dodge rolls after them take {stopped:.0%} of the Sprint: {stopped_how})" if stopped > 0 else "")
     if seconds >= fight * (1 - 1e-6):
         return 0.0, [{"label": label, "value": "no faster", "confidence": "LOW", "entry": MAP_SPRINT_ENTRY,
                       "basis": f"{what}: a pack takes {alone:.2f} s at a sprint, {fight:.2f} s with {main.name}"

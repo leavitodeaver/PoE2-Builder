@@ -42,7 +42,7 @@ def test_dismember_ii_chunks_from_wind_blade_activations():
     assert 0 < reach <= 1  # (TRAIN193: 1.0.1 throws a chunk 2.5 m at most, 3.5 before: a 1 m boss and a 1.5 m blast reach them all)
     assert 0 < r10_gemr1.dismember_reach(0.5, 1.0) < 1
     dps, notes, held = r10_gemr1.dismember(_Build("Dismember II", acts=2.0), {})
-    assert dps == pytest.approx(2.0 * 0.10 * 4 * hit * reach)
+    assert dps == pytest.approx(2.0 * 0.10 * hit * (1 - (1 - reach) ** 4))  # (U607: one Hit a throw, before 4 x reach)
     # no activations: 0, no flat rate
     assert r10_gemr1.dismember(_Build("Dismember II"), {})[0] == 0.0
 

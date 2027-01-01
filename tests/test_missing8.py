@@ -95,7 +95,7 @@ def burning_build(chosen="Impact", full=True, own=False, gem=None, side_uses=0.1
                                                                           "AreaOfEffectRadius": 10}]}}
     build = SimpleNamespace(call=lambda what, **kw: calls[what], groups=lambda: groups, objective=SimpleNamespace(full=True),
                             ctx=SimpleNamespace(request=None, gems={"Main": gem or {}}))
-    return SimpleNamespace(build=build, _side_rows=lambda index, pick: [({"name": name, "duration": 15.0}, side_uses, "cooldown")])
+    return SimpleNamespace(build=build, _side_rows=lambda index, pick, fired: [({"name": name, "duration": 15.0}, side_uses, "cooldown")])
 
 
 def main_of(name="Main", attack=False):
@@ -177,7 +177,7 @@ def splintering_build(monkeypatch, full=True, attack=False, breakers=()):
         request=None, gems={maker: {"skillTypes": ["Attack"] if attack else ["Spell"]}}), objective=SimpleNamespace(full=True))
     monkeypatch.setattr(assumptions, "crystal_explosion_count", lambda *a, **k: (2.0, "two"))
     return SimpleNamespace(build=build, crystal_breakers=lambda *a: list(breakers),
-                           _side_rows=lambda index, pick: [({"name": maker}, 0.25, "cooldown")])
+                           _side_rows=lambda index, pick, fired: [({"name": maker}, 0.25, "cooldown")])
 
 
 def test_both_of_pobs_fragment_entries_go_and_the_matching_one_counts(standing, monkeypatch):

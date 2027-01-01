@@ -61,15 +61,28 @@ def screams_impale_source(pinned: float, row: dict | None) -> tuple[str, float, 
 # - walking all fight (PoB's conditionMoving on, the search's choose_moving): never stationary, so no Pressure: 0;
 # - else the time the models' dodge rolls take (the "Time spent dodge rolling" notes, Search.rolling_share's reading):
 #   the moving time; the rest standing.
-# Row (not scored): walking on purpose to spend the bank, 4/9 of the fight (4 s = 5 m): 20/9 = 2.22 slams a second, at
-# the cost of the stationary lines (Kaom's own included) holding only 5/9 of the fight; the search doesn't weigh that
-# play yet (FOR SEARCH). MEDIUM.
+# - (U426, an UNDERCOUNT: 0 on every build whose models charge no roll) the fight's own dodge rolls, which the build makes
+#   anyway (assumptions.fight_rolls: THE USER's 2 in 3 of the boss's telegraphed attacks, one roll a map pack), are moving
+#   time too, and free: the fight already needs them;
+# - (U426) a main skill you can use while moving (pob_audit2.usable_while_moving, no channel) lets you walk round the boss
+#   as you attack: the best share, below, at no cost, unless another "while stationary" line keeps you standing;
+# - (U426) any other main skill stops while you move. Moving on purpose is then a play the search chooses
+#   (inner.choose_roll_pace, assumptions.mountain_pace): the main skill pays the time, and it's kept where the full score is
+#   higher; without that choice only the fight's own moves count.
+# The best share: the time in which what you bank standing is just spent moving, 4/9 of the fight (4 s = 5 m): 20/9 = 2.22
+# slams a second. More moving banks less, less moving spends less. MEDIUM: that you stay within reach as you move (round
+# the boss, not away from him) is the player's doing.
 MOUNTAIN_GAIN = re.compile(r"^Gain (\d+) Crushing Pressure every (\d+(?:\.\d+)?) seconds? while stationary, up to a "
                            r"maximum of (\d+)$", re.I)
 MOUNTAIN_SPEND = re.compile(r"^Consume (\d+) Crushing Pressure to Trigger Mountain's Wake every (\d+(?:\.\d+)?) "
                             r"seconds? while moving$", re.I)
 MOUNTAIN_NAME, MOUNTAIN_ID = "Mountain's Wake", "TriggeredMountainsWakePlayer"
 MOUNTAIN_BURN = 5.0  # slams a second while moving (every 0.2 s): the row note's walk share
+# (U426, AUD1, 31 Dec: an OVERCOUNT, the whole of it on a build that fights from 5 m) Where the Slam lands: your own movement sets it off
+# and its stat set holds no projectile, no range and no target (TriggeredMountainsWakePlayer, 27643583: a Slam of 20 = 2 m; "Impact
+# radius is 2 metres"), so it lands at you (MEDIUM: its ActiveSkills row has no description). The boss is hit from within
+# conditions.around_reach alone, as U416's three; the search also tries standing there (conditions.around_places).
+MOUNTAIN_METRES = 2.0
 
 
 def screams_rate(pinned: float) -> tuple[float, str]:
@@ -82,9 +95,18 @@ def screams_rate(pinned: float) -> tuple[float, str]:
                   f"{SCREAMS_INTERVAL:g} s while Pinned: {rate:.2f} hits a second")
 
 
-def mountain_rate(texts: list[str], moving_all: bool, rolling: float) -> tuple[float, str, float]:
-    """(Mountain's Wake slams a second, how, the walk-on-purpose row's rate) from Kaom's Roots' two lines. The row
-    walks bank / (bank + burn) of the fight."""
+def mountain_share(texts: list[str]) -> float:
+    """(U426) The share of the fight to move that spends just what you bank standing: bank / (bank + burn); 0 without both lines."""
+    row = mountain_rate(texts, False, 0.0)[2]
+    spend = next((m for t in texts if (m := MOUNTAIN_SPEND.match(t.strip()))), None)
+    return row * float(spend.group(2)) if row > 0 and spend is not None else 0.0
+
+
+def mountain_rate(texts: list[str], moving_all: bool, rolling: float, own: float = 0.0,
+                  walks: str = "") -> tuple[float, str, float]:
+    """(Mountain's Wake slams a second, how, the best share's rate) from Kaom's Roots' two lines. The best share moves
+    bank / (bank + burn) of the fight. `rolling` the share the models charge as rolling, `own` (U426) the share of the rolls
+    the build makes anyway or on purpose, `walks` the main skill you can walk with at no cost ("": none)."""
     gain = next((m for t in texts if (m := MOUNTAIN_GAIN.match(t.strip()))), None)
     spend = next((m for t in texts if (m := MOUNTAIN_SPEND.match(t.strip()))), None)
     if gain is None or spend is None:
@@ -97,19 +119,25 @@ def mountain_rate(texts: list[str], moving_all: bool, rolling: float) -> tuple[f
     if moving_all:
         return 0.0, ("the build walks all fight (the search's moving choice): never stationary, so no Crushing "
                      "Pressure: 0"), row
-    moving = min(max(rolling, 0.0), 1.0)
+    moving = min(max(rolling, own, 0.0), 1.0)
+    whose = "the models' dodge rolls" if rolling >= own else "your dodge rolls"
+    if walks and moving < walk:  # (rolls past it bank less than you spend: they stand as they are)
+        moving, whose = walk, f"walking round the boss while you use {walks}, which you can use while moving"
     rate = min(bank * (1 - moving) / burn_cost, burn * moving)
     if rate <= 0:
         return 0.0, ("the build stands while using skills and doesn't dodge roll (no moving time): the Pressure is "
                      "never spent, 0"), row
     return rate, (f"standing {1 - moving:.0%} of the fight banks {bank:g} Crushing Pressure a second, moving "
-                  f"{moving:.0%} (the models' dodge rolls) spends {burn:g} a second: {rate:.2f} slams a second"), row
+                  f"{moving:.0%} ({whose}) spends {burn:g} a second: {rate:.2f} slams a second"), row
 
 
 def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, moving_all: bool,
-                       rolling: float) -> tuple[list[dict], list[dict], set[int]]:
+                       rolling: float, place: tuple[float, float] | None = None, own: float = 0.0,
+                       walks: str = "") -> tuple[list[dict], list[dict], set[int]]:
     """(mods, notes, groups to count in Full DPS) for the two triggers above. `skills` the build's models.Skill list,
-    `pinned` build.enemy_shares["Pinned"], `moving_all` PoB's conditionMoving, `rolling` the dodge-roll share."""
+    `pinned` build.enemy_shares["Pinned"], `moving_all` PoB's conditionMoving, `rolling` the dodge-roll share, `place` (U426: the metres
+    you stand from the boss, the metres from which Mountain's Wake reaches him), None: beside him; `own`, `walks` (U426):
+    mountain_rate's."""
     from builder.search import models
 
     mods: list[dict] = []
@@ -121,10 +149,16 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
         plans.append((SCREAMS_NAME, SCREAMS_ID, rate, how, "Screamcatcher: Eternal Screams on the Pinned boss*",
                       "Pin the boss (Pin buildup on the main skill) to set off Eternal Screams", None))
     if any(MOUNTAIN_SPEND.match(t.strip()) for t in texts):
-        rate, how, row = mountain_rate(texts, moving_all, rolling)
+        rate, how, row = mountain_rate(texts, moving_all, rolling, own, walks)
+        play = "Stand to bank Crushing Pressure, then move (dodge roll or walk) to spend it in slams"
+        if how and place is not None and place[0] > place[1] + 1e-9:
+            how = (f"the slams land around you and reach the boss from {place[1]:.1f} m; this build fights from {place[0]:g} m: 0. "
+                   f"Row, within reach: {rate:.2f} a second ({how}). The search tries standing there and keeps what scores better")
+            play, rate, row = f"The slams land around you: step within {place[1]:.1f} m of the boss for them", 0.0, None
+        if row is not None and rate >= row - 1e-9:  # (U426: the best share already)
+            row = None
         if how:
-            plans.append((MOUNTAIN_NAME, MOUNTAIN_ID, rate, how, "Kaom's Roots: Mountain's Wake while moving*",
-                          "Stand to bank Crushing Pressure, then move (dodge roll or walk) to spend it in slams", row))
+            plans.append((MOUNTAIN_NAME, MOUNTAIN_ID, rate, how, "Kaom's Roots: Mountain's Wake while moving*", play, row))
     for name, sid, rate, how, label, play, row in plans:
         if main is not None and models.granted_copy(main, name, sid) and main.skill_id:
             continue  # (the granted skill is the main skill: its own use rate stands, as item_trigger_model)
@@ -143,11 +177,12 @@ def item_trigger_lines(texts: list[str], skills: list, main, pinned: float, movi
                 "play": (f"{play}: without it +0; with it {rate:.2f} a second" if rate > 0 else play)}
         notes.append(note)
         if row is not None:
-            notes.append({"label": f"{label[:-1]}, row: walking on purpose to spend the bank*",
+            notes.append({"label": f"{label[:-1]}, row: moving on purpose to spend the bank*",
                           "value": round(row, 3), "confidence": "LOW",
-                          "basis": (f"walking {row / MOUNTAIN_BURN:.0%} of the fight to spend all "
-                                    f"the Crushing Pressure banked standing: {row:.2f} slams a second, but the build's "
-                                    "stationary lines then hold only the standing share (not weighed: FOR SEARCH)"),
+                          "basis": (f"moving {row / MOUNTAIN_BURN:.0%} of the fight spends all "
+                                    f"the Crushing Pressure banked standing: {row:.2f} slams a second. The main skill pays that "
+                                    "time, or another \"while stationary\" line does; the search weighs moving on purpose and "
+                                    "keeps what scores better"),
                           "play": ""})
     return mods, notes, groups
 

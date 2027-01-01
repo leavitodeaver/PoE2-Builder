@@ -721,6 +721,38 @@ function bridge.lastBoltBleed(activeSkill, ailment, chance)
 	return chance + (100 - chance) * used / math.max(list:Sum("BASE", cfg, "CrossbowBoltCount"), 1)
 end
 
+-- (OLD1, U480; an OVERCOUNT in Bear and Wyvern form) Lunar Blessing's damage gained as Cold (the ledger's gem-lunar-blessing-cold)
+-- counted for every skill used while Shapeshifted. It is a Werewolf's: a talisman's Bloodforged suffix sells "Lunar Blessing remains
+-- active in Bear and Wyvern Forms" (builder/search/form_buffs.py has the game's words). PoB knows the three forms by the main skill
+-- (CalcPerform: BearForm, WolfForm, WyvernForm) but has no line that asks for one. POE2_FORM_BUFFS=0: any form, as before.
+bridge.FORM_BUFFS = {
+	{ "^gain ([%d%.]+)%% of damage as extra cold damage while in werewolf form$", function(n)
+		local tag = bridge_env("POE2_FORM_BUFFS") == "0" and { type = "Condition", var = "Shapeshifted" }
+			or { type = "Condition", varList = { "WolfForm", "LunarBlessingKept" } }
+		return { modLib.createMod("DamageGainAsCold", "BASE", tonumber(n), "Lunar Blessing", tag) }
+	end },
+	{ "^lunar blessing remains active in bear and wyvern forms$", function()
+		return { modLib.createMod("Condition:LunarBlessingKept", "FLAG", true, "Lunar Blessing kept",
+			{ type = "Condition", varList = { "BearForm", "WyvernForm" } }) }
+	end },
+}
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local plain = line:lower():gsub("^%s+", ""):gsub("%s+$", "")
+			for _, row in ipairs(bridge.FORM_BUFFS) do
+				local found = plain:match(row[1])
+				if found then
+					return row[2](found), nil
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (PBEXPORT3, BRIDGE_POB_DATA_10) 1.0's Stone Runes read "+50/80/110/140 to Stun and Ailment Threshold" (the overlay's
 -- ModRunes; 1.0.0 line 1419). PoB's parser has "stun threshold" and "ailment threshold" (ModParser 452 / 459) but not the
 -- joined form, so the line counted nothing over the overlay (over 0.5 data the bridge's rune override splits it in two).
@@ -2060,6 +2092,16 @@ do
 				end
 			end
 		end
+		-- (U862; E6B's find, an OVERCOUNT: used with bare hands) Detonate and Contingency Plan throw no trap, but need one in hand too: their
+		-- ActiveSkills rows (detonate, contingency_plan) carry the same WeaponRequirements 61 (checked: every row of 27643583 with it: the
+		-- eight traps' two halves, Weaver's Trap and these two). POE2_DETONATE_NEEDS_TRAP=0: with any weapon, as before.
+		for _, id in ipairs(os.getenv("POE2_DETONATE_NEEDS_TRAP") ~= "0" and { "DetonatePlayer", "ContingencyPlanPlayer" } or { }) do
+			local effect = data.skills[id]
+			if effect and not effect.weaponTypes then
+				effect.weaponTypes = { ["TrapTool"] = true }
+				trapTool[effect] = id
+			end
+		end
 		BRIDGE_DATA10.trapWeapon = trapTool
 		-- (PBEXPORT6, AUDIT88 A80-47; the manager 13 Dec 07:44) Rearm I / II ("Hazards created by Supported Skills have
 		-- a chance to be rearmed", hazard_rearm_surpassing_%_chance 25 / 35) require SkillType.Hazard, which in the 1.0
@@ -2184,6 +2226,12 @@ end
 -- anything wraps calcs.offence. The vendor file stays as PoB wrote it. A piece that isn't there once keeps PoB's reading and says so
 -- in engineLog (tests/test_fix3_offence.py fails then). `env` set to 0: PoB's, as before.
 bridge.OFFENCE_MENDS = {
+	-- (OLD1, U482; both ways) Goldshaper's Molten Gold: "Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits
+	-- as Fire Damage" (KeywordPopups MoltenGold, 27643583). PoB has no "taken as" for the enemy: that part of each Hit meets his Fire
+	-- Resistance instead of his Armour or his other resistance (bridge.takenAsFire; the share: models.molten_gold_mods).
+	{ name = "Hits taken as Fire", env = "POE2_MOLTEN_GOLD",
+		find = "damageTypeHitMin = damageTypeHitMin * effMult\n",
+		put = "effMult = bridge.takenAsFire(effMult, damageType, skillModList, enemyDB, cfg, skillFlags, calcResistForType, useThisResist)\n\t\t\t\t\t\tdamageTypeHitMin = damageTypeHitMin * effMult\n" },
 	-- (U395; both ways) How many Bleeds, Ignites or Poisons of a skill stand at once: PoB divides their duration by the skill's cooldown
 	-- where it has one, though the hits themselves pass the cooldown under "CooldownDoesNotLimitSkillSpeed" (Perfect Draw and
 	-- Stormhunt, 27643583 and poe2db, 28 Dec 2026: "Failing to Perfectly Time this skill causes it to go on cooldown", models.py
@@ -2349,6 +2397,32 @@ function bridge.critOwnMagnitude(list, cfg, ailment, output)
 	local share = math.min(math.max(output.CritChance or 0, 0), 100) / 100
 	local byPlain, byCrit = (output[ailment .. "ChanceOnHit"] or 0) * (1 - share), (output[ailment .. "ChanceOnCrit"] or 0) * share
 	return byPlain + byCrit > 0 and (plain * byPlain + crit * byCrit) / (byPlain + byCrit) or plain
+end
+
+-- (U482) what the boss lets through of a Hit's `kind` (`eff`) where a share of it is taken as Fire: that share by his Fire Resistance,
+-- with your penetration of it, and what raises the Fire damage he takes (as PoB's own lines for a Fire Hit).
+function bridge.takenAsFire(eff, kind, list, enemyDB, cfg, flags, resistFor, counts)
+	if kind ~= "Physical" and kind ~= "Cold" and kind ~= "Lightning" then
+		return eff
+	end
+	local share = math.min(math.max(list:Sum("BASE", cfg, "LedgerHitTakenAsFire") / 100, 0), 1)
+	if share <= 0 then
+		return eff
+	end
+	local inc = enemyDB:Sum("INC", cfg, "DamageTaken", "FireDamageTaken") + enemyDB:Sum("INC", cfg, "ElementalDamageTaken")
+	if flags.projectile then
+		inc = inc + enemyDB:Sum("INC", nil, "ProjectileDamageTaken") + (flags.attack and enemyDB:Sum("INC", nil, "ProjectileAttackDamageTaken") or 0)
+	end
+	local fire = (1 + inc / 100) * enemyDB:More(cfg, "DamageTaken", "FireDamageTaken")
+	if counts(cfg, "Fire") then
+		local resist = resistFor("Fire", cfg)
+		if not list:Flag(cfg, "CannotElePenIgnore") then
+			local least = list:Sum("BASE", cfg, "FirePenetrationMinimum", "ElementalPenetrationMinimum")
+			resist = resist > least and math.max(resist - list:Sum("BASE", cfg, "FirePenetration", "ElementalPenetration"), least) or resist
+		end
+		fire = fire * (1 - resist / 100)
+	end
+	return eff * (1 - share) + fire * share
 end
 
 -- (U360) of these lines, the ones that name `flag` (a line without flags answers every question)
@@ -2679,6 +2753,64 @@ do
 	end
 end
 
+-- (FIX5, U501; AUD1's find of 31 Dec 2026, an OVERCOUNT: x1.5 of the skill's own damage over time) Acute Affliction (game 27643583,
+-- GemEffects SwiftAfflictionSupportThree): "causing effects with a duration of one second or less to deal more non-Ailment damage over
+-- time". PoB's row asks for Duration at most 1, and a skill that states no Duration reads 0 there, so it passed: the Vaal Standard's
+-- Blood Field, which lies 4 s by our own rule (knight.VAAL_FIELD_SECONDS; its one duration stat, the secondary, is the Allies' buff),
+-- Incinerate, Candlemaker's Incinerate, Soul Extraction, Wildwood's Gifts (checked: every player skill with a damage-a-minute stat in
+-- PoB's act and other files of that build, scratch/aud1/nodur.py). Now the skill must have a Duration. Whether the game itself takes
+-- "none" as "one second or less" is UNVERIFIED: the lower reading, the other one a row (r10_gemr1.acute_affliction_for).
+-- POE2_ACUTE_NO_DURATION=0: as before.
+function bridge.acuteAfflictionRow(skills)
+	local gem = skills.SupportSwiftAfflictionPlayerThree
+	for _, set in ipairs(gem and gem.statSets or { }) do
+		for _, m in ipairs(set.statMap
+				and rawget(set.statMap, "support_swift_affliction_non_ailment_damage_over_time_+%_final_if_duration_below_1_second") or { }) do
+			if #m == 1 and m[1].stat == "Duration" and m[1].upper then
+				m[2] = { type = "StatThreshold", stat = "Duration", threshold = 0.001 }
+			end
+		end
+	end
+end
+if rules10_on() and data and data.skills and os.getenv("POE2_ACUTE_NO_DURATION") ~= "0" then
+	bridge.acuteAfflictionRow(data.skills)
+end
+
+-- (FIX5, U606; AUD2's find of 31 Dec 2026, an OVERCOUNT of defence and of Exposure) The Banner supports. Refraction I and II (game
+-- 27643583, GemEffects RefractionSupport / Two): "causing those affected by Auras of Banners you place to gain Refractive Plating".
+-- PoB's rows wait for ValourStacks at or above RefractionMinimumValour instead, two numbers nobody sets (checked: PoB's Modules, the
+-- 1.0 data's SkillStatMap and sup_str, this file; Banners have no Valour since 0.3.0: conditions.BANNERS' note), so 0 is at or above
+-- 0 and the buff was always on. Now PoB's own condition for a placed Banner, whose box goes at the Banner's share of the fight
+-- (Conditions.banner_placements). A Banner in Enduring Legacy is never placed but has its Aura around you: the box is on for it, so
+-- the buff is too (UNVERIFIED for "Banners you place"). Subjugation (1.0.0.md:1329): "2% Elemental Exposure per 1000 player Armour, up
+-- to a maximum of 50%"; PoB's row still has 0.5's limit of 80. POE2_BANNER_SUPPORTS=0: as before.
+function bridge.bannerSupportRows(skills)
+	local mended = 0
+	for _, id in ipairs({ "SupportRefractionPlayer", "SupportRefractionPlayerTwo", "SupportRefractionPlayerThree" }) do
+		for _, set in ipairs(skills[id] and skills[id].statSets or { }) do
+			for _, stat in ipairs({ "support_tempered_valour_%_armour_to_apply_to_elemental_damage",
+					"support_tempered_valour_deflection_rating_%_of_evasion_rating",
+					"support_tempered_valour_banner_applies_%_elemental_exposure_per_1000_armour" }) do
+				for _, m in ipairs(set.statMap and rawget(set.statMap, stat) or { }) do
+					for k, tag in ipairs(m) do
+						if tag.type == "MultiplierThreshold" and tag.var == "ValourStacks" then
+							m[k] = { type = "Condition", var = "BannerPlanted" }
+							mended = mended + 1
+						elseif tag.type == "PerStat" and tag.stat == "Armour" and tag.limit == 80 then
+							tag.limit = 50
+							mended = mended + 1
+						end
+					end
+				end
+			end
+		end
+	end
+	return mended
+end
+if rules10_on() and data and data.skills and os.getenv("POE2_BANNER_SUPPORTS") ~= "0" then
+	bridge.bannerSupportRows(data.skills)
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or
@@ -2874,6 +3006,12 @@ do
 			{ [SkillType.Attack] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Cooldown] = true,
 				[SkillType.Physical] = true, [SkillType.Chaos] = true, },
 			{ cooldown = 12, storedUses = 1, attackSpeedMultiplier = (1 / 2.666 - 1) * 100, })  -- (R35-6: 2,666 ms)
+		-- (U871; E6B's find, an UNDERCOUNT) the dive is a Command: its stat set holds is_commandable_skill 1 (27643583, as 21 other minion
+		-- skills'; poe2db Mirror_Breaker: "is commandable skill [1]"), so "Minions deal N% increased Damage with Command Skills" reaches it.
+		-- POE2_RAVEN_COMMAND=0: as before
+		if os.getenv("POE2_RAVEN_COMMAND") ~= "0" then
+			table.insert(data.skills.MistRavenCommandDiveBomb.statSets[1].stats, "is_commandable_skill")
+		end
 		data.minions.MistRavenCompanion = {
 			name = "Mist Raven",
 			monsterTags = { "ranged", },
@@ -3091,6 +3229,14 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 			local mult = data.gameConstants[ailment .. "ChanceMultiplier"] or (ailment == "Ignite" and 20 or 25)
 			-- PoB's chance is slope x damage + offset, capped at 100 (CalcOffence 5617-5628)
 			local slope, offset = mult / threshold * (1 + inc / 100) * more, base * (1 + inc / 100) * more
+			-- (U867; E6B's find, an UNDERCOUNT) "Shock enemies as though dealing N% more damage" (ShockAsThoughDealing: Stormcaller Arrow's
+			-- active_skill_shock_as_though_damage_+%_final 50, item lines): 1% to Shock for every 4% of the threshold dealt (KeywordPopups
+			-- Shock), so the damage counts as that much more; PoB parses it and only shows it (CalcOffence 5122, CalcSections 1438), its
+			-- chance never asks. Put on after the guard below has found PoB's own number again. POE2_SHOCK_AS_THOUGH=0: as before
+			local plainSlope, though = slope, 1
+			if ailment == "Shock" and os.getenv("POE2_SHOCK_AS_THOUGH") ~= "0" then
+				though = mods:More(out == output.MainHand and skill.weapon1Cfg or out == output.OffHand and skill.weapon2Cfg or cfg, "ShockAsThoughDealing")
+			end
 			local function chance(damage)
 				return math.min(100, math.max(0, slope * damage + offset))
 			end
@@ -3150,6 +3296,7 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 			-- crits TAKEN; MECH113 widened MECH111's "luck" search after R64-5).
 			local function over(pob, crits, pts)
 				local fixed, varying, avg = 0, { }, 0
+				slope = plainSlope  -- (U867)
 				for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
 					local lo, hi = out[ailment .. kind .. "Min"] or 0, out[ailment .. kind .. "Max"] or 0
 					if crits then
@@ -3169,6 +3316,7 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 				if math.abs(chance(avg) - pob) > 1e-6 * math.max(1, pob) then
 					return pob
 				end
+				slope = plainSlope * though  -- (U867)
 				-- the widest even roll in closed form; the others as points: Esh's two, an even roll at 16 midpoints
 				-- (Lucky weighting them), past two such types the rest summed into the closed-form range (the lower
 				-- reading: a wider spread loses more past the cap)
@@ -3359,6 +3507,7 @@ function bridge.ofBothHands(output, field)
 	end
 	return main or off
 end
+bridge.KILL_GAINS = { LifeOnKill = "CannotGainLife", ManaOnKill = "CannotGainMana", EnergyShieldOnKill = "CannotGainEnergyShield" }  -- (U868)
 local function pickStats(output, fields)
 	-- An object even when empty (dkjson would otherwise encode {} as an array)
 	local picked = setmetatable({ }, { __jsontype = "object" })
@@ -3443,6 +3592,31 @@ local function pickStats(output, fields)
 		end
 		if value == nil and field == "HeavyStunHitMult" then
 			value = heavyStunHitMult()  -- (MECH95: Blood Loss isn't a Hit; models.bloodhound_fill)
+		end
+		if value == nil and bridge.KILL_GAINS[field] and os.getenv("POE2_KILL_GAINS") ~= "0" then
+			-- (U868; E6B's find, an UNDERCOUNT of recovery) "Recover 1% of maximum Life on Kill", "Gain 4 to 6 Life per enemy killed" name no
+			-- skill (27643583 recover_%_maximum_life_on_kill; poe2db Gloves_dex), but PoB works them out in the main skill's own pass
+			-- (CalcOffence 4546 to 4556), which it leaves at once for a skill that can't be used (the wrong weapon in hand): then the
+			-- kills of your other skills gave nothing. Its own sum, over your modifiers without a skill. A trap's, a mine's or a
+			-- totem's 0 stays PoB's
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local db = env and env.player and env.player.modDB
+			if db and output == env.player.output and not db:Flag(nil, bridge.KILL_GAINS[field]) and not (field == "LifeOnKill" and db:Flag(nil, "CannotRecoverLifeOutsideLeech")) then
+				value = math.floor(db:Sum("BASE", nil, field))
+			end
+		end
+		if field == "FreezeDurationMod" and (value == nil or value == 0) and os.getenv("POE2_FREEZE_DURATION") ~= "0" then
+			-- (U869; E6B's find, an UNDERCOUNT) PoB writes it only where FreezeChanceOnHit or FreezeChanceOnCrit is above 0 (CalcOffence 5703),
+			-- and writes both as 0 (5563, 5564; checked: every line of Modules and Classes that writes a ChanceOnHit), so the readers took 1
+			-- and no "Freeze Duration" line did anything. Its own sum (5712), whatever the chance says; INC alone, as there
+			-- (models.immobilise_duration reads the "less Freeze Duration on Enemies" line itself)
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			if skill and skill.skillModList then
+				value = math.max(0, 1 + (skill.skillModList:Sum("INC", skill.skillCfg, "EnemyFreezeDuration", "EnemyAilmentDuration",
+					"EnemyElementalAilmentDuration") + (env.enemyDB and env.enemyDB:Sum("INC", nil, "SelfFreezeDuration",
+					"SelfElementalAilmentDuration", "SelfAilmentDuration", "HoarfrostFreezeDuration") or 0)) / 100)
+			end
 		end
 		if value == nil and field == "ElectrocuteDurationMod" then
 			-- (POBAFIX2; POBA4 ranks 151 / 165 / 463, UNDERCOUNT) the main skill's Electrocute length factor, which PoB
@@ -3912,11 +4086,11 @@ function DERIVED.manaTempest(out, a)
 end
 
 -- Lunar Blessing (models.lunar_blessing_uptime): its duration plus args.perRage per Rage, against
--- args.cooldown
+-- args.cooldown and, under 1.0, its howl before it (args.howl; U709)
 function DERIVED.lunarBlessing(out, a)
 	local length = (a.duration or 5) + (a.perRage or 0.2) * num(out.MaximumRage)
-	local cooldown = math.max(a.cooldown or 22, length)
-	return math.floor(DERIVED_UNIT * math.min(1, length / cooldown) + 0.5)
+	local cycle = math.max((a.cooldown or 22) + (a.howl or 0), length)
+	return math.floor(DERIVED_UNIT * math.min(1, length / cycle) + 0.5)
 end
 
 -- Sanguine Tides (models.sanguine_model): % of damage gained as Physical, x DERIVED_UNIT
@@ -4938,6 +5112,14 @@ local function installSpiritVessel()
 		end
 	end
 	-- Its hidden support makes the socketed skills unusable for you (skill_unusable, which PoB doesn't read)
+	local function vesselTakes(effect)
+		for _, kind in ipairs(SPIRIT_VESSEL_TYPES) do
+			if effect.id ~= "SpiritVesselPlayer" and effect.skillTypes and effect.skillTypes[SkillType[kind]] then
+				return true
+			end
+		end
+		return false
+	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill)
 		buildModList(env, activeSkill)
@@ -4953,8 +5135,9 @@ local function installSpiritVessel()
 		if not vessel then
 			return
 		end
+		local partOf = bridge.gemTaken(activeSkill, vesselTakes)  -- (U865)
 		for _, kind in ipairs(SPIRIT_VESSEL_TYPES) do
-			if activeSkill.skillTypes[SkillType[kind]] then
+			if partOf or activeSkill.skillTypes[SkillType[kind]] then
 				local flags = env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs.skillFlags
 					or activeSkill.activeEffect.statSet.skillFlags
 				flags.disable = true
@@ -5353,6 +5536,19 @@ function bridge.companionPaid(env)
 	return mana * math.max(1 + (kind.costMore or 0) / 100, 0), math.max(num(out.CombinedDPS), num(out.TotalDPS))
 end
 
+-- (U865; E6B's find, an OVERCOUNT: a made build's Demon Magus left 1,022 DPS of its gem's second skill with you) A skill in a companion's gem
+-- can't be used by you (skill_unusable), so what follows from your use of it doesn't come either: a gem's other skills (gemData's
+-- additionalGrantedEffects, 30 gems; most are triggered by the first, and have none of the types that the companion asks for) go off with the
+-- first. Whether HIS use brings them is in no data (UNVERIFIED; then it is his damage, and missing: the lower reading).
+-- `judge(effect)`: does he take that skill over? POE2_COMPANION_GEM_PARTS=0: each skill by its own types, as before.
+function bridge.gemTaken(activeSkill, judge)
+	local active = activeSkill.activeEffect or { }
+	local gem = active.srcInstance and active.srcInstance.gemData
+	local first = gem and gem.grantedEffect
+	return os.getenv("POE2_COMPANION_GEM_PARTS") ~= "0" and first ~= nil and not first.support and first ~= active.grantedEffect
+		and judge(first) or false
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -5654,7 +5850,7 @@ function bridge.installSocketCompanions()
 		end
 		local kind = companionOf(activeSkill.socketGroup)
 		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
-		if kind and takes(kind, effect) then  -- (MISSING12: also one he can't use with what he holds; it was counted as yours)
+		if kind and (takes(kind, effect) or bridge.gemTaken(activeSkill, function(first) return takes(kind, first) end)) then  -- (U865; MISSING12: also one he can't use with what he holds; it was counted as yours)
 			local flags = env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs.skillFlags
 				or activeSkill.activeEffect.statSet.skillFlags
 			flags.disable = true
@@ -6010,6 +6206,11 @@ end
 -- the first counts as another Chill Slow of the same size, multiplied with the rest (KeywordPopups Slow: "always
 -- multiplicative"; the line's own "affected by two of your Chills" overrides the Debuff rule that same-type Debuffs
 -- don't stack; MEDIUM).
+-- (U864; E6B's find, an OVERCOUNT of the boss's Slow: 0.7 x 0.7 where 0.85 x 0.85 is right, search 43.5 at two Shocks) PoB's own
+-- stacked row, "Chill Stacks", multiplies one Chill by the boss's ShockStacks (CalcPerform 3284, a slip for ChillStacks), and it was
+-- taken for the strongest Chill here, each further Chill counted once more on top. That row is left out now: one Chill is what PoB
+-- wrote beside it, CurrentChill over the Chills held (the same number that its plain row has without the line). Two Chills are two
+-- Slows ("Slows are always multiplicative with each other", KeywordPopups Slow). POE2_CHILL_BY_SHOCKS=0: as before.
 -- Slow Magnitude (MECH94; models.SLOW_MAGNITUDE's note): "Debuffs you inflict have N% increased Slow Magnitude"
 -- reaches the player's modDB as MECH_SLOW_MAGNITUDE INC (PoB parses none of it); each Slow the build puts on the
 -- boss (the Chill, held at its maximum; Temporal Chains, before its cap; the other negative ActionSpeed rows; not
@@ -6160,10 +6361,18 @@ local function installBossSlow()
 			potency = potency * math.max(0, 1 + player.modDB:Sum("INC", nil, "MECH_MADNESS_POTENCY") / 100)
 		end
 		local freezeShare = tonumber(build and build.configTab and build.configTab.input[FREEZE_SHARE_INPUT])
+		local ownChill  -- (U864) one Chill where they stack
+		if os.getenv("POE2_CHILL_BY_SHOCKS") ~= "0" and player and player.modDB and player.modDB:Flag(nil, "ChillCanStack") then
+			local held = math.min(modDB:Sum("BASE", nil, "Multiplier:ChillStacks"),
+				player.modDB:Override(nil, "ChillStacksMax") or player.modDB:Sum("BASE", nil, "ChillStacksMax"))
+			ownChill = (tonumber(player.output and player.output.CurrentChill) or 0) / math.max(1, held)
+		end
 		for _, row in ipairs(modDB:Tabulate("INC", nil, "ActionSpeed")) do
 			local value = row.value or 0
 			local source = row.mod and row.mod.source or ""
-			if value < 0 and source:match("^Chill") then
+			if value < 0 and source == "Chill Stacks" and ownChill then
+				chill = math.min(chill, -ownChill)  -- (U864: one Chill of it; the row itself is times the Shocks)
+			elseif value < 0 and source:match("^Chill") then
 				chill = math.min(chill, value)  -- one Chill on a target, the strongest (PoB adds a configured Chill twice)
 			elseif value >= 0 then
 				positive = positive + value
@@ -6392,6 +6601,19 @@ local function setLowLifeCap(env, output)
 		end
 	end
 	output.LowLifeRecoveryCap = found
+end
+
+-- (FIX3, U616; an UNDERCOUNT of the keystone's defence) Embrace the Night, KeywordPopups EmbraceTheNight (27643583): "You have no Spirit /
+-- Base Maximum Nightguard is 100 / +10 to Maximum Nightguard per Level / If you would lose Energy Shield or Life from taking Damage,
+-- Reserved that much Nightguard instead if able / Nightguard Reservation lasts for 5 seconds". PoB reads its first line alone. It is the
+-- pool that 0.5's Embrace the Darkness had under another name; models.night_pool reads it. Nothing else names it (checked, AUD2, 31 Dec
+-- 2026: every modifier, passive, support and skill text of 27643583; second source: patch notes 1.0.0, the keystone's own line).
+function bridge.nightguard(env)
+	local added = env and env.keystonesAdded
+	if not (added and added["Embrace the Night"]) then
+		return 0
+	end
+	return 100 + 10 * (env.build and env.build.characterLevel or 1)
 end
 
 -- "N% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half" (MECHC22; COV26 section 3, the
@@ -6862,6 +7084,18 @@ function bridge.attackHits(skill, flags)
 	return #sets == 0 or nil
 end
 
+-- (U870; E6B's find, both ways) uses a second of an attack with a weapon in each hand, before its cooldown: the two strike in turn
+-- (KeywordPopups DualWield: "will alternate which weapon is used each time you Attack"), so the two times' mean, as PoB joins its Speed
+-- (CalcOffence 3179, HARMONICMEAN); the main hand's alone was read. nil with one weapon. POE2_BOTH_HANDS_RATE=0: as before.
+function bridge.bothHandsRate(output)
+	local main, off = output.MainHand, output.OffHand
+	main, off = type(main) == "table" and tonumber(main.CastRate) or 0, type(off) == "table" and tonumber(off.CastRate) or 0
+	if main <= 0 or off <= 0 or os.getenv("POE2_BOTH_HANDS_RATE") == "0" then
+		return nil
+	end
+	return 2 / (1 / main + 1 / off)
+end
+
 local function setImpale(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -6897,12 +7131,23 @@ local function setImpale(env)
 	end
 	output.LedgerImpaleFrozenTimes = frozenTimes > 0
 		and frozenTimes + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount")) or nil
-	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
 	local scored = skill.activeEffect and skill.activeEffect.statSet
 	scored = type(scored) == "table" and type(scored.statSet) == "table" and scored.statSet or scored
 	scored = type(scored) == "table" and (scored.stats or scored.constantStats) and scored or nil
+	-- (U510; AUD1's find, both ways) "Cannot Impale" (cannot_impale, skill_stat_descriptions.csd; in 27643583 on Batwing Brume, Blade Vortex
+	-- and Maligaro's Perfection): no Impale whatever the build's chance, so under 1.0's "Hits that can inflict Impale" rule below it may
+	-- Extract again where the game lets it. POE2_CANNOT_IMPALE=0: as before
+	if os.getenv("POE2_CANNOT_IMPALE") ~= "0" then
+		for _, effect in ipairs(skill.effectList or { }) do
+			if effectCarries(effect.grantedEffect, "cannot_impale", effect == skill.activeEffect and scored or nil) then
+				chance, crit, times = 0, 0, 0
+				output.LedgerImpaleFrozenTimes = nil
+			end
+		end
+	end
+	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	for _, effect in ipairs(skill.effectList or { }) do
 		for _, stat in ipairs(IMPALE_NO_EXTRACT) do
 			if extract > 0 and effectCarries(effect.grantedEffect, stat, effect == skill.activeEffect and scored or nil) then
@@ -7808,6 +8053,9 @@ function bridge.installSupportBuffDurations()
 	end
 end
 
+-- (U866; E6B's find, an OVERCOUNT with "increased Area Damage") The rune of Fist of Kalguur has an area, so its flag comes here, after
+-- U266's rule went by: the game doesn't mark it is_area_damage (27643583, its one stat set; poe2db's page of the gem doesn't either, where
+-- Earthquake's does), so its hit takes no Area Damage lines. Its size stays (installAreaDamageSize). POE2_FIST_AREA_DAMAGE=0: as before.
 local ATTACK_SET_FLAGS = { TriggeredFistOfKalguurPlayer = { attack = true, area = true, melee = true } }
 local function installAttackSetFlags()
 	if not (data and data.skills) then
@@ -7818,6 +8066,12 @@ local function installAttackSetFlags()
 			set.baseFlags = set.baseFlags or { }
 			for flag, on in pairs(flags) do
 				set.baseFlags[flag] = on
+			end
+			if os.getenv("POE2_FIST_AREA_DAMAGE") ~= "0" and rules10_on() and not set.baseFlags.ledgerNoAreaDamage
+				and bridge.hitsNoArea(data.skills[id], set) then  -- (U866)
+				set.baseFlags.ledgerNoAreaDamage = true
+				data.ledgerNoAreaParts = data.ledgerNoAreaParts or { }
+				table.insert(data.ledgerNoAreaParts, tostring(id) .. ": " .. tostring(set.label))
 			end
 		end
 	end
@@ -7858,6 +8112,42 @@ local function ledgerShareMods(list, share)
 		tagged[#tagged + 1] = copy
 	end
 	return tagged
+end
+
+-- (OLD1, U277; E3's finding 17, an UNDERCOUNT) A share line's value stands at 1/100, and PoB's ScaleAddMod (a Quiver's or an
+-- Amulet's effect, a rune's, the Wand beside a Bow at half) keeps one decimal of a value that isn't whole: 13% increased
+-- Attack Speed while missing Runic Ward, kept as 0.13 per percent of the time, gave floor(0.13 x 0.25 x 10) / 10 = 0 for a
+-- quarter more. So a share line is scaled at its whole value, with PoB's own rounding for it, and set back to 1/100 after.
+-- PoB's ModList and ModDB hold copies of ModStore's method (Common.newClass), so all three are wrapped. POE2_SHARE_SCALE=0: as before.
+function bridge.installShareScale()
+	if bridge_env("POE2_SHARE_SCALE") == "0" then
+		return
+	end
+	local function value(mod, by)
+		local at = type(mod.value) == "table" and type(mod.value.mod) == "table" and mod.value.mod or mod
+		if type(at.value) == "number" then
+			at.value = round(at.value * by, 6)
+		end
+	end
+	for _, name in ipairs({ "ModStore", "ModList", "ModDB" }) do
+		local class = common and common.classes and common.classes[name]
+		local scale = class and rawget(class, "ScaleAddMod")
+		if scale and not rawget(class, "ledgerShareScale") then
+			class.ledgerShareScale = true
+			class.ScaleAddMod = function(self, mod, by, ...)
+				local tag = mod[1]
+				if by == 1 or not tag or tag.type ~= "Multiplier" or type(tag.var) ~= "string" or tag.var:sub(1, 11) ~= "LedgerShare" then
+					return scale(self, mod, by, ...)
+				end
+				local whole = copyTable(mod)
+				value(whole, 100)
+				scale({ AddMod = function(_, scaled)
+					value(scaled, 1 / 100)
+					self:AddMod(scaled)
+				end }, whole, by, ...)
+			end
+		end
+	end
 end
 
 -- The ledger's stand-ins for a socketed rune's / Idol's Bonded line PoB can't parse (COV13; builder/ledger/items.py):
@@ -8061,6 +8351,47 @@ local function installLedgerShare()
 		return buildModList(self, ...)
 	end
 	ledgerShareInstalled = true
+end
+
+-- (OLD1, U278 (12); E3's finding 12) The Runes a Martial Artist tattoos (Runic Meridians) are read as socketed ones are. PoB
+-- parses their lines ONCE, when ItemsTab.lua loads: before this file's readings of a line are in place, without the ledger's
+-- corrections, and keeping the half of a line it understood ("+80 to Stun and Ailment Threshold" gave the Ailment Threshold
+-- alone; an item's line counts only when PoB reads all of it). So each Rune the five slots offer gets its modifiers again
+-- here: the ledger's lines for it (`corrections`: builder/ledger/items.py tattoo_corrections, { line, lines }), else its own,
+-- each only when it is read whole. Once per engine (the lists belong to PoB's ItemsTab.lua, not to a build).
+-- bridge.sourceLines gives our models their text. POE2_TATTOO_LINES=0: as before.
+function bridge.tattooRunes(corrections)
+	local slots = build and build.itemsTab and build.itemsTab.runeSlots
+	if not slots or bridge_env("POE2_TATTOO_LINES") == "0" then
+		return 0
+	end
+	local own = { }
+	for _, correction in ipairs(corrections or { }) do
+		own[correction.line] = correction.lines or { }
+	end
+	local read = 0
+	for _, slot in pairs(slots) do
+		for _, rune in ipairs(slot.list or { }) do
+			if rune.name ~= "None" and rune.lines and not rune.ledgerRead then
+				local mods, shares = { }, { }
+				for _, line in ipairs(rune.lines) do
+					for _, text in ipairs(line:match("^Bonded:") and { } or own[line] or { line }) do
+						local share, inner = text:match("^LedgerShare:(%w+)%s+(.+)$")
+						local list, extra = modLib.parseMod(inner or text)
+						if list and not extra then
+							for _, mod in ipairs(share and ledgerShareMods(list, share) or copyTable(list)) do
+								mods[#mods + 1] = modLib.setSource(mod, "Rune:" .. rune.name)
+							end
+							shares[#shares + 1] = share
+						end
+					end
+				end
+				rune.mods, rune.ledgerRead, rune.ledgerShares = mods, true, shares
+				read = read + 1
+			end
+		end
+	end
+	return read
 end
 
 -- A granted skill under the id the ledger names (COV30; ledger `pob_wrong` entries with `skill_id`, ledger.wrong): an
@@ -9631,7 +9962,10 @@ end
 -- that name a shield or a pair need nothing here (builder/search/offhand.py's list, its test reads the live file).
 -- A refused skill is switched off through PoB's own DisableSkill flag, so it ends as one without its shield does. A
 -- weapon that counts as all one-handed weapons passes for a dagger (PoB's own countsAsAll1H rule). If the OTHER weapon
--- set meets the line the skill stays as PoB has it: the game swaps to that set to use it (patch notes 0.4.0b / 0.5.5).
+-- set meets the line the game swaps to that set to use it (patch notes 0.4.0b / 0.5.5). (OLD1, U278 (8); E3's finding, an
+-- OVERCOUNT) Until 31 Dec the skill then stayed on in the set in hand and was counted with the Buckler there. Now it is
+-- refused in the set that doesn't fit, and PoB itself moves it to the one that does (SkillsTab ReconcileSocketGroupWeaponSets,
+-- as for a skill whose main hand fits one set alone). POE2_OFFHAND_SET=0: as before.
 -- bridge fields (the main chunk is at LuaJIT's 200 locals).
 bridge.OFF_HAND_KINDS = {
 	["Armoured Shield"] = function(_, off)
@@ -9671,6 +10005,9 @@ function bridge.offHandRefused(env, activeSkill)
 	local worn = env.player.itemList or { }
 	if kinds(hand(worn["Weapon 1"], 1), hand(worn["Weapon 2"], 2)) then
 		return nil
+	end
+	if bridge_env("POE2_OFFHAND_SET") ~= "0" then
+		return need
 	end
 	local tab = env.build and env.build.itemsTab or build and build.itemsTab
 	local swap = (env.weaponSet or 1) == 1 and " Swap" or ""
@@ -10723,6 +11060,7 @@ local function installDerived()
 	bridge.installFoxIdolOwnBonded()  -- (COV75, R10: 1.0.0 line 1427)
 	bridge.installOnslaughtHitFlagDrop()  -- (POBA3: chance-on-hit Onslaught left to onslaught_uptime)
 	installLedgerShare()
+	bridge.installShareScale()  -- (OLD1, U277: a share line on an item whose bonuses are scaled)
 	bridge.installLedgerWeaponBase()  -- (ITEMS24: a unique's anvil weapon row, base_variants.weapon_row_copies)
 	installLedgerSkill()
 	bridge.installWeaponParryOffHand()  -- (PBEXPORT9: the off-hand dagger's own Parry past PoB's shield check)
@@ -10852,6 +11190,11 @@ local function installDerived()
 		if resolve and not class.ledgerTrimmedNames then
 			class.ledgerTrimmedNames = true
 			class.ResolveGrantedPassiveNodes = function(self, passive)
+				-- (OLD1, U278 (5)) a name that two notables share: always the same one, the one whose emotions the tool prices
+				local shared = type(passive) == "string" and bridge.sharedNotable(self.tree, passive)
+				if shared then
+					return { self.nodes[shared.id] or shared }
+				end
 				local out = resolve(self, passive)
 				if #out == 0 and type(passive) == "string" then
 					local want = passive:lower():gsub("^%s+", ""):gsub("%s+$", "")
@@ -10889,6 +11232,9 @@ local function installDerived()
 		setBaseChanceSwap(env)
 		local function finish(...)
 			setLowLifeCap(env, env and env.player and env.player.output)
+			if env and env.player and env.player.output then
+				env.player.output.Nightguard = bridge.nightguard(env)
+			end
 			setEsBypassBelowHalf(env, env and env.player and env.player.output)
 			setEverlastingSacrifice(env, env and env.player and env.player.output)
 			bridge.setDamageShift(env)  -- (MECHD33: "taken as" read by its source type)
@@ -10961,7 +11307,7 @@ end
 -- if the output moves an output-derived input (beyond rounding), once more with its own. Adds
 -- LedgerAddedDPS (the sum of the ADDED_DPS sources: Melting Maelstrom's pulses, models.added_input's) to the picked
 -- stats when a model reports one.
-local function derivedCalc(run, fields)
+function bridge.derivedOnce(run, fields)
 	local own = bridge.own
 	local committed = own.committed
 	bridge.ownBegin()  -- (MISSING11, U182: the readings of the skills whose damage a model adds, in this what-if)
@@ -11001,6 +11347,34 @@ local function derivedCalc(run, fields)
 			picked.LedgerAddedDPS = (picked.LedgerAddedDPS or 0)
 				+ (found and found[input.name] or derivedValues[input.name] or 0) / 100
 		end
+	end
+	return picked
+end
+
+-- (SPD2, 31 Dec 2026) A what-if leaves the gems that items grant as the build has them. PoB's setup works such a gem's level out
+-- from the attributes, a what-if's setup from the what-if's (CalcSetup.lua 1949-1952 and 2167-2179), and writes it into the
+-- build's own gem. So after a try with more or fewer attributes the gem list (describeGroup) and the saved code held the TRY's
+-- level until the next recalculation: POE2T40632, a Spellslinger of level 3 saved with level 7. Every what-if comes through
+-- here (checked: every calcFunc( in this file).
+local function derivedCalc(run, fields)
+	local held
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		local gem = group.gemList[1]
+		if gem and gem.fromItem and gem.sourceLevel then
+			held = held or { }
+			held[#held + 1] = { gem, gem.level, gem.sourceLevel, gem.reqLevel, gem.reqStr, gem.reqDex, gem.reqInt }
+		end
+	end
+	if not held then
+		return bridge.derivedOnce(run, fields)
+	end
+	local ok, picked = xpcall(bridge.derivedOnce, debug.traceback, run, fields)
+	for _, was in ipairs(held) do
+		local gem = was[1]
+		gem.level, gem.sourceLevel, gem.reqLevel, gem.reqStr, gem.reqDex, gem.reqInt = was[2], was[3], was[4], was[5], was[6], was[7]
+	end
+	if not ok then
+		error(picked, 0)
 	end
 	return picked
 end
@@ -11185,6 +11559,8 @@ function bridge.loadXml(args)
 		return head:gsub('(%snodes=")[^"]*"', function(open) return open .. joined .. '"' end, 1) .. body .. tail
 	end)
 	xmlText = BRIDGE_QUEST.mend(xmlText)
+	local renewed = { }
+	xmlText = bridge.oldCode(xmlText, renewed)  -- (OLD1: a build saved before 1.0, as the live game has it)
 	bridge.cullFromXml(xmlText)
 	loadBuildFromXML(xmlText, args.name or "build")
 	-- (PARSE2) An imported build's item whose base PoB's loaded data doesn't hold (a 1.0 base on the 0.5 data, a
@@ -11212,6 +11588,9 @@ function bridge.loadXml(args)
 		error("PoB rejected the build: " .. tostring(__mainObject__.promptMsg))
 	end
 	BRIDGE_STALE = nil  -- (PARSE2, A67-300: the loaded build calculated)
+	if bridge.wandAfterLoading() then
+		recalc()  -- (OLD1, U276)
+	end
 	local saved = args.xml:match('<BuilderTraveller choices="([^"]*)"')
 	if saved and saved ~= "" then
 		local choices = { }
@@ -11226,6 +11605,9 @@ function bridge.loadXml(args)
 	local summary = bridge.summary()
 	if #skipped > 0 then
 		summary.skippedItems = skipped
+	end
+	if next(renewed) then
+		summary.oldCode = renewed
 	end
 	return summary
 end
@@ -11508,6 +11890,17 @@ function bridge.mainDamageInc()
 		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")),
 		-- (MECHR38) Chaos: Veil Beyond Death's Echo, converted to Chaos, takes Chaos + generic increases (RESEARCH127 E7)
 		chaos = jsonNumber(list:Sum("INC", cfg, "Damage", "ChaosDamage")) }
+end
+
+-- (FIX3 U703, stealth.duration_mods) The player's own modifiers to Skill Effect Duration that hold for every skill (no
+-- skill asked: a line tied to one kind of skill, or to one support, isn't in it): summed increases and the "more" product.
+function bridge.playerDuration()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local mods = env and env.player and env.player.modDB
+	if not mods then
+		return { found = false }
+	end
+	return { found = true, inc = jsonNumber(mods:Sum("INC", nil, "Duration")), more = jsonNumber(mods:More(nil, "Duration")) }
 end
 
 -- (POBA1, pobaudit1.attack_speed_cost_model) The main skill's modifiers to attack speed (its skillModList's "Speed" INC
@@ -13614,6 +14007,66 @@ end
 
 -- Installed before every bridge call: PoB defines calcs.initEnv again whenever it loads its
 -- calculation modules (a new build's CalcsTab)
+-- (OLD1, U293; MISSING13's find POE2T39433, an OVERCOUNT) A lasting skill (Persistent: an aura, a minion that stays) of the weapon
+-- set you don't hold is off: 0.5.5 "Fixed a bug which would allow Auras and Support Gems from an inactive Weapon Set to still
+-- apply to the player", KeywordPopups Spirit "Persistent Skills that are active in specific Weapon Sets" (RESEARCH88 R88-3,
+-- HIGH). PoB calculates such a group in its own set and then lets it work on the main skill of the other: a Chronal Sceptre
+-- beside a bow gave its Transience, 4% Skill Speed. It reserves nothing there (CalcDefence activeInWeaponSet), so only its
+-- effect was left to take away. Off: a Persistent skill of a group that isn't switched on in the set this calculation holds
+-- (an item's own group knows its weapon's set, SkillsTab ProcessSocketGroup; a gem's own boxes say it). Not a skill that must
+-- be on in both (reservesInAllWeaponSets: Blink, Sacrifice, Eternal Rage), nor what you press: the game swaps for that.
+-- Both ways round, so PoB's calculation of the other set (weaponSetEnvs) loses this one's. POE2_IDLE_SET=0: as before.
+function bridge.dropIdleLasting(env)
+	if bridge_env("POE2_IDLE_SET") == "0" then
+		return
+	end
+	local function drop(held)
+		local player = held and held.player
+		local off = held and (held.weaponSet == 2 and "set2" or "set1")
+		for i = #(player and player.activeSkillList or { }), 1, -1 do
+			local skill = player.activeSkillList[i]
+			local group = skill.socketGroup
+			if group and group[off] == false and skill ~= player.mainSkill and skill.skillTypes and skill.skillTypes[SkillType.Persistent]
+					and not (skill.skillData and skill.skillData.reservesInAllWeaponSets) then
+				table.remove(player.activeSkillList, i)
+			end
+		end
+	end
+	drop(env)
+	for _, other in pairs(env.weaponSetEnvs or { }) do
+		drop(other)
+	end
+end
+
+-- (OLD1, U278 (5); E3's finding 5) Two pairs of notables outside the ascendancies share a name in the 1.0 tree, and have an
+-- emotion recipe each: Devastation (48006: 15% increased Attack Area Damage, 12% Area of Effect for Attacks; 1155: 30%
+-- Surpassing Chance to create an additional Fissure) and Strike True (45177: 20% Accuracy, +10 Dexterity; 19183: 10% Area of
+-- Effect for Attacks, 25% Magnitude of Bleeding) (checked: every notable's name in the live tree.json). "Allocates Devastation"
+-- says no more than the name, and PoB's notableMap keeps whichever its unordered walk over the nodes meets last, so the
+-- passive granted and the one that gear.anoint_recipes screened and priced could be two different ones. Both now take the
+-- one with the higher id: the two that the trade site's list held under these names before 1.0 (TradeSiteStats.lua:
+-- enchant.stat_2954116742|48006 and |45177). nil for a name that one notable has.
+function bridge.sharedNotable(tree, passive)
+	if not tree or not tree.nodes then
+		return nil
+	end
+	if not tree.ledgerShared then
+		local first, shared = { }, { }
+		for _, node in pairs(tree.nodes) do
+			if node.type == "Notable" and not node.ascendancyName and node.g and node.dn then
+				local name = node.dn:lower():gsub("^%s+", ""):gsub("%s+$", "")
+				local other = shared[name] or first[name]
+				if other and other ~= node then
+					shared[name] = other.id > node.id and other or node
+				end
+				first[name] = first[name] or node
+			end
+		end
+		tree.ledgerShared = shared
+	end
+	return tree.ledgerShared[(passive:lower():gsub("^%s+", ""):gsub("%s+$", ""))]
+end
+
 local wrappedInitEnv
 installRadiusModel = function()
 	bridge.installTimeless()  -- (TIMELESS1: conquered notables take the known or expected outcome)
@@ -13772,6 +14225,7 @@ installRadiusModel = function()
 						end
 					end
 				end
+				bridge.dropIdleLasting(env)  -- (OLD1, U293: an aura of the weapon set you don't hold)
 				-- (R10 GEMR15, r10_gemr1.FROZEN_VORTEX's note; an OVERCOUNT, POE2T31288 / 31290) Frozen Vortex's granted
 				-- vortex (TriggeredFrozenVortexPlayer) is typed ChillingArea, and CalcPerform's chill loop marks the enemy
 				-- Chilled for any such active skill: Ice Nova's "more vs Chilled" fired from the support alone (its hit
@@ -14245,6 +14699,32 @@ function bridge.arcaneArcheryOn(override)
 	return false
 end
 
+-- (OLD1, U276; E3's finding 16, an UNDERCOUNT) A saved build or a pasted code lost the Wand beside its Bow: PoB fills the item
+-- slots before the passive tree is there, so the keystone wasn't known yet and the Wand was taken off. PoB has the same
+-- question for Giant's Blood and says yes until the build has been calculated once (IsItemValidForSlot: "assume we have
+-- Giant's Blood until proven wrong"), then ValidateWeaponSlots asks again. The same here: before the first calculation
+-- (calcsTab.mainEnv) the pair stays; bridge.loadXml takes the Wand off after loading when the keystone isn't there.
+-- POE2_WAND_LOAD=0: as before.
+function bridge.wandAtLoading(tab)
+	local calcs = tab.build and tab.build.calcsTab
+	return rules10_on() and not (calcs and calcs.mainEnv) and bridge_env("POE2_WAND_LOAD") ~= "0"
+end
+
+-- After a build has loaded: a Wand beside a Bow without the keystone goes (PoB's own rule), in each weapon set. True if one went.
+function bridge.wandAfterLoading()
+	local tab, gone = build.itemsTab, false
+	for off, main in pairs({ ["Weapon 2"] = "Weapon 1", ["Weapon 2 Swap"] = "Weapon 1 Swap" }) do
+		local slot, bow = tab.slots[off], tab.slots[main]
+		local wand = slot and tab.items[slot.selItemId or 0]
+		local held = bow and tab.items[bow.selItemId or 0]
+		if wand and wand.type == "Wand" and held and held.base and held.base.type == "Bow" and not bridge.arcaneArcheryOn() then
+			slot:SetSelItemId(0)
+			gone = true
+		end
+	end
+	return gone
+end
+
 function bridge.installArcaneArchery()
 	local class = common and common.classes and common.classes["ItemsTab"]
 	local valid = class and class.IsItemValidForSlot
@@ -14259,7 +14739,8 @@ function bridge.installArcaneArchery()
 			local slot = set[main] or self.slots[main]
 			local id = slot and slot.selItemId
 			local held = id and id ~= 0 and self.items[id] or nil
-			if held and held.base and held.base.type == "Bow" and bridge.arcaneArcheryOn() then
+			if held and held.base and held.base.type == "Bow"
+					and (bridge.arcaneArcheryOn() or (not (...) and bridge.wandAtLoading(self))) then
 				return true
 			end
 		end
@@ -16109,6 +16590,7 @@ function bridge.useRates(args)
 				castRate = (type(output.WarcryCastTime) == "number" and (output.WarcryCastTime > 0
 						and jsonNumber(1 / output.WarcryCastTime) or jsonNumber(data.misc.ServerTickRate)))
 					or (type(output.CastRate) == "number" and output.CastRate > 0 and jsonNumber(output.CastRate))
+					or bridge.bothHandsRate(output)
 					or (output.MainHand and type(output.MainHand.CastRate) == "number" and output.MainHand.CastRate > 0
 						and jsonNumber(output.MainHand.CastRate))
 					-- (U378) an Attack of the off hand alone (Nightfall's Soaring Midnight, 1 s: poe2db, 30 Dec 2026)
@@ -16984,6 +17466,9 @@ function bridge.minionSkillHit(args)
 	if ok and env and pcall(calcs.perform, env, true) and env.minion then
 		result.reason = nil
 		local output = env.minion.output or { }
+		if args.skill == "ApplyTangmazuSwarmAuraPlayer" then  -- (U507: the ravens this radius counts, conditions.flock_metres)
+			result.ravens = env.modDB:Sum("BASE", nil, "Multiplier:MistRavenCount")
+		end
 		-- (MECH104: CastRate is the use rate BEFORE the cooldown cap, CalcOffence 2983-3010; Speed is after it)
 		for _, field in ipairs({ "AverageHit", "AverageDamage", "Speed", "CastRate", "Cooldown", "TotalDPS", "HitChance",
 				"CritChance",  -- (MECH107: CritChance, read by a probe of the Commands' Critical Weakness)
@@ -17636,9 +18121,14 @@ function bridge.setRates(args)
 		savedAssumed, assumedMods = assumedMods, kept
 		build.configTab:BuildModList()
 	end
-	for k, statSet in ipairs(granted.statSets or { }) do
+	-- (FIX6, U852: mechr1.stance_sets) args.only = <a set's label>: that set's row alone; args.dps = a percentage: the rows with that much
+	-- "more DPS" on the skill, PoB's own answer to how far an ailment over its stack cap follows it (CalcOffence 5140-5192)
+	for k, statSet in ipairs(granted.statSets or { }) do if not (args and args.only) or statSet.label == args.only then
 		instance.statSet[id], instance.statSetCalcs[id] = k, k
 		local ok, env = pcall(calcs.initEnv, build, "CALCULATOR")
+		if ok and env and env.modDB and args and tonumber(args.dps) then
+			env.modDB:NewMod("DPS", "MORE", tonumber(args.dps), "Bridge DPS")
+		end
 		local entry = { index = k, label = statSet.label or "" }
 		if ok and env and env.player.mainSkill and pcall(calcs.perform, env, true) then
 			local output = env.player.output
@@ -17810,7 +18300,7 @@ function bridge.setRates(args)
 			entry.without = without
 		end
 		sets[#sets + 1] = entry
-	end
+	end end
 	if savedAssumed then
 		assumedMods = savedAssumed
 		build.configTab:BuildModList()
@@ -18269,6 +18759,9 @@ function bridge.activeSkills(args)
 				or nil,
 			skillId = effect.id,  -- (COV31) the granted effect: four names are shared by two gems
 			cooldown = activeSkill.skillData.cooldown,
+			-- (FIX3 U443) its uses leave the cooldown alone (PoB: CooldownRecovery OVERRIDE 0, Warcaller's Bellow on Warcries)
+			noCooldown = activeSkill.skillData.cooldown
+				and activeSkill.skillModList:Override(activeSkill.skillCfg, "CooldownRecovery") == 0 or nil,
 			-- (MECHB30, PATCH_CHECK M1-2) PoB's own cooldown (CalcOffence calcSkillCooldown: the base plus added
 			-- cooldown and Temporalis's cut, over Cooldown Recovery, floored at 0.1 s with Temporalis, rounded to server
 			-- ticks), and the recovery that gives it from the base: the models divide the base by cooldownRecovery, so
@@ -19387,6 +19880,7 @@ local function dropLedgerLines(node, modList)
 	end
 end
 function bridge.applyPassiveCorrections(args)
+	bridge.tattooRunes(args.runes)
 	local tree = build.spec.tree
 	local done = correctedTrees[tree]
 	if not done then
@@ -19617,6 +20111,66 @@ end
 -- the live tree's small passives: the first number is the bonus in every one but the second row of a broken line, "used a Mana Flask in
 -- the past 8 seconds", which starts with a small letter and is left as it is; "Adds 1 to 7": PoB's own.) Not scaled, as PoB: Attribute,
 -- Ascendancy and Keystone passives.
+-- (OLD1, U301; AUDIT114's A67-690) WHICH of the text's numbers grow: those that are the stat's own value. "Every 10 Rage also grants 12%
+-- increased Physical Damage" is the game's physical_damage_+%_per_10_rage = 12, so its 10 stays; "Your Molten Fissures Aftershock every 4
+-- seconds" has no such number at all (molten_fissures_aftershock_every_4_seconds = 1). Path of Building's table of the game's stat texts
+-- (Data/ModScalability.lua, which its items are scaled by; the live game's in our 1.0 data) has each text with a # for every value and
+-- whether the game lets it grow (Stats, IsScalable). A text it doesn't hold: the first number, as before, but for the two of the live
+-- tree whose number belongs to the words (scratch/old1/tools/fixednum.py: every text of the game's stat_descriptions.csd with a number
+-- before its value or without a value, held against every line of the tree, 27643583). A value that says "per how many" (Spectral Ward's
+-- "+1 to Maximum Energy Shield per 12 Item Evasion") is left as it is: that more effect would ask for more Evasion is UNVERIFIED.
+function bridge.scalablePlaces(text)
+	if text:match("^Your Molten Fissures Aftershock every %d") or text:match("^\226\128\162 ?Slams have %d+%% chance to cause an additional") then
+		return { }
+	end
+	local known = data and data.modScalability
+	if not known then
+		return nil
+	end
+	bridge.scalableMemo = bridge.scalableMemo or { }
+	local memo = bridge.scalableMemo[text]
+	if memo ~= nil then
+		return memo or nil
+	end
+	local count = select(2, text:gsub("%-?%d+%.?%d*", ""))
+	local found
+	for places = count, 0, -1 do  -- (the text with the most values first, as itemLib.applyRange)
+		local function try(from, chosen, left)
+			if left == 0 then
+				local at = 0
+				local key = text:gsub("%-?%d+%.?%d*", function()
+					at = at + 1
+					return chosen[at] and "#" or nil
+				end):gsub("%+#", "#")
+				local row = known[key]
+				if row then
+					found = { }
+					local nth = 0
+					for i = 1, count do
+						if chosen[i] then
+							nth = nth + 1
+							found[i] = row[nth] and row[nth].isScalable and not key:match("^[^#]* per #") and true or false
+						end
+					end
+				end
+				return row ~= nil
+			end
+			for i = from, count - left + 1 do
+				chosen[i] = true
+				if try(i + 1, chosen, left - 1) then
+					return true
+				end
+				chosen[i] = nil
+			end
+			return false
+		end
+		if count <= 6 and try(1, { }, places) then
+			break
+		end
+	end
+	bridge.scalableMemo[text] = found or false
+	return found
+end
 function bridge.passiveText(env)
 	local small = 0
 	for _, node in pairs(env and env.allocNodes or { }) do
@@ -19648,11 +20202,16 @@ function bridge.passiveText(env)
 		if scale == 1 then
 			return text
 		end
-		return (text:gsub("%d*%.?%d+", function(n)
+		local places, nth = bridge.scalablePlaces(text) or { true }, 0
+		return (text:gsub("%d+%.?%d*", function(n)
+			nth = nth + 1
+			if not places[nth] then
+				return nil
+			end
 			local value, whole = tonumber(n), not n:find("%.")
 			value = whole and math.modf(round(value * scale, 2)) or math.floor(value * scale * 10 + 1e-9) / 10
 			return string.format("%.10g", value)
-		end, 1))
+		end))
 	end
 end
 
@@ -19788,6 +20347,23 @@ function bridge.sourceLines()
 					end
 				end
 				end
+			end
+		end
+	end
+	-- (OLD1, U278 (12), an UNDERCOUNT) the Runes tattooed on a Martial Artist's body, while PoB counts them: before, a line that
+	-- only a model of ours reads (Emergent Vigour's Energy Shield, Warding Rune of Protection's Guard) counted in a socket and
+	-- not as a tattoo. "tattoo:<slot>", not "item:": they are on no item ("per item with Fire Resistance" counts items)
+	if env and env.modDB and env.modDB:Flag(nil, "SocketRunesOnCharacter") and bridge_env("POE2_TATTOO_LINES") ~= "0" then
+		for _, slotName in ipairs(build.itemsTab.runeSlotOrder or { }) do
+			local slot = build.itemsTab.runeSlots[slotName]
+			local rune = slot and slot:GetSelValue()
+			for _, line in ipairs(rune and rune.name ~= "None" and rune.lines or { }) do
+				if not line:match("^Bonded:") then
+					add("tattoo:" .. slotName, line)
+				end
+			end
+			for _, share in ipairs(rune and rune.ledgerShares or { }) do
+				shares[#shares + 1] = "LedgerShare:" .. share
 			end
 		end
 	end
@@ -21450,7 +22026,7 @@ end
 -- writes state that lasts: its setup (calcs.initEnv "CALCS") clamps the Calcs tab's selection fields, which the
 -- code saves, and the rest writes a reserving Spectre's / Companion's names from the Calcs tab's minion
 -- (Modules/CalcDefence.lua 205-216), which this bridge and the next pass read.
--- BRIDGE_CALCS_PASS = "late" (POE2_CALCS_PASS, builder/pob/engine.py): the setup still runs at once; the rest runs
+-- BRIDGE_CALCS_PASS = "late" (the default, POE2_CALCS_PASS: builder/pob/engine.py says it): the setup still runs at once; the rest runs
 -- when Build:Save is next called, before it reads the result. The guard: whenever a gem's or group's Calcs-tab
 -- choice differs from its main one after the setup, the whole pass runs at once, as before. "now": PoB untouched.
 BRIDGE_CALCS_PASS = BRIDGE_CALCS_PASS or "now"
@@ -22184,6 +22760,373 @@ BRIDGE_TREE10 = { version = "1_0", base = latestTreeVersion, loaded = false }
 		return realDispatch(method, jsonArgs)
 	end
 end)()
+
+-- (OLD1, U278: E3's findings 1, 2 and 3 of 26 Dec; both an UNDERCOUNT and an OVERCOUNT) A BUILD SAVED BEFORE 1.0 IS READ AS THE LIVE GAME
+-- HAS IT. Until now such a code kept three things of the old game in today's tool:
+-- - its passive TREE: PoB reads a Spec on the tree version it was saved on, so all its passives counted with their old numbers (of the
+--   4,800 passives both trees hold 1,387 say something else today: 10% increased Attack Speed where the game now gives 6%) while the
+--   search offered the live tree's. Each Spec is read on the live tree now (nodes keep their ids; one that is gone gives its point
+--   back; the paths are mended, bridge.rejoinPassives). Class and ascendancy go by the game's own ids, the same in
+--   every tree (checked: TreeData 0_1 to 0_5 and 1_0); codes of the first months lack them, so they are told from the version's own order;
+-- - its ITEMS on one of the 62 bases that 1.0 renamed (builder/data/base_renames_1_0.json): PoB drops an item whose base it doesn't
+--   know, and the build was scored without it. 14 of the old names are ANOTHER base today (Greatbow and Double Limb Bow changed places):
+--   those are read as old names only where nothing in the code is of 1.0 (its tree, or a base name that 1.0 made);
+-- - its Fire, Cold and Lightning PENETRATION supports: 1.0 made each of them Elemental Penetration (1.0.0 lines 1209, 1250, 1281), but
+--   our 1.0 gem list has one row for all, so PoB knew none of the three ids and dropped the gem.
+-- `said` (given): what was read anew, for loadXml's answer. POE2_OLD_CODES=0: as before.
+bridge.OLD_CODES = {
+	-- PassiveSpec.lua's legacyClassIdMap: a class's place in the first trees -> its id
+	classes = { ["0_1"] = { [0] = 2, 6, 9, 1, 7, 10 }, ["0_2"] = { [0] = 2, 8, 6, 9, 1, 7, 10 }, ["0_3"] = { [0] = 2, 8, 6, 9, 1, 7, 10 } },
+	-- the ascendancies of each class id in order, and the version a later one came with (TreeData/<version>/tree.json)
+	ascendancies = { [1] = { "Witch1", "Witch2", "Witch3", "Witch3b" }, [2] = { "Ranger1", "Ranger3" }, [6] = { "Warrior1", "Warrior2", "Warrior3" },
+		[7] = { "Sorceress1", "Sorceress2", "Sorceress3" }, [8] = { "Huntress1", "Huntress2", "Huntress3" },
+		[9] = { "Mercenary1", "Mercenary2", "Mercenary3" }, [10] = { "Monk1", "Monk2", "Monk3" }, [11] = { "Druid1", "Druid2" } },
+	later = { Mercenary1 = "0_2", Huntress2 = "0_5", Monk1 = "0_5" },
+	gems = { Fire = true, Cold = true, Lightning = true },
+}
+function bridge.oldCode(xmlText, said)
+	said = said or { }
+	if (bridge_env("POE2_OLD_CODES") or "1"):match("^%s*(.-)%s*$") == "0" or not rules10_on() then
+		return xmlText
+	end
+	local old = bridge.OLD_CODES
+	local renames = rawget(_G, "BRIDGE_BASE_RENAMES") or { }
+	local bases = data and data.itemBases or { }
+	-- of the old game: a Spec on an old tree, and nothing in the code that only 1.0 has
+	local version, modern = nil, false
+	for head in xmlText:gmatch("<Spec%s[^>]*>") do
+		local v = head:match('%streeVersion="([^"]*)"') or "0_1"
+		if v:match("^0_") then
+			version = version or v
+		else
+			modern = true
+		end
+	end
+	local anew = { }  -- a base name that 1.0 made
+	for _, name in pairs(renames) do
+		anew[name] = renames[name] == nil or nil
+	end
+	-- the base an item's line names: the whole line (Rare, Unique), or the longest base name in it (Normal, Magic: PoB's own way)
+	local function baseIn(line, whole)
+		if whole then
+			return (bases[line] or renames[line]) and line or nil
+		end
+		local found
+		for _, names in ipairs({ bases, renames }) do
+			for name in pairs(names) do
+				if (not found or #name > #found) and line:find(name, 1, true) then
+					found = name
+				end
+			end
+		end
+		return found
+	end
+	local function eachBase(text, change)
+		return (text:gsub("(<Item%s[^>]*>)(.-)(</Item>)", function(open, body, close)
+			local first, rarity, rest = body:match("^(.-Rarity:%s*(%a+)[^\n]*\n)(.*)$")
+			if not first then
+				return nil
+			end
+			local whole = rarity:upper() ~= "NORMAL" and rarity:upper() ~= "MAGIC"
+			local title = ""
+			if whole then
+				title, rest = rest:match("^([^\n]*\n)(.*)$")
+				if not title then
+					return nil
+				end
+			end
+			local lead, line, tail = rest:match("^(%s*)([^\n]-)(%s*\n.*)$")
+			local plain = line and line:gsub("&apos;", "'")
+			local base = plain and baseIn(plain, whole)
+			local new = base and change(base)
+			if not new then
+				return nil
+			end
+			local at, to = plain:find(base, 1, true)
+			return open .. first .. title .. lead .. plain:sub(1, at - 1) .. new .. plain:sub(to + 1) .. tail .. close
+		end))
+	end
+	eachBase(xmlText, function(base)
+		modern = modern or anew[base] or false
+	end)
+	local wasOld = version ~= nil and not modern
+	xmlText = eachBase(xmlText, function(base)
+		local new = renames[base]
+		if new and bases[new] and (wasOld or not bases[base]) then
+			said.bases = said.bases or { }
+			said.bases[#said.bases + 1] = { old = base, new = new }
+			return new
+		end
+	end)
+	local known = data and data.gemsByGameId or { }
+	local target = "Metadata/Items/Gems/SupportGemElementalPenetration"
+	xmlText = xmlText:gsub('(%sgemId=")(Metadata/Items/Gems/SupportGem(%a+)Penetration)"', function(open, id, element)
+		if old.gems[element] and not known[id] and known[target] then
+			said.gems = said.gems or { }
+			said.gems[#said.gems + 1] = element .. " Penetration"
+			return open .. target .. '"'
+		end
+	end)
+	-- the tree: only where this engine's own builds stand on the live one (BRIDGE_TREE10: POE2_TREE=0.5 keeps the old)
+	if not BRIDGE_TREE10.loaded or latestTreeVersion ~= BRIDGE_TREE10.version then
+		return xmlText
+	end
+	xmlText = xmlText:gsub("(<Spec%s[^>]*>)()", function(head, bodyAt)
+		local v = head:match('%streeVersion="([^"]*)"') or "0_1"
+		if not v:match("^0_%d+$") or not head:find('%snodes="') then
+			return nil  -- (the live tree already; a link to a tree instead of its passives: PoB decodes it on its own version)
+		end
+		local class = tonumber(head:match('%sclassInternalId="(%d+)"'))
+		if not class then
+			local place = tonumber(head:match('%sclassId="(%d+)"'))
+			class = place and (old.classes[v] and old.classes[v][place] or place)
+		end
+		local names = class and old.ascendancies[class]
+		if not names then
+			return nil  -- (a class no old tree has: as saved)
+		end
+		local ascendancy = head:match('%sascendancyInternalId="([^"]*)"')
+		if not ascendancy then
+			local place, had = tonumber(head:match('%sascendClassId="(%d+)"')) or 0, { }
+			for _, name in ipairs(names) do
+				if not old.later[name] or old.later[name] <= v then
+					had[#had + 1] = name
+				end
+			end
+			ascendancy = had[place] or ""
+		end
+		said.tree = v
+		local function put(tag, name, value)
+			local count
+			tag, count = tag:gsub("(%s" .. name .. '=")[^"]*"', function(open) return open .. value .. '"' end, 1)
+			return count > 0 and tag or (tag:gsub("%s*/?>$", function(close) return " " .. name .. '="' .. value .. '"' .. close end))
+		end
+		-- (Split Personality in one of its sockets: "Can Allocate Passive Skills from the Sorceress's starting point")
+		local also = { }
+		for socket in (head:find("/>$") and "" or xmlText:match("^(.-)</Spec>", bodyAt) or ""):gmatch("<Socket%s[^>]*>") do
+			local node, item = socket:match('%snodeId="(%d+)"'), socket:match('%sitemId="(%d+)"')
+			local text = node and item and item ~= "0" and xmlText:match('<Item%s[^>]*id="' .. item .. '"[^>]*>(.-)</Item>')
+			local class = text and text:match("Allocate Passive Skills from the (%a+)[&apos;']+s starting point")
+			also[class or 0] = class and tonumber(node) or nil
+		end
+		local ids, joined = bridge.rejoinPassives(head:match('%snodes="([^"]*)"'), v, also)
+		if joined then
+			said.passives = joined
+			head = put(head, "nodes", ids)
+		end
+		return put(put(put(head, "treeVersion", BRIDGE_TREE10.version), "classInternalId", tostring(class)), "ascendancyInternalId", ascendancy)
+	end)
+	return xmlText
+end
+
+-- (OLD1, U278 (2), its second half; found on the real PoB, POE2T40490) THE LIVE TREE'S PATHS RUN ELSEWHERE. The ids stay, the links between
+-- them don't, and PoB drops every passive that no longer reaches its class's start: of nine public builds of 0.5 one kept all of its
+-- passives, the others 0 to 61 of 100 to 120. The game does the same and gives the points back; a player then takes the same passives by
+-- the new paths. So: the cut-off parts are joined by the shortest path, the nearest first; and while that takes more points than the
+-- build spent, the branch goes that is worth least per point it frees (WORTH: a rough guide, not a rate: no damage is known here; the
+-- search weighs every passive anew). A passive that hung in the air on the old tree too (a jewel's right) stays as it was saved.
+-- `also` { class name = the socket of the jewel that opens its start }: a second start, and that socket stays.
+-- `ids`: a Spec's nodes; returns them mended, and { cut, added, given, lost = { names } } where something was cut off.
+bridge.PASSIVE_WORTH = { Keystone = 15, Notable = 5, Socket = 4, Normal = 1, attribute = 0.3 }
+function bridge.rejoinPassives(ids, version, also)
+	local main = __mainObject__ and __mainObject__.main
+	local tree = main and main.tree and main.tree[BRIDGE_TREE10.version]
+	if not tree then
+		return ids
+	end
+	local nodes, order, seen, saved, start = tree.nodes, { }, { }, { }, nil
+	for id in ids:gmatch("%d+") do
+		id = tonumber(id)
+		order[#order + 1] = not seen[id] and id or nil
+		seen[id] = true
+		local node = nodes[id]
+		if node and node.type == "ClassStart" then
+			start = id
+		elseif node and not node.ascendancyName then
+			saved[id] = true
+		end
+	end
+	if not start then
+		return ids
+	end
+	local first, starts, keep = { [start] = true }, 1, { }
+	for class, socket in pairs(also or { }) do
+		local id = (tree.classStartNodeNameMap or { })[class]
+		if id and not first[id] and saved[socket] then
+			first[id], starts, keep[socket] = true, starts + 1, true
+		end
+	end
+	-- all of `set` that `from` (a node, or nothing: each start) reaches on `on`, put into `held`
+	local function reach(on, set, held, from)
+		local stack = { }
+		for id in pairs(from and { [from] = true } or first) do
+			stack[#stack + 1] = id
+			held[id] = true
+		end
+		while #stack > 0 do
+			local node = on[table.remove(stack)]
+			for _, other in ipairs(node and node.linkedId or { }) do
+				if set[other] and not held[other] then
+					held[other] = true
+					stack[#stack + 1] = other
+				end
+			end
+		end
+	end
+	local held, cut = { }, 0
+	reach(nodes, saved, held)
+	for id in pairs(saved) do
+		cut = cut + (held[id] and 0 or 1)
+	end
+	if cut == 0 then
+		return ids
+	end
+	-- the old tree: what hung in the air there already, and which of the passives that are gone were the ascendancy's
+	local before = main.tree[version] or main:LoadTree(version)
+	if build and build.spec and build.spec.treeVersion and data and data.setJewelRadiiGlobally then
+		data.setJewelRadiiGlobally(build.spec.treeVersion)
+	end
+	local points, loose = 0, { }
+	if before then
+		local was = { }
+		reach(before.nodes, seen, was)
+		for id in pairs(saved) do
+			if not was[id] and not held[id] then
+				loose[id] = true
+			end
+		end
+	end
+	for _, id in ipairs(order) do
+		local node = nodes[id] or (before and before.nodes[id])
+		if not first[id] and not loose[id] and not (node and node.ascendancyName) then
+			points = points + 1  -- (one that is gone gives its point back)
+		end
+	end
+	for id in pairs(loose) do
+		saved[id] = nil
+	end
+	local function sorted(set)
+		local list = { }
+		for id in pairs(set) do
+			list[#list + 1] = id
+		end
+		table.sort(list)
+		return list
+	end
+	local function open(id)
+		local node = nodes[id]
+		return node and not node.ascendancyName and not node.unlockConstraint and node.type ~= "OnlyImage" and node.type ~= "ClassStart"
+	end
+	-- join the nearest part, until none is left (or none can be reached)
+	while true do
+		local queue, from, hit = sorted(held), { }, nil
+		for _, id in ipairs(queue) do
+			from[id] = 0
+		end
+		local at = 1
+		while queue[at] and not hit do
+			local id = queue[at]
+			at = at + 1
+			for _, other in ipairs(nodes[id].linkedId or { }) do
+				if not from[other] and (saved[other] or open(other)) then
+					from[other] = id
+					queue[#queue + 1] = other
+					if saved[other] then
+						hit = other
+						break
+					end
+				end
+			end
+		end
+		if not hit then
+			break
+		end
+		local near = hit
+		while hit ~= 0 and not held[hit] do
+			held[hit] = true
+			hit = from[hit]
+		end
+		reach(nodes, saved, held, near)
+	end
+	local function worth(id)
+		local node = nodes[id]
+		local name = node.dn or node.name
+		if keep[id] then
+			return math.huge
+		elseif node.isAttribute or name == "Attribute" or name == "Strength" or name == "Dexterity" or name == "Intelligence" then
+			return bridge.PASSIVE_WORTH.attribute
+		end
+		return bridge.PASSIVE_WORTH[node.type] or 1
+	end
+	while true do
+		local list = sorted(held)
+		local over = #list - starts - points
+		if over <= 0 then
+			break
+		end
+		local least, branch = math.huge, nil
+		for _, id in ipairs(list) do
+			if not first[id] then
+				held[id] = nil  -- (what still reaches the start without it)
+				local stays = { }
+				reach(nodes, held, stays)
+				held[id] = true
+				local sum, goes = 0, { }
+				for _, other in ipairs(list) do
+					if not stays[other] then
+						goes[#goes + 1] = other
+						sum = sum + worth(other)
+					end
+				end
+				sum = sum / math.min(#goes, over)
+				if sum < least then
+					least, branch = sum, goes
+				end
+			end
+		end
+		if not branch then
+			break
+		end
+		for _, id in ipairs(branch) do
+			held[id] = nil
+		end
+	end
+	-- a branch can free more points than were needed: they go to the build's own passives beside the ones it holds, the best first
+	for _ = #sorted(held) - starts + 1, points do
+		local best, pick = 0, nil
+		for _, id in ipairs(sorted(held)) do
+			for _, other in ipairs(nodes[id].linkedId or { }) do
+				if saved[other] and not held[other] and worth(other) > best then
+					best, pick = worth(other), other
+				end
+			end
+		end
+		if not pick then
+			break
+		end
+		held[pick] = true
+	end
+	for id in pairs(first) do
+		held[id] = nil
+	end
+	local out, said = { }, { cut = cut, added = 0, given = 0, lost = { } }
+	for _, id in ipairs(order) do
+		if not saved[id] or held[id] then
+			out[#out + 1] = id
+			held[id] = nil
+		else
+			said.given = said.given + 1
+			if nodes[id].type ~= "Normal" then
+				said.lost[#said.lost + 1] = nodes[id].dn or nodes[id].name
+			end
+		end
+	end
+	for _, id in ipairs(sorted(held)) do
+		out[#out + 1] = id
+		said.added = said.added + 1
+	end
+	return table.concat(out, ","), said
+end
 
 -- (GGG1) Which tree new builds get and whether the 1_0 tree is available: { latest, loaded, wanted, dir, spec }
 function bridge.treeVersion10()

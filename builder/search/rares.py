@@ -1342,18 +1342,22 @@ def socket_count(base: dict, unique: bool, raw: str | None = None) -> int:
 # Neither PoB (no rule: it counts jewel sockets from a "Sockets: J" line only, Item.lua 824) nor the tool read it, so these
 # bases got socketLimit - 2 = 2 RUNE sockets (an OVERCOUNT: two runes the item can't hold) and no jewel socket (an
 # UNDERCOUNT). Live: 5 of 5 Oro's Sacrifice (Twilight Longsword) listings show exactly ONE jewel socket (trade 16 Dec,
-# scratch/items21/trade21.json). BaseItemTypes' unnamed field _unnamed34 reads 1 for Twilight / Ornate Longsword and 3 for
-# the Bejewelled Montante row / Primordial Blade: perhaps the count (one data point agrees), UNVERIFIED, so every
-# Bejewelled base gets the cautious ONE until a live Primordial Blade (Echo of Kalandra) shows more (RE-CHECK: scratch/manager/r10/recheck/ITEMS21.md).
+# scratch/items21/trade21.json). Primordial Blade (Echo of Kalandra) has three: builder/data JEWEL_SOCKETS_10 (FIX5, U700:
+# the game's own count, its evidence there); the others one.
 BEJEWELLED = "Bejewelled"
 BEJEWELLED_SOCKETS_10 = 1
 
 
 def bejewelled_sockets(base: dict) -> int:
-    """(ITEMS21) The jewel sockets a Bejewelled base has under the 1.0 rules (BEJEWELLED_SOCKETS_10), else 0."""
+    """(ITEMS21) The jewel sockets a Bejewelled base has under the 1.0 rules (JEWEL_SOCKETS_10, else
+    BEJEWELLED_SOCKETS_10), else 0."""
+    from builder.data import JEWEL_SOCKETS_10
+
     if not rules10.on():
         return 0
-    return BEJEWELLED_SOCKETS_10 if BEJEWELLED in (base.get("implicit") or "").splitlines() else 0
+    if BEJEWELLED not in (base.get("implicit") or "").splitlines():
+        return 0
+    return JEWEL_SOCKETS_10.get(base.get("name") or "", BEJEWELLED_SOCKETS_10)
 
 
 # A unique's own socket rules (COV28; AUDIT33 A33-2's scan: PoB parses these lines into the flags SocketedRunesOnly,

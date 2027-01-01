@@ -989,7 +989,7 @@ def fires_in_fight(search, options: list) -> tuple[list, list[str]]:
     for option, info in zip(options, infos):
         raw = (getattr(option, "raw", "") or "").lower()
         golden = KILL_TRIGGER in raw or "golden charm" in f"{option.name} {getattr(option, 'base', '')}".lower()
-        if golden:
+        if golden and not (KILL_TRIGGER in raw and float(getattr(gain, "random_charm", 0.0) or 0.0) > 0):  # (U454: your Deflected Hits use it then)
             (kept if mapping else unfired).append(option if mapping else option.name)
             continue
         if float(uses_per_second(info or {}, gain, option.raw, None)[0]) > 0:

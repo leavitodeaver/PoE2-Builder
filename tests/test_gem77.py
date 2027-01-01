@@ -247,7 +247,7 @@ class _InnervateAssumptions:
         self.build = _InnervateBuild(groups)
         self.side = list(side)
 
-    def _side_rows(self, main_index, pick):
+    def _side_rows(self, main_index, pick, fired):
         return self.side
 
 

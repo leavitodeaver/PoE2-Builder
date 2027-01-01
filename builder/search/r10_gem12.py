@@ -162,8 +162,7 @@ def held_infusions(a, ailments, elements=None) -> dict[str, tuple[float, str]]:
                          + (f", taken by {how} at {others:.2f}/s" if others > 0 else ", no other consumer")
                          + (f", lasting {seconds:g} s" if seconds != float("inf") else ", never expiring"))
     have = number(supply.get("Any"))
-    seconds = A.infusion_pool_seconds(lines, "", supply)
-    share = pobaudit1.held_share(have, all_uses, keep, A.infusion_cap(lines, "", False), seconds, A.infusion_found)
+    share = A.verisium_held(supply, all_uses, keep, lines)  # (U445: Powered by Verisium's come at once)
     held["Verisium"] = (share, f"{have:.2f}/s" + (f", any consumer at {all_uses:.2f}/s" if all_uses > 0 else ""))
     return held
 

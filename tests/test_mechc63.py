@@ -149,7 +149,7 @@ def test_real_pob_powered_by_verisium_quality_reaches_verisium_infusions(engine)
     build = spark_with(engine, []).build
     build.call("addSkillGroup", text="Powered by Verisium 20/20 1")
     build.ward_sustain = {a.VERISIUM: (0.1, 0.05, 100)}
-    rate, how, inc = a.verisium_infusions(build)
+    rate, how, inc, _ = a.verisium_infusions(build)
     assert inc == pytest.approx(50.0) and rate > 0 and "(its quality)" in how
 
 

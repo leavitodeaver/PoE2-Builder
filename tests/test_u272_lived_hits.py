@@ -62,7 +62,7 @@ def test_every_recovery_source_lets_it_take_more(field, amount):
 def test_energy_shield_recharge_ward_and_darkness_count_too():
     plain = lived_hits.most_uses(build(), 155.0)
     assert lived_hits.most_uses(build(), 155.0, ward=60.0) > plain * 1.05
-    assert lived_hits.most_uses(build(Darkness=1000.0), 155.0) > plain * 1.05
+    assert lived_hits.most_uses(build(Nightguard=1000.0), 155.0) > plain * 1.05
     shield = dict(EnergyShield=3000.0, **{f"{t}TotalHitPool": 6021.0 for t in TYPES})
     without = lived_hits.most_uses(build(**shield), 155.0)
     assert without > plain * 1.05  # (a bigger pool)
@@ -87,7 +87,7 @@ def test_it_ends_at_every_input():
     roll = random.Random(272)
     for _ in range(300):
         stats = build(hit=roll.choice([0, 1, 500, 5000, 1e9]), life=roll.choice([0, 1, 3000, 1e7]), regen=roll.choice([-500, 0, 40, 1e8]),
-                      every=roll.choice([0.05, 0.7, 5.0]), EnergyShield=roll.choice([0, 4000]), Darkness=roll.choice([0, 500]),
+                      every=roll.choice([0.05, 0.7, 5.0]), EnergyShield=roll.choice([0, 4000]), Nightguard=roll.choice([0, 500]),
                       EnergyShieldRecharge=roll.choice([0, 700]), LifeRecoup=roll.choice([0, 30, 300]))
         uses = lived_hits.most_uses(stats, roll.choice([0.0, 1e-6, 100.0, 1e9]), roll.choice([0.0, 50.0]))
         assert uses is None or 0 <= uses <= 1 / stats["enemySkillTime"] + 1e-9
@@ -103,7 +103,7 @@ def test_it_finds_the_pace_of_a_fine_halving_in_a_few_steps(monkeypatch):
         life = rnd.uniform(500, 9000)
         stats = build(hit=rnd.uniform(50, life), life=life, regen=rnd.choice([0.0, rnd.uniform(0, 900)]), every=rnd.uniform(0.4, 4),
                       LifeRecoup=rnd.choice([0.0, rnd.uniform(1, 90)]), LifeLeechRate=rnd.choice([0.0, rnd.uniform(1, 900)]),
-                      EnergyShield=(es := rnd.choice([0.0, rnd.uniform(100, 6000)])), Darkness=rnd.choice([0.0, 900.0]),
+                      EnergyShield=(es := rnd.choice([0.0, rnd.uniform(100, 6000)])), Nightguard=rnd.choice([0.0, 900.0]),
                       EnergyShieldRecharge=rnd.uniform(0, 900) if es else 0.0, EnergyShieldRechargeDelay=rnd.uniform(0.5, 4),
                       **{f"{t}TotalHitPool": life + es for t in TYPES})
         seconds, ward = rnd.choice([0.0, 15.0, 155.0, 1400.0]), rnd.choice([0.0, 60.0])

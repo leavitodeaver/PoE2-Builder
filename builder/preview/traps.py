@@ -158,9 +158,13 @@ POB_05_TRAP_BASES = ("Clay Trap", "Clamping Trap", "Shrapnel Trap", "Urn Trap", 
                      "Dart Trap", "Spike Trap", "Coiled Trap", "Lead Trap", "Medallion Trap", "Intricate Trap",
                      "Refined Trap")
 NEW_BASES = {name: "Spike Trap" for name in TRAP_BASES_10 if name not in POB_05_TRAP_BASES}
-# PoB has no ModFlag for traps; the free bit between Talisman (0x40000000) and WeaponMelee (0x100000000), so trap
-# weapons get their own weapon flag ("with Traps" lines) and match no other weapon's lines
-TRAP_FLAG_BIT = 0x80000000
+# PoB has no ModFlag for traps, so trap weapons get a free bit as their own weapon flag ("with Traps" lines) and match no
+# other weapon's lines. (OLD1, U278 (4); E3's finding) The bit stays under 0x80000000, the one it was until 31 Dec: PoB joins
+# flags in 32-bit halves (Data/Global.lua or2) and LuaJIT's bit functions give a negative number for that bit, so every
+# joining took one from the upper half, where one- and two-handed, melee and ranged stand: a trap counted passives "with
+# One Handed Weapons" and not those "with Two Handed Weapons". 0x4000 is free in PoB's list (checked: Data/Global.lua's ModFlag, PoB's own and the 1.0 data's; no other
+# ModFlag is added in engine/ or builder/)
+TRAP_FLAG_BIT = 0x4000
 TRAP_TAGS = ["default", "ranged", "trap", "two_hand_weapon", "twohand", "weapon"]
 
 

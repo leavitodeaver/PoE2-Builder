@@ -28,7 +28,7 @@ from builder.ledger.parse_audit import GATED_FIELDS
 from builder.pob import codes
 from builder.request.constraints import FACT_FIELDS, meta_socketed
 from builder.request.schema import WeaponSwap, weapon_set_points
-from builder.search.assumptions import Assumptions, fold_granted_twins, press_places, pressed_group
+from builder.search.assumptions import MANA_CAP_TAG, Assumptions, fold_granted_twins, press_places, pressed_group, publish_cost_cut
 from builder.search.conditions import (
     LOW_LIFE_LINE, LOW_LIFE_SHARE, MELEE_DISTANCE, STATIONARY_LINE, UPTIME, Conditions, distance_candidates,
     moving_candidates, natural_distance, nova_reach, nova_stand, scored_boss, slash_reach, around_places,
@@ -721,6 +721,15 @@ CYCLE_GUARD = os.environ.get("POE2_SEARCH_CYCLE_GUARD", "1") != "0"
 # this many passes over its skills, repeating while any chosen rate changed: one pass sets a skill's rate while the skills
 # after it (name order) sit at their old rates, never revisited. 1 = one pass (the old round); OFF until gated
 PRESS_PASSES = max(1, int(os.environ.get("POE2_SEARCH_PRESS_PASSES", "1") or "1"))
+# (U309, an UNDERCOUNT) Where the presses ask more of the fight than is left, the ledger shares it by what each pays, and that is
+# read from the state the last round left: a press that pays once it is used a lot (Graven Stakes: its Explosion grows with the
+# Impales its own uses put on the boss) reads weak while it is used little, so it gets little, for good. The finish tries the other
+# orders (ledger_compare, SEARCH73) on the build it delivers; the press round that chooses the rates never did, so the whole search,
+# and a code without its play line scored afresh, read a grenade build at 1,257 where the same build with its presses first reads
+# 12,035: such a build lost to others before any finish could see it. Now a press round that ends contested makes the same
+# comparison, and where another order wins, the rates are chosen once more in it. A press left at 0 because its trial was
+# contested is tried once with the presses first. POE2_SEARCH_PRESS_ORDER=0: only the finish compares, as before.
+PRESS_ORDER = os.environ.get("POE2_SEARCH_PRESS_ORDER", "1") != "0"
 # (SEARCH60; SYNERGY2's Sunder: 0.5/s read Fully Broken 88% / 433,937 from below, then kept as 0% / 280,108 because the
 # pick was pressed again from its 2/s trial's state) each trial's state is saved and the pick's own saved state is the
 # one kept (the score the choice was made on): 1 = on; OFF (0) until gated
@@ -756,6 +765,19 @@ NAMED_LINE_MARGIN = 0.02  # (two points over half: the delivered build's re-sett
 # reads its LOWER state, the manager's 3 Dec ~08:40 ruling; a slide reads where its passes end), so the reading is the
 # state the build is left in. OFF (0) until gated: it costs settles (2 for a build at rest, up to PRESS_REST_PASSES + 1)
 PRESS_REST = os.environ.get("POE2_SEARCH_PRESS_REST", "0") == "1"
+# (U288; R2's find, traced on real PoB in POE2T40491, an UNDERCOUNT: setups thrown out) A main skill that pays its costs with
+# what its own hits bring can come to rest in two ways. Cross Slash with The Hollow Mask and The Covenant pays 90% of its Life
+# costs while it hits: it crits and makes the boss Bleed, so Sanguine Revelry's Remnants give Rage and 5% of the damage it takes
+# comes back. Put on afresh, the same items read the first state with none of that: the cost cap holds the skill at nothing,
+# so it never hits, crits or Bleeds anything, and the next reading finds nothing to pay with again. The search's put-backs
+# (restore) kept whichever state was saved: "damage or none by the order of its three granted skills" was the mark of an item
+# put on afresh, not the cause. A fight starts on a full pool (the rule in REGEN_CRIT_BOXES' note, which
+# mended the same loop for Critical Hits' Mana regeneration alone), so the build gets the state it reaches from its full
+# pace: a settle that ends with the main held at nothing lifts the cap's line, reads the conditions and the models again, and
+# keeps what the cap then says. Once for each build (pool_key), and at most FULL_POOL_SHARE of the search's time past the first
+# FULL_POOL_FREE. A totem main, whose cut is its totem count, isn't read again (a gap). POE2_FULL_POOL_START=0: as before.
+FULL_POOL_START = os.environ.get("POE2_FULL_POOL_START", "1") != "0"
+FULL_POOL_ROUNDS, FULL_POOL_SHARE, FULL_POOL_FREE = 2, 0.1, 6
 # (8: a slide can run past 4 settles, c050647a8a POE2T11259: a Shockwave Totem trial read 18,596 after 4 and fell to
 # 1,495 four settles later ('not enough Rage'); a build at rest stops at 2, a cycle at 3-4, so only slides use them all)
 PRESS_REST_PASSES = max(2, int(os.environ.get("POE2_SEARCH_PRESS_REST_PASSES", "8") or "8"))
@@ -1675,7 +1697,7 @@ ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach it
 
 
 PLAY_CHOICES = ("choose_distance", "choose_stationary", "choose_moving", "choose_curse_lapse", "choose_remnant_walk",
-                "choose_remnant_press", "choose_communion_feed", "choose_roll_pace")  # (Search.choose_play, in this order)
+                "choose_remnant_press", "choose_communion_feed", "choose_free_drink", "choose_pool_keep", "choose_roll_pace")  # (Search.choose_play, in this order)
 
 
 class Search:
@@ -2224,10 +2246,11 @@ class Search:
         loaded = build.call("loadXml", xml=play_state.without(seed_xml))
         # (PARSE2) an item whose base this engine's PoB data lacks: PoB's load drops it silently (ItemsTab.lua 1276);
         # each is now said, with its slot and base (the bridge's skippedItems)
+        self.seed_notes.extend(import10.old_code_notes(loaded))  # (OLD1: a code from before 1.0)
         self.seed_notes.extend(import10.skipped_item_notes(loaded))
         # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
         self.radius_lost = import10.radius_losses(build, seed_xml)
-        self.seed_notes.extend(import10.radius_notes(self.radius_lost))
+        self.seed_notes.extend(import10.radius_notes(self.radius_lost, loaded))
         # (SEEDFIX1, an UNDERCOUNT: a private Benevolence code read a sixth of its DPS) the code's items get the ledger's item
         # corrections, as the search's own items do, before anything is scored, priced or locked (pasted_items)
         self.seed_notes.extend(pasted_items.correct_loaded(build.call, ctx.unique_gaps))
@@ -2802,13 +2825,18 @@ class Search:
         return granted_sources.sourceless(self.build.groups(), [{"type": o.type} for o in self.build.equipped.values() if o is not None],
                                           self.ctx.all_gems)
 
-    def drop_sourceless(self) -> list[str]:
+    def drop_sourceless(self, at_the_end: bool = False) -> list[str]:
         """(U270) A pasted build that holds, as a gem, a skill only an item, a passive or a rare's suffix gives: the gem goes out,
-        and the skill counts only from what the build really has. Returns what it did, for the notes."""
+        and the skill counts only from what the build really has. Returns what it did, for the notes. `at_the_end` (OLD1, U300): before
+        the finish reads the build, for a pair of a loaded code (the item's own group and the code's copy with its supports) whose
+        item the search has replaced: the copy alone made the whole build one that nobody can have, and it was refused. The main
+        skill's group stays: without its source there is no build to save."""
         build, ctx = self.build, self.ctx
         groups = {g["index"]: g for g in build.groups()}
         items = [{"type": item.get("type")} for item in build.call("facts", fields=[]).get("items") or []]
         notes, rows = [], granted_sources.sourceless(list(groups.values()), items, ctx.all_gems)
+        if at_the_end:
+            rows = [row for row in rows if not groups[row["index"]].get("main")]
         for index in sorted({row["index"] for row in rows}, reverse=True):
             out = [row for row in rows if row["index"] == index]
             names = {row["skill"] for row in out}
@@ -2817,6 +2845,10 @@ class Search:
                 build.set_group(index=index, gems=kept)
             else:
                 build.remove_group(index)
+            if at_the_end:
+                notes += [f"took {row['skill']} out: no gem gives it, and the build no longer has what gave it "
+                          f"({granted_sources.describe(ctx, row['skill'])})" for row in out]
+                continue
             notes += [f"took {row['skill']} out of your code's gems: no gem gives it, it comes from "
                       f"{granted_sources.describe(ctx, row['skill'])}, " + (
                           "and that copy stays" if row["worn"] else granted_sources.OTHER_SET if row["idle"] else
@@ -2920,6 +2952,8 @@ class Search:
                     "cost_cap_paid", "main_cost_share", "totem_placing_spend",
                     "cost_cap_gap",  # (SEARCHB29: objective.COST_CAP_GAP, the named main's gap at x0)
                     "mana_curve",  # (FIX3, U286: your Mana over the fight, read by the Low Mana state a round behind)
+                    "life_curve",  # (U425: your Life over the fight, where skills cost Life)
+                    "life_stand", "life_flow", "rift_share",  # (U820: the Life that stands while skills Sacrifice it; Temporal Rift's share)
                     "null_trap_mana_pay", "null_trap_throws",  # (MECHR65: duplicity.MANA_PAY, THROWS, a round behind)
                     "cost_cap_drain",  # (SEARCHB35, F43: objective.COST_CAP_DRAIN, the cap's drains on the paying pools)
                     "cost_cap_drain_flow",  # (MISSING11, U205: objective.DRAIN_FLOW, what each of them was made from)
@@ -2931,6 +2965,8 @@ class Search:
                     "vaal_blood_ground", "bf_rates",
                     "ghorr_withered",  # (MISSING8: Covenant of Ghorr's swarms, conditions._withered_stacks, a round behind)
                     "bat_blood_ground", "bat_leech", "stands_still", "core_rates",  # (MISSING8: the Bat Idol's trail and Leech)
+                    "bloodwell_seconds",  # (U452: how long a Bloodwell lasts where one is held, read by the flasks a round behind)
+                    "glare_novas", "step_hits",  # (U451: Blazing Glare's Novas, a round behind; Infernal Step's hits on yourself)
                     "plunge_blood_ground",  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
                     "blood_pool_ground")  # (GEMR38: Blood Pool's (DoT, uptime), for mech-r1's Blood Fever)
     # (SEARCHB45; POE2T36735, THE USER's build: a finish step stopped inside its 5 m distance trial, the 2 m build restored,
@@ -3172,6 +3208,7 @@ class Search:
         build = self.build
         note = self.ledger_note()
         if not LEDGER_PIN or note is None or not note.get("contested") or not hasattr(build, "snapshot"):
+            (getattr(self, "play_notes", None) or {}).pop("ledgerOrder", None)  # (U309: a row of an earlier build's comparison)
             return None
         start_pin = getattr(build, "ledger_pin", None)
         start = build.snapshot()
@@ -3418,6 +3455,56 @@ class Search:
             unfinished.done(build, "settle", SETTLE_CYCLE_PART)
         return out
 
+    def held_dead(self) -> bool:
+        """(U288: FULL_POOL_START's note) The cost cap holds the main skill at nothing in the state PoB holds."""
+        name = (getattr(self.build, "main_cost_cut_of", None) or (None, None))[0]
+        return name is not None and any(
+            isinstance(m, dict) and m.get("tag") == MANA_CAP_TAG and m.get("skill") == name and number(m.get("value")) <= -100 + 1e-9
+            for m in getattr(self.assumptions, "mods", None) or [])
+
+    def pool_key(self) -> str:
+        """(U288) What decides whether a dead reading holds: the lines, the skills and how they are played."""
+        import hashlib
+        import json
+
+        build = self.build
+        parts = [sorted(line["text"] for line in build.call("sourceLines")["lines"]),
+                 [[g.get("main"), g.get("enabled"), g.get("mainActiveSkill"), [(n["name"], n.get("level"), n.get("quality"), n.get("enabled"))
+                                                                            for n in g.get("gems") or []]]
+                  for g in sorted(build.groups(), key=lambda g: str([n["name"] for n in g.get("gems") or []]))],
+                 press_choices(build), getattr(self.conditions, "distance", None)]
+        return hashlib.blake2b(json.dumps(parts, sort_keys=True, default=str).encode("utf-8", "replace"), digest_size=12).hexdigest()
+
+    def from_full_pool(self) -> bool:
+        """(U288: FULL_POOL_START's note) A main skill held at nothing is read once more from its full pace. True where it then pays."""
+        build, assume, began = self.build, self.assumptions, clock.now()
+        spent, tried = getattr(self, "full_pool_seconds", 0.0), self.__dict__.setdefault("full_pool_tried", {})
+        if len(tried) >= FULL_POOL_FREE and spent > FULL_POOL_SHARE * max(began - getattr(build, "started", began), 0.0):
+            return False
+        key = Search.pool_key(self)
+        if key in tried:
+            return False
+        tried[key] = moved = False
+        try:
+            for _ in range(FULL_POOL_ROUNDS):
+                assume.mods = [m for m in assume.mods or [] if not (isinstance(m, dict) and m.get("tag") == MANA_CAP_TAG)]
+                publish_cost_cut(build, assume.mods)
+                build._committed(build.call("setAssumptions", mods=assume.mods, fields=build.objective.fields))
+                more = self.conditions.resolve()
+                moved = moved or more
+                assume.apply()
+                if not Search.held_dead(self):
+                    tried[key] = True
+                    return True
+                if not more:
+                    break  # (its hits bring nothing that the last reading missed)
+            if moved:  # (it doesn't pay from there either: back to the reading at nothing)
+                self.conditions.resolve()
+                assume.apply()
+            return False
+        finally:
+            self.full_pool_seconds = spent + clock.now() - began
+
     def settle(self) -> bool:
         """Conditions and assumptions follow the build, and the part-time effects' weights follow them (follow_uptimes)."""
         began = clock.now()
@@ -3427,6 +3514,8 @@ class Search:
         pressed = self.press_sync()  # (before the models read the choices: a skill that left the build loses its own)
         changed = self.conditions.resolve()
         changed = self.assumptions.apply() or changed
+        if FULL_POOL_START and callable(getattr(self, "from_full_pool", None)) and self.held_dead():
+            changed = self.from_full_pool() or changed
         self.follow_uptimes()
         if WEIGHED_SETTLE:
             # (SEARCH56; RAMP8's measured line) the fight length the ramp models read (fight_ramp.real_fight: the last
@@ -3963,7 +4052,8 @@ class Search:
         build = self.build
         before = build.score
         found = self.press_candidates()
-        self.press_rows = {name: {**self.press_rows.get(name, {}), "row": row} for name, row in found.items()}
+        self.press_rows = {name: {**{k: v for k, v in self.press_rows.get(name, {}).items() if k != "contested"}, "row": row}
+                           for name, row in found.items()}
         if self.press_sync():
             self.settle()
             build.score = build.objective.score(build.stats)
@@ -3993,6 +4083,8 @@ class Search:
                 changed = changed or press_choices(build).get(name, 0.0) != start
             if not changed or clock.now() > deadline:
                 break
+        if PRESS_ORDER and only is None:
+            self.press_order_round(found, deadline)
         if only is None:
             self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
             self.barrier_round(deadline)  # (PARSE16: parry the telegraphed hits for Magic Barriers, for real)
@@ -4017,6 +4109,36 @@ class Search:
         if only is None:
             self.required_press(found, deadline)
         return build.score > before + EPSILON
+
+    def press_order_round(self, found: dict[str, dict], deadline: float) -> bool:
+        """(U309: PRESS_ORDER's note) The contested time of the rates just chosen given in the best order (ledger_compare), and the
+        rates chosen once more where that is another order. True if the order changed."""
+        from builder.search import models
+
+        build = self.build
+        if getattr(build, "snapshot_state", None) is None:
+            return False
+        # a press at 0 whose trial was contested: once more with the presses first, kept if the build scores higher
+        for name in sorted(n for n in found if self.press_rows.get(n, {}).get("contested") and not press_choices(build).get(n)):
+            if clock.now() > deadline or getattr(build, "ledger_pin", None) == models.LEDGER_PIN_SIDE:
+                break
+            start, rows = build.snapshot(), dict(self.press_rows)
+            build.ledger_pin = models.LEDGER_PIN_SIDE
+            self._press_one(name, found[name], 0.0)
+            if press_choices(build).get(name) and build.score > start["score"] + EPSILON:
+                break
+            build.restore(start)
+            self.press_rows = rows
+        if clock.now() > deadline:
+            return False
+        order = self.ledger_compare()
+        if not order or not order["changed"]:
+            return False
+        for name in sorted(found):
+            if clock.now() > deadline:
+                break
+            self._press_one(name, found[name], press_choices(build).get(name, 0.0))
+        return True
 
     def start_presses(self, meters: bool = False) -> list[str]:
         """(SEARCHB49: START_PRESS's note) The pressed skills no choice was made for yet, put at the lowest trial rate before the
@@ -4492,6 +4614,8 @@ class Search:
             marked = advice.mark(build.objective) if watched and advice.ON else None
             out = self._press(name, rate)
             overs[rate] = number(getattr(self, "last_press_over", 0.0))
+            if PRESS_ORDER and rate > 0 and (Search.ledger_note(self) or {}).get("contested"):
+                self.press_rows[name]["contested"] = True  # (U309: press_order_round)
             if marked is not None and PRESS_FIT and overs[rate] > 1e-6:
                 advice.forget_since(build.objective, marked)  # (ADVICE1: presses past the fight can't be played)
             if named:
@@ -7318,6 +7442,75 @@ class Search:
             "confidence": "theory"}
         return chosen != before
 
+    def choose_free_drink(self) -> bool:
+        """(U452; flasks.FREE_FLASK's note) Cradle of Blood needs no charges: drunk as each Bloodwell ends it gives the most of those, drunk
+        every second it sets your "when you use a Flask" lines off that often. Where your Life costs fill it (build.bloodwell_seconds) both
+        are tried, the higher full score kept, ties to the choice held. The play note gives both DPS. True if the choice changed."""
+        from builder.search import flasks as flasks_module
+
+        attr, objective = flasks_module.FREE_DRINK, self.build.objective
+        before = bool(getattr(objective, attr, False))
+        self.play_notes.pop(attr, None)
+        if not number(getattr(self.build, "bloodwell_seconds", 0.0)):
+            if before:  # (no Bloodwell to hold: every second is the way it is drunk then)
+                setattr(objective, attr, False)
+                self.settle()
+                return True
+            return False
+        kept, kept_dps = self._guarded_rest("Cradle of Blood as it is drunk")
+        setattr(objective, attr, not before)
+        trial, trial_dps = self._guarded_rest("Cradle of Blood the other way")
+        better = trial > kept + EPSILON
+        if not better:
+            setattr(objective, attr, before)
+            self._guarded_rest("Cradle of Blood as it was")
+        chosen = (not before) if better else before
+        often_dps, held_dps = (kept_dps, trial_dps) if before else (trial_dps, kept_dps)
+        self.play_notes[attr] = {
+            "label": "Drink Cradle of Blood every second" if chosen else "Drink Cradle of Blood as each Bloodwell ends",
+            "value": f"{(often_dps if chosen else held_dps):,.0f} DPS",
+            "basis": (f"as each Bloodwell ends: {held_dps:,.0f} DPS; every second, for the lines that a drink sets off: {often_dps:,.0f} DPS "
+                      "(the search's choice on the full score, defence floors included)"),
+            "confidence": "theory"}
+        return chosen != before
+
+    def choose_pool_keep(self) -> bool:
+        """(U425; mana_curve.SPENT's note) Where Mana both pays for the casts and takes part of each hit, or Life pays for them, and the
+        casts take more than comes back (build.pool_keep_offered): spend the full pool on casts, or cast only as fast as it comes back and
+        keep it full for the hits. Both tried, the higher full score kept (survival included), ties to the choice held. The play note gives
+        both DPS. True if the choice changed."""
+        from builder.search import mana_curve, models as models_module
+
+        attr, objective = mana_curve.KEEP, self.build.objective
+        before = bool(getattr(objective, attr, False))
+        self.play_notes.pop(attr, None)
+        sources = getattr(self.build, "recovery_sources", None) or {}
+        pools = [name for name, key in (("Mana", models_module.MANA_MISSING), ("Life", models_module.LIFE_MISSING)) if key in sources]
+        if not getattr(self.build, "pool_keep_offered", False) or not pools:
+            if before:  # (no longer offered: back to casting freely)
+                setattr(objective, attr, False)
+                self.settle()
+                return True
+            return False
+        pool = " and ".join(pools)
+        kept, kept_dps = self._guarded_rest(f"{pool} as it is played")
+        setattr(objective, attr, not before)
+        trial, trial_dps = self._guarded_rest(f"{pool} the other way")
+        better = trial > kept + EPSILON
+        if not better:
+            setattr(objective, attr, before)
+            self._guarded_rest(f"{pool} as it was")
+        chosen = (not before) if better else before
+        full_dps, free_dps = (kept_dps, trial_dps) if before else (trial_dps, kept_dps)
+        self.play_notes[attr] = {
+            "label": (f"Cast only as fast as your {pool} comes back" if chosen else f"Spend your {pool} on casts from the start"),
+            "value": f"{(full_dps if chosen else free_dps):,.0f} DPS",
+            "basis": (f"casting freely: {free_dps:,.0f} DPS, and the {pool} spent protects you no more; only as fast as it comes back: "
+                      f"{full_dps:,.0f} DPS with the full pool taking its part of each hit (the search's choice on the full score, "
+                      "survival included)"),
+            "confidence": "theory"}
+        return chosen != before
+
     def choose_roll_pace(self) -> bool:
         """(R10 MAP4; THE USER 12 Dec: "if a build requires you to dodge roll you're going to do it more often") A build
         whose dodge-timed readers read it as relying on rolling (assumptions.roll_rate sets ROLL_PACE_OFFERED) rolls on
@@ -7356,12 +7549,15 @@ class Search:
         settle_at(None)
         best, best_score = None, self.build.score
         default_dps = objective.dps(self.build.stats)
-        tried = [f"every {models_module.DODGE_EVERY:g} s (the default): {default_dps:,.0f} DPS"]
+        # (U426: rolling feeds Mountain's Wake alone: the default is to move only when the fight makes you)
+        slams = assumptions_module.mountain_pace(self.build) > 0 and not assumptions_module.roll_fed(self.build, chosen=False)
+        tried = [("moving only when the fight makes you" if slams else f"every {models_module.DODGE_EVERY:g} s (the default)")
+                 + f": {default_dps:,.0f} DPS"]
         best_dps = default_dps
         paces = list(assumptions_module.roll_paces(self.build))
         # (MECHR43, assumptions.ROLL_PACE_NONE: not rolling on purpose is a play too, kept only when strictly better;
         # not with Cast on Dodge, a skill used by rolling)
-        if not assumptions_module.roll_reliant(self.build, [], chosen=False):
+        if not slams and not assumptions_module.roll_reliant(self.build, [], chosen=False):
             paces.append(assumptions_module.ROLL_PACE_NONE)
         for pace in paces:
             settle_at(pace)
@@ -7380,6 +7576,17 @@ class Search:
                           "between map packs); " + "; ".join(tried) + " (the search's choice on the full score, defence "
                           f"floors included). Without it (rolling every {models_module.DODGE_EVERY:g} s): "
                           f"{default_dps:,.0f} DPS; with it: {best_dps:,.0f} DPS"),
+                "confidence": "theory"}
+            return best != before
+        if slams:
+            self.play_notes[attr] = {
+                "label": ("Don't move on purpose for Mountain's Wake" if best is None else
+                          f"Move on purpose for Mountain's Wake: as long as a dodge roll, every {best:.3g} s"),
+                "value": f"{best_dps:,.0f} DPS",
+                "basis": ("Kaom's Roots bank Crushing Pressure while you stand and spend it in slams while you move, round the "
+                          "boss by a roll or on foot; your main skill stops for it. " + "; ".join(tried) + " (the search's choice "
+                          f"on the full score, defence floors included). Without it: {default_dps:,.0f} DPS; with it: "
+                          f"{dps:,.0f} DPS"),
                 "confidence": "theory"}
             return best != before
         shown = float(f"{assumptions_module.roll_pace(self.build):.3g}")  # (U415: no faster than the Stags' Attacks can use)
@@ -9194,11 +9401,13 @@ def apply_passive_corrections(build: Any, ctx: Any) -> dict | None:
     on the engine's tree (bridge applyPassiveCorrections: once per tree and node|entry, so a repeat call adds nothing).
     Every path that loads a build and scores it calls this (SEARCH63: gate4's references, own_config_dps, fresh_score
     and the baseline missed it, so they read none of the corrections a searched build gets). The bridge's answer
-    ({applied, failed}) or None when the ledger has none."""
+    ({applied, failed}) or None when the ledger has none. (OLD1, U278 (12)) With them its lines for tattooed Runes."""
+    from builder.ledger.items import tattoo_corrections
+
     nodes = ctx.passive_corrections
     if not nodes:
         return None
-    return build.call("applyPassiveCorrections", nodes=nodes)
+    return build.call("applyPassiveCorrections", nodes=nodes, runes=tattoo_corrections())
 
 
 def boss_config(request: Any) -> dict:
@@ -11690,6 +11899,41 @@ def last_look_step(search: "Search", half: str, hard: "FinalizeClock", owe: floa
     trace.append([text + (" (cut at its window)" if cut else ""), round(build.score, 4)])
 
 
+def gap_step(search: "Search", hard: "FinalizeClock", owe: float, trace: list) -> bool:
+    """(U306, gap.py's note) A build a little short of what the request asks trades one line of a rare for the missing stat, in the
+    step's own seconds inside what the hard end leaves once `owe` is paid, never under gap.LEAST. True if the build changed."""
+    from builder.pob.engine import PobError
+    from builder.pob.pool import Cancelled
+    from builder.search import gap
+
+    try:
+        if not gap.ON or gap.wanted(search.gear) is None:
+            return False
+    except (AttributeError, KeyError, TypeError):  # (a stand-in search)
+        return False
+    build, started = search.build, clock.now()
+    short = [label for label, _, kind in build.objective.deficits(build.stats) if kind is False]
+    end = started + max(gap.LEAST, min(gap.SECONDS, hard.before(owe) - started))
+    snap, rows = build.snapshot(), []
+    try:
+        _, cut = kept_stop(search, end + LIGHT_GRACE, "close the gap", lambda: rows.extend(gap.close(search.gear, end)) or bool(rows))
+        changed = build.score > snap["score"] + EPSILON
+        if changed:
+            search.weigh_uptimes()
+    except Cancelled:  # (a Stop inside a trial leaves no half-tried build)
+        if build.score < snap["score"] - EPSILON:
+            quiet_build(build, lambda: build.restore(snap))
+        return False
+    except PobError as error:  # (one refused trial never costs the finish)
+        build.restore(snap)
+        trace.append([f"close the gap (stopped: {type(error).__name__}; the build as it was)", round(build.score, 4)])
+        return False
+    still = [label for label, _, kind in build.objective.deficits(build.stats) if kind is False]
+    trace.append([f"close the gap: {gap.told(rows if changed else [], short, still)}" + (" (cut at its window)" if cut else ""),
+                  round(build.score, 4)])
+    return changed
+
+
 # (SEARCHB50; POE2T37639, a Fireball request) The empty gear slots took the support sweep's time, the open sockets' step then refused 23
 # real trials as too dear, and the main skill went out with no support at all. So where that sweep didn't run or was cut and the main
 # group has open sockets, they get one ranking and its best set at once (Gems.first_fill). POE2_SEARCH_BARE_SUPPORTS=0: as before
@@ -11833,6 +12077,14 @@ def held_parts(search: "Search") -> Any:
     return HeldParts(search, focus.model_dump(mode="json"))
 
 
+def lost_sources(search: "Search", trace: list) -> None:
+    """(OLD1, U300; AUDIT114's A67-689) A skill whose item the search replaced goes out before the finish begins, with a note."""
+    if search.sourceless() and (gone := search.drop_sourceless(at_the_end=True)):
+        search.settle()
+        search.problems += gone
+        trace.append([f"without a source ({len(gone)})", round(search.build.score, 4)])
+
+
 @on_finish_clock
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0,
@@ -11913,6 +12165,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
     trace.append(["loaded", round(build.score, 4)])
     loaded_short = search.gems._shorts() if quick_turn.on() else {}  # (U330 B: misfits, below)
+    lost_sources(search, trace)
     search.include_in_full_dps()
     # (FINALIZE5, A67-180: `tail`, `fill_cost`, `opening` are run.py's measured seconds, tail_costs; `light`: the
     # required steps' light forms' measured seconds, the manager 00:44)
@@ -12152,6 +12405,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             held.look("; ".join(search.set_rule_changes))
     if whole and not score_only:  # (SEARCHB50 row 13: the tree again, on the gear and the supports the build ends with)
         last_look_step(search, "passives", hard, owed(light, "light supports"), trace)
+        gap_step(search, hard, owed(light, "light supports"), trace)  # (U306)
     if promise.go("play"):  # (PERF191 row 3, PROMISE: OFF by default)
         with promise.stop("play"):
             if LATE_SKIPS and LATE_READINGS and scoring.past():  # (PERF190 row 2: the readings only, no choice made again: late_readings)
@@ -12434,6 +12688,14 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append([search.finish_cycle_note, round(build.score, 4)])
     if getattr(search, "finish_confirmed", None):  # (FINALIZE9: one move up, then the confirm pass)
         trace.append([f"finish confirm pass: {search.finish_confirmed}", round(build.score, 4)])
+    # (U306) the finish's own choices can leave it a little short again: once more, where a pass over the changed build still fits
+    if whole and not score_only and promise.fired is None:
+        from builder.search import gap  # (FIX6, 1 Jan 2027: it was missing, so a whole finish ended in a NameError here)
+
+        after = one_pass + owed(light, "finish pass") + rest_seconds
+        if not steps_clock.past(after + gap.LEAST) and gap_step(search, steps_clock, after, trace):
+            finished_pass()
+            trace.append(["finish pass after it", round(build.score, 4)])
 
     # (SEARCHD3) the regrows, presses and fillers after the polish run gear rounds too: anything required they took out goes
     # back here, so the headline below is scored with every required item worn

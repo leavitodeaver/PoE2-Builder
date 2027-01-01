@@ -237,13 +237,14 @@
   skill: Lunar Blessing
   applies_to: build
   match: '^wolf_lunar_blessing_all_damage_%_to_gain_as_cold_damage$'
-  replace: ['Gain 1% of Damage as Extra Cold Damage while Shapeshifted']
+  replace: ['Gain 1% of Damage as Extra Cold Damage while in Werewolf form']
   uptime: lunar_blessing
   confidence: theory
   notes: >-
     "Buff grants (40-59)% of damage Gained as Cold damage" (poe2db). The buff lasts 5 s plus 0.2 s per Rage spent (it
     spends all your Rage), and its 22 s cooldown recovers while it lasts (0.4.0c). Uptime from the build's maximum Rage
-    and cooldown recovery (models.lunar_blessing_uptime): used off cooldown at full Rage. Counted while Shapeshifted.
+    and cooldown recovery (models.lunar_blessing_uptime): used off cooldown at full Rage. Counted in Werewolf form, and in
+    Bear and Wyvern form with the talisman's "Lunar Blessing remains active in Bear and Wyvern Forms" (U480, form_buffs).
     Wolf minions get it too (not counted).
   sources: ["https://poe2db.tw/us/Lunar_Blessing", "the user, 6 Nov 2026: uptimes from cooldowns, costs and regeneration"]
   test_in_game: "Use Lunar Blessing with full Rage and time the buff; compare with its cooldown."

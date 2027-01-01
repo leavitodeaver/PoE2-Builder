@@ -165,6 +165,7 @@ def killstreak_on_maps(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
         add("damage", f"{STREAK_DAMAGE:g}% increased Damage", raw("Damage", "INC", STREAK_DAMAGE * share["damage"]))
     near, near_how = in_presence(build)
     shades = min(max(missing8.number(getattr(build, HAUNTED_SHADES, 0.0)), 0.0), 1.0)
+    shades = min(shades + min(max(missing8.number(getattr(build, "haunted_blinds", 0.0)), 0.0), 1.0), 1.0)  # (U481: and your Blinds')
     if near:
         add("haunted", "monsters in your Presence Haunted, 10% more damage over time from your Damaging Ailments",
             *(raw("AilmentMagnitude", "MORE", mechr1.HAUNTED_MORE * share["haunted"] * (1 - shades), keywords=[k])

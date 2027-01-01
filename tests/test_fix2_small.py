@@ -74,7 +74,8 @@ def test_a_banner_counts_the_glory_brought_to_the_fight(monkeypatch):
                      for seconds in (60.0, 10.0))
     unread = _banner_build(monkeypatch, 0.0).banner_placements(["War Banner"])[0][0]
     assert "no fight length yet" in unread["how"] and "no fight length yet" not in short["how"]
-    assert short["uses"] > 1.5 * unread["uses"]  # the bank at the start, over few seconds
+    # the bank at the start, over few seconds (x1.3; x2.1 before U605 doubled the Glory a hit gives: the same bank beside more)
+    assert short["uses"] > 1.25 * unread["uses"]
     # (over a minute the worst boss's time off the field, 45 s, drains a little more than the bank at the start gave)
     assert 0.8 * unread["uses"] < minute["uses"] < unread["uses"] and "off-field gaps" in minute["how"]
 

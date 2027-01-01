@@ -32,7 +32,8 @@
     exploding minion's level, each roll rounded as PoB does, through the boss's Armour and Physical reduction as
     bodach_model. Rate: each shielded minion's shields lost a second (minion_boss_kills' absorbed big hits), one
     explosion each; x0 for a ranged minion beyond the 2.4 m radius. NOT read (each an UNDERCOUNT, said in the note):
-    the minion's and your minion modifiers on the explosion, its 3 Impales, Area modifiers on its radius. MEDIUM-LOW.
+    the minion's and your minion modifiers on the explosion, Area modifiers on its radius. MEDIUM-LOW. (U750) Its 3 Impales:
+    models.bone_explosion_impales, for your own Attack Hits to Extract (model-cov80-minion-impale).
     Open (AUDIT89 A67-206 / A67-207): the rate reads _SHIELD_EXPLODED after kill_with_guard's variants, and the count
     is the summon limit, not build.minion_alive. No stat claimed (stats: []).
   sources: ["builder/search/models.py (BONE_EXPLOSION_ENTRY, bone_explosion_hit, bone_offering_explosion_model)"]

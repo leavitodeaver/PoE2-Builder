@@ -35,8 +35,11 @@
     (TriggeredMountainsWakePlayer, an Attack Slam usable while moving). Pressure is banked only standing (4 a second, at
     most 15) and spent only moving (5 slams a second): slams a second = min(4 x standing share, 5 x moving share). The
     build's own moving time: walking all fight (PoB's conditionMoving, the search's choice): never stationary, 0; else
-    the models' dodge-roll time (Search.rolling_share's reading), the rest standing; no rolls: 0. Row (LOW, not scored):
-    walking on purpose 4/9 of the fight, 2.22 slams a second, with the stationary lines then held 5/9 (FOR SEARCH).
+    the models' dodge-roll time (Search.rolling_share's reading) or the fight's own dodge rolls, which the build makes
+    anyway (U426, assumptions.fight_rolls), the rest standing. A main skill you can use while moving lets you walk round
+    the boss 4/9 of the fight as you attack: 2.22 slams a second at no cost, unless another "while stationary" line keeps
+    you standing. With any other main skill, moving on purpose is a play the search chooses (inner.choose_roll_pace,
+    assumptions.mountain_pace); the main skill pays that time.
     Real PoB POE2T29763 (Bone Cage, staff, a 20% dodge-roll note injected): 1.0 slam a second, Full DPS 48.6 -> 631.7
     -> 48.6; without rolls 0.
   sources: ["builder/search/parse7_lines.py", "data/pob-data-1_0/game-27404403/Data/Skills/other.lua (TriggeredMountainsWakePlayer)"]

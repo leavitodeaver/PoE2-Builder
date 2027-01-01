@@ -44,7 +44,7 @@ def _run(found, uses):
         return real(*args, **kwargs)
 
     fake = SimpleNamespace(build=SimpleNamespace(ignited_ground_up=(1.0, "test")),
-                           supported_uses=lambda name, main, stats: (uses, None))
+                           supported_uses=lambda name, main, stats, fired: (uses, None))
     models.catalysing_discharge_model, saved = spy, real
     try:
         mods, notes, live = Assumptions.catalysing_discharge(fake, found, None, {}, set())

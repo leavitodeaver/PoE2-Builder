@@ -28,6 +28,7 @@ for 15 s at 50% of monster damage). Dominate's Curse on the boss: modelled (RECH
 from __future__ import annotations
 
 import functools
+import os
 from copy import deepcopy
 from typing import Any, NamedTuple
 
@@ -84,6 +85,47 @@ WRATH_PER_DECAY = 1.0
 WRATH_PER_DECAY_POE2DB = 13.0
 DREAMERS_PATH_COOLDOWN = 1.0
 KEEPER_REVIVE = 8.0  # (RECHECK2: KeywordPopups [Reviving], a lone death; was 1.0.0 line 589's 15 s Companion timer)
+# (FIX3, U615; an UNDERCOUNT of the blast, an OVERCOUNT of its pace and of a fighting Keeper) The engine has the skill
+# (ChayulaCloneBodySwapPlayer: a Spell of 1 s cooldown and no cast time, which it gives no uses a second, so its whole blast counted
+# nothing) with your Spell damage, its supports, crits and the boss's resistance in its AverageDamage: that is one blast. The pace: the
+# Keeper is a Companion (ChayulaClonePlayer: types Companion, CreatesCompanion; "Summon a Reviving Companion"), and "Companions now have
+# a separate Revival Timer, reviving after 15 seconds" (1.0.0 line 593; the game's constant global_companion_resummon_time_ms 15000), so
+# one blast each models.revive_seconds. And each blast "sacrifices" him: a Keeper who holds skills of his own can't both fight and be
+# blown up at each revival, so the better of the two counts. POE2_DREAMERS_PATH=0: the bare base damage each 8 s, as before.
+DREAMERS_PATH_OWN = os.environ.get("POE2_DREAMERS_PATH", "1") != "0"
+DREAMERS_PATH_NAME, KEEPER_NAME = "Dreamer's Path", "Keeper of the Flame"
+
+
+def dreamers_path(build: Any, stats: dict) -> dict:
+    """{"hit", "hit_how", "every", "every_how", "keeper" (his own DPS with the skills he holds), "counted" (what the engine counts of the
+    blast already)}; hit 0 where the engine has no such skill (a virtual node)."""
+    from builder.search import models
+
+    out = {"hit": 0.0, "hit_how": "", "every": models.COMPANION_REVIVE_SECONDS, "every_how": "", "keeper": 0.0, "counted": 0.0}
+    try:
+        groups = [g for g in build.groups() if g.get("enabled", True)]
+        rows = build.call("activeSkills")["skills"]
+    except Exception:  # noqa: BLE001 (a stand-in build without skill rows: the base damage at the Companions' timer)
+        return out
+    for group in groups:
+        for n, skill in enumerate(group.get("skills") or [], 1):
+            if skill.get("name") != DREAMERS_PATH_NAME:
+                continue
+            for row in build.call("setRates", index=group["index"], active=n).get("sets") or []:
+                hit = models.number(row.get("AverageDamage"))
+                if hit > out["hit"]:
+                    out.update(hit=hit, hit_how="the engine's own hit: your Spell damage, its supports, Critical Hits and the boss's "
+                                                "resistance in",
+                               counted=models.number(row.get("TotalDPS")) if group.get("fullDPS") else 0.0)
+    keepers = [models.Skill.of(r) for r in rows if r.get("name") == KEEPER_NAME and not r.get("disabled")]
+    if any(k.summon for k in keepers):
+        out["every"], out["every_how"] = models.revive_seconds([k for k in keepers if k.summon], stats)
+    his = {x.get("name") for g in groups if any(y.get("name") == KEEPER_NAME for y in g.get("gems") or []) for x in g["gems"]
+           if x.get("enabled", True) and not x.get("support")} - {KEEPER_NAME}
+    if his:
+        out["keeper"] = sum(models.number(e.get("dps")) * models.entry_count(e.get("count"))
+                            for e in build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or [] if e.get("name") in his)
+    return out
 
 
 def _rules_on() -> bool:
@@ -466,8 +508,8 @@ def pressed_buttons(build: Any) -> list[str]:
             stats = build.call("stats", fields=list(COMMAND_FIELDS)) or {}
             if command_plan(build, have, stats)["presses"] > 0:
                 out.append("Command: Instability")
-        if "Shared Teachings" in have and "Order of the Keepers" in have:
-            out.append("Dreamer's Path")
+        if "Shared Teachings" in have and "Order of the Keepers" in have and getattr(build, "dreamers_path_pressed", True):
+            out.append("Dreamer's Path")  # (U615: not pressed where a Keeper with skills of his own gives more)
         return out
     except Exception:
         return list(getattr(build, "new_nodes_buttons", None) or [])
@@ -519,6 +561,26 @@ def dominate_curse(character: int, chaos_share: float, resist: float) -> tuple[f
            f"{gain:+.1%} against {DOMINATE_CAST:g} s of casting every {DOMINATE_DURATION + DOMINATE_DELAY:g} s "
            f"(-{cost:.1%})")
     return off, cost, gain, how
+
+
+def dreamers_path_note(plan: dict, base: float, resist: float) -> tuple[float, bool, dict]:
+    """(DPS added, pressed or not, the row) for dreamers_path's `plan`; `base` the bare hit where the engine has none."""
+    hit, keeper = plan["hit"] or base, plan["keeper"]
+    dps = hit * min(1 / DREAMERS_PATH_COOLDOWN, 1 / plan["every"])
+    pressed = dps > keeper
+    gain = max(dps - keeper - plan["counted"], 0.0) if pressed else 0.0
+    instead = "" if keeper <= 0 else (
+        f"; he holds skills of his own worth {keeper:,.0f} DPS, which end with every blast: "
+        + (f"the blasts give more, so his damage is taken off ({gain:,.0f} DPS more in all)" if pressed else
+           "he fights on and the blast isn't pressed"))
+    how = plan["hit_how"] or (f"531-797 Chaos, poe2db L20, through the boss's {resist:g}% Chaos resistance: the base alone, an UNDERCOUNT")
+    return gain, pressed, {
+        "value": f"{dps:,.0f} DPS" if pressed else "not pressed", "confidence": "MEDIUM",
+        "basis": (f"one blast each time your Keeper of the Flame is back, every {plan['every']:.3g} s "
+                  f"({plan['every_how'] or 'a Companion revives after 15 s, 1.0.0 line 593'}): {hit:,.0f} a blast ({how}), {dps:,.0f} DPS; "
+                  f"instant{instead}. Not counted: your other Companions' deaths on the same timer, and what else a hit by it sets off"),
+        "play": ("Use Dreamer's Path next to the boss each time your Keeper of the Flame is back" if pressed else
+                 "Leave Dreamer's Path alone: your Keeper of the Flame deals more alive")}
 
 
 def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -581,15 +643,23 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
             resist = _config(build, "enemyChaosResist")
             boom = sum(DREAMERS_PATH) / 2 * (1 - resist / 100)
             rate = min(1 / DREAMERS_PATH_COOLDOWN, 1 / KEEPER_REVIVE)
-            added += rate * boom
-            buttons.append("Dreamer's Path")
-            notes.append({"label": label, "value": f"{rate * boom:,.0f} DPS", "confidence": "LOW",
-                          "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the 1.0 Reviving keyword for a "
-                                    f"lone death; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
-                                    f"(531-797, poe2db L20, provisional) through the boss's {resist:g}% Chaos "
-                                    f"resistance; instant. Not counted: spell damage modifiers (base only, an UNDERCOUNT), "
-                                    f"Flame Training (no numbers anywhere: a GAP){ASTERISK}"),
-                          "play": f"Use Dreamer's Path next to the boss each time your Keeper of the Flame is back{ASTERISK}"})
+            plan = dreamers_path(build, stats) if DREAMERS_PATH_OWN else None
+            if plan is not None:
+                gain, pressed, note = dreamers_path_note(plan, boom, resist)
+                build.dreamers_path_pressed = pressed
+                added += gain
+                buttons += ["Dreamer's Path"] if pressed else []
+                notes.append({"label": label, **note})
+            else:
+                added += rate * boom
+                buttons.append("Dreamer's Path")
+                notes.append({"label": label, "value": f"{rate * boom:,.0f} DPS", "confidence": "LOW",
+                              "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the 1.0 Reviving keyword for a "
+                                        f"lone death; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
+                                        f"(531-797, poe2db L20, provisional) through the boss's {resist:g}% Chaos "
+                                        f"resistance; instant. Not counted: spell damage modifiers (base only, an UNDERCOUNT), "
+                                        f"Flame Training (no numbers anywhere: a GAP){ASTERISK}"),
+                              "play": f"Use Dreamer's Path next to the boss each time your Keeper of the Flame is back{ASTERISK}"})
         else:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                           "basis": f"it sacrifices your Keeper of the Flame (Order of the Keepers), not taken: 0{ASTERISK}"})

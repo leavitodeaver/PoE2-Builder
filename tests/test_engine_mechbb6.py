@@ -77,8 +77,14 @@ def test_a_bonestorm_main_reads_its_spikes_a_release(engine):
                               if str(n.get("label")).startswith("Bonestorm")],
           getattr(search.build, "main_hits_per_use", None))
     spikes = [n for n in search.assumptions.active if "spikes a channel" in str(n.get("label"))]
-    if spikes:  # (the full channel: its spikes x the spike + explosion pair, or the spikes alone when they fly on)
-        assert search.build.main_hits_per_use in (pytest.approx(40.0), pytest.approx(20.0))
+    if spikes:  # (the full channel: what reaches a boss of his width of its 20 spikes and their 20 blasts, U514)
+        from builder.search import bosses
+
+        radius = bosses.hit_radius(search.build.stats)[0]
+        note = next(n for n in search.assumptions.active if "what reaches the boss" in str(n.get("label")))
+        print("PROBE bonestorm lands", radius, note["value"], note["basis"])
+        spike, blast = 2 * radius / 4, 2 * (radius + 0.5) / 4  # (the base blast; more with the build's area)
+        assert search.build.main_hits_per_use == pytest.approx(20 * spike) or 20 * (spike + blast) - 1e-6 <= search.build.main_hits_per_use < 40
 
 
 def test_supporting_fire_command_presses_are_counted(engine):

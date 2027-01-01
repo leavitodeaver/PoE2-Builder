@@ -69,3 +69,16 @@ def test_hit_recently_from_your_own_hits_beside_a_totem_main():
     assert on and up == pytest.approx(0.5) and "Spark" in basis
     on, _, up = c._you_hit_recently([], {"_own_side_hits": [{"name": "Spark", "hits": 3.0}]})
     assert on and up == 1.0
+
+
+def test_your_main_skills_hits_count_for_the_minions_beside_it(monkeypatch):
+    """(U860) Full DPS counts the minion as if your main skill weren't used: a minion beside it asks the box for your hits."""
+    main = {"Speed": 0.2, "HitChance": 100.0, "_main_types": ["Spell", "Projectile"], "_minion_beside": True}
+    on, basis, up = c._you_hit_recently([], main)
+    assert on and up == pytest.approx(0.8) and "minions beside it" in basis
+    assert c._you_hit_recently([], {**main, "_own_side_hits": [{"name": "Spark", "hits": 0.05}]})[2] == pytest.approx(1.0)
+    assert c._you_hit_recently([], {**main, "_minion_beside": False}) == (0.0, "")  # (nobody asks: Path of Building's own rule)
+    for other in (["SummonsTotem"], ["Trapped"], ["Minion"]):  # (none of them is your hit)
+        assert c._you_hit_recently([], {**main, "_main_types": other}) == (0.0, "")
+    monkeypatch.setattr(c, "MAIN_HIT_RECENTLY", False)
+    assert c._you_hit_recently([], main) == (0.0, "")

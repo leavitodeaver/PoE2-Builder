@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 
 from builder import rules10
+from builder.search import mana_curve
 from builder.search import live_stats  # (REL10: numbers read from the newest export, 1.0.1)
 from builder.search.models import entry_count, number
 from builder.search.traced import steps as whole_steps
@@ -168,13 +169,20 @@ def quench_for(assumptions, main, group: dict | None, main_types: set[str],
 # projectile count: the lower reading) x the Spectral part's scale / the own projectiles' scale; all reaching the boss
 # (aimed: MEDIUM). DPS MORE 1 + rate x that / (uses x projectiles x 1); hits a use 1 + rate / uses (HIT_CUT_PER_USE).
 SPECTRAL_FAMILY = {"Spectral Staggershot": (10.0, 2.0, 0.75), "Spectral Twinshot": (1.0, 0.35, 0.10)}
+# (U608) "fired in volleys every wait while attacking" was R41-15's reading; the game's sentence holds the store back while
+# uses come closer together than the wait: models.spectral_fire (Staggershot at 0.75 uses a second x1.42, not x1.70;
+# Twinshot one a use up to 1 / 0.35 s = 2.9 uses a second, then one every d + 0.35 s).
 SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "support_spectral_arrows_base_duration_ms",
-                         "support_spectral_arrows_delay_between_projectiles_ms")
+                         "support_spectral_arrows_delay_between_projectiles_ms")  # (models' own: asked for by U609)
 SPECTRAL_FAMILY_ENTRY = "model-gemr1-spectral-family"
 
 
 def spectral_family_rate(speed: float, most: float, wait: float, delay: float) -> tuple[float, str]:
     """(Spectral Projectiles fired a second, which cap binds)."""
+    from builder.search import models
+    if models.SPECTRAL_STORE:  # (U608)
+        volleys, each, how = models.spectral_fire(speed, most, wait, delay)
+        return volleys * each, how
     caps = {"one stored a use": speed, f"{most:g} stored every {wait:g} s": most / wait if wait > 0 else speed,
             f"one every {delay:g} s when firing": 1.0 / delay if delay > 0 else speed}
     which = min(caps, key=caps.get)
@@ -213,16 +221,24 @@ def spectral_family_model(main, supports: list[str], stats: dict,
     head = 1.0 + rate * strength / (speed * projectiles)
     literal = most / (wait + most / speed + max(0.0, most - 1) * delay)  # (R41-15's other reading: fill, wait, fire)
     row = 1.0 + min(rate, literal) * strength / (speed * projectiles)
+    said = (f"Spectral Volley's volley-every-wait reading, RESEARCH41 R41-15, taken for the family",
+            f"Row: the store filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}")
+    if models.SPECTRAL_STORE:  # (U608)
+        most_a_second = min(speed, most / wait if wait > 0 else speed, 1.0 / delay if delay > 0 else speed)
+        said = ("the game: they fire once none was made for the wait; a full store makes no new one, UNVERIFIED",
+                f"Rows: a volley every wait whatever you do (RESEARCH41 R41-15's reading) "
+                f"x{1.0 + most_a_second * strength / (speed * projectiles):.3f}; a new one taking the oldest's place: nothing "
+                f"fires while your uses come closer together than the wait, the best pattern of uses and pauses "
+                f"x{models.spectral_pauses(speed, most, wait, strength, projectiles):.3f}")
     return [models.with_per_use(models.raw_mod("DPS", "MORE", round(100 * (head - 1), 4), main.name,
                                                tag=SPECTRAL_FAMILY_ENTRY), 1.0 + rate / speed)], [{
         "label": f"{main.name}: {name}'s Spectral Projectiles*", "value": f"x{head:.3f}", "confidence": "MEDIUM-LOW",
         "entry": SPECTRAL_FAMILY_ENTRY,
         "basis": (f"PoB counts none of them (the attack's own projectiles at {100 + own:g}% are counted). {name} (1.0): "
                   f"one stored a use, at most {most:g}, fired {wait:g} s after the last was made, {delay:g} s apart: "
-                  f"{rate:.2f} a second ({cap} binds; Spectral Volley's volley-every-wait reading, RESEARCH41 R41-15, "
-                  f"taken for the family), each {strength:.2f}x one of the attack's {projectiles:g} projectiles (PoB's "
-                  f"use split over them, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. Row: the store "
-                  f"filling, then the wait, then the shots ({literal:.2f} a second at most): x{row:.3f}"),
+                  f"{rate:.2f} a second ({cap}{'' if models.SPECTRAL_STORE else ' binds'}; {said[0]}), "
+                  f"each {strength:.2f}x one of the attack's {projectiles:g} projectiles (PoB's "
+                  f"use split over them, the lower reading; all reaching the boss, MEDIUM): x{head:.3f}. {said[1]}"),
         "play": f"Keep attacking with {main.name}: its Spectral Projectiles fire {wait:g} s after the last one made."
     }] + part_notes
 
@@ -1718,6 +1734,36 @@ def fangs_crystals(per_wall: float, slam_r: float, reach: float, centre: float, 
     return got
 
 
+# (FIX5, U446; LOOP1's find of 31 Dec 2026, an UNDERCOUNT, large) The crystals its own Slam destroys feed Verglas, which read those of
+# every other maker only. Game 27643583, FangsOfAgnarDividePlayer: "Hits destroy Ice Crystals" and frost_wall_maximum_life on the Slam's
+# own set (12,714 at gem level 20; poe2db Fangs_of_Agnar the same), SupportVerglasPlayer 1 % for each 2,000 Life, 6 s, on "Skills you use
+# yourself which can Hit". Destroyed: every crystal inside the Slam (fangs_crystals), whether its explosion reaches the boss or not. The
+# uses come one after the other, so at a use the earlier ones of the past 6 s count, not the one under way: 6 s x uses a second less half a
+# use. POE2_FANGS_VERGLAS=0: as before.
+FANGS_VERGLAS = os.environ.get("POE2_FANGS_VERGLAS", "1") != "0"
+
+
+def fangs_shatter(uses: float, sets: list[dict], wall_pct: float, boss_r: float, life: float, how: str, own: bool = True) -> tuple | None:
+    """(name, uses a second whose crystals count, a crystal's Life, how, False, crystals a use) for models.verglas_model's `others`; None
+    without a use or a Life. `own`: Fangs of Agnar is the supported skill itself (else a side skill, its uses random against the main's)."""
+    from builder.search import models
+    if not FANGS_VERGLAS or uses <= 0 or life <= 0:
+        return None
+    slam = next((s for s in sets or [] if s.get("label") == "Slam"), {})
+    slam_r = number(slam.get("AreaOfEffectRadius")) / 10 or 5.0
+    per = FANGS_WALL_M * max(0.0, 1.0 + number(wall_pct) / 100.0) / models.CRYSTAL_SPACING
+    broken = FANGS_WALLS * fangs_crystals(per, slam_r, math.inf, FANGS_STANDOFF + max(number(boss_r), 0.0))
+    if broken <= 0:
+        return None
+    window = models.VERGLAS_SECONDS
+    counted = max(uses * window - 0.5, 0.0) / window if own else uses
+    half = models.verglas_expected([(counted, life * broken / 2)])
+    return (FANGS_OF_AGNAR, counted, life, f"{how}: {uses:.2f} uses a second" + (
+        f", less half a use in each {window:g} s (the use under way breaks its crystals too late for itself)" if own else "")
+        + f"; the Slam destroys {broken} of its {FANGS_WALLS} walls' ~{per:.1f} crystals each (one each {models.CRYSTAL_SPACING:g} m, the walls' "
+        f"place LOW); row: half as many crystals a wall +{half:.1f}%", False, float(broken))
+
+
 def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict], wall_pct: float = 0.0,
                          boss_r: float = 0.0, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
     """(see above) One Fangs of Agnar use's sets on the boss: a DPS MORE of (Slam + 2 Swings + N Crystals) over the
@@ -2110,13 +2156,16 @@ def seviras_malice(build, main, stats: dict, texts: list[str], other_inflict: fl
     part = bosses.life_share_of_pool(boss.name)
     k = 1 + models.anaemia_10(texts, stats)[0] / 100
     own_dps = number(own.get("TotalDPS"))  # (as FullDPS holds it: PoB's own, not at the main's share)
+    full = number(stats.get("FullDPS")) or number(own.get("FullDPS"))
+    if stats.get(models.BLOOD_LOSS):  # (FIX3, U505: both as the score counts them)
+        left = models.blood_scale(stats, None, main=True)
+        full, own_dps = models.blood_damage(stats), own_dps * (1.0 if left is None else left)
     hit = number(own.get("AverageHit"))
     if hit <= 0 and number(own.get("Speed")) > 0:  # (an attack's top-level AverageHit can be absent, its hands hold it:
         # a use's damage that lands, PoB's TotalDPS / Speed / HitChance; a use of several hits counts as one: LOW)
         hit = number(own.get("TotalDPS")) / number(own.get("Speed")) / ((number(own.get("HitChance")) or 100.0) / 100)
     added, note = seviras_malice_model(freezes, hits, models.immobilise_duration(own, "Freeze"),
-                                       hit, number(stats.get("FullDPS")) or number(
-                                           own.get("FullDPS")), own_dps, pool * part, pool * (1 - part),
+                                       hit, full, own_dps, pool * part, pool * (1 - part),
                                        other_inflict, k)
     return added, [note]
 
@@ -2783,10 +2832,23 @@ def dismember_kill_share(boss_name: str, reach: float, near=None) -> tuple[float
     return share, (f"{before:.0%} of the add kills die within {top:g} m of the boss ({how or 'no placement data: 0'})")
 
 
+# (FIX5, U607; AUD2's find of 31 Dec 2026, an OVERCOUNT up to x2.6 of II's chunks) One throw's 4 chunks fly together, and "If
+# multiple Fragments are fired at the same time, only one of them can damage a single enemy" (game 27643583, KeywordPopups
+# Fragment; TriggeredSupportDismemberPlayer has the type Fragment). So a throw Hits the boss once, where at least one of its
+# chunks lands within reach: 1 - (1 - reach)^4, not 4 x reach. POE2_DISMEMBER_ONE_HIT=0: each chunk by itself, as before.
+DISMEMBER_ONE_HIT = os.environ.get("POE2_DISMEMBER_ONE_HIT", "1") != "0"
+
+
+def dismember_throw(reach: float) -> float:
+    """The Hits one Wind Blade throw (1 + DISMEMBER_UNIQUE_EXTRA chunks) deals the boss, each landing within reach at `reach`."""
+    reach, chunks = min(max(number(reach), 0.0), 1.0), 1 + DISMEMBER_UNIQUE_EXTRA
+    return 1 - (1 - reach) ** chunks if DISMEMBER_ONE_HIT else chunks * reach
+
+
 def dismember_model(activations: float, chance_pct: float, hit: float, reach: float) -> tuple[float, float]:
-    """(DPS, chunks a second on the boss) from `activations` Wind Blade activations a second at `chance_pct`."""
-    chunks = max(number(activations), 0.0) * max(number(chance_pct), 0.0) / 100 * (1 + DISMEMBER_UNIQUE_EXTRA)
-    return chunks * max(number(hit), 0.0) * min(max(number(reach), 0.0), 1.0), chunks
+    """(DPS, chunks a second thrown at the boss) from `activations` Wind Blade activations a second at `chance_pct`."""
+    throws = max(number(activations), 0.0) * max(number(chance_pct), 0.0) / 100
+    return throws * max(number(hit), 0.0) * dismember_throw(reach), throws * (1 + DISMEMBER_UNIQUE_EXTRA)
 
 
 def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
@@ -2832,7 +2894,9 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     dps += kill_dps
     wind = (f"{acts:.3f} Wind Blade activations/s on the boss (build.wind_blades_activated"
             + ("" if acts > 0 else ": none in this build, 0") + f") x {DISMEMBER_WIND_10.get(name, 0.0):g}% x "
-            f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s" if name == "Dismember II"
+            f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s"
+            + (f", of each {1 + DISMEMBER_UNIQUE_EXTRA} thrown together one can hit the boss ({dismember_throw(reach):.0%} of the "
+               "throws; 'only one of them can damage a single enemy')" if DISMEMBER_ONE_HIT else "") if name == "Dismember II"
             else "Dismember I makes chunks only on a Dismember, which needs a kill")
     killed = ("Kills: none against this preset (0)" if kill_rate <= 0 else
               f"Kills: {kill_rate:.3f} add kills/s ({kills[2] or 'no kills'}) x {kill_share:.1%} whose chunk lands "
@@ -2969,11 +3033,11 @@ def seviras_devotion(build, stats: dict) -> tuple[float, list[dict]]:
     rate = impaling_blade_rate(1 / cooldown, hits)
     dps = rate * hit
     life = number(build.call("stats", fields=["Life"]).get("Life"))
-    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    lost, life = mana_curve.share_taken(build, rate * BLOOD_NOVA_LIFE_PCT / 100, life)
     if lost > 0:
         old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
-        part = (f"{SEVIRAS_DEVOTION}'s Blood Nova {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at "
-                f"full Life ({life:,.0f}) = {lost:,.1f}/s")
+        part = (f"{SEVIRAS_DEVOTION}'s Blood Nova {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, at {life:,.0f} Life = "
+                f"{lost:,.1f}/s")
         build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
     return dps, [{"label": label, "value": f"+{dps:,.1f} DPS", "confidence": "MEDIUM-LOW",
                   "basis": (f"{rate:.3f} novas/s (one each {cooldown:g} s cooldown, then the next of {hits:.2f} main "
@@ -3937,6 +4001,30 @@ def swift_affliction_magnitude_for(assumptions, main, forbidden=frozenset()) -> 
         "play": None}]
 
 
+# (FIX5, U501) The note beside bridge.acuteAfflictionRow: what Acute Affliction would be worth to a main skill that states no duration.
+ACUTE_NO_DURATION = os.environ.get("POE2_ACUTE_NO_DURATION", "1") != "0"
+ACUTE_STAT = "support_swift_affliction_non_ailment_damage_over_time_+%_final_if_duration_below_1_second"
+ACUTE_ENTRY = "model-fix5-acute-affliction-no-duration"
+
+
+def acute_affliction_for(assumptions, main, stats: dict) -> list[dict]:
+    """(U501) [the note] where the main skill has Acute Affliction and damage over time of its own, but no Duration."""
+    from builder.search import conditions
+    if main is None or not ACUTE_NO_DURATION or not rules10.on() or number(stats.get("TotalDot")) <= 0 or number(stats.get("Duration")) > 0:
+        return []
+    raw = assumptions.build.call("activeSkills", levelStats=[main.name], supportStats=[ACUTE_STAT])
+    row = conditions.main_entry(assumptions.build, main.name, raw["skills"])
+    more = number((row.get("supportStats") or {}).get(ACUTE_STAT))
+    if not more:
+        return []
+    return [{"label": f"Acute Affliction: {main.name} has no duration of one second or less*", "value": "x1 (not counted)",
+             "confidence": "LOW", "entry": ACUTE_ENTRY,
+             "basis": (f'"Causing effects with a duration of one second or less to deal more non-Ailment damage over time": {main.name} states '
+                       f"no duration, and Path of Building took that as 0 seconds. If the game does too (UNVERIFIED): x{1 + more / 100:.2f}, "
+                       f"{number(stats.get('TotalDot')) * (1 + more / 100):,.0f} instead of {number(stats.get('TotalDot')):,.0f} a second"),
+             "play": None}]
+
+
 # (GEMR25, MECHR18's unread support_deceleration_projectile_damage_+%_final; an UNDERCOUNT) Heavy Projectiles I / II
 # (the 1.0 overlay sup_dex.lua 4374 / 4410: 10 / 15, beside their -25 / -30% less Projectile Speed): "Projectiles from
 # Supported Skills deal {0}% more Damage" (gem_stat_descriptions 1005; 1.0.0 notes lines 1317-1318: Projectile
@@ -4459,8 +4547,11 @@ def pact_for(assumptions, main, group, stats: dict, forbidden=frozenset(), found
         beside = number((getattr(main, "support_stats", None) or {}).get(models.SACRIFICE_STAT)) / 100
         gained, lost_life, flow_how = pact_life_flow(build, stats)
 
+    # (U820) other skills that Sacrifice a share of the Life you have take from the same Life (a pass behind)
+    aside = max(number(getattr(build, "sacrifice_pull", 0.0)) - number(getattr(build, "sacrifice_pull_main", 0.0)), 0.0) if paying else 0.0
+
     def held(minion_share: float) -> float:  # (the Life you stand at with this share of the casts on a minion)
-        return pact_current_life(own, (1 - minion_share) * share + beside, rate, gained - lost_life) if paying else own
+        return pact_current_life(own, (1 - minion_share) * share + beside + aside / rate, rate, gained - lost_life) if paying else own
 
     def drained(minion_share: float) -> str:  # (U413: the Life the self-casts leave, in words)
         at = held(minion_share)
@@ -4987,11 +5078,11 @@ def blood_nova_flask(build, uses_of=None) -> tuple[float, list[dict]]:
                       "play": "Use your Life Flask on the boss to set off Blood Nova: without flask uses, no nova"}]
     dps = round(rate * hit, 2)
     life = number(build.call("stats", fields=["Life"]).get("Life"))
-    lost = rate * BLOOD_NOVA_LIFE_PCT / 100 * life
+    lost, life = mana_curve.share_taken(build, rate * BLOOD_NOVA_LIFE_PCT / 100, life)
     if lost > 0:
         old, old_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
-        part = (f"Blood Nova on Life Flask use {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, taken at full "
-                f"Life ({life:,.0f}) = {lost:,.1f}/s")
+        part = (f"Blood Nova on Life Flask use {BLOOD_NOVA_LIFE_PCT:g}% of current Life x {rate:.3f}/s, at {life:,.0f} Life = "
+                f"{lost:,.1f}/s")
         build.sacrifice_life = (number(old) + lost, f"{old_how}; {part}" if old_how else part)
     own = (build.main_group() if callable(getattr(build, "main_group", None)) else None) or {}
     if own.get("index") == spot[0]["index"] and (own.get("mainActiveSkill") or 1) == spot[1]:  # (FIX2, U357: PoB's own entry has it)
@@ -5364,7 +5455,7 @@ def greatwolfs_bane(build, main, stats: dict, texts: list[str] | None = None,
         try:
             boss = bosses.of(stats)
             pool, part = conditions_mod.boss_pool(boss.name), bosses.life_share_of_pool(boss.name)
-            full = number(stats.get("FullDPS"))
+            full = models.blood_damage(stats)  # (FIX3, U505)
             k = 1 + models.anaemia_10(texts or [], stats)[0] / 100
             both, cb_how = models.corrupted_blood_extra(other_inflict + inflict, full, pool * part, pool * (1 - part), k)
             alone = (models.corrupted_blood_extra(other_inflict, full, pool * part, pool * (1 - part), k)[0]
@@ -8530,6 +8621,7 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
             or getattr(main, "triggered", False)):
         return [], []
     build = assumptions.build
+    build.batwing_main = None  # (U509: its storms, for batwing_side's further copies)
     read = build.call("stats", fields=["Speed", "AverageDamage", "Duration", "AreaOfEffectRadius"])
     uses = number(read.get("Speed"))
     if uses <= 0 or number(read.get("AverageDamage")) <= 0:
@@ -8549,6 +8641,7 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
     factor, storms, life = batwing_factor(uses, plain_life, stay, share)
     plain, plain_storms, _ = batwing_factor(uses, plain_life, stay, 0.0)
     both = batwing_factor(uses, plain_life, stay, share, on_boss=BATWING_LIMIT)[0]  # (A67-452's row)
+    build.batwing_main = (factor, storms)
     mods = [models.raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
     stealth_how = (f"{share:.0%} of its uses from Stealth ({'; '.join(entries_how)}): storms last x1.5 then"
                    if share > 0 else "no Stealth entry in the build: its 50% more Duration from Stealth never applies (x1)")
@@ -8647,6 +8740,28 @@ def earthrend_for(main, level_stats: dict, support_stats: dict, texts: list[str]
 # grant is "more Evasion to Allies" in the storm (evasion_+%_final_granted_while_within_batwing_brume_bat_swarm, a
 # defence; checked: BatwingBrumePlayer's one stat set, 1.0 overlay other.lua, game 27491293), so its own damage is what
 # it adds to the score (the no-pure-utility rule: outside Full DPS a side Batwing Brume adds no damage here).
+# (U509, AUD1 31 Dec; an OVERCOUNT of x16 on a recorded build that holds the skill twice) The entry's scale goes by the skill's NAME, as
+# does batwing_for's DPS MORE, so with Batwing Brume as the main skill AND in another group both entries got both (x10.97 and x21.07).
+# Two side copies multiplied their factors together the same way. Now the copies share what the game gives the skill once: the limit of
+# 2 storms (KeywordPopups Limit: "When multiple Skills share the same type of Limit, the value of the Skill you're using applies") and,
+# under the lower reading above, the one storm that hits the boss at a time. The main's storms come first, each further copy adds what
+# they leave open (0 where they always cover him), and the name's scale is the copies' own, each weighed by its DPS at its real uses.
+# POE2_BATWING_COPIES=0: before.
+BATWING_COPIES = os.environ.get("POE2_BATWING_COPIES", "1") != "0"
+
+
+def batwing_added(ahead: float, own: float, on_boss: float = BATWING_ON_BOSS, limit: float = BATWING_LIMIT) -> float:
+    """(U509) The storms that `own` more of a copy put on the boss beside the `ahead` of the copies before it."""
+    return max(min(ahead + own, limit, on_boss) - min(ahead, limit, on_boss), 0.0)
+
+
+def batwing_scale(copies: list[tuple[float, float]]) -> float:
+    """(U509) The one scale of entries that share the name: `copies` = [(a copy's DPS as Path of Building and the press scale count it,
+    its own factor on that)]; weighed alike where no DPS is read."""
+    whole = sum(w for w, _ in copies)
+    return sum(w * x for w, x in copies) / whole if whole > 0 else sum(x for _, x in copies) / len(copies)
+
+
 def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
     """Notes for Batwing Brume side groups; scales their Full DPS entries in place (see above)."""
     from builder.search import bosses, models
@@ -8659,6 +8774,10 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     choices = models.press_choices(build)
     notes: list[dict] = []
+    held = getattr(build, "batwing_main", None) if BATWING_COPIES and main is not None and main.name == BATWING else None
+    first, ahead = held or (1.0, 0.0)  # (the DPS MORE that the main's model puts on the name, its storms up)
+    copies = [(number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
+               * number((getattr(build.objective, "press_scales", None) or {}).get("_main_share", 1.0)), 1.0)] if held else []
     for group in build.groups():
         if not group.get("enabled") or not group.get("fullDPS") or group["index"] == main_index:
             continue
@@ -8682,10 +8801,20 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
         stay, _fixed, stay_how = models.storm_stay(boss, radius, longest)
         factor, storms, _ = batwing_factor(uses, life, stay, share)
         both = batwing_factor(uses, life, stay, share, on_boss=BATWING_LIMIT)[0]  # (A67-452's row)
-        if abs(factor - 1.0) <= 1e-9:
+        beside = ""
+        if BATWING_COPIES:
+            took = [batwing_added(ahead, storms, most) * stay / BATWING_INTERVAL_S / uses for most in (BATWING_ON_BOSS, BATWING_LIMIT)]
+            if ahead > 0:
+                beside = (f" {ahead:.2f} storms of your other {BATWING} stand already and share the limit: it adds what they leave open. "
+                          f"Counted alone: x{factor:.2f}.")
+            factor, both, ahead = took[0], took[1], min(ahead + storms, BATWING_LIMIT)
+            speed = number(row.get("speed"))
+            copies.append((number(row.get("TotalDPS")) * (min(uses / speed, 1.0) if speed > 0 else 1.0), factor / first))
+        elif abs(factor - 1.0) <= 1e-9:
             continue
-        scales = build.objective.entry_scales
-        scales[BATWING] = scales.get(BATWING, 1.0) * factor
+        else:
+            scales = build.objective.entry_scales
+            scales[BATWING] = scales.get(BATWING, 1.0) * factor
         notes.append({"label": f"{BATWING}'s storm of bats (beside the main skill)*", "value": f"x{factor:.2f} on its entry",
                       "confidence": "MEDIUM-LOW", "entry": BATWING_ENTRY,
                       "basis": (f"its Full DPS entry is PoB's one hit a use; at {uses:.3f} uses/s ({how}) its storms "
@@ -8693,9 +8822,12 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                                 if share > 0 else "no Stealth entry in the build: x1 life") + ") "
                                 f"keep {storms:.2f} up, one hitting the boss at a time (two overlapping both hitting it is UNVERIFIED: the "
                                 f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}, RESEARCH128's lean, MEDIUM-LOW), every "
-                                f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}). "
+                                f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}).{beside} "
                                 f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
+    if BATWING_COPIES and notes:
+        scales = build.objective.entry_scales
+        scales[BATWING] = scales.get(BATWING, 1.0) * batwing_scale(copies)
     return notes
 
 

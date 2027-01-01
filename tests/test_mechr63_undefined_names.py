@@ -4,8 +4,11 @@ saw it. This reads every module's compiled code (Python's own cached copy where 
 
 from __future__ import annotations
 
+import ast
 import builtins
 import opcode
+import re
+from collections import Counter
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import CodeType
@@ -48,3 +51,33 @@ def test_every_name_a_function_reads_exists():
         if bad := undefined(code):
             found[name] = bad
     assert not found and read > 100
+
+
+# (FIX6) U516 named its switch models.BEAR_ROAR, 14,000 lines below the BEAR_ROAR that is the skill's name: the later one wins, and a
+# bear's "Ferocious Roar before it" was gone. These older doubles say the same thing twice (read 1 Jan 2027: METEOR_RADIUS 1.6 and
+# 1.5 m is a fallback where Path of Building's number isn't read, SWARM_ATTACK_MORE_1_0's second line is its correction).
+SAID_TWICE = {
+    "boss_hits": {"DAMAGING_AILMENTS"}, "recovery": {"RECENTLY_S"},
+    "models": {"BOSS_POWER", "ARCHON_RECOVERY", "CROSS_SLASH", "RAGE_MAXIMUM", "DECOMPOSE", "REPULSION", "REPULSION_BLOCK", "RECENTLY",
+               "ARMOUR_RATIO", "RECENTLY_SECONDS", "SWARM_ATTACK_MORE_1_0", "HERALD_OF_BLOOD", "TOXIC_SPREAD", "DECAYING_HEX",
+               "AGGRAVATE_OLDER", "AGGRAVATE_EMPOWERED", "METEOR_RADIUS"}}
+CONSTANTS = re.compile(r"^([A-Z][A-Z0-9_]+(?:, [A-Z][A-Z0-9_]+)*)(?:: [^=\n]+)? = (.*)$", re.M)
+
+
+def twice(text: str, known: frozenset | set = frozenset()) -> set[str]:
+    """The constants that a module sets more than once at its top level (`known` and one that grows from its own value aside)."""
+    sets = Counter(name for names, value in CONSTANTS.findall(text) for name in names.split(", ")
+                   if not re.search(rf"\b{name}\b", value))
+    found = {name for name, count in sets.items() if count > 1} - known
+    if not found:
+        return found
+    real = Counter(x.id for node in ast.parse(text).body if isinstance(node, (ast.Assign, ast.AnnAssign))  # (not words inside a text)
+                   for x in ast.walk(node) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store))
+    return {name for name in found if real[name] > 1}
+
+
+def test_no_constant_is_set_a_second_time():
+    assert twice('ROAR = "a"\nAA, ROAR = 1, 2\nBB = 1\nBB = (*BB, 2)\nif BB:\n    AA = 2\nT = """\nAA = 3\n"""\n') == {"ROAR"}
+    found = {path.stem: bad for path in sorted(ROOT.rglob("*.py"))
+             if (bad := twice(path.read_text(encoding="utf-8"), SAID_TWICE.get(path.stem, set())))}
+    assert found == {}

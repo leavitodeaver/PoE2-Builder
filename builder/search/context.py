@@ -25,6 +25,7 @@ from builder import timeless_draw
 from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, unique_versions
 from builder.data.rules import rules as game_rules
 from builder.data.rules import set_preview
+from builder.data.unique_levels import unique_level
 from builder.ledger import gap_list, item_lines, translate, wrong
 from builder.request.constraints import (PRESSED_PERSISTENT, CompiledRequest, ascendancy_groups, compile_request,
                                          passive_rules)
@@ -368,10 +369,32 @@ BACK_IN_10 = {"Thunderstep": "Thunderous Impact", "The Fallen Formation": "Endur
 # already holds Refutation, AUDIT66 A66-40 / TRAIN_BINDINGS 23:23)
 
 
-def gone_unique(name: str, raw: str | None) -> bool:
-    """A unique no league character can get (GONE_UNIQUES), unless 1.0 brought it back and `raw` is its 1.0 text."""
+# (FIX5, U830; an OVERCOUNT: a sword nobody has, on nine of the 1,912 recorded builds) 1.0 uniques the game doesn't drop YET.
+# Echo of Kalandra: its notes line (1.0.0, 10 Dec) makes it a new unique, but the players met its secret condition only on
+# 23 Dec and GGG then kept its drop off because of a bug that crashes the game; "as soon as" it is mended they will say so.
+# Checked on 31 Dec 2026, search summaries of three pages that agree: poe2wiki's page (drop-disabled before its release),
+# allthings.how (of 29 Dec: 1.0.1 Hotfix 9 doesn't turn it on), games.gg (swords and daggers of 1.0); and no listing of it,
+# trade site 16 Dec, poe.ninja 31 Dec. RE-CHECK with each patch: once it drops, take its row out (POE2_WAITING_UNIQUES=0:
+# offered, as before).
+WAITING_UNIQUES_10: dict[str, str] = {
+    "Echo of Kalandra": "can't drop yet: GGG keeps it off until a crash is mended (31 Dec 2026)",
+} if os.environ.get("POE2_WAITING_UNIQUES", "1") != "0" else {}
+
+
+def waiting_unique(name: str) -> str | None:
+    """(U830) Why nobody can have this 1.0 unique yet (WAITING_UNIQUES_10), else None."""
     from builder import rules10
 
+    return WAITING_UNIQUES_10.get(name) if rules10.on() else None
+
+
+def gone_unique(name: str, raw: str | None) -> bool:
+    """A unique no league character can get (GONE_UNIQUES, or not yet: WAITING_UNIQUES_10), unless 1.0 brought it back and
+    `raw` is its 1.0 text."""
+    from builder import rules10
+
+    if waiting_unique(name):
+        return True
     if name not in GONE_UNIQUES:
         return False
     return not (rules10.on() and name in BACK_IN_10 and raw is not None and BACK_IN_10[name] in raw)
@@ -1135,11 +1158,12 @@ class Context:
     def bases_by_name(self) -> dict[str, dict]:
         return {b["name"]: b for b in self.data.bases}
 
-    def _base_ok(self, base: dict, unique: bool = False) -> bool:
+    def _base_ok(self, base: dict, unique: bool = False, level: int | None = None) -> bool:
         """PoB hides a base only a unique uses (Forgotten Warden's Primal Markings, Loreweave's Ornate Ringmail): never a
-        normal item, but its unique is (it's offered only with a market price, so only while it's in the game)."""
+        normal item, but its unique is (it's offered only with a market price, so only while it's in the game). `level`: the
+        unique's own (U706, unique_levels)."""
         req = base.get("req") or {}
-        return ((unique or not base.get("hidden")) and (req.get("level") or 0) <= self.level
+        return ((unique or not base.get("hidden")) and ((req.get("level") or 0) if level is None else level) <= self.level
                 and base["type"] not in self.compiled.filters.forbidden_item_classes)
 
     def _style_ok(self, base: dict | None) -> bool:
@@ -1274,7 +1298,8 @@ class Context:
             for option in self.copy_options(unique, floors):  # (SEARCH25: Runeforged / Runemastered copies)
                 options.setdefault(option.type, []).append(option)
             base = self.bases_by_name.get(unique["base"])
-            if base is None or not self._base_ok(base, unique=True) or not self._style_ok(base):
+            needs = unique_level(unique["name"], unique["raw"], ((base or {}).get("req") or {}).get("level") or 0)  # (FIX5, U706)
+            if base is None or not self._base_ok(base, unique=True, level=needs) or not self._style_ok(base):
                 continue
             if rules.blocked_floors(unique["raw"]) & floors:
                 continue  # e.g. Veil of the Night under a resistance floor (game_rules.yaml floor_blockers)
@@ -1285,19 +1310,19 @@ class Context:
             options.setdefault(base["type"], []).extend(self.granted_versions(self.seed_asked(ItemOption(
                 unique["name"], base["name"], base["type"], base.get("subType"),
                 self.corrected_raw(unique["name"], unique["raw"]), True,
-                price, confidence, (base.get("req") or {}).get("level") or 0))))
+                price, confidence, needs))))
             # (ITEMS17) a unique rolling ONE of several optional lines (Serpent's Egg): one copy per line, priced as it
             for copy in unique_line_variants.line_variant_copies(unique["name"], unique["raw"]):
                 options[base["type"]].extend(self.granted_versions(ItemOption(
                     unique["name"], base["name"], base["type"], base.get("subType"),
                     self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
-                    (base.get("req") or {}).get("level") or 0, version=copy["version"],
+                    needs, version=copy["version"],
                     price_note=unique_line_variants.PRICE_NOTE)))
             for copy in pool_uniques.one_of_copies(unique["name"], unique["raw"]):  # (ITEMS19: its other variants)
                 held = pool_uniques.one_of_price(self, ItemOption(  # (AUDIT99 A67-375: priced per variant)
                     unique["name"], base["name"], base["type"], base.get("subType"),
                     self.corrected_raw(unique["name"], copy["raw"]), True, price, confidence,
-                    (base.get("req") or {}).get("level") or 0, version=copy["version"],
+                    needs, version=copy["version"],
                     variants=copy["variants"]), copy["unseen"])
                 if held is not None:
                     options[base["type"]].extend(self.granted_versions(held))
@@ -1315,7 +1340,9 @@ class Context:
         out = []
         for copy in base_variants.offered_copies(unique, set(self.bases_by_name)):
             base = self.bases_by_name.get(copy["base"])
-            if base is None or not self._base_ok(base, unique=True) or not self._style_ok(base):
+            own = ((base or {}).get("req") or {}).get("level") or 0
+            needs = max(own, unique_level(unique["name"], copy["raw"], own))  # (FIX5, U706)
+            if base is None or not self._base_ok(base, unique=True, level=needs) or not self._style_ok(base):
                 continue
             if rules.blocked_floors(copy["raw"]) & floors:
                 continue
@@ -1332,7 +1359,7 @@ class Context:
                 price, confidence, how = entry[0], entry[2] or "unknown", entry[3]
             raw = self.corrected_raw(unique["name"], copy["raw"])
             option = ItemOption(unique["name"], base["name"], base["type"], base.get("subType"), raw, True, price,
-                                confidence, (base.get("req") or {}).get("level") or 0, version=version, price_note=how)
+                                confidence, needs, version=version, price_note=how)
             if granted_rolls.rolled(raw):  # (COV75, the manager 09 Dec 00:16: the level-20 roll, SSF too)
                 level = granted_rolls.assumed_level(unique["name"])
                 option = dataclasses.replace(option, raw=granted_rolls.with_level(raw, level), granted_assumed=level)
@@ -1365,7 +1392,8 @@ class Context:
                 option = ItemOption(name, base["name"], base["type"], base.get("subType"),
                                     self.corrected_raw(name, granting_version(
                                         unique["raw"], (*grants, *self.compiled.request.require.skills))), True,
-                                    priced[0], priced[1], (base.get("req") or {}).get("level") or 0)
+                                    priced[0], priced[1],
+                                    unique_level(name, unique["raw"], (base.get("req") or {}).get("level") or 0))  # (U706)
                 # Required: the cheapest level the trade site sells (granted_versions), else an endgame copy
                 return min(self.granted_versions(self.seed_asked(option), capped=False), key=lambda o: (o.price or 0.0))
         return None

@@ -39,6 +39,11 @@ WHOLE_STEPS = os.environ.get("POE2_WHOLE_STEPS", "1") != "0"
 # a power of 5, three times the reading gave x243. Past a half and past double, a power over 1 in size goes on in plain proportion from there
 # (bridge.ownRatio's `far`), and powers that several numbers add up to are held to MOST_POWER as each one is. POE2_RATIO_HELD=0: before.
 FAR = 2.0 if os.environ.get("POE2_RATIO_HELD", "1") != "0" else 0.0
+# (U257, AUDIT112's A67-678) One step down only is a poor witness: at a threshold (life_walk_deaths where one hit just kills) it told a jump of
+# x0.13 where the what-if's own answer is x1.00, and the walks of Remnants roll dice, so 18 of 210 guesses pointed the wrong way. So the
+# number is asked a step up too, and the slope is the smaller of the two, 0 where one of them stands still or points the other way: at least
+# as close as a fixed number in all 16 functions the auditor measured. POE2_SLOPE_BOTH_WAYS=0: the step down alone, as before.
+BOTH_WAYS = os.environ.get("POE2_SLOPE_BOTH_WAYS", "1") != "0"
 LOUD = 4.0  # (a sum whose parts, all taken positive, are over this many times the sum is a small rest of big numbers: search effort, LOW)
 
 
@@ -257,19 +262,28 @@ def _bare(value: Any, moved: Any = None, by: float = 1.0) -> Any:
 
 
 def _through(value: float, kept: Any, asked: tuple, place: int | None, numbers: tuple) -> tuple:
-    """The product a simulation's answer moves like: for each number it was asked with, how far the answer moves with that one STEP lower.
+    """The product a simulation's answer moves like: for each number it was asked with, how far the answer moves with that one STEP lower and
+    STEP higher, the smaller of the two (BOTH_WAYS).
     (AUDIT112, A67-676) That may be under the least its callers ever ask: a kept function must come back there too. One that raises an error
     there is held fixed; one that never ends would hang the search (tests/test_train195_number_cache.py asks every one of them)."""
     powers: dict[tuple, float] = {}
-    for number in numbers:
-        args, named = _bare(asked, number, 1 - STEP)
+
+    def slope_at(number: Any, way: float) -> float:
+        """The answer's power in `number`, measured at `way` times it; 0 where it raises, stops or turns there: held fixed."""
+        args, named = _bare(asked, number, way)
         try:
             after = kept(*args, **dict(named))
         except (ArithmeticError, ValueError, IndexError):
-            continue
+            return 0.0
         after = after if place is None else after[place]
-        if after * value > 0:  # (else it stops or turns there: held fixed)
-            slope = min(max(math.log(after / value) / math.log(1 - STEP), -MOST_POWER), MOST_POWER)
+        return min(max(math.log(after / value) / math.log(way), -MOST_POWER), MOST_POWER) if after * value > 0 else 0.0
+
+    for number in numbers:
+        slope = slope_at(number, 1 - STEP)
+        if slope and BOTH_WAYS:
+            up = slope_at(number, 1 + STEP)
+            slope = 0.0 if up * slope <= 0 else min(slope, up, key=abs)
+        if slope:
             for key, power in _product(number):
                 powers[key] = powers.get(key, 0.0) + power * slope
     return tuple(sorted((k, p) for k, p in powers.items() if abs(p) > 1e-9))

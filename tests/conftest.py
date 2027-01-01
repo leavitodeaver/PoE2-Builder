@@ -265,11 +265,14 @@ def pytest_report_header(config):
 
 def pytest_configure(config):
     import os
-    import tempfile
+
+    import temp_folders
     _guard_real_engines()
     # (FINALIZE5) a test never reads or writes this PC's measured finalize costs (data/finalize_costs.json): its own
     # empty file per pytest process, so a plan reads builder/search/tail_costs.DEFAULTS
-    os.environ["POE2_FINALIZE_COSTS"] = os.path.join(tempfile.mkdtemp(prefix="poe2_costs_"), "finalize_costs.json")
+    os.environ["POE2_FINALIZE_COSTS"] = os.path.join(temp_folders.own_costs_folder(config), "finalize_costs.json")
+    if not _xdist_worker(config):
+        temp_folders.sweep()  # (OLD1, U263)
     # (PRICE1) no test asks poe.ninja or GGG for prices (builder/data/prices.py freshen); those that test it set it back
     os.environ["POE2_PRICE_REFRESH"] = "0"
     if _xdist_worker(config):

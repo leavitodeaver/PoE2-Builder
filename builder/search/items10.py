@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 from pathlib import Path
 
@@ -1705,8 +1706,7 @@ UNIQUE_TEXT_10 = {
     # (R10 UNIQ10, lines 296-298; game 27312575 Mods 18088-18090 UniqueCannotUseCharms1 / UniqueGlobalAdditionalCharm2 /
     # UniqueWildwoodEmpowerment1) the rework's other lines. The game renders "Charms cannot be Used": written in the
     # wording PoB parses (ModParser 5664 "cannot use charms": CharmLimit OVERRIDE 0), the same rule. Its Wildwood line is
-    # read by builder/search/wildwood10.py and the bridge (BRIDGE_R10.wildwood). The Maji Platemail base (294) is in no
-    # base list yet: Explorer Armour kept (WAITS-1.0-DATA, as before)
+    # read by builder/search/wildwood10.py and the bridge (BRIDGE_R10.wildwood). Its base (294): BASE_MOVES_10 (U705)
     "Pragmatism": ("295-298", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion"),
                                ("-17% to Chaos Resistance", "+17% to Chaos Resistance"),
                                ("Charms use no Charges", None)],
@@ -1742,7 +1742,7 @@ UNIQUE_TEXT_10 = {
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
 # Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).
-# Pragmatism's Maji Platemail (line 294) isn't in 0.5's data: WAITS-1.0-DATA (BaseItemTypes, 11 Dec). Zerphi's Serape's
+# Pragmatism's Maji Platemail (line 294) isn't in 0.5's data (NEW_BASES_10): its row applies over PoB's 1.0 data. Zerphi's Serape's
 # rework lines (365-366) are MECHC1's rows; its base move (364) is here.
 BASE_MOVES_10 = {
     "Beetlebite": ({"Velour Shoes": "Threaded Shoes", "Runemastered Velour Shoes": "Runemastered Threaded Shoes"}, 16),
@@ -1757,12 +1757,35 @@ BASE_MOVES_10 = {
     "Midnight Braid": ({"Rawhide Belt": "Linen Belt"}, None),
     # (ITEMS2, line 356) "It is now found on the Rawhide Belt base item type" (its other lines: tool_uniques.json raw_1_0)
     "Umbilicus Immortalis": ({"Linen Belt": "Rawhide Belt"}, None),
+    # (FIX5, U704; RCK1's find of 31 Dec 2026, an OVERCOUNT of Arcane Surge's effect and an UNDERCOUNT of Infusions held) the base that
+    # PoB's text names, Enlightened Robe, is the other one of two that swapped names in 1.0: every live Silks is an Arcane Raiment ("+1 to
+    # maximum number of Elemental Infusions"; checked: poe.ninja 31 Dec, 2,585 plus 13 Runemastered, none on Enlightened Robe; second
+    # source: the trade site's own item list, scratch/items22/trade4.json). No other unique with a card on poe.ninja stands on another
+    # base there than in our data (checked: all of ours against the cards of 31 Dec, 1.0's renamed bases included). The level is the
+    # base's (67): None. POE2_SILKS_BASE=0: as before
+    "Silks of Veneration": ({"Enlightened Robe": "Arcane Raiment"}, None),
+    # (FIX5, U705; RCK1's find of 31 Dec 2026, an UNDERCOUNT: about half of the item's own Armour and Evasion) 1.0.0's line on
+    # Pragmatism: "Is now found on the Maji Platemail base item type"; PoB's 1.0 text still names Explorer Armour (149 / 132, level
+    # 33) where the base has 303 / 276, level 65, 67 Str and 67 Dex (27643583 FourBodyStrDexUnique1; PoB's 1.0 Bases/body.lua the
+    # same, hidden: only its unique uses it). Second source: poe.ninja 31 Dec: 4,850 listed on Maji Platemail (level 65, Armour
+    # 909-1200, Evasion 828-1093), 123 on the Runemastered one, and 2 old ones on Runemastered Explorer Armour, which no new
+    # character can make (1.0.1 line 218). PoB's data has no Runemastered Maji Platemail (v0.23.1's Bases/body.lua), so that one of
+    # the listed ones isn't offered (an UNDERCOUNT, small). POE2_PRAGMATISM_BASE=0: as before
+    "Pragmatism": ({"Explorer Armour": "Maji Platemail"}, 65),
 }
+# (U705) the new bases that PoB's 0.5 data lacks: over that data the unique stays on its old base
+NEW_BASES_10 = frozenset({"Maji Platemail"})
 # A moved unique's old base implicit lines -> the new base's (0.5 text; BASE_IMPLICITS_10 then gives the 1.0 numbers)
 BASE_MOVE_IMPLICITS_10 = {
     "Midnight Braid": [("(20-30)% increased Life Recovery from Flasks", "(20-30)% increased Mana Recovery from Flasks")],
     "Umbilicus Immortalis": [("(20-30)% increased Mana Recovery from Flasks", "(20-30)% increased Life Recovery from Flasks")],
+    # (FIX5, U704: PoB's 1.0 text has the 1.0 line of the base it names)
+    "Silks of Veneration": [("(25-35)% increased effect of Arcane Surge on you", "+1 to maximum number of Elemental Infusions")],
 }
+if os.environ.get("POE2_SILKS_BASE", "1") == "0":
+    del BASE_MOVES_10["Silks of Veneration"], BASE_MOVE_IMPLICITS_10["Silks of Veneration"]
+if os.environ.get("POE2_PRAGMATISM_BASE", "1") == "0":
+    del BASE_MOVES_10["Pragmatism"]
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 # (GAP4) The 1.0 files rename the base Zerphi's Serape moves to (1.0.0 line 65 "Torment Jacket"): BaseItemTypes
@@ -1840,6 +1863,12 @@ def unique_name_10(unique: dict) -> dict:
     return {**unique, "name": new, "raw": raw, **({"key": new + key[len(old):]} if key and key.startswith(old) else {})}
 
 
+def _pob_05() -> bool:
+    from builder.search import models
+
+    return models.pob_data_05()
+
+
 def unique_10(unique: dict) -> dict:
     """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
     from builder import rules10
@@ -1852,6 +1881,8 @@ def unique_10(unique: dict) -> dict:
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
+    if NEW_BASES_10.intersection(moves.values()) and _pob_05():
+        moves, level = {}, None  # (U705)
     unique = unique_implicits_10(unique, moves)  # (ITEMS14: the base lines from the 1.0 export, first)
     moves = pob_base_names_10(moves)  # (GAP4: the base names PoB's data holds)
     # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the

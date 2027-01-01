@@ -19,6 +19,7 @@ another reason to pool several.
 from __future__ import annotations
 
 import gzip
+import itertools
 import json
 import os
 import time
@@ -39,6 +40,7 @@ FOLDER = "ggg-exchange"
 _ORB = "Metadata/Items/Currency/"
 UNITS = {_ORB + "CurrencyModValues": "divine", _ORB + "CurrencyAddModToRare": "exalted", _ORB + "CurrencyRerollRare": "chaos"}
 DIVINE = _ORB + "CurrencyModValues"
+_WRITES = itertools.count()  # (a number for each file written: write_atomic)
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,9 @@ class Traded:
 def write_atomic(path: Path, text: str) -> None:
     """Write a file so that a reader (this process's or another's) sees the old one or the new one, never half of it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    # (U303) a name of its own for each writing, not for each process: the button pressed while the tool refreshed by itself
+    # wrote the same file twice at once, and one of the two took the other's away
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{next(_WRITES)}.tmp")
     tmp.write_text(text, encoding="utf-8")
     for attempt in range(20):
         try:
@@ -65,15 +69,20 @@ def write_atomic(path: Path, text: str) -> None:
 
 
 def compact(digest: dict) -> dict:
-    """{league: {good: {unit: [bought, paid]}}}: what a digest says about goods traded against the three orbs."""
+    """{league: {good: {unit: [bought, paid]}}}: what a digest says about goods traded against the three orbs. (U304) A market
+    that isn't told as GGG documents it is passed over; the others of that hour still price."""
     out: dict[str, dict] = {}
     for market in digest.get("markets") or []:
-        pair, volume = market.get("market_pair") or [], market.get("volume_traded") or {}
-        if len(pair) != 2:
+        if not isinstance(market, dict):
+            continue
+        pair, volume, league = market.get("market_pair"), market.get("volume_traded"), market.get("league")
+        if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(good, str) for good in pair)
+                and isinstance(volume, dict) and isinstance(league, str) and league
+                and all(isinstance(volume.get(good, 0), (int, float)) for good in pair)):
             continue
         for good, orb in (pair, pair[::-1]):
             if orb in UNITS and volume.get(good) and volume.get(orb):
-                units = out.setdefault(market["league"], {}).setdefault(good, {})
+                units = out.setdefault(league, {}).setdefault(good, {})
                 bought, paid = units.get(orb, (0, 0))
                 units[orb] = [bought + volume[good], paid + volume[orb]]
     return out
@@ -137,6 +146,9 @@ class ExchangeFeed:
                 digest = self._get(hour)
             except (OSError, ValueError, EOFError) as error:  # (no net, a refusal, a cut-off file)
                 problem = f"{type(error).__name__}: {error}"
+                break
+            if not isinstance(digest, dict) or not isinstance(digest.get("markets") or [], list):
+                problem = "the feed answered with something else than its list of markets"  # (U304: poe.ninja is asked instead)
                 break
             if not digest.get("markets"):
                 if hour == self.last_hour():  # not published yet: the hours before it are

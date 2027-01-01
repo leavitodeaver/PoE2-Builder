@@ -406,7 +406,7 @@ def granted_skill_names(game) -> set[str]:
 def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
     """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
     LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
-    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique, unlisted
+    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique, unlisted, waiting_unique
 
     nobody = unlisted()  # (MISSING10: nobody lists these in the league; the form still offers them, marked: options' "unlisted")
     gone = {name: why for name, why in gone_gems().items() if name not in nobody}
@@ -435,7 +435,7 @@ def unobtainable_names(game=None) -> dict[str, dict[str, str]]:
         out[key] = {name: why for name, why in out[key].items() if name not in offered}
     uniques = (game or data).uniques  # (UI12; A67-176: the form's data, with the 1.0 preview uniques)
     kept = {u["name"] for u in uniques if not gone_unique(u["name"], u.get("raw"))}
-    out["uniques"] = {u["name"]: "can no longer be obtained (builder/search/context.GONE_UNIQUES)"
+    out["uniques"] = {u["name"]: waiting_unique(u["name"]) or "can no longer be obtained (builder/search/context.GONE_UNIQUES)"
                       for u in uniques if u["name"] not in kept}
     return out
 

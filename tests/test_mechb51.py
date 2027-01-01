@@ -223,12 +223,13 @@ def test_hailstorm_rounds_is_held_to_the_bolts_made_and_the_share_that_hits_the_
 
 
 def test_glacial_cascade_and_sunder_hit_the_boss_with_several_areas_a_wave():
-    """R42-5: PoB scores one hit a wave; Glacial Cascade 6 of its 8 bursts (rows 5, 7), Sunder 2.5 of its 5 areas."""
+    """R42-5: PoB scores one hit a wave; Glacial Cascade those of its 8 bursts that touch the boss (U511: 4 on a 0.4 m
+    boss at 2 m; the old flat 6 a row), Sunder 2.5 of its 5 areas."""
     cascade = models.Skill("Glacial Cascade", 1, attack=True)
     sets = [{"label": "Wave", "TotalDPS": 100.0}, {"label": "Final Burst", "TotalDPS": 50.0}]
     mods, notes = models.fissure_count_model(cascade, "Wave", sets, {}, {}, [], 0.4)
-    assert mods[0]["value"] == pytest.approx(500.0) and "6 of its 8 bursts" in notes[0]["basis"]
-    assert "5 of its 8 bursts a wave: x5.000" in notes[0]["basis"] and "7 of its 8 bursts a wave: x7.000" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(300.0) and "4 of its 8 bursts" in notes[0]["basis"]
+    assert "6 of its 8 bursts a wave: x6.000" in notes[0]["basis"]
 
 
 def test_wildshards_novas_add_nothing_on_a_lone_boss_with_rows():
@@ -240,8 +241,9 @@ def test_wildshards_novas_add_nothing_on_a_lone_boss_with_rows():
     assert models.wildshards_note(spark, ["Controlled Destruction"]) == []
 
 
-def test_spectral_volley_fires_its_five_every_three_seconds():
+def test_spectral_volley_fires_its_five_every_three_seconds(monkeypatch):
     """R41-15: 5 Spectral Projectiles every 3 s at 1.2x a projectile, PoB's projectiles at 0.4x counted already."""
+    monkeypatch.setattr(models, "SPECTRAL_STORE", False)  # (R41-15's reading; U608's: tests/test_fix3_spectral.py)
     bow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
                                                                           models.SPECTRAL_MORE_STAT: 20})
     mods, notes = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 2.0, "TotalDPS": 800.0,
@@ -298,9 +300,10 @@ def test_staggering_palms_projectile_is_held_to_the_buff_and_the_hitting_attacks
     assert models.staggering_palm_keep(1.0, 7.5, 3.0, 0.77)[0] == 1.0
 
 
-def test_flame_breath_channels_only_part_of_its_cooldown():
+def test_flame_breath_channels_only_part_of_its_cooldown(monkeypatch):
     """Probe POE2T4763: PoB scores its hits nonstop; the game: a 4 s free window (+ Rage) each 10 s cooldown, after a
     wind-up of 4 attack times."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (U614: 0.5's cooldown from the first moment; 1.0's: test_fix3_flask_fed)
     fb = models.Skill("Flame Breath", 1, attack=True)
     mods, notes = models.flame_breath_model(fb, 7.257, 10.032, 4.0, 0.0, "no Rage")
     assert mods[0]["value"] == pytest.approx(100 * (4.0 / 10.032 - 1), abs=0.01)

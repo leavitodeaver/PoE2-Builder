@@ -528,6 +528,11 @@ def test_meteors_fall_at_the_games_rate_with_every_15th_large_and_walking_calami
     # (GEM22: strongest_ailment_model reads 1 in 15 large at the game's meteors a second, not PoB's per-set timing)
     assert notes[0]["set_shares"] == {"Small Meteor": pytest.approx(14 / 15), "Large Meteor": pytest.approx(1 / 15)}
     assert notes[0]["set_uses"] == pytest.approx(0.5 / 0.15)
+    assert "Row, the small ones" not in notes[0]["basis"]
+    # (U600: nothing says where the small ones land: a row for landing anywhere in the 8 m, the number as it was)
+    same, notes = models.meteor_rate_model(meteors, sets, 0.5, "half", boss=(0.4, "a test's"))
+    low = (100 * (1.2 / 8) ** 2 * 14 + 300) / 0.15 / 15 * 0.5
+    assert same == mods and f"of them reach a boss of 0.4 m, {low:,.0f} DPS" in notes[0]["basis"]
     stars = [{"label": "Small Star", "TotalDPS": 1000.0, "AverageDamage": 300.0},
              {"label": "Large Star", "TotalDPS": 450.0, "AverageDamage": 900.0}]
     starfall = Skill("Starfall", 1, spell=True, triggered=True, stat_set="Small Star")
@@ -1591,6 +1596,7 @@ def test_accelerated_growth_toxic_growth_has_a_not_counted_boss_arena_row():
 def test_magma_spray_fires_once_per_charged_raised_block_and_takes_pobs_flat_entry_out(monkeypatch):
     """GEM26: sprays a second = MECHC36's magma_barrier_rate x one spray; PoB's flat Full DPS entry out; never raised, 0."""
     monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: Magma Barrier's 0.5 8 s; 1.0's 4 s in test_r10_mechc2)
+    monkeypatch.setattr("builder.search.boss_hits.shares", lambda stats: (0.0, 0.0))  # (U483: a boss whose every hit can be Blocked)
     from builder.search import conditions
     rate, how = conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)
     assert rate == pytest.approx(1 / (8.0 + 2.0))
@@ -1917,7 +1923,8 @@ def test_ravenous_swarm_and_hollow_focus_follow_their_repeat_interval(monkeypatc
     assert far[0][0]["scale"] == pytest.approx(-100) and "none hits it" in far[1][0]["basis"]
     bells = Skill(name="Hollow Focus", attack=True, cast_time=1.0, level_stats={models.REPEAT_STAT: 2050})
     mods, notes = models.repeat_interval_model([bells], bells, {"Speed": 1.14}, {"enemyDistance": 20})
-    assert mods[0]["value"] == pytest.approx(100 * ((1 / 2.05) / 1.14 - 1), abs=0.01)
+    share = models.bells_reaching(2.0, models.bosses.hit_radius({"Speed": 1.14})[0])  # (U508: of the bells round you, those by the boss)
+    assert 0.4 < share < 0.7 and mods[0]["value"] == pytest.approx(100 * (share * (1 / 2.05) / 1.14 - 1), abs=0.01)
     assert models.repeat_interval_model([bells], bells, {"Speed": 1.14}, {"enemyDistance": 90})[0][0]["value"] == -100
     assert models.repeat_interval_model([swarm], melee, {}, {}, {models.REPEAT_ENTRY}) == ([], [])
     assert {models.RAVENOUS_SWARM, models.HOLLOW_FOCUS} <= set(models.gem_stat_skills())

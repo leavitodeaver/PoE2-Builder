@@ -78,6 +78,7 @@ def test_his_grave_command_gets_its_own_zero_note():
 
 
 def test_earthquakes_jagged_ground_follows_overabundances_shorter_fuse(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (OLD1, U400: 1.0's fuse is a Detonation Time, the test below)
     # (MECH114: the boss standing still in the ground, the reading this test pins; the walk-out: test_mech114.py)
     monkeypatch.setattr("builder.search.conditions.ground_stay", lambda *a, **k: (1.0, 1.0, ""))
     from builder.search.conditions import jagged_ground
@@ -87,6 +88,29 @@ def test_earthquakes_jagged_ground_follows_overabundances_shorter_fuse(monkeypat
     assert "Overabundance" in how and "40%" in how and "Limit of 7" in how
     same, _ = jagged_ground("Earthquake", {"Slam"}, set(), {"Speed": 0.1}, earthquake=(6.0, 4.0, None))
     assert same == pytest.approx(0.4)
+
+
+def test_in_1_0_a_new_patch_goes_on_the_old_one(monkeypatch):
+    """(OLD1, U400) 1.0.0: "no longer restricted from creating Jagged Ground on top of an existing patch"; and the walking out is
+    the asked boss's."""
+    from builder.search import bosses, conditions
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(conditions, "ground_stay", lambda *a, **k: (1.0, 1.0, ""))
+    quake = lambda speed, **k: conditions.jagged_ground("Earthquake", {"Slam"}, set(), {"Speed": speed}, **k)  # noqa: E731
+    assert quake(0.6)[0] == pytest.approx(1.0)  # (2.4 uses a fuse: 80% before)
+    assert quake(0.2)[0] == pytest.approx(0.8)
+    # (its Detonation Time, not the "Jagged Ground Duration" lines)
+    assert quake(0.2, earthquake=(6.0, 3.0, None))[0] == pytest.approx(0.6)
+    assert quake(0.2, texts=["50% increased Jagged Ground Duration"])[0] == pytest.approx(0.8)
+    monkeypatch.setattr(conditions, "QUAKE_OVERLAP", False)
+    assert quake(0.6)[0] == pytest.approx(0.8)
+    monkeypatch.undo()
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    got = {name: conditions.jagged_ground("Earthquake", {"Slam"}, set(), {"Speed": 1.0, "_boss": name},
+                                          earthquake=(2.0, 4.0, None))[0] for name in (bosses.DEFAULT, "Zarokh, the Temporal")}
+    assert got["Zarokh, the Temporal"] < got[bosses.DEFAULT] < 1.0
+    # (two patches at most, 4 s each: a new one every 2 s, not at every use)
+    assert got[bosses.DEFAULT] == pytest.approx(bosses.stay_share({}, conditions.JAGGED_GROUND_RADIUS, 2.0)[0])
 
 
 def test_a_new_earthquake_patch_waits_for_the_first_use_after_the_eruption():

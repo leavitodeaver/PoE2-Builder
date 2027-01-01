@@ -176,6 +176,9 @@
   confidence: MEDIUM-LOW (the boss's hits a second)
   notes: >-
     MISSING8 (MISSING_LIST C2, an UNDERCOUNT to 0). PoB's own hit at the boss's hits that land on you, one a 1 s cooldown, within 3 m.
+    (U451) And at the hits you deal yourself (the burn of Fireflower, Heartbound Loop's, Scold's Bridle's, Hiltless's, Infernal Step's,
+    Queen's Procession's; Hand of Weeping Black's not read: an undercount): "when you're Hit" names no Enemy. Its Blind (100% on Hit, 4 s)
+    goes into the Blinded state.
   sources: ["builder/search/missing8.py section 12", "game 27643583 BlazingGlarePlayer"]
   status: proposed
 

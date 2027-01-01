@@ -1,0 +1,58 @@
+# OLD1 (31 Dec 2026): models of the fix-4 branch that a request can ban by id.
+
+- id: model-old1-block-main
+  title: "Raise Shield, Parry, Redirection and Kinetic Overload as the main skill: each blow waits for a boss hit you Block (PoB strikes at will)"
+  kind: model
+  model: block_main
+  skill: ["Raise Shield", "Parry", "Redirection", "Kinetic Overload"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    builder/search/block_main.py (U419, AUD1's find; an OVERCOUNT of about x8 on a recorded build), hooked in Assumptions before
+    the multi-set hook. Game: ActiveSkills shield_block "Release immediately after Blocking when an enemy is close to perform a
+    Shield Bash", parry "Ready your Buckler or Targe to parry the next Hit you would take ... retaliating with a quick sweep",
+    redirection, kinetic_overload the same way. A use takes the wait for the next hit that can be Blocked (the boss's damaging uses,
+    bosses.benefit_skill_time, less the red-flash share) + PoB's own use time, as Total Attack Time. 0 past the bash's reach or
+    under "Cannot Block". Row: one a telegraphed hit (models.PARRY_EVERY).
+  sources: ["builder/search/block_main.py", "data/game-27643583/tables/ActiveSkills.json (shield_block, parry, redirection, kinetic_overload)",
+            "data/pob-data-1_0/game-27643583/Data/Skills/other.lua (Raise Shield, Parry)", "https://poe2db.tw/us/Raise_Shield (31 Dec 2026: the same words)",
+            "https://poe2db.tw/us/Parry", "https://poe2db.tw/us/Redirection", "https://poe2db.tw/us/Kinetic_Overload"]
+  test_in_game: "Optional: hold Raise Shield in front of a boss for a minute and count the bashes."
+  status: proposed
+
+- id: model-old1-rain-lands
+  title: "Rain of Arrows: its arrows land over a 3.6 m circle, so few of them hit one boss (PoB counts a hit every 0.12 s)"
+  kind: model
+  model: rain_lands
+  skill: [Rain of Arrows]
+  confidence: LOW-MEDIUM
+  notes: >-
+    builder/search/rain_lands.py (U424, AUD1's find; an OVERCOUNT of about x5 on a boss of ordinary size). An arrow each 0.08 s over a circle
+    of 3.6 m, each reaching 0.7 m; 0.12 s is a limit per enemy, which GGG says has "little to no impact outside of boss fights with
+    very large hitboxes" (0.1.0d). Even landing, as Firestorm's bolts (GEM50); one aimed arrow each 1.2 s
+    (rain_of_arrows_target_delay_ms, new in 1.0; UNVERIFIED reading, a row leaves it out). Beside model-gem9-rain-landing.
+  sources: ["builder/search/rain_lands.py", "data/pob-data-1_0/game-27643583/Data/Skills/act_dex.lua (RainOfArrowsPlayer)",
+            "https://poe2db.tw/us/Rain_of_Arrows (31 Dec 2026)", "patch notes 0.1.0d, 1.0.0"]
+  test_in_game: "Fire one Rain of Arrows at a boss that stands still and count its hits: about 1.5 a second are expected, 8 before."
+  status: proposed
+
+- id: model-old1-blind-haunted
+  model: mechr1.BLIND_HAUNTED_ENTRY
+  title: 'Gloves'' "Inflict Haunted for 6 seconds on Blinding an enemy" at the boss''s Blinded share (U481)'
+  kind: model
+  confidence: MEDIUM (the model's note)
+  status: proposed
+  sources: ["builder/search/mechr1.py BLIND_HAUNTED_ENTRY"]
+  notes: >-
+    The ban id of the model; a request forbidding it turns the model off. Haunted (KeywordPopups: 10% more damage over time from
+    Damaging Ailments) for 1 - (1 - b)^(6 s / the Blind's seconds) of a fight in which the boss is Blinded a share b. Evidence: the
+    comment above the constant.
+- id: model-old1-molten-gold
+  model: mechr1.MOLTEN_GOLD_ENTRY
+  title: 'Goldshaper''s Molten Gold: half of each Physical, Cold and Lightning Hit taken as Fire (U482)'
+  kind: model
+  confidence: MEDIUM (the model's note)
+  status: proposed
+  sources: ["builder/search/mechr1.py MOLTEN_GOLD_ENTRY", "engine/bridge.lua takenAsFire"]
+  notes: >-
+    The ban id of the model; a request forbidding it turns the model off. On the boss for 18 s from each of the build's own Heavy Stuns
+    of him; a gain or a loss by his Armour and resistances against his Fire Resistance. Evidence: the comment above the constant.

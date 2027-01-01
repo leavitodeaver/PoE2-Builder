@@ -6,9 +6,10 @@ import pytest
 from builder.search import models
 
 
-def test_the_hit_cut_is_the_models_dps_more():
+def test_the_hit_cut_is_the_models_dps_more(monkeypatch):
     """Flame Breath's x0.40 channel share and Hailstorm Rounds' x0.28 bolts are hit-rate cuts: the ailment readers
     (Speed x HitChance) take the same factor through build.main_hit_cut (the manager 13:36 21 Nov, an OVERCOUNT)."""
+    monkeypatch.setattr(models, "FLAME_BREATH_CYCLE", False)  # (U614: 0.5's cycle; 1.0's: test_fix3_flask_fed)
     fb = models.Skill("Flame Breath", 1, attack=True)
     mods, notes = models.flame_breath_model(fb, 7.257, 10.032, 4.0, 0.0, "no Rage")
     assert models.hit_cut_of(mods) == pytest.approx(4.0 / 10.032, abs=1e-4)

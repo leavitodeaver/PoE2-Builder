@@ -160,7 +160,8 @@ def test_gas_grenade_cloud_explodes_only_when_detonated():
     mods, notes = models.detonated_set_model(gas, "Explosion", sets, 0.4, 0.0, "no Detonator")
     assert mods[0]["name"] == "Damage" and mods[0]["value"] < 0  # (steered down to the Impact: GEM73, the cloud's Hits are PoB's only)
     assert "clouds" in notes[0]["basis"] or "set it off" in notes[0]["label"]
-    assert "Ignited or Burning inside the cloud" in notes[0]["basis"]  # (GEM36, R48-5)
+    # (GEM36, R48-5: 0.5's "Burning effects"; U603: 1.0's texts name a Detonator skill alone)
+    assert "a Detonator skill hits the cloud" in notes[0]["basis"] and "Burning" not in notes[0]["basis"]
     lit, _ = models.detonated_set_model(gas, "Explosion", sets, 0.4, 0.0, "the boss Ignited", share=0.5)
     # (GEM73, models.NO_HIT_PLAIN: the plain part is the Impact, not the Poison Cloud set PoB scores as a Hit)
     assert lit[0]["name"] == "DPS" and lit[0]["value"] == pytest.approx(100 * ((18.6 + 153.9 * 0.5) / 153.9 - 1), abs=1e-3)

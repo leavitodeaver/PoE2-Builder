@@ -32,7 +32,8 @@
     groups' at their press rates (bridge useRates lifeCost). Drunk as each Bloodwell ends: min(charges a second x its
     duration, the flask's maximum) / 10 % of Damage as Extra Physical, DamageGainAsPhysical BASE. No Life cost: 0.
     Bridge flaskData: "No Mana Recovery" zeroes its Mana, "Requires no charge to use" makes a use cost 0 charges
-    (flasks.charges_per_use).
+    (flasks.charges_per_use). U452: it is drunk all the same, every second you are below full Mana or as each Bloodwell ends (the
+    search's choice, inner.choose_free_drink), so each line that a Mana Flask sets off reads its uses (flasks.FREE_FLASK).
   sources: ["builder/search/r10_models10.py (BLOODWELL_LINE, bloodwell_gain)", "builder/search/assumptions.py (cradle_of_blood)", "data/pob-data-1_0/game-27335028/Data/ModItemExclusive.lua"]
   test_in_game: "With Cradle of Blood and a skill costing 5% of Life, use the skill 10 times, drink: Bloodwell should read (10 x 5 x g) / 10 % Extra Physical."
   status: proposed

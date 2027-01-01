@@ -5,15 +5,16 @@ Serpent's Egg (Gold Amulet). 1.0's game data (27404403 Mods) has FIVE "Hatched" 
 {Fire,Cold,Lightning,Chaos,Physical}GemLevel1, each "+(1-2) to Level of all <type> Spell Skills", all in ONE game
 family (IncreaseSocketedGemLevel), so an Egg holds at most one of them (checked: Mods.Families; the one-per-family rule,
 rares.GAME_FAMILY_GROUPS' evidence). poe.ninja (Conquerors 13 Dec, 581 listings) lists FOUR on Serpent's Egg as OPTIONAL
-lines: Chaos (1-2), Cold (1-2), Lightning +1, Physical +1 (the listed rolls so far). The Fire one is on no listing, so by
-the manager's 11 Dec ruling (live listings outrank the export) it is not offered: FIRE_EXPORT_ONLY, a labelled
-UNVERIFIED row (0 of 581 listings; RE-CHECK: scratch/manager/r10/recheck/ITEMS.md). PoB's text (overlay
+lines: Chaos (1-2), Cold (1-2), Lightning +1, Physical +1 (the listed rolls so far). The Fire one was on no listing then
+and so wasn't offered (the manager's 11 Dec ruling: live listings outrank the export). (FIX5, U710; RCK1's find of 31 Dec,
+an UNDERCOUNT for Fire Spell builds) It is on sale now: poe.ninja of 31 Dec (5,037 listed Eggs) shows "+1 to Level of all
+Fire Spell Skills" beside the other four; offered at the listed +1. POE2_EGG_FIRE=0: not offered, as before. PoB's text (overlay
 f8cdfed8) has none of them, so before this every Egg lacked its spell levels (an UNDERCOUNT for its spell builds), while
-adding all four to one text would overcount (ITEMS16). The plain Egg stays offered too: "Hatched" and poe.ninja's
+adding them all to one text would overcount (ITEMS16). The plain Egg stays offered too: "Hatched" and poe.ninja's
 "optional" read as an Egg that can carry none (UNVERIFIED which share of Eggs are hatched).
 
-Ranges: the live listings' (headline; Lightning / Physical have shown only +1) over the game data's (1-2) for all four
-(the other reading, UNVERIFIED for Lightning / Physical: RE-CHECK as more Eggs are listed). Price: the plain unique's
+Ranges: the live listings' (headline; Fire / Lightning / Physical have shown only +1) over the game data's (1-2) for all
+five (the other reading, UNVERIFIED for Fire / Lightning / Physical: RE-CHECK as more Eggs are listed). Price: the plain unique's
 (its variant lines aren't priced apart; a hatched Egg may cost more: LOW). Under POE2_RULES=0.5: none (a 1.0 item text).
 
 (ITEMS19) A unique that rolls ONE of two line SETS (LINE_SWAPS_10): one copy per other set, made by swapping its lines in
@@ -28,6 +29,8 @@ written). Every swap must hit, or no copy (a changed PoB text can't give a half-
 """
 from __future__ import annotations
 
+import os
+
 from builder import rules10
 
 LINE_VARIANTS_10: dict[str, tuple[tuple[str, str], ...]] = {
@@ -38,8 +41,10 @@ LINE_VARIANTS_10: dict[str, tuple[tuple[str, str], ...]] = {
         ("Hatched: Physical Spell levels", "+1 to Level of all Physical Spell Skills"),
     ),
 }
-# the export's fifth line, on no live listing (0 of 581): not offered (see above)
-FIRE_EXPORT_ONLY = ("Hatched: Fire Spell levels", "+(1-2) to Level of all Fire Spell Skills")
+# (FIX5, U710: the fifth, listed since; see above)
+EGG_FIRE = ("Hatched: Fire Spell levels", "+1 to Level of all Fire Spell Skills")
+if os.environ.get("POE2_EGG_FIRE", "1") != "0":
+    LINE_VARIANTS_10["Serpent's Egg"] += (EGG_FIRE,)
 PRICE_NOTE = "priced as the plain unique (its optional line isn't priced apart: LOW)"
 
 

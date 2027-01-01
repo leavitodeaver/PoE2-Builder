@@ -67,10 +67,13 @@
     models.sacrifice_life_model + assumptions.sacrifice_life (GEM30; plans/kw-sacrifice.md item 1, the gem side). "Supported
     Skills Sacrifice {0}% of Life on use": 10 / 15 / 25, the stat's only carriers (checked: GrantedEffectStatSets and
     PerLevel stat columns, game 26650308). PoB has no statMap for it and no Module reads it (grep), so no cost PoB reports
-    holds it. The Life a second = % x maximum Life x the supported skill's uses a second (main: PoB's Speed; another
-    group: conditions.skill_use_rate), published as build.sacrifice_life and a note; "% of Life" read as of maximum
-    Life (UNVERIFIED: current Life would make it smaller as Life falls). The sustain / recovery floors that should pay for
-    it are MECH-C's and SEARCH's (routed): until they read build.sacrifice_life the drain is shown, not charged.
+    holds it. (U820) The Life a second = % x the Life that stands over the fight (mana_curve.stand: recovery less the hits
+    it pays for, skill costs and every Sacrifice) x the supported skill's uses a second (main: PoB's Speed at its share of
+    the fight and what its costs let it use; another group: conditions.skill_use_rate), published as build.sacrifice_life
+    and a note. "% of Life" read as of the Life you have, one rule with Dark Pact's "% of Minion's life" (UNVERIFIED: of
+    maximum Life it would be more; a row says what then stands). The Life it leaves missing comes off the biggest hit you
+    survive and off what you can lose in a fight; skill costs are paid before it (KeywordPopups Sacrifice: not below 1
+    Life). POE2_LIFE_STANDS=0: at maximum Life, the pool full.
   sources: ["builder/search/models.py (sacrifice_life_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (Extraction, Sacrificial Offering, Guatelitzi's Ablation)",
             "data/game-26650308/tables/GrantedEffectStatSets.json", "C:/PROJECTS/PoE2 Builder/scratch/manager/plans/kw-sacrifice.md"]
   test_in_game: "Extraction on a spell at Full Life: one cast takes 10% of maximum Life; at half Life, does a cast take 10% of maximum or of current?"
@@ -118,7 +121,8 @@
     the boss is beyond the swarms' radius of you plus its own radius (an OVERCOUNT for ranged builds before). Hollow
     Focus: PoB times its shockwave by the skill's attack rate (probe POE2T5793: 1.14 a second, unchanged by Cooldown
     Recovery); the game gives one per bell your Hits destroy, at most 1 / I (0.49 a second at base): x min(1 / I, PoB's
-    rate) / PoB's rate x the share reaching the boss (LOW: 1 within 3 + 2.3 m + the boss's radius, else 0; a 0.5 row):
+    rate) / PoB's rate x the share reaching the boss (U508, LOW: the bells spread evenly over their 3 m circle round you, those within
+    2.3 m + the boss's radius of him: about half from 2 m, 4% from 5 m; before, all of them up to 5.3 m + his radius):
     an OVERCOUNT before. The Swarm's ramp-up at the fight's start not counted (LOW). Other carriers of the repeat stats
     (Align Fate, Ghost Dance, Mirror of Refraction, Time of Need) are not read here (open rows).
   sources: ["builder/search/models.py (repeat_interval_model)", "C:/PROJECTS/PoE2 Builder/scratch/manager/research/ravenous-swarm-hollow-focus-rate-r39.md",

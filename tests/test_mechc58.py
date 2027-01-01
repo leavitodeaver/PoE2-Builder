@@ -134,8 +134,8 @@ def test_powered_by_verisium_infusions_come_from_its_ward_paid_uses():
         def call(self, name, **_):
             return {"skills": [{"name": assumptions.VERISIUM, "levelStats": {assumptions.VERISIUM_COUNT_STAT: 4}}]}
 
-    rate, how, _inc = assumptions.verisium_infusions(B(ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))
-    assert rate == pytest.approx(0.4) and "4 a cast" in how
+    rate, how, _inc, bunch = assumptions.verisium_infusions(B(ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))
+    assert rate == pytest.approx(0.4) and "4 a cast" in how and bunch == (pytest.approx(0.1), 4)  # (U445)
     assert assumptions.verisium_infusions(B(ward_sustain={}))[0] == 0
     supply, used = assumptions.infusion_supply({assumptions.VERISIUM: {}}, [], set(), verisium=(rate, how))
     assert supply["Any"] == pytest.approx(0.4) and not any("aren't counted" in u for u in used)

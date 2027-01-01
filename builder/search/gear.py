@@ -1071,6 +1071,7 @@ GAP_LINES = {
     "Chaos resistance": re.compile(r"^\+.*% to .*\bChaos\b.* Resistances?$"),
     "Life + Energy shield": re.compile(r"to maximum (?:Life|Energy Shield)$|increased (?:maximum )?Energy Shield$"),
     "Life": re.compile(r"to maximum Life$"),
+    "Mana": re.compile(r"to maximum Mana$"),  # (U306)
     "Energy shield": re.compile(r"to maximum Energy Shield$|increased (?:maximum )?Energy Shield$"),
     "Physical max hit": re.compile(r"to maximum (?:Life|Energy Shield)$|to Armour$|increased Armour"),
     "Movement speed (% increased)": re.compile(r"increased Movement Speed$"),
@@ -3981,10 +3982,15 @@ class Gear:
     # Anoints ---------------------------------------------------------------------------------
 
     def anoint_recipes(self) -> dict[str, tuple[int, tuple[str, str, str]]]:
-        """Anointable notable name -> (node id, its three emotions)."""
+        """Anointable notable name -> (node id, its three emotions). (OLD1, U278 (5)) Two names stand for two notables each in
+        the 1.0 tree (Devastation, Strike True): the one with the higher id, which bridge.sharedNotable grants."""
         by_id = anoints.recipes(str(self.ctx.data.tree.get("treeVersion", "")))
-        return {self.ctx.nodes[i]["name"]: (i, r) for i, r in by_id.items()
-                if i in self.ctx.nodes and self.ctx.nodes[i]["name"] not in anoints.LEFT_OUT}
+        out: dict[str, tuple[int, tuple[str, str, str]]] = {}
+        for i, r in by_id.items():
+            name = self.ctx.nodes[i]["name"] if i in self.ctx.nodes else None
+            if name is not None and name not in anoints.LEFT_OUT and (name not in out or i > out[name][0]):
+                out[name] = (i, r)
+        return out
 
     def anoint_cost(self, name: str) -> float:
         """A notable's three emotions in divines (0 when unpriced: SSF, or no price data)."""
@@ -4407,11 +4413,12 @@ class Gear:
 
     # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
 
-    def close_gap(self, deadline: float) -> bool:
+    def close_gap(self, deadline: float, asked: bool = False) -> bool:
         """A build a little short of its request floors: each rare's rebuild with the missing stats forced in, tried for
-        real; the try meeting every floor with the best score is kept. True if one was kept."""
+        real; the try meeting every floor with the best score is kept. True if one was kept. `asked`: whatever the switch
+        (U306, gap.close: the finish's own step)."""
         build = self.build
-        if not close_gap_on() or clock.now() > deadline or not getattr(build, "stats", None):
+        if not (asked or close_gap_on()) or clock.now() > deadline or not getattr(build, "stats", None):
             return False
         short = shortfall_of(build)
         if not 0.0 < short <= CLOSE_GAP_MAX:

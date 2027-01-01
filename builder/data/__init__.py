@@ -127,7 +127,26 @@ def tool_uniques_for_rules() -> list[dict]:
         rows = [row for row in rows if not row.get("retire_with_overlay")]
     if not rules10.on():  # ("only_1_0": a NEW 1.0 unique, 1.0.0 lines 125-189: not in 0.5)
         return [row for row in rows if not row.get("only_1_0")]
-    return [_base_names_10({**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row) for row in rows]
+    return [_jewel_sockets_10(_base_names_10({**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row)) for row in rows]
+
+
+# (FIX5, U700; RCK1's find of 31 Dec 2026, an UNDERCOUNT: two jewels and two "per Ruby / Sapphire / Emerald / Diamond
+# Socketed" lines) The jewel sockets of a "Bejewelled" base, where they aren't one. BaseItemTypes' unnamed field
+# _unnamed34 is their count (MEDIUM-HIGH; checked: 27643583, all 5,957 rows: it is 0 on 5,953 and set on exactly the four
+# rows that have the Bejewelled implicit, 1851: Twilight and Ornate Longsword 1, the Bejewelled Montante and Primordial
+# Blade 3; second source for the 1: five of five live Oro's Sacrifice on the Twilight Longsword show one socket, trade
+# 16 Dec; for the 3 none: nobody has the sword yet, context.WAITING_UNIQUES_10). The dropped Montante is another row, with
+# no such implicit. POE2_BASE_JEWEL_SOCKETS=0: one for every base, as before.
+JEWEL_SOCKETS_10 = {"Primordial Blade": 3} if os.environ.get("POE2_BASE_JEWEL_SOCKETS", "1") != "0" else {}
+
+
+def _jewel_sockets_10(row: dict) -> dict:
+    """(U700) A tool unique's "Sockets: J" line with as many J as its base has jewel sockets."""
+    if (count := JEWEL_SOCKETS_10.get(row.get("base") or "")) is None:
+        return row
+    lines = [("Sockets: " + " ".join("J" * count)) if line.strip() == "Sockets: J" else line
+             for line in (row.get("raw") or "").split("\n")]
+    return {**row, "raw": "\n".join(lines)}
 
 
 def _base_names_10(row: dict) -> dict:

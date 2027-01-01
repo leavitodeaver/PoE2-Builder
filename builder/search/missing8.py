@@ -7,6 +7,7 @@ with a note that says so.
 from __future__ import annotations
 
 import math
+import os
 import random
 import re
 from typing import Any, Callable, Iterable, NamedTuple
@@ -144,7 +145,7 @@ def vortex_burn(assume: Any, main: Any, stats: dict, copied: Iterable[str] = ())
             if own:
                 uses, how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
             else:
-                row, uses, how = next((r for r in assume._side_rows(main_index, lambda g, i=index: g["index"] == i)
+                row, uses, how = next((r for r in assume._side_rows(main_index, lambda g, i=index: g["index"] == i, {name})
                                        if r[0].get("name") == name), ({}, 0.0, "no use rate read from PoB"))
             seconds = number(burn.get("Duration")) or number(row.get("duration")) or BURN_SECONDS
             scored = 0.0
@@ -284,7 +285,7 @@ def splintering(assume: Any, main: Any, stats: dict, cut: Callable[[dict], Any] 
         if index == main_index:
             uses, uses_how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
         else:
-            uses, uses_how = next(((u, w) for r, u, w in assume._side_rows(main_index, lambda g, i=index: g["index"] == i)
+            uses, uses_how = next(((u, w) for r, u, w in assume._side_rows(main_index, lambda g, i=index: g["index"] == i, {maker})
                                    if r.get("name") == maker), (0.0, "no use rate read from PoB"))
         crystals, how = rules.crystal_explosion_count(build, maker, index, spot, breakers)
         worn = 0.0 if breakers or main is None or index == main_index else number(stats.get("AverageDamage"))
@@ -774,7 +775,7 @@ def hoarfrost(assume: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
             uses, how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
         else:
             uses, how = next(((u, w) for r, u, w in assume._side_rows(main.group if main is not None else None,
-                                                                     lambda g, i=index: g["index"] == i)
+                                                                     lambda g, i=index: g["index"] == i, {maker})
                               if r.get("name") == maker), (0.0, "no use rate read from PoB"))
         seconds = number(row.get("duration")) or models.FROST_WALL_SECONDS
         stay = bosses.stay_share(boss, HOARFROST_RADIUS, seconds)[0]
@@ -816,14 +817,83 @@ def sirens_scales(texts: Iterable[str], level: int) -> tuple[list[dict], list[di
 # Damage and Blinding enemies Hit": 366-548 Fire at level 20, 3 m, a 1 s cooldown (cast_when_hit_% 100). PoB builds the granted
 # group but it is in no Full DPS. Its rate is the boss's own hits that land on you (boss_hits.gain_hits, the "when hit" pace), at
 # most one a cooldown; its hit is PoB's (your modifiers, the boss's resistance). 0 when he stands past its reach.
-# Not counted: the Blind it gives him, and packs around you (each hit by the Nova: an UNDERCOUNT with adds and on maps).
+# Not counted: packs around you (each hit by the Nova: an UNDERCOUNT with adds and on maps).
+# (U451, LOOP1's N96; two UNDERCOUNTS) "Trigger this Spell when you're Hit" names no Enemy, and "Any damage that isn't damage over time
+# is Hit damage" (KeywordPopups Hit, 27643583), so the hits a build deals ITSELF set it off too: own_hits' list, each at the build's own
+# rate (the withdrawn 1.0.1 draft says the same of Gloomform's "if you are Hit while Sprinting": missing6, U153). And
+# global_chance_to_blind_on_hit_% 100 (BlazingGlarePlayer) Blinds him for 4 s (KeywordPopups Blind): glare_blinded gives the Blinded box
+# (conditions._skill_blind, a round behind) its share, which the same belt's two Blind lines ask for ("Ignites you inflict on Blinded
+# targets deal Damage N% faster", "Targets Blinded by you cannot inflict Damaging Ailments"). poe2db Solerais_Radiance and Blazing_Glare
+# (read 31 Dec 2026): the same words. POE2_GLARE_OWN=0: before (his hits alone, no Blind).
 GLARE, GLARE_ENTRY, GLARE_RADIUS, GLARE_COOLDOWN = "Blazing Glare", "model-missing8-blazing-glare", 3.0, 1.0
+GLARE_OWN = os.environ.get("POE2_GLARE_OWN", "1") != "0"
+GLARE_BLIND = 4.0
 
 
-def blazing_glare_model(hit: float, taken: float, cooldown: float, metres: float, reach: float, how: str) -> tuple[float, dict]:
-    """(DPS, the note): one Nova of `hit` for each of the `taken` hits a second you take, one a `cooldown`."""
+def own_hits(build: Any, texts: Iterable[str]) -> tuple[list[tuple[float, str]], float]:
+    """(U451) ([(hits a second you deal yourself, what does)], Queen's Procession's own over the fight, which come in bouts): from what the
+    models keep on the build (two of them a round behind)."""
+    from builder.search import parse11_lines
+
+    def pair(name: str) -> tuple[float, float]:
+        got = getattr(build, name, None) or (0.0, 0.0)
+        return number(got[0]), max(number(got[1]), 0.0)
+
+    swarm = pair("sprint_hurt")
+    paid, burnt = pair("cost_damage"), pair("ignite_self_damage")
+    died = getattr(build, "minion_died", None) or (0.0, "")
+    attacks = (number(getattr(build, "attack_self_uses", 0.0))
+               if any(parse11_lines.ATTACK_SELF_HIT.match(str(t or "").strip()) for t in texts) else 0.0)
+    rows = [(burnt[1] if burnt[0] > 0 else 0.0, "the burn at each Ignite of yours"),
+            (max(paid[1] - swarm[1], 0.0) if paid[0] - swarm[0] > 1e-9 else 0.0, "the Mana costs you take as damage"),
+            (number(died[0]) if number(getattr(build, "self_damage", 0.0)) > 0 else 0.0, "the damage at each Minion's death"),
+            (attacks, "the damage at each Attack you use"),
+            (number(getattr(build, "step_hits", 0.0)), "Infernal Step's Fire damage at each use")]
+    return [(rate, what) for rate, what in rows if rate > 0], swarm[1]
+
+
+def glare_phases(steady: float, swarm: float = 0.0) -> list[tuple[float, float]]:
+    """(U451) [(share of the fight, hits on you a second in it)]: `steady` all fight, and Queen's Procession's `swarm` hits a second (over
+    the fight), which come one a tick while you sprint and none else, so that the cooldown eats most of them."""
+    from builder.search.models import QP_TICK_10
+
+    bout = min(max(swarm, 0.0) * QP_TICK_10, 1.0)
+    return [(part, hits) for part, hits in ((1.0 - bout, max(steady, 0.0)), (bout, max(steady, 0.0) + 1.0 / QP_TICK_10)) if part > 0]
+
+
+def glare_rate(phases: Iterable[tuple[float, float]], cooldown: float) -> float:
+    """(U451) Novas a second over `phases`: the next hit after each cooldown."""
+    return sum(part / (1.0 / hits + max(cooldown, 1e-9)) for part, hits in phases if hits > 0)
+
+
+def glare_blinded(phases: Iterable[tuple[float, float]], cooldown: float, seconds: float) -> float:
+    """(U451) The share of the fight the boss is Blinded by Novas that each Blind him for `seconds`: from one Nova to the next is the
+    cooldown and a wait for a hit (random, 1 / hits on average); he is Blinded for the first `seconds` of it."""
+    up = 0.0
+    for part, hits in phases:
+        if hits <= 0:
+            continue
+        wait = max(seconds - cooldown, 0.0)
+        up += part * (min(seconds, cooldown) + (1.0 - math.exp(-hits * wait)) / hits) / (cooldown + 1.0 / hits)
+    return min(up, 1.0)
+
+
+def glare_blind(build: Any, seconds: float) -> tuple[float, str] | None:
+    """(U451) (the share of the fight Blazing Glare's Blind is on the boss, how) from the last round's Novas; None without them."""
+    got = getattr(build, "glare_novas", None)
+    if not GLARE_OWN or not got:
+        return None
+    phases, cooldown = got
+    up = glare_blinded(phases, cooldown, seconds)
+    return (up, f"{GLARE}'s Nova Blinds him {glare_rate(phases, cooldown):.2f} times a second, {seconds:g} s each: {up:.0%} up") if up > 0 else None
+
+
+def blazing_glare_model(hit: float, taken: float, cooldown: float, metres: float, reach: float, how: str,
+                        rate: float | None = None) -> tuple[float, dict]:
+    """(DPS, the note): one Nova of `hit` for each of the `taken` hits a second you take, one a `cooldown` (or at `rate`)."""
     every = max(cooldown or GLARE_COOLDOWN, 1e-9)
-    rate = 1.0 / (1.0 / taken + every) if taken > 0 else 0.0  # (the next hit after the cooldown is over)
+    if rate is None:
+        rate = 1.0 / (1.0 / taken + every) if taken > 0 else 0.0  # (the next hit after the cooldown is over)
     dps = rate * max(hit, 0.0) if metres <= reach else 0.0
     why = (f"{hit:,.0f} a Nova (PoB's hit) x {rate:.2f} a second ({how}, one after each {every:.2g} s cooldown)" if dps > 0 else
            f"the boss stands {metres:g} m away, past its {reach:.1f} m: 0" if metres > reach else
@@ -831,14 +901,17 @@ def blazing_glare_model(hit: float, taken: float, cooldown: float, metres: float
     return dps, {
         "label": f"{GLARE}: a Fire Nova when you're Hit*", "value": f"{dps:,.0f} DPS", "entry": GLARE_ENTRY,
         "confidence": "MEDIUM-LOW",
-        "basis": f"{why}. Not counted: it Blinds what it hits, and adds around you are hit too (UNDERCOUNTS)",
+        "basis": f"{why}. Not counted: " + ("" if GLARE_OWN else "it Blinds what it hits, and ") + "adds around you are hit too (an UNDERCOUNT)",
         "play": "Stay within 3 m of the boss: it goes off by itself when he hits you"}
 
 
-def blazing_glare(build: Any, stats: dict, metres: float, cut: Callable[[dict], Any] | None = None) -> tuple[float, list[dict]]:
-    """(DPS, notes) for the build's granted Blazing Glare, `stats` with the boss and the evade / block fields."""
+def blazing_glare(build: Any, stats: dict, metres: float, cut: Callable[[dict], Any] | None = None,
+                  texts: Iterable[str] = ()) -> tuple[float, list[dict]]:
+    """(DPS, notes) for the build's granted Blazing Glare, `stats` with the boss and the evade / block fields; its Novas are left on
+    build.glare_novas for the Blinded box (U451)."""
     from builder.search import boss_hits, bosses
 
+    build.glare_novas = None
     group = next((g for g in build.groups() if g.get("enabled", True)
                   and any(s.get("name") == GLARE for s in g.get("skills") or [])), None)
     if group is None:
@@ -849,8 +922,27 @@ def blazing_glare(build: Any, stats: dict, metres: float, cut: Callable[[dict], 
     if group.get("fullDPS") and cut is not None and number(row.get("TotalDPS")) > 0:
         cut({GLARE: number(row.get("TotalDPS"))})  # (PoB's own rate, a use every cooldown: this one instead)
     taken, how = boss_hits.gain_hits(stats)
-    dps, note = blazing_glare_model(number(sets[0].get("AverageDamage")), taken, number(row.get("cooldown")), metres,
-                                    (number(row.get("areaRadius")) / 10 or GLARE_RADIUS) + bosses.hit_radius(stats)[0], how)
+    cooldown = number(row.get("cooldown")) or GLARE_COOLDOWN
+    reach = (number(row.get("areaRadius")) / 10 or GLARE_RADIUS) + bosses.hit_radius(stats)[0]
+    hit = number(sets[0].get("AverageDamage"))
+    if not GLARE_OWN:
+        dps, note = blazing_glare_model(hit, taken, cooldown, metres, reach, how)
+        return dps, [note]
+    mine, swarm = own_hits(build, list(texts))
+    phases = glare_phases(taken + sum(r for r, _ in mine), swarm)
+    alone = glare_rate(glare_phases(taken), cooldown)
+    if mine or swarm > 0:
+        how += "".join(f" + {r:.2f} from {what}" for r, what in mine) + (
+            f" + {swarm:.2f} from Queen's Procession's swarm, all while you sprint" if swarm > 0 else "")
+    dps, note = blazing_glare_model(hit, taken, cooldown, metres, reach, how, glare_rate(phases, cooldown))
+    if metres <= reach:
+        build.glare_novas = (tuple(phases), cooldown)
+        note["basis"] += (f". It Blinds him {glare_blinded(phases, cooldown, GLARE_BLIND):.0%} of the fight (4 s a Nova, before lines on "
+                          "Blind Duration; counted in the Blinded state)")
+        if mine or swarm > 0:
+            note["basis"] += f". With the boss's hits alone: {alone:.2f} Novas a second, {alone * hit:,.0f} DPS"
+            note["play"] += ", and when you hurt yourself: " + ", ".join(
+                [what for _, what in mine] + (["Queen's Procession's swarm"] if swarm > 0 else []))
     return dps, [note]
 
 

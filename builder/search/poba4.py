@@ -104,6 +104,10 @@ def pool_low_share(stats: dict, pool: str, at: float) -> tuple[float, str]:
     pools = stats.get(POOLS_KEY) or None
     if pool == "Mana" and pools and (flow := pools.get(mana_curve.KEY)):  # (FIX3, U286: the curve that pays the casts)
         return mana_curve.low_share(flow, at)
+    if pool == "Life" and pools and (flow := pools.get(mana_curve.LIFE_KEY)):  # (U820: the Life that your skills Sacrifice)
+        return mana_curve.stand_low_share(flow, at)
+    if pool == "Life" and pools and mana_curve.SPENT and (flow := pools.get(mana_curve.LIFE_COST_KEY)):
+        return mana_curve.low_share(flow, at, "Life")  # (U425: the Life that your skills cost, over the fight's own length)
     read = {**stats, **pools} if pools else stats
     top, unreserved = _num(read.get(pool)), read.get(f"{pool}Unreserved")
     if top <= 0:

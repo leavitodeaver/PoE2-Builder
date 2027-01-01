@@ -1371,7 +1371,7 @@ def stay_share(stats: dict | None, radius: float, seconds: float, reading: str =
     reach = max(radius, 0.0) + r
     out = math.exp(-reach / metres) if moves == "exponential" else (1.0 if metres > reach else 0.0)
     k = rate * out
-    share = 1.0 if k <= 0 else (1 - math.exp(-k * seconds)) / (k * seconds)
+    share = 1.0 if k * seconds <= 1e-9 else (1 - math.exp(-k * seconds)) / (k * seconds)  # (FIX5: under it, rounding gave 0 for 1)
     return share, (f"{share:.0%} of {seconds:g} s inside a {radius:g} m area placed on it: {k * 60:.1f} moves a minute "
                    f"take it further than {reach:.1f} m (its {rate * 60:.1f} a minute, {metres:g} m each, "
                    f"{'lengths exponential' if moves == 'exponential' else 'every move that long'}, LOW; {how})")

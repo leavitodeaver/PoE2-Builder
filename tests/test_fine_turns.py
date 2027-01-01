@@ -541,17 +541,18 @@ def test_the_play_choices_go_on_where_a_turn_stopped_them(monkeypatch):
     monkeypatch.setattr(gear, "shortfall_of", lambda build: 0.0)
     monkeypatch.setattr(inner, "play_once_on", lambda: False)
     monkeypatch.setenv(fine_turns.SWITCH, "1")
-    search = Player({"choose_distance": 0.2, "choose_roll_pace": 0.1})
+    # (each pays as the first or second choice of its turn: one that pays as the stop comes moves the build, and all are made again)
+    search = Player({inner.PLAY_CHOICES[0]: 0.2, inner.PLAY_CHOICES[7]: 0.1})
     turns = 1
     while search.turn(7.0):
         turns += 1
-    assert search.made == list(inner.PLAY_CHOICES) and turns == 4  # (two a turn, none twice)
+    assert search.made == list(inner.PLAY_CHOICES) and turns == 5  # (two a turn, none twice)
     assert search.build.score == pytest.approx(1.3)
     assert search.turn(100.0) is False and search.made == 2 * list(inner.PLAY_CHOICES)  # (through: all of them again)
     search.turn(7.0)
     search.build.score += 2 * fine_turns.MOVED
     search.turn(7.0)
-    assert search.made[16:] == 2 * ["choose_distance", "choose_stationary"]  # (another build: from the first one)
+    assert search.made[2 * len(inner.PLAY_CHOICES):] == 2 * ["choose_distance", "choose_stationary"]  # (another build: from the first one)
     search.made.clear()
     search.choose_play()  # (outside a turn: all of them)
     assert search.made == list(inner.PLAY_CHOICES)

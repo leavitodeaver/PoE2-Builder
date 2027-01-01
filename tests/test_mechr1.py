@@ -173,6 +173,9 @@ def test_active_blocked_recently_share_from_raised_shield_and_parries(monkeypatc
     assert conditions.active_blocked_recently_share({}) == 0.0
     # Raise Shield up 25% of the fight: each hit actively Blocked with 0.8 x 0.25 = 0.2; two hits in 4 s
     assert conditions.active_blocked_recently_share({"_raised_share": 0.25}) == pytest.approx(1 - 0.8 ** 2)
+    # (U483: with the shield up nothing is Evaded, so Evasion takes nothing off)
+    monkeypatch.setattr(boss_hits, "evade_block", lambda stats: (0.6, 0.3))
+    assert conditions.active_blocked_recently_share({"_raised_share": 0.25}) == pytest.approx(1 - 0.8 ** 2)
     # a Parry every 4 s (0.25/s): half of the 2 s hits parried
     plan = SimpleNamespace(parries=0.25)
     assert conditions.active_blocked_recently_share({"_parry_plan": plan}) == pytest.approx(1 - 0.5 ** 2)
@@ -388,19 +391,20 @@ def test_stance_variant_model_by_time_and_with_ailments(monkeypatch):
     # the search scored Blood-Enhanced on all of it: cut down to 115 / 150
     mods2, _ = mechr1.stance_variant_model("Cyclone", "Blood-Enhanced", sets, {"plain": 0.7, "blood": 0.3}, by_time=True)
     assert abs(mods2[0]["value"] - 100 * ((0.7 * 100 + 0.3 * (100 + 30 / 0.62)) / 150 - 1)) < 1e-3
-    # Perforate's Drill: fewer hits, more Bleeding: hit MORE down, the Bleed rise as a Dot-flag Damage MORE
+    # Perforate's Drill: fewer hits, more Bleeding: hit MORE down, the Bleed rise by its own line (U500: AilmentEffect; a Damage MORE
+    # with the Dot flag never reached it; what PoB makes of the lines: test_fix5_stances)
     psets = [{"label": "Strikes", "TotalDPS": 100.0, "BleedDPS": 10.0, "Speed": 1.0},
              {"label": "Drill", "TotalDPS": 40.0, "BleedDPS": 110.0, "Speed": 1.0}]
     pm, notes = mechr1.stance_variant_model("Perforate", "Strikes", psets, {"plain": 0.5, "ready": 0.5})
     assert pm[0]["name"] == "DPS" and abs(pm[0]["value"] - (-30.0)) < 1e-3  # hits 70 vs 100
-    assert pm[1]["name"] == "Damage" and pm[1]["modFlags"] == ["Dot"] and abs(pm[1]["value"] - 100 * (6 / 0.7 - 1)) < 1e-2  # 60 vs 10, over the DPS MORE's x0.7 already on it (A67-344)
+    assert pm[1]["name"] == "AilmentEffect" and pm[1]["keywordFlags"] == ["Bleed"] and abs(pm[1]["value"] - 100 * (6 / 0.7 - 1)) < 1e-2  # 60 vs 10, over the DPS MORE's x0.7 already on it (A67-344)
     assert "x1.182" in notes[0]["value"]  # total 130 vs 110
-    # a FALL in ailments: its own Dot MORE down, the hits untouched by it (POE2T30106: no fold into the hit MORE)
+    # a FALL in ailments: its own MORE down, the hits untouched by it (POE2T30106: no fold into the hit MORE)
     psets2 = [{"label": "Strikes", "TotalDPS": 100.0, "BleedDPS": 50.0, "Speed": 1.0},
               {"label": "Drill", "TotalDPS": 120.0, "BleedDPS": 0.0, "Speed": 1.0}]
     pm2, _ = mechr1.stance_variant_model("Perforate", "Strikes", psets2, {"plain": 0.5, "ready": 0.5})
     assert len(pm2) == 2 and abs(pm2[0]["value"] - 10.0) < 1e-3  # hits 110 vs 100
-    assert pm2[1]["modFlags"] == ["Dot"] and abs(pm2[1]["value"] - 100 * (0.5 / 1.1 - 1)) < 1e-3  # Bleed 25 vs 50, over the DPS MORE's x1.1 (A67-344)
+    assert pm2[1]["keywordFlags"] == ["Bleed"] and abs(pm2[1]["value"] - 100 * (0.5 / 1.1 - 1)) < 1e-3  # Bleed 25 vs 50, over the DPS MORE's x1.1 (A67-344)
     # no ailment on the scored set: the variants' as an added input
     psets3 = [{"label": "Strikes", "TotalDPS": 100.0, "Speed": 1.0},
               {"label": "Drill", "TotalDPS": 100.0, "BleedDPS": 40.0, "Speed": 1.0}]
@@ -608,12 +612,13 @@ def test_greentusk_keeps_parried_for_main_hand_hits(monkeypatch):
     assert models.parried_keep(Fake(), "Fangs of Frost") == 0.99
 
 
-def test_spectral_volley_stores_one_a_attack():
+def test_spectral_volley_stores_one_a_attack(monkeypatch):
     """(MECHR2, GEMR1's find) at 0.75 attacks/s a 3 s volley holds 2.25 Spectral Projectiles, not 5 (one stored a
     attack); at 2 attacks/s still the cap of 5."""
     import pytest
 
     from builder.search import models
+    monkeypatch.setattr(models, "SPECTRAL_STORE", False)  # (R41-15's reading; U608's: tests/test_fix3_spectral.py)
     bow = models.Skill("Lightning Arrow", 1, attack=True, support_stats={models.SPECTRAL_OWN_STAT: -60,
                                                                           models.SPECTRAL_MORE_STAT: 20})
     mods, notes = models.spectral_volley_model(bow, ["Spectral Volley"], {"Speed": 0.75, "TotalDPS": 300.0,
@@ -1742,3 +1747,20 @@ def test_side_mana_spend_charges_a_mark_at_its_models_rate():
 
     spend, how = assumptions.side_mana_spend(B())
     assert spend == pytest.approx(79.0 * 0.125) and "its own model" in how
+
+
+def test_a_second_greentusk_gives_each_parried_two_consuming_uses(monkeypatch):
+    """(FIX6, U442) One in each hand, alternating: the main hand's hits consume without removing, the off hand's Engage puts Parried
+    on and removes it: two uses on a Parried boss for each Parried, where one in the off hand alone has one."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    key, use, main_key = mechr1.GREENTUSK_ENGAGE_KEY, mechr1.GREENTUSK_ENGAGE_USE, mechr1.GREENTUSK_ENGAGE_MAIN
+    text, hands = "Hits do not remove the Parried Debuff while in your Main Hand", {"MainHandHitChance": 100.0, "OffHandHitChance": 100.0}
+    pair = [{"text": text, "source": "item:Weapon 1"}, {"text": text, "source": "item:Weapon 2"}]
+    both, off = mechr1.greentusk_keep(pair, hands, 0.0), mechr1.greentusk_keep(pair[1:], hands, 0.0)
+    assert both == 0.5 and off == 0.0
+    lasts = {key: 2.0, use: 0.5, main_key: 1.0}
+    two, one = (mechr1.greentusk_engage_option(lasts, 2.0, True, keep, 0.5) for keep in (both, off))
+    assert two[1] == pytest.approx(2 / 4) and one[1] == pytest.approx(1 / 3)  # (two uses in the 1 s that he is immune)
+    assert "a second Greentusk" not in two[3]

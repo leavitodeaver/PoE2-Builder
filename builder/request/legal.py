@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass
 
 from builder import rules10, timeless_draw
+from builder.data import unique_levels
 
 ERROR = "error"
 WARNING = "warning"
@@ -131,10 +132,9 @@ RULES = {r.id: r for r in (
          "A unique's level requirement (PoB's 'LevelReq', the lowest over its base variants) above the character's "
          "level can't be equipped.",
          "No level-requirement reducer exists (checked: uniques, tree, mods for 'level requirement'; attribute "
-         "requirement lines only: Giant's Blood, Jarngreipr, Treefingers, Adaptive Capability). (UI7; AUDIT74 A67-102) "
-         "Under the 1.0 rules (the default) a WARNING only: the levels read are PoB 0.5's, and 1.0 lowers some "
-         "(1.0.0.md: Beetlebite 52 -> 16, several bases 65 -> 61), so a request 1.0 allows could be refused; an ERROR "
-         "again once the 1.0 item data is read (RE-CHECK at the 11 Dec export), and under POE2_RULES=0.5."),
+         "requirement lines only: Giant's Blood, Jarngreipr, Treefingers, Adaptive Capability). (UI7; AUDIT74 A67-102) It was "
+         "a WARNING under the 1.0 rules while the levels read were PoB 0.5's; (FIX5, U706) an ERROR again: the levels are the "
+         "live cards' now (builder/data/unique_levels.py, 461 uniques checked on 31 Dec 2026)."),
     Rule("banned_class", ERROR, "A required unique of a banned item class",
          "A unique's item class is fixed by its base (PoB's unique data).",
          "None: a unique can't change class."),
@@ -201,12 +201,15 @@ class Found:
 
 
 def unique_info(data) -> dict[str, dict]:
-    """name -> {type, level (lowest LevelReq over the text, 0 when none), lines}."""
+    """name -> {type, level (unique_levels: what its card or its text or base asks for, 0 when nothing), lines}."""
     info = {}
+    bases = {b["name"]: (b.get("req") or {}).get("level") or 0 for b in data.bases} if unique_levels.ON else {}
     for u in data.uniques:
         raw = u.get("raw") or ""
         levels = [int(m) for m in re.findall(r"^LevelReq: (\d+)", raw, re.M)]
-        info.setdefault(u["name"], {"type": u.get("type"), "level": min(levels) if levels else 0,
+        needs = (unique_levels.unique_level(u["name"], raw, bases.get(u.get("base"), 0)) if unique_levels.ON
+                 else min(levels, default=0))  # (FIX5, U706)
+        info.setdefault(u["name"], {"type": u.get("type"), "level": needs,
                                     "lines": [re.sub(r"^(\{[^}]*\})+", "", line).strip() for line in raw.splitlines()]})
     return info
 
@@ -332,10 +335,11 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
     for name in req_uniques:
         u = uniques.get(name) or {}
         if u.get("level", 0) > request.level:
-            # (UI7; AUDIT74 A67-102) a warning under the 1.0 rules: the levels are 0.5's until the 1.0 item data is in
-            add("unique_level" + (":warning" if rules10.on() else ""), f"{name} needs level {u['level']}; the request's "
+            # (UI7; AUDIT74 A67-102: a warning under the 1.0 rules while the levels were 0.5's; U706: the live cards' now)
+            old = rules10.on() and not unique_levels.ON
+            add("unique_level" + (":warning" if old else ""), f"{name} needs level {u['level']}; the request's "
                 f"level is {request.level}" + (" (in 0.5's data: 1.0 lowers some requirements, so this may fit)."
-                                               if rules10.on() else "."))
+                                               if old else "."))
         if u.get("type") and u["type"] in (forbidden.get("item_classes") or []):
             add("banned_class", f"{name} is a {u['type']}, and {u['type']} is banned.")
 

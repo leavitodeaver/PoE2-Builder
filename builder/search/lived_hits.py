@@ -42,7 +42,7 @@ FIELD = "LivedBossUses"  # the boss's attacks a second the build can stand in; n
 ENTRY = "lived-hits"  # (request.forbid_ledger_entries: every attack counts, as before)
 OFF = "lived_hits_off"  # (the finish's reading "if you live through every hit": Build attribute)
 NEVER = 1e6  # (seconds: the pace of a build that can take no hit, about none a fight; finite, so no reader divides by infinity)
-DARKNESS_SECONDS = 5.0  # (poe2db Embrace_the_Darkness: the reservation of Darkness lasts 5 s; models.with_darkness)
+DARKNESS_SECONDS = 5.0  # (poe2db Embrace_the_Darkness: the reservation of Darkness lasts 5 s, 1.0's Nightguard too; models.night_pool)
 STEPS = 24  # (at most; it takes about 5 on the way to three digits: most_uses)
 CLOSE = 1e-4  # (two guesses this near each other, relative: the pace has its three digits)
 
@@ -62,20 +62,21 @@ def pool(stats: dict) -> float:
     plain = _number(stats.get("Life")) + _number(stats.get("EnergyShield"))
     if total <= 0:
         return plain
-    extra = _number(stats.get("Darkness")) - models.pool_missing(stats)
-    return sum(value * max((_number(stats.get(f"{kind}TotalHitPool")) or plain) + extra, 0.0) for kind, value in taken.items()) / total
+    extra = models.night_pool(stats) - models.pool_missing(stats, models.LIFE_SPENT)  # (U616: 1.0's Nightguard)
+    return sum(value * max((_number(stats.get(f"{kind}TotalHitPool")) or plain) + extra
+                           - models.mana_missing(stats, kind, models.MANA_SPENT), 0.0) for kind, value in taken.items()) / total  # (U425)
 
 
 def loss(stats: dict, uses: float, ward: float = 0.0) -> float:
     """What the build loses a second, net of every recovery, standing in `uses` of the boss's attacks a second."""
-    from builder.search import objective
+    from builder.search import models, objective
 
     scored = 1 / (_number(stats.get("enemySkillTime")) or 0.7)
     read = {**stats, "enemySkillTime": 1 / max(uses, 1e-9)}
     if _number(stats.get(objective.BOSS_IGNITE_PER_SECOND)) > 0:  # (its Ignites come from the same hits)
         read[objective.BOSS_IGNITE_PER_SECOND] = _number(stats[objective.BOSS_IGNITE_PER_SECOND]) * min(uses / scored, 1.0)
     got = objective.boss_recovery(read, rows=False)
-    darkness = min(_number(stats.get("Darkness")) / DARKNESS_SECONDS, sum(objective.boss_taken(read)[0].values()))
+    darkness = min(models.night_pool(stats) / DARKNESS_SECONDS, sum(objective.boss_taken(read)[0].values()))
     return got["incoming"] - got["recovery"] - max(ward, 0.0) - max(darkness, 0.0)
 
 

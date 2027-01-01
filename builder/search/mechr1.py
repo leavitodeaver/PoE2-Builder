@@ -670,6 +670,76 @@ def shade_haunted_mods(texts, hit: dict | None, distance: float | None) -> tuple
         "play": f"Fight within {radius:g} m of the boss and keep a Shade standing: without one x1.000"}]
 
 
+# (OLD1, U481; an UNDERCOUNT: nothing read it) The gloves' Bloodforged suffix "Inflict Haunted for 6 seconds on Blinding an enemy"
+# (apply_haunted_for_x_ms_on_blind). Each Blind of yours puts Haunted on for its own seconds, longer than Blind's 4. The boss's Blinded
+# share is the build's own (Build.enemy_shares, a round behind; no Blind source: 0). With b of the fight Blinded and Blinds that come at
+# random, 1 - (1 - b)^(6 s / the Blind's seconds) of it is Haunted. The boss is Haunted once: the Shades' share is taken out, and
+# missing11's Killstreak takes this one out. Minions' Ailments aren't counted (the lower reading).
+BLIND_HAUNTED = re.compile(r"^Inflict Haunted for (\d+(?:\.\d+)?) seconds? on Blinding (?:an enemy|a target|enemies|targets)$", re.I)
+BLIND_HAUNTED_ENTRY = "model-old1-blind-haunted"
+
+
+def blind_haunted_mods(texts, blinded: float, shades: float = 0.0) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, the share of the fight it adds) of the gloves' line: `blinded` the boss's Blinded share, `shades` the share the
+    Shades already keep the boss Haunted."""
+    from builder.search import models
+    from builder.search.conditions import BLOOD_LINES
+
+    seconds = max((float(m.group(1)) for t in texts or () if (m := BLIND_HAUNTED.match(str(t or "").strip()))), default=0.0)
+    if seconds <= 0 or not BLOOD_LINES:
+        return [], [], 0.0
+    label = "Haunted by your Blinds (the gloves' line)*"
+    b = min(max(models.number(blinded), 0.0), 1.0)
+    blind_for = models.BLIND_SECONDS * models.duration_scale(list(texts), "blind")
+    up = (1 - (1 - b) ** max(seconds / blind_for, 0.0)) * (1 - min(max(models.number(shades), 0.0), 1.0)) if blind_for > 0 else 0.0
+    if up <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": BLIND_HAUNTED_ENTRY,
+                     "basis": "nothing in the build Blinds the boss" if b <= 0 else "the Shades keep the boss Haunted already",
+                     "play": "Blind the boss to feed it: without a Blind x1.000"}], 0.0
+    value = HAUNTED_MORE * up
+    return [models.raw_mod("AilmentMagnitude", "MORE", value, keywords=[k], tag=BLIND_HAUNTED_ENTRY)
+            for k in DAMAGING_AILMENT_KEYWORDS], [{
+        "label": label, "value": f"+{value:.1f}% more ailment damage on average", "confidence": "MEDIUM", "entry": BLIND_HAUNTED_ENTRY,
+        "basis": (f"Haunted's 10% more damage over time from Damaging Ailments (KeywordPopups) for {seconds:g} s from each Blind: the "
+                  f"boss is Blinded {b:.0%} of the fight ({blind_for:g} s each), so Haunted {up:.0%}"
+                  + (" beside your Shades'" if shades > 0 else "") + ". Minions' ailments not counted"),
+        "play": f"Keep Blinding the boss: without a Blind x1.000; here Haunted {up:.0%} of the fight"}], up
+
+
+# --- Goldshaper's Molten Gold (OLD1, U482; both ways: nothing read it) ------------------------------------------------------
+# "Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past 10 seconds" (unique_goldshaper_apply_molten_gold_on_hit_
+# if_heavy_stunned_an_enemy_in_past_10_seconds; poe2db Goldshaper). KeywordPopups MoltenGold (27643583): "a Debuff which lasts 8 seconds.
+# Afflicted targets ... take 50% of Physical, Cold and Lightning Damage from hits as Fire Damage". A weapon's own line: the Hits of an
+# Attack put it on. After a Heavy Stun of the boss it is there for the 10 s, and 8 s more from the last Hit in them; so 18 s from each,
+# the Heavy Stuns the build's own (models.heavy_stun_rate; none: 0). What it does to a Hit is the bridge's (takenAsFire): a gain where
+# his Fire Resistance, after your Exposure and penetration, cuts less than his Armour or other resistance, else a loss. Your penetration
+# is taken to count for the part taken as Fire (MEDIUM). Your Minions' Hits are left out (an UNDERCOUNT or an OVERCOUNT as above).
+MOLTEN_GOLD = re.compile(r"^Inflicts Molten Gold on Hit if you have Heavy Stunned a target in the past (\d+(?:\.\d+)?) seconds$", re.I)
+MOLTEN_GOLD_ENTRY = "model-old1-molten-gold"
+MOLTEN_SECONDS, MOLTEN_SHARE = 8.0, 50.0  # (KeywordPopups MoltenGold)
+
+
+def molten_gold_mods(texts, main, stuns: tuple[float, str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) of Goldshaper's line: `stuns` the build's Heavy Stuns of the boss a second, and how."""
+    from builder.search import models
+
+    past = max((float(m.group(1)) for t in texts or () if (m := MOLTEN_GOLD.match(str(t or "").strip()))), default=0.0)
+    if past <= 0 or main is None:
+        return [], []
+    note = {"label": "Goldshaper's Molten Gold: Hits taken as Fire*", "entry": MOLTEN_GOLD_ENTRY, "confidence": "MEDIUM"}
+    rate, how = max(models.number(stuns[0]), 0.0), stuns[1]
+    if not main.attack or rate <= 0:
+        why = f"{main.name} isn't an Attack, so it doesn't Hit with the weapon" if not main.attack else f"no Heavy Stun of the boss ({how})"
+        return [], [{**note, "value": 0, "basis": f"{why}: 0", "play": "Heavy Stun the boss and keep hitting him with the weapon to put it on"}]
+    up = min(1.0, rate * (past + MOLTEN_SECONDS))
+    return [models.raw_mod("LedgerHitTakenAsFire", "BASE", MOLTEN_SHARE * up, main.name, tag=MOLTEN_GOLD_ENTRY)], [{
+        **note, "value": f"{MOLTEN_SHARE:g}% of each Physical, Cold and Lightning Hit, {up:.0%} of the fight",
+        "basis": (f"a Heavy Stun of the boss lets your Hits put it on for {past:g} s, and it lasts {MOLTEN_SECONDS:g} s more: {rate:.3f} "
+                  f"Heavy Stuns a second ({how}), so {up:.0%} of the fight. That part meets his Fire Resistance instead of his Armour or "
+                  "other resistance; your Minions' Hits not counted"),
+        "play": "Lower his Fire Resistance (Exposure, a Curse, penetration): then Molten Gold pays, else it costs you damage"}]
+
+
 # --- Might of the Ossuary: "Hits ignore Physical Damage Reduction of Pinned Enemy Monsters" (MECHR32; MECHR26's unread
 # row 1763, an UNDERCOUNT for Pin builds against an armoured boss) ---------------------------------------------------------
 # 1.0 tree notable (hits_ignore_enemy_monster_physical_damage_reduction_against_pinned_enemies; its only carrier, checked:
@@ -1477,8 +1547,11 @@ def ambush_cb_hit_dps(stats: dict, hit: dict | None) -> float:
 def hit_dps(stats: dict) -> tuple[float, str]:
     """(MECHR22) (the hit part of the build's Full DPS, how): FullDPS x the main skill's hit share (TotalDPS /
     CombinedDPS), capped at PoB's own SkillDPS entries with no ailment source when `stats` holds them (POE2T31852: the
-    share alone counted half of Viper Strike's Poison as hits)."""
+    share alone counted half of Viper Strike's Poison as hits). (FIX3, U505) At the scales the score leaves of those entries."""
+    from builder.search import models
     from builder.search.passive_models import hit_share
+    if (real := models.blood_damage(stats, hits=True)) is not None:
+        return real, "PoB's own hit entries as the build really uses them"
     share = number(stats.get("FullDPS")) * hit_share(stats)
     entries = stats.get("SkillDPS")
     if isinstance(entries, list) and entries:
@@ -1532,14 +1605,14 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
     # CorruptedBlood): the drain is FullDPS less those hits; under Blood Fever (blood_fever_pct) damage over time can't
     # remove it either, so only the hit part (passive_models.hit_share, MEDIUM: the main's split) less those hits
     own_hits = inflict * 100.0 / pct
-    full = models.number(stats.get("FullDPS"))
+    full = models.blood_damage(stats)  # (FIX3, U505: the damage the build really does)
     fever = blood_fever_pct(texts) > 0
     dps = max((hit_dps(stats)[0] if fever else full) - own_hits, 0.0)  # (MECHR22: PoB's own hit entries under Fever)
     k = 1 + models.anaemia_10(texts, stats)[0] / 100
     both, how = models.corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
     alone = (models.corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
              if other_inflict > 0 else 0.0)
-    drain_how = (f"; it is removed by {dps:,.0f} DPS: {'the hit part of ' if fever else ''}FullDPS {full:,.0f} less the "
+    drain_how = (f"; it is removed by {dps:,.0f} DPS: {'the hit part of ' if fever else ''}your damage {full:,.0f} less the "
                  f"Ambushing hits' own {own_hits:,.0f} (hits that inflict Corrupted Blood can't remove it"
                  + ("; under Blood Fever damage over time can't either" if fever else "") + ")")
     added = max(both - alone, 0.0)
@@ -1896,12 +1969,31 @@ def opening_blow_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,
 # raised to 1 - (1 - keep)(1 - w), w the main hand's share of the main skill's hits (hand_weight: 1 alone, 0.5
 # alternating: the off hand's hits still consume; 0 both at once, A67-367), capped at parried_keep's 0.99. Only when Greentusk is the
-# Weapon 1 item ("while in your Main Hand"). Not read (named): "All Hits count as Consuming the Parried Debuff while in
-# your Main Hand" (a non-consuming main's hits would trigger "on consuming Parried" lines: Frenzied Riposte's Frenzy
-# Charges, Ancestral Advantage's boost; Bloodied Blade's Blood Stance entry), "Engage applies Parried on Hit while in
-# Off-hand" (a second Parried source). MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
+# Weapon 1 item ("while in your Main Hand"). "All Hits count as Consuming the Parried Debuff while in your Main Hand" (FIX3,
+# U442): every main-hand hit on a Parried boss feeds what asks for a use of Parried. Engage, Disengage, Bloodied Blade,
+# Gladiator's Prowess and the Frenzied Riposte support had that already, by this chance alone (consume_gain at the plan's share
+# of their hits); Ancestral Advantage was held to one a Parried (greentusk_consumes lifts it; its own 2 s stands). A second
+# Greentusk in the off hand (FIX6, U442, 1 Jan 2027: counted since MECHR4, which the notes denied): its Engage puts Parried on and
+# this chance, 50% with alternating hands, gives each Parried two consuming uses instead of one (greentusk_engage_option's `keep`).
+# Not read (named): whether a hit "counted as Consuming" starts the 1 s of immunity (UNVERIFIED). "Engage applies Parried on
+# Hit while in Off-hand": greentusk_engage below. MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
 # and chance_to_not_consume_parried_% are the skills' own; Greentusk's stat is its own line, 16 Dec.)
 GREENTUSK_KEEP = re.compile(r"^Hits do not remove the Parried Debuff while in your Main Hand$", re.I)
+GREENTUSK_CONSUMES = re.compile(r"^All Hits count as Consuming the Parried Debuff while in your Main Hand$", re.I)
+GREENTUSK_ALL = os.environ.get("POE2_GREENTUSK_CONSUMES", "1") != "0"
+
+
+def greentusk_consumes(build) -> float:
+    """(FIX3, U442) The share of the main skill's hits that count as Consuming Parried whether they remove it or not: its
+    main-hand hits with Greentusk there (hand_weight); 0 without it."""
+    if not GREENTUSK_ALL or not rules10.on():
+        return 0.0
+    try:
+        lines = [e for e in build.call("sourceLines")["lines"] if e.get("source") == "item:Weapon 1"
+                 and GREENTUSK_CONSUMES.match(str(e.get("text") or "").strip())]
+        return max((hand_weight(e["source"], build.call("stats", fields=HAND_FIELDS)) for e in lines), default=0.0)
+    except (KeyError, TypeError, AttributeError):  # (a stand-in build without the reads)
+        return 0.0
 
 
 def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> float:
@@ -2208,6 +2300,62 @@ CHANNEL_WINDOW = {"Cyclone": CYCLONE_WINDOW_S, "Arctic Cyclone": CYCLONE_WINDOW_
 # ailment push counted on top, small). (POE2T30106: folding an ailment fall into the hit MORE clamped Perforate's hits to
 # -100%: replaced by this split.)
 AILMENT_FIELDS = ("BleedDPS", "IgniteDPS", "PoisonDPS", "TotalDot")
+# (FIX5, U500; AUD1's find of 31 Dec 2026, both ways: Perforate x1.7 too high on one recorded build) That Damage MORE with the Dot flag
+# never reached Bleeding, Ignite or Poison: PoB builds them from the stored hit x AilmentMagnitude x AilmentEffect x their rate x how many
+# stand (CalcOffence 5040-5063, 5349-5406) and asks no "Damage" line for them; it moves a skill's OWN damage over time alone (6109).
+# Our own real runs say the same (POE2T14121: Fireball's Ignite unmoved by a Dot line; POE2T31346). So the Bleeding stayed the scored
+# set's, whatever the stances did, and side_stance_more even lifted the hits to make up for a cut that never came. Now each ailment
+# gets its own line, "AilmentEffect" under its keyword (what PoB asks for Bleeding, Ignite and Poison there and nowhere else: checked,
+# grep over its src/Modules; Shock and Chill ask "AilmentMagnitude"), from the scored set's ailment to the average's. PoB's DPS MORE
+# itself moves an ailment only where its stacks aren't full (5254): that part is taken out by the set's own StackPotential. The skill's
+# own damage over time keeps the Dot line, and the DPS MORE moves it only where it stacks (6139). POE2_STANCE_AILMENTS=0: as before.
+STANCE_AILMENTS = os.environ.get("POE2_STANCE_AILMENTS", "1") != "0"
+AILMENTS_OF = {"BleedDPS": "Bleed", "IgniteDPS": "Ignite", "PoisonDPS": "Poison"}
+# (FIX6, U852; U500's rest, found on real PoB: build 1029's Bleeding stood at 67 where its uses' average is 51) An ailment whose stacks are
+# full still grows with the DPS MORE: PoB counts that line into the stacks, and the more of them compete, the better the strongest one's
+# roll (RollAverage, CalcOffence 5140-5148) and the likelier it is a critical's (5187). Neither can be worked out from a row (it lacks the
+# hit's two ends), so the engine is asked for the scored set with that line on it (bridge.setRates' `only` and `dps`), only where the
+# stacks go past full. POE2_STANCE_STACKS=0: the cap alone, as in 09cc88f24
+STANCE_STACKS = os.environ.get("POE2_STANCE_STACKS", "1") != "0"
+AT_DPS = "_at_dps"  # (a setRates row's key: the set's row with the DPS MORE of x times on it)
+
+
+def stance_sets(build, index: int, active: int, tag: str) -> list[dict]:
+    """(U500, U852) The setRates rows of the skill's sets without the lines of `tag`, each able to ask the engine for itself at x times the
+    DPS (AT_DPS)."""
+    def at_dps(label: str):
+        return lambda x: next(iter(build.call("setRates", index=index, active=active, without=[tag], only=label,
+                                              dps=round(100 * (x - 1), 4))["sets"]), None) or {}
+
+    sets = build.call("setRates", index=index, active=active, without=[tag])["sets"]
+    return [{**s, AT_DPS: at_dps(s["label"])} if s.get("label") else s for s in sets] if STANCE_STACKS else sets
+
+
+def ailment_lines(skill: str | None, tag: str, was: dict[str, float], now: dict[str, float], dps: float,
+                  row: dict) -> tuple[list[dict], float]:
+    """(U500) (mods that bring `skill`'s damage a second by AILMENT_FIELDS from `was` (the scored set's) to `now` beside a DPS MORE
+    of x`dps`, what no line can bring because the scored set has none of it). `row`: the scored set's own setRates row."""
+    mods, rest, lifted = [], 0.0, None
+    for field in AILMENT_FIELDS:
+        a, b = max(float(was.get(field) or 0.0), 0.0), max(float(now.get(field) or 0.0), 0.0)
+        if field == "TotalDot":
+            moved = dps if row.get("DotCanStack") else 1.0
+        else:
+            full = float(row.get(f"{AILMENTS_OF[field]}StackPotential") or 0.0)
+            moved = min(1.0, full * dps) / min(1.0, full) if full > 0 else dps
+            if a > 0 and full * max(dps, 1.0) > 1 + 1e-9 and abs(dps - 1) > 1e-9 and callable(row.get(AT_DPS)):  # (U852)
+                lifted = row[AT_DPS](dps) if lifted is None else lifted
+                if float(lifted.get(field) or 0.0) > 0 and float(row.get(field) or 0.0) > 0:
+                    moved = float(lifted[field]) / float(row[field])
+        if a <= 0 or moved <= 0:
+            rest += b
+            continue
+        if abs(b / a / moved - 1) < 1e-9:
+            continue
+        more = max(-100.0, 100 * (b / a / moved - 1))
+        mods.append(raw_mod("Damage", "MORE", more, skill, tag=tag, mod_flags=["Dot"]) if field == "TotalDot" else
+                    raw_mod("AilmentEffect", "MORE", more, skill, tag=tag, keywords=[AILMENTS_OF[field]]))
+    return mods, rest
 
 
 def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0, both: float = 0.0
@@ -2219,6 +2367,76 @@ def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0
     b = min(1.0 - bs, max(blood - both, 0.0) * window + max(soaked, 0.0))
     s = min(1.0 - bs - b, max(sand - both, 0.0) * window)
     return {"plain": 1.0 - bs - b - s, "both": bs, "blood": b, "sand": s}
+
+
+# --- Boosted by Blood Ground (OLD1, U449 and U450; UNDERCOUNTS: nothing read either) --------------------------------------------
+# KeywordPopups BloodGroundBoost (27643583): "Skills which can be boosted by Blood Ground are granted benefits when passing over Blood
+# Ground ... Tornado: Deals 100% more Physical damage. Twister / Whirling Slash / Whirlwind Lance: Gains 50% of damage as extra Physical
+# damage. Cyclone: Becomes Blood-Enhanced" (poe2db Boosted_by_Blood_Ground, read 31 Dec, the same; Arctic Cyclone isn't in the list).
+# - Cyclone by its own words (ActiveSkills cyclone: "spinning over Blood Ground causes it to become Blood-Enhanced"): its plain time
+#   over your Blood Ground throws the blood waves too, as the 6 s from Blood Stance do. Time in Sand Stance stays what it is (whether
+#   both hold at once isn't in the files: the lower reading).
+# - The other four only with the Bloodforged amulet line (stat skills_boosted_by_elemental_ground_effects_can_also_be_boosted_by_blood_
+#   ground; its one carrier in Mods, PassiveSkills, the stat sets and SoulCoreStats of 27643583 is ConquerorsAmuletBloodGroundBoost1;
+#   poe2db Bloodmarks: an amulet suffix). Counted for the main skill and for side ones.
+# Where your Blood Ground lies: under the boss (assumptions.boss_blood_grounds, Blood Fever's list: Sevira's Devotion, Blade Plunge, the
+# Vaal Standard, the Bat Idol's trail) and at your feet (satiated_inputs: a Life Flask's Blood Nova, the trail). Cyclone, Twister and
+# Whirling Slash start at you, so both count for them (independent in time, MEDIUM); Tornado and Whirlwind Lance are made at the boss:
+# his ground alone. With the Bat Idol in the boots a Cyclone moves by itself and drops the ground that it spins over: always (MEDIUM; a
+# player's account says the same, kami-labs.fr, 27 Dec). Not counted: Blood Pools where Sand Disks end (row in gem-10's note), a
+# Cyclone beside the main skill.
+BLOOD_BOOST = os.environ.get("POE2_BLOOD_BOOST", "1") != "0"
+BLOOD_BOOST_LINE = re.compile(r"Skills which can be boosted by Elemental Ground Surfaces can\s+also be Boosted by Blood Ground", re.I)
+BLOOD_BOOST_ENTRY = "model-old1-boosted-by-blood-ground"
+BLOOD_BOOST_GAIN = {"Twister": 50.0, "Whirling Slash": 50.0, "Whirlwind Lance": 50.0}  # (% of damage as extra Physical)
+BLOOD_BOOST_MORE = {"Tornado": 100.0}  # (% more Physical damage)
+BLOOD_BOOST_AT_BOSS = ("Whirlwind Lance", "Tornado")
+
+
+def blood_ground_share(at_boss, under, skill: str, drops: bool = False) -> tuple[float, str]:
+    """(the share of its time that `skill` passes over your own Blood Ground, how): `at_boss` [(maker, share, how)], `under`
+    satiated_inputs' sources [(maker, made every s, lasting s, how)], `drops` the boots drop it as you move."""
+    if skill == "Cyclone" and drops:
+        return 1.0, "it moves by itself and your boots drop Blood Ground as you move, so it always spins over it"
+    ups = {n: (min(max(number(u), 0.0), 1.0), "under the boss") for n, u, _ in at_boss or ()}
+    if skill not in BLOOD_BOOST_AT_BOSS:
+        for n, every, seconds, _ in under or ():
+            up = min(1.0, seconds / every) if every > 0 else 0.0
+            if up > ups.get(n, (0.0, ""))[0]:
+                ups[n] = (up, "at your feet")
+    ups = {n: v for n, v in ups.items() if v[0] > 0}
+    return 1.0 - math.prod(1.0 - u for u, _ in ups.values()), ", ".join(f"{n} {u:.0%} of the time {w}" for n, (u, w) in ups.items())
+
+
+def spun_over_blood(shares: dict[str, float], ground: float) -> dict[str, float]:
+    """(U449) Cyclone's channel_shares with its plain time over Blood Ground (the share `ground`) Blood-Enhanced."""
+    ground = min(max(ground, 0.0), 1.0)
+    moved = {k: shares.get(k, 0.0) * ground for k in ("plain", "ready")}
+    return {**shares, **{k: shares[k] - v for k, v in moved.items() if k in shares}, "blood": shares.get("blood", 0.0) + sum(moved.values())}
+
+
+def blood_boost_mods(texts, skills: list[str], share_of) -> tuple[list[dict], list[dict]]:
+    """(U450; mods, notes) of the amulet's line for the wind skills in `skills`; `share_of(skill)`: blood_ground_share's answer."""
+    from builder.search import models
+
+    names = [n for n in dict.fromkeys(skills) if n in BLOOD_BOOST_GAIN or n in BLOOD_BOOST_MORE]
+    if not (BLOOD_BOOST and rules10.on()) or not BLOOD_BOOST_LINE.search(" ".join(str(t or "").strip() for t in texts or ())):
+        return [], []
+    mods, notes = [], []
+    for name in names:
+        share, how = share_of(name)
+        gain = BLOOD_BOOST_GAIN.get(name)
+        what = f"{gain:g}% of damage as extra Physical" if gain else f"{BLOOD_BOOST_MORE[name]:g}% more Physical damage"
+        if share > 0:
+            mods.append(models.line("Gain 1% of Damage as Extra Physical Damage" if gain else "1% more Physical Damage",
+                                    (gain or BLOOD_BOOST_MORE[name]) * share, skill=name))
+        notes.append({"label": f"{name}: boosted by your Blood Ground*", "entry": BLOOD_BOOST_ENTRY, "confidence": "MEDIUM",
+                      "value": f"{what}, {share:.0%} of its time" if share > 0 else 0,
+                      "basis": (f"the amulet lets Blood Ground boost it: {what} while it passes over it; {how}" if share > 0 else
+                                f"the amulet lets Blood Ground boost it ({what}), but the build lays none that it passes over: 0"),
+                      "play": (f"Keep Blood Ground where {name} passes: without it {what.split(' ')[0]} less" if share > 0 else
+                               "Lay Blood Ground where it passes (Sevira's Devotion on an attack, the Bat Idol in your boots)")})
+    return mods, notes
 
 
 def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
@@ -2263,11 +2481,14 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     if not rules10.on() or not variants:
         return [], []
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, use time)
+    kinds: dict[str, dict[str, float]] = {}  # (U500: the ailments a use, each by its kind)
+    raws: dict[str, dict] = {}
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
             ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
             rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, 1 / speed)
+            kinds[label], raws[label] = {f: float(s.get(f) or 0) / speed for f in AILMENT_FIELDS}, s
     base = scored if scored in rows else STANCE_BASE.get(main or "")
     if base not in rows or scored not in rows:
         return [], [{"label": f"{main}: its Ready / Blood / Sand Stance sets*", "value": "not counted",
@@ -2275,12 +2496,13 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
                      "basis": "PoB gives the scored set no speed or damage: its one set kept"}]
     plain = STANCE_BASE.get(main or "") if STANCE_BASE.get(main or "") in rows else base
     s_hit, s_ail = rows[scored][0] / rows[scored][2], rows[scored][1] / rows[scored][2]
+    s_by, avg_by = {f: x / rows[scored][2] for f, x in kinds[scored].items()}, dict.fromkeys(AILMENT_FIELDS, 0.0)
     series_how = ""
-    if (steps := strikes.series(main, sets, dual)) is not None:  # (MISSING6: strikes.SERIES, the three-use series)
+    if (steps := strikes.series_kinds(main, sets, dual)) is not None:  # (MISSING6: strikes.SERIES, the three-use series)
         final = (variants.get("ready") or (None, ()))[0]
-        rows[plain] = steps[0]
+        rows[plain], kinds[plain] = steps[0], steps[2]
         if final in rows and final != plain:
-            rows[final] = steps[1]
+            rows[final], kinds[final] = steps[1], steps[3]
         series_how = (". A plain use is a third of the three-use series (never broken: LOW), a use from Ready Stance its Final "
                       "Strike" + (" with ONE of the drill's Hits (it Hits every 0.15 s, how long isn't in the data: an "
                                   "UNDERCOUNT)" if main in strikes.SERIES_ADDS else ""))
@@ -2313,6 +2535,9 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
         doubted += weight * sum(k[a] * (1 + more_n.get(a, 0)) * rows[a][0] * (1 - 1 / echo) for a in adds if a in either)
         whose |= either & set(adds)
         a_ += sum(n * k[a] * rows[a][1] for a, n in more_n.items())
+        for f in AILMENT_FIELDS:  # (U500)
+            avg_by[f] += weight * (kinds[use][f] + sum((1 + more_n.get(a, 0)) * k[a] * kinds[a][f] for a in adds)
+                                   + sum(kinds[d][f] - kinds[plain][f] for d in delta))
         hit, ail, seconds = hit + weight * h, ail + weight * a_, seconds + weight * t
         parts.append(f"{w:.0%} {kind} (" + (f"{times:g} x " if times != 1 else "") + use + "".join(f" + {x}" for x in adds)
                      + "".join(f" + ({d} - {plain})" for d in delta) + f": {h:,.0f} hit + {a_:,.0f} ailments a use)")
@@ -2331,7 +2556,10 @@ def stance_variant_model(main: str | None, scored: str | None, sets: list[dict],
     # stack cap the DPS MORE moves it less (POE2T30104: +6.7% CombinedDPS for +17% hits), so there this reads LOW (an
     # undercount where capped).
     fac = avg_hit / s_hit
-    if s_ail > 0 and fac > 0 and abs(avg_ail / s_ail / fac - 1) > 1e-9:
+    if STANCE_AILMENTS:  # (U500: each ailment by its own line)
+        own, rest = ailment_lines(main, STANCE_VARIANT_ENTRY, s_by, {f: x / seconds for f, x in avg_by.items()}, fac, raws[scored])
+        mods += own + ([added_input("StanceVariantAilments", rest)] if rest > 0 else [])
+    elif s_ail > 0 and fac > 0 and abs(avg_ail / s_ail / fac - 1) > 1e-9:
         mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / s_ail / fac - 1)), main,
                             tag=STANCE_VARIANT_ENTRY, mod_flags=["Dot"]))
     elif s_ail <= 0 < avg_ail:  # (the scored set has no ailment for a MORE to scale: the variants' as an added input)
@@ -2492,7 +2720,7 @@ def with_parried_added(got: tuple[dict, str], texts, names=("Parry", "Refutation
 # ceil(1 s / its use time) (0 if Parried runs out before the next use). Another main skill: Engage pressed each time
 # Parried runs out (a play strategy; the press's time is lost to the main skill): a non-consuming main attacks a Parried
 # boss all the time; a consuming main eats it on its next hit, then the 1 s immunity passes before the next press.
-# Not read (named): Engage's own hits / Explosion as a pressed side skill, two Greentusks, and Parry beside it (the plan
+# Not read (named): Engage's own hits / Explosion as a pressed side skill, and Parry beside it (the plan
 # takes the best one source). 1.0 only (the item is 1.0's).
 GREENTUSK_ENGAGE = re.compile(r"^Engage applies Parried on Hit while in Off-?hand$", re.I)
 GREENTUSK_ENGAGE_KEY = "Engage (Greentusk)"
@@ -2547,7 +2775,7 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
         return None
     per = 1 / (1 - min(max(keep, 0.0), 0.99)) if consumes else 1.0
     tail = ("; the order of Consume and apply inside one hit is UNSETTLED, MEDIUM-LOW (RE-CHECK at 1.0); Engage's own "
-            "pressed hits, a second Greentusk and Parry beside it aren't read")
+            "pressed hits and Parry beside it aren't read")
     if lasts.get(GREENTUSK_ENGAGE_MAIN):
         if use >= lasting:
             return 1.0, 0.0, 0.0, (f"Engage (Greentusk in the off hand): its uses come every {use:.2f} s, after the "
@@ -2590,7 +2818,7 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
 # - PoB's own duration for the copy skill (its useRates row: base_skill_effect_duration 2000 x the build's Skill Effect
 #   Duration modifiers; KW 1108 Shade: "affected by modifiers to Skill Effect Duration"), else the 2 s base;
 # - x the build's "N% increased Shade duration" (stealth.shade_inputs' ShadeDuration total, which PoB can't read; summed
-#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM);
+#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM; FIX3, U703: in one sum with them);
 # - "Shade duration is infinite" (UniqueShadesDoNotExpire1, shades_do_not_expire): the Shade stands until destroyed.
 # 1.0 only (0.5's copy isn't a Shade).
 SHADES_NEVER_EXPIRE = re.compile(r"^Shade duration is infinite$|^Shades do not expire$", re.I)
@@ -2616,6 +2844,9 @@ def void_shade_seconds(build, row: dict | None) -> tuple[float, str]:
 
     shade_s, _, how = stealth.shade_inputs(build)
     scale = shade_s / stealth.SHADE_SECONDS if stealth.SHADE_SECONDS > 0 else 1.0
+    # (FIX3, U703) PoB's seconds hold the build's Skill Effect Duration already: the Shade lines join that sum, once
+    if pob > 0 and (mods := stealth.duration_mods(build)) != (0.0, 1.0):
+        scale /= mods[1] * (1 + mods[0] / 100) if mods[1] > 0 and mods[0] > -100 else 1.0
     seconds = base * scale
     parts = [f"PoB's {pob:.2f} s with the build's Skill Effect Duration" if pob > 0 and abs(pob - VOID_COPY_SECONDS) > 1e-6
              else "", f"x{scale:.2f} from {how}" if abs(scale - 1) > 1e-9 else ""]
@@ -4182,20 +4413,27 @@ CB_NO_CONSUME_STAT = "hits_cannot_consume_corrupted_blood"
 
 
 def cb_blocked_hits(skills: list[dict], main_name: str | None, main_group, main_hit_dps: float,
-                    skill_dps: list[dict] | None) -> list[tuple[str, float]]:
+                    skill_dps: list[dict] | None, stats: dict | None = None) -> list[tuple[str, float]]:
     """[(what, hit DPS)] of the build's hits that can't remove Corrupted Blood by CB_NO_CONSUME_STAT (the bridge's
     activeSkills rows' supportStats): the main skill's own hit DPS (PoB's TotalDPS) when it carries it; a side skill's
-    PoB SkillDPS entries of its name (its Full DPS part; none: 0, it isn't in Full DPS) once a name."""
+    PoB SkillDPS entries of its name (its Full DPS part; none: 0, it isn't in Full DPS) once a name. (FIX3, U505) Each at what the
+    score leaves of it, where `stats` say."""
+    from builder.search import models
+
     out, seen = [], set()
+    left = {} if stats is None else {"main": models.blood_scale(stats, None, main=True)}
     for s in skills or []:
         if s.get("disabled") or number((s.get("supportStats") or {}).get(CB_NO_CONSUME_STAT)) <= 0:
             continue
         name = s.get("name")
         if name == main_name and s.get("group") == main_group:
-            out.append((f"{name} (main)", max(number(main_hit_dps), 0.0)))
+            scale = left.get("main")
+            out.append((f"{name} (main)", max(number(main_hit_dps), 0.0) * (1.0 if scale is None else scale)))
         elif name and name != main_name and name not in seen:
             seen.add(name)
             dps = sum(number(e.get("dps")) for e in skill_dps or [] if e.get("name") == name and not e.get("source"))
+            scale = models.blood_scale(stats or {}, name)
+            dps *= 1.0 if scale is None else scale
             if dps > 0:
                 out.append((name, dps))
     return out
@@ -4665,10 +4903,11 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
 
     rows: dict[str, tuple[float, float, float, float]] = {}  # label: (hit a use, DoT, duration, ailments a use)
     speeds: dict[str, float] = {}
+    raws: dict[str, dict] = {}  # (U500)
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
-            speeds[label] = speed
+            speeds[label], raws[label] = speed, s
             stacks = bool(s.get("DotCanStack"))
             ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS if f != "TotalDot") / speed
             hit = (float(s.get("TotalDPS") or 0) + sum(float(s.get(f) or 0) for f in AILMENT_FIELDS
@@ -4695,6 +4934,9 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
         # is the kind's use set (else the plain one) PLUS the add (x its spawns a use, ADD_EVERY / ADD_COUNT; one hit a
         # disk, the main's cautious headline); a replacing set (Worldcutter's Blood-Enhanced ...) is the use itself.
         in_hit, add_note = s_hit, ""
+        kind_of = lambda label: {f: float((raws.get(label) or {}).get(f) or 0) / speeds.get(label, 1.0) for f in AILMENTS_OF}  # noqa: E731
+        s_by, p_by = kind_of(scored), kind_of(plain)
+        in_by = dict(s_by)
         kinds = gated.get(scored) or ()
         use_set, adds = (STANCE_VARIANTS.get(name) or {}).get(kinds[0] if kinds else "", (None, ()))
         if scored in adds:
@@ -4707,6 +4949,7 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             held = max(echo, 1.0) if scored in missing10.ONCE_A_USE.get(name, ()) else 1.0
             one_hit = (s_hit - s_ail) / held + s_ail  # (its Ailments are held at your own already: missing10.spirit_mods)
             in_hit = u_hit + k * n * one_hit
+            in_by = {f: x + k * n * s_by[f] for f, x in kind_of(use_set).items()}
             add_note = (f"; a stance use = {use_set or 'no use set'} ({u_hit:,.0f}) + {k:g} x {scored} ({one_hit:,.0f})"
                         + (f", one every {every:.3g} s: {waves}" if every and scored in AT_ATTACK_SPEED and (
                             waves := wave_speed_text(name, wave_speed)) else ""))
@@ -4731,7 +4974,19 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
         # hits + ailments come out at the per-use weight once: x m (T + A) / (T + dot x A), T the hit, A the ailments a use
         more = avg / s_hit
         ail_note = ""
-        if dot < 1 and s_ail > 0:
+        if STANCE_AILMENTS:  # (U500: the hits by the DPS MORE, each ailment by its own line; nothing is cut twice)
+            avg_by = {f: share * in_by[f] + (1 - share) * p_by[f] for f in AILMENTS_OF}
+            t = s_hit - s_ail
+            more = max(avg - sum(avg_by.values()), 0.0) / t if t > 0 else 1.0
+            own, rest = ailment_lines(name, SIDE_STANCE_ENTRY, {f: x * speeds[scored] for f, x in s_by.items()},
+                                      {f: x * speeds[scored] for f, x in avg_by.items()}, more, raws[scored])
+            mods += own
+            if s_ail > 0:
+                ail_note = f"; its ailments {s_ail:,.0f} a use to {sum(avg_by.values()):,.0f}, each by its own line"
+            if rest > 0:
+                ail_note += (f"; {rest:,.0f} ailment DPS of its other uses not counted: the {scored} set has none for a line to raise "
+                             "(an UNDER, named)")
+        elif dot < 1 and s_ail > 0:
             t = s_hit - s_ail
             if t + dot * s_ail > 0:
                 more = more * s_hit / (t + dot * s_ail)
@@ -4739,8 +4994,8 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
             else:
                 ail_note = "; its ailments are cut with the ground too (no hit to lift: an UNDER, named)"
         if abs(more - 1) > 1e-9:
-            mods.append(raw_mod("DPS", "MORE", 100 * (more - 1), name, tag=SIDE_STANCE_ENTRY))
-        parts.append(f"hits x{avg / s_hit:.3f} ({in_hit:,.0f} a use in the stance, {p_hit:,.0f} plain){add_note}"
+            mods.insert(0, raw_mod("DPS", "MORE", 100 * (more - 1), name, tag=SIDE_STANCE_ENTRY))
+        parts.append(f"hits x{more if STANCE_AILMENTS else avg / s_hit:.3f} ({in_hit:,.0f} a use in the stance, {p_hit:,.0f} plain){add_note}"
                      f"{ail_note}")
     if s_dot > 0:
         if abs(dot - 1) > 1e-9:
@@ -4756,8 +5011,8 @@ def side_stance_more(name: str, scored: str, sets: list[dict], share: float, use
                   "basis": (f"PoB scores {name}'s {scored} set at every use; it happens only on a use from Blood / Sand "
                             f"Stance: {share:.0%} of its uses ({how or 'no entry left for it'}), the rest its "
                             f"{plain or 'plain use (no plain set read: 0)'}; coats not read for a side use (the lower "
-                            "reading); the DoT Damage MORE also reaches the set's ailments, so the DPS MORE is lifted to "
-                            "weigh them once. Without a stance entry: every use plain"),
+                            "reading)" + ("" if STANCE_AILMENTS else "; the DoT Damage MORE also reaches the set's ailments, so the "
+                                          "DPS MORE is lifted to weigh them once") + ". Without a stance entry: every use plain"),
                   "play": f"Use {name} right after a Blood / Sand Stance entry to get its {scored} set"}
 
 
@@ -4836,11 +5091,12 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     path_hits, path_how = path or ({}, "")
     window = CHANNEL_WINDOW.get(name, 0.0)
     rows: dict[str, tuple[float, float, float]] = {}  # label: (hit a use, ailments a use, Speed)
+    raws: dict[str, dict] = {}  # (U500)
     for s in sets or ():
         label, speed = s.get("label"), float(s.get("Speed") or 0)
         if label and label not in rows and speed > 0:
             ail = sum(float(s.get(f) or 0) for f in AILMENT_FIELDS)
-            rows[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, speed)
+            rows[label], raws[label] = (float(s.get("TotalDPS") or 0) / speed, ail / speed, speed), s
     if window <= 0 or scored not in rows:
         return [], None, 0.0
     hit_u, ail_u, speed = rows[scored]
@@ -4856,12 +5112,14 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     left["blood"] = max(blood_l - t_both - t_blood, 0.0)
     left["sand"] = max(sand_l - t_both - t_sand, 0.0)
     every = add_every(name, wave_speed)
-    adds = {}  # kind: (hit, ailments) added a second of channel time
+    adds, adds_by = {}, {}  # kind: (hit, ailments) added a second of channel time; (U500) the ailments by their kind
     for kind, sets_k in (("blood", ("Blood-Enhanced",)), ("sand", ("Sand-Enhanced",)),
                          ("both", ("Blood-Enhanced", "Sand-Enhanced"))):
         adds[kind] = (sum(rows[a][0] / (max(echo, 1.0) if a in once else 1.0) * max(path_hits.get(a, 1), 1) / every[a]
                           for a in sets_k if a in rows and every.get(a)),
                       sum(rows[a][1] / every[a] for a in sets_k if a in rows and every.get(a)))
+        adds_by[kind] = {f: sum(float(raws[a].get(f) or 0) / rows[a][2] / every[a] for a in sets_k if a in rows and every.get(a))
+                         for f in AILMENT_FIELDS}
     shares = {"both": t_both * window / c, "blood": t_blood * window / c, "sand": t_sand * window / c}
     plain_hit, plain_ail = hit_u * speed, ail_u * speed  # (a second of channel time, PoB's own)
     avg_hit = plain_hit + sum(w * adds[k][0] for k, w in shares.items())
@@ -4871,7 +5129,16 @@ def side_channel_stance(name: str, scored: str, sets: list[dict], left: dict[str
     fac = avg_hit / plain_hit
     mods = [raw_mod("DPS", "MORE", 100 * (fac - 1), name, tag=SIDE_CHANNEL_ENTRY)]
     ail_note = ""
-    if plain_ail > 0 and abs(avg_ail / plain_ail / fac - 1) > 1e-9:
+    if STANCE_AILMENTS:  # (U500: each ailment by its own line)
+        was = {f: float(raws[scored].get(f) or 0) for f in AILMENT_FIELDS}
+        own, rest = ailment_lines(name, SIDE_CHANNEL_ENTRY, was,
+                                  {f: x + sum(w * adds_by[k][f] for k, w in shares.items()) for f, x in was.items()}, fac, raws[scored])
+        mods += own
+        if rest > 0:
+            ail_note = (f"; {rest:,.0f} ailment DPS of the added sets' (of channel time) not counted: the plain set has none of that "
+                        "kind for a line to raise (an UNDER, named)")
+            avg_ail -= rest
+    elif plain_ail > 0 and abs(avg_ail / plain_ail / fac - 1) > 1e-9:
         mods.append(raw_mod("Damage", "MORE", max(-100.0, 100 * (avg_ail / plain_ail / fac - 1)), name,
                             tag=SIDE_CHANNEL_ENTRY, mod_flags=["Dot"]))
     elif plain_ail <= 0 < avg_ail - plain_ail:

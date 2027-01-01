@@ -394,6 +394,8 @@
     set by this model. MECHR60 (FRESH_AUDIT C1, an UNDERCOUNT): the fight starts with the flock carried in from the map
     (30, the game's BuffLimit), as every banked resource (bank.CARRY_IN, the manager's 30 Nov ruling; R76-5 the same for
     ravens, MEDIUM-LOW); from 0 is a row. Before, this model alone read its switch's default as off.
+    U507 (AUD1, an OVERCOUNT): the ravens circle you, so their damage over time reaches the boss from their own radius alone (2 m,
+    5% more area a raven, the build's area on Minions; conditions.flock_metres); further away it counts 0 and the search tries closer.
   sources: ["builder/search/models.py (RAVEN_ENTRY, RAVEN_INTERVAL_STAT, raven_mean)",
             "scratch/manager/research/spiraling-conspiracy-ravens-r76.md"]
   status: proposed

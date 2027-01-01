@@ -260,6 +260,54 @@ def test_a_reader_never_sees_half_a_file(tmp_path):
     assert wrong == [] and [p.name for p in tmp_path.iterdir()] == ["list.json"]
 
 
+def test_two_writers_of_one_file_never_take_each_others_away(tmp_path):
+    """(U303) The button pressed while the tool refreshes by itself: both write the same lists at once."""
+    path, wrong, start = tmp_path / "list.json", [], threading.Barrier(2)
+
+    def write(who):
+        start.wait()
+        for n in range(80):
+            try:
+                exchange_feed.write_atomic(path, json.dumps({"who": who, "n": n, "pad": "x" * 50_000}))
+            except OSError as error:
+                wrong.append(error)
+
+    writers = [threading.Thread(target=write, args=(who,)) for who in "ab"]
+    for thread in writers:
+        thread.start()
+    for thread in writers:
+        thread.join()
+    assert wrong == [] and [p.name for p in tmp_path.iterdir()] == ["list.json"]
+    assert json.loads(path.read_text(encoding="utf-8"))["n"] == 79
+
+
+@pytest.mark.parametrize("answer", [[], [{"league": L}], "sorry", {"markets": "none"}, {"markets": {"a": 1}}, 7])
+def test_an_odd_answer_of_the_feed_ends_the_asking_not_the_refresh(tmp_path, answer):
+    """(U304) It raised out of the refresh, so poe.ninja's lists weren't asked either."""
+    got = feed(tmp_path, Net(lambda url: answer if url.endswith(str(LAST)) else every_hour(url))).refresh()
+    assert got["fetched"] == 0 and "something else" in got["problem"]
+
+
+def test_a_market_told_oddly_is_passed_over_and_the_others_still_price():
+    whole = market(RUNE, DIV, 1, 2)
+    odd = [None, "text", {}, {**whole, "league": None}, {k: v for k, v in whole.items() if k != "league"},
+           {**whole, "market_pair": RUNE}, {**whole, "market_pair": [RUNE, None]}, {**whole, "volume_traded": [1, 2]},
+           {**whole, "volume_traded": {RUNE: "1", DIV: 2}}]
+    assert compact(digest(0, *odd, whole)) == compact(digest(0, whole)) == {L: {RUNE: {DIV: [1, 2]}}}
+
+
+@pytest.mark.parametrize("left", ['{"fetched_at": 1.0, "payl', "", "[]", '{"etag": "e"}'])
+def test_a_list_cut_off_on_disk_is_asked_for_again(tmp_path, names, awake, monkeypatch, left):
+    """(U302) Neither the refresh by itself nor the button got past a file that an older version had cut off."""
+    write_lists(tmp_path, NOW)
+    path = tmp_path / L / "exchange" / "Currency.json"
+    path.write_text(left, encoding="utf-8")
+    monkeypatch.setattr(prices.urllib.request, "urlopen", Net(lambda url: ninja_list("Currency", (("exalted", "Exalted Orb", 0.005),))))
+    payload, status = prices.PriceFeed(tmp_path)._fetch("https://poe.ninja/x", path, 1e9, False)
+    assert status == "fetched" and payload["lines"][0]["primaryValue"] == 0.005
+    assert json.loads(path.read_text(encoding="utf-8"))["payload"] == payload
+
+
 # Before a search ------------------------------------------------------------------------------
 
 def test_a_search_asks_for_todays_prices_before_it_reads_them(tmp_path):

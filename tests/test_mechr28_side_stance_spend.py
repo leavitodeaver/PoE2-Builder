@@ -31,19 +31,19 @@ def test_stacking_dot_set_is_weighed_per_use_with_its_hits():
 
 
 def test_ground_cut_does_not_cut_the_sets_ailments_twice():
-    # (row 3) Blood-Enhanced: 60 hit + 40 Bleed a use, a ground 100 DPS; the Dot MORE (ground uptime) also reaches the
-    # Bleed in PoB, so the DPS MORE is lifted: PoB's result = H x 60 + H x dot x 40 == m x 100
+    # (row 3) Blood-Enhanced: 60 hit + 40 Bleed a use, a ground 100 DPS. (U500: the ground's Dot MORE doesn't reach the Bleed in PoB,
+    # so nothing is lifted; the hits by the DPS MORE, the Bleed by its own line: PoB's result = H x 60 + H x B x 40 == m x 100)
     sets = [{"label": "Strike", "Speed": 1.0, "TotalDPS": 60.0},
             {"label": "Blood-Enhanced", "Speed": 1.0, "TotalDPS": 60.0, "BleedDPS": 40.0, "TotalDot": 100.0,
              "Duration": 2.0}]
     share, uses = 0.25, 1.0
     mods, note = mechr1.side_stance_more("Worldcutter", "Blood-Enhanced", sets, share, uses)
-    got = {m["name"]: 1 + m["value"] / 100 for m in mods}
+    got = {"DPS": 1.0, **{m["name"]: 1 + m["value"] / 100 for m in mods}}
     dot = min(1.0, share * uses * 2.0)
     assert got["Damage"] == pytest.approx(dot)
     m = (share * 100 + (1 - share) * 60) / 100
-    assert got["DPS"] * 60 + got["DPS"] * got["Damage"] * 40 == pytest.approx(m * 100)
-    assert "lifted" in note["value"]
+    assert got["DPS"] * 60 + got["DPS"] * got["AilmentEffect"] * 40 == pytest.approx(m * 100)
+    assert "lifted" not in note["value"] and "each by its own line" in note["value"]
 
 
 def test_worldcutter_sand_use_is_the_strike_plus_the_wall():

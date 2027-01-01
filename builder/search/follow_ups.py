@@ -8,8 +8,8 @@ its own attack or cast rate. Found by ticking every 1.0 gem that brings a hidden
   Projectile which Returns to you ... While the Shield is in flight, this skill is replaced with Embrace the Fall": one
   slam a throw at most, and a throw has a 4 s cooldown (NightfallSoaringMidnightPlayer, every level). PoB slams each
   1.5 s: 326.9 DPS beside a 55.9 DPS main (POE2T37154), an OVERCOUNT x2.7 that the finish's include_granted could tick.
-  Now: at the throws made, and each press takes the throw's time and the slam's. The throw's cooldown skipped by catching
-  the Shield or by breaking an Ice Crystal with the slam is NOT counted (an UNDERCOUNT, named).
+  Now: at the throws made, and each press takes the throw's time and the slam's. The throw's cooldown skipped by breaking an
+  Ice Crystal with the slam: throw_skipped below (FIX5, U447); skipped by catching the Shield: its row (an UNDERCOUNT, named).
 - Sand Dash (CloneSiegeOfSandsDashPlayer / CloneSiegeOfTimeDashPlayer) of a Siege of Sands / Time that is NOT the main
   skill. r10_gemr1.siege_for (GEMR27) reads the main only; beside another main PoB counted the Sand Mirages' dash as yours,
   nonstop (133.7 DPS, POE2T37153), and a use as one attack a cooldown, though it is a channel. Now: a Sand Dash for each
@@ -174,6 +174,105 @@ def _spot(group: dict, name: str) -> int:
 def _rows(build, index: int, spots: list[int]) -> list[dict]:
     got = build.call("useRates", indices=[index] * len(spots), actives=spots)["rates"] or []
     return got if len(got) == len(spots) else []
+
+
+# (FIX5, U447; LOOP1's card N80, an UNDERCOUNT: one slam each 4 s and more where a build that breaks a crystal with every slam
+# does one each 1.3 to 2.5 s) Soaring Midnight: "This skill's cooldown is skipped if you catch the Shield as it Returns, or
+# destroy an Ice Crystal with the Embrace the Fall"; Embrace The Fall: "Destroying an Ice Crystal with this skill skips the
+# cooldown of Soaring Midnight" (27643583, both skills' own texts in PoB's 1.0 act file other.lua; poe2db's page and two guides of
+# the shield say the same). A slam is 3.7 m wide and destroys every crystal in it (BREAK_SEGMENTS: the whole wall), so one slam
+# uses up one GROUP of crystals: a Frost Wall, a Frozen Locus, a use of Grim Pillars, the walls of a Glacial Bolt or the five
+# crystals of Midnight Zenith. The share of slams that find one, f = min(1, groups a second x seconds from throw to throw), and a throw whose
+# slam found one comes back after the throw's and the slam's own time (the Shield is back by then: MEDIUM), the others after
+# the cooldown: cycle = f x short + (1 - f) x long, solved for f. Groups come at the makers' own rates (no maker: nothing,
+# cards and supports decide, never a flat rate); Hoarfrost's groups make none. To PoB as Soaring Midnight's own Cooldown
+# Recovery MORE (models.cooldown_skip_more's form, as Hinekora's Will's), which its rate, its slam's (child_keep) and its
+# presses all read. Not counted: crystals another breaker of yours takes first, Fangs of Agnar's (its own Slam breaks
+# them), the main skill's hits with the slam for Midnight Zenith's petals (the throw's alone).
+# A row: every throw caught. POE2_NIGHTFALL_SKIP=0: the cooldown each time, as before.
+NIGHTFALL_SKIP = os.environ.get("POE2_NIGHTFALL_SKIP", "1") != "0"
+NIGHTFALL_ENTRY, NIGHTFALL_TAG = "model-fix5-nightfall-skip", "NightfallSkip"
+CRYSTAL_MAKERS = (models.FROST_WALL, models.FROZEN_LOCUS, models.GLACIAL_BOLT, models.GRIM_PILLARS)
+
+
+def found_share(groups: float, short: float, long: float) -> float:
+    """(U447) The share of slams that find a group of Ice Crystals: f = min(1, groups x cycle), cycle = f short + (1 - f) long."""
+    if groups <= 0 or long <= 0:
+        return 0.0
+    return min(groups * long / (1 + groups * max(long - short, 0.0)), 1.0)
+
+
+def crystal_groups(assumptions, found, main, main_index: int, stats: dict) -> tuple[float, str]:
+    """(U447) (groups of Ice Crystals the build makes a second beside the boss, how): each maker at its own use rate."""
+    from builder.search import assumptions as assumptions_mod, missing8
+
+    build, total, parts = assumptions.build, 0.0, []
+    holds = lambda g, name: any(x.get("name") == name and x.get("enabled", True) for x in g.get("gems") or [])
+    for name in CRYSTAL_MAKERS:
+        uses = [(u, why) for row, u, why in assumptions._side_rows(main_index, lambda g, name=name: holds(g, name), {name})
+                if not missing8.has_hoarfrost(build, row.get("index"))]
+        if main is not None and main.name == name and not missing8.has_hoarfrost(build, main_index):
+            own = number(build.call("stats", fields=["Speed"]).get("Speed")) * assumptions_mod.main_time_share(build, main, hits=False)
+            uses.append((own, "the main skill"))
+        rate = sum(u for u, _ in uses)
+        if uses:
+            parts.append(f"{name} {rate:.2f} a second ({'; '.join(why for _, why in uses)})")
+        total += rate
+    zenith = next((s for s in found if s.name == models.MIDNIGHT_ZENITH and s.group is not None), None)
+    if zenith is not None and main is not None and main.name != models.MIDNIGHT_ZENITH:
+        level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=[models.MIDNIGHT_ZENITH])["skills"]
+                      if s.get("name") == models.MIDNIGHT_ZENITH and s.get("levelStats")), {})
+        read = lambda k: number(level.get(k)) or models.MIDNIGHT_DEFAULTS[k]
+        per_use = getattr(build, "main_hits_per_use", None)
+        crits = (models.hits_per_second(stats) * assumptions_mod.main_time_share(build, main)
+                 * (number(per_use) if per_use is not None else 1.0) * min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100)
+        rate = crits * read(models.MIDNIGHT_PETALS_STAT) / read(models.MIDNIGHT_NEED_STAT)
+        parts.append(f"Midnight Zenith {rate:.2f} a second ({main.name}'s {crits:.2f} Critical Hits a second on the boss)")
+        total += rate
+    return total, "; ".join(parts)
+
+
+def throw_skipped(assumptions, found, main, main_index: int | None, stats: dict, forbidden: set[str]) -> tuple[list[dict], list[dict]]:
+    """(U447) (mods, notes): each Soaring Midnight's Cooldown Recovery for the slams that destroy an Ice Crystal (the note above)."""
+    build = assumptions.build
+    if not NIGHTFALL_SKIP or not FOLLOW_UPS or NIGHTFALL_ENTRY in forbidden or main_index is None:
+        return [], []
+    throws = [s for s in found if s.name == SOARING and s.group is not None]
+    if not throws:
+        return [], []
+    by_index = {g["index"]: g for g in build.groups()}
+    groups, how = crystal_groups(assumptions, found, main, main_index, stats)
+    mods, notes = [], []
+    for throw in throws:
+        group = by_index.get(throw.group) or {}
+        spots = [_spot(group, SOARING), _spot(group, EMBRACE)]
+        rows = _rows(build, throw.group, spots) if all(spots) else []
+        if not rows or min(number(rows[0].get("cooldown")), number(rows[0].get("castRate")), number(rows[1].get("speed"))) <= 0:
+            continue
+        left = models.time_left_for(assumptions.mods, SOARING) or 1.0
+        slam_left = models.time_left_for(assumptions.mods, EMBRACE) or 1.0
+        short = left / number(rows[0]["castRate"]) + slam_left / number(rows[1]["speed"])
+        prior = 1.0
+        for m in assumptions.mods or []:
+            if m.get("tag") == NIGHTFALL_TAG and m.get("group") in (None, throw.group):
+                prior *= 1 + number(m.get("value")) / 100
+        added = number(rows[0].get("cooldownAdded10")) / (number(rows[0].get("cooldownRecoveryMod")) or 1.0)
+        own = max(number(rows[0]["cooldown"]) - added, 0.0) * prior
+        share = found_share(groups, short, max(own + added, short))
+        more = models.cooldown_skip_more(share, own, added, short)
+        cycle = added + own / (1 + more / 100)
+        if more > 0:
+            mods += models.in_group([models.raw_mod("CooldownRecovery", "MORE", more, SOARING, tag=NIGHTFALL_TAG)], throw.group, {SOARING})
+        notes.append({
+            "label": "Nightfall: the throw's cooldown skipped by an Ice Crystal*", "entry": NIGHTFALL_ENTRY, "confidence": "MEDIUM-LOW",
+            "value": f"a throw every {max(cycle, short):.2f} s (without crystals {max(own + added, short):.2f} s)",
+            "basis": (f"{how or 'nothing in the build makes Ice Crystals'}: {share:.0%} of the slams find a group of them (one slam breaks all in "
+                      f"its 3.7 m), and destroying one skips Soaring Midnight's cooldown, so the next throw comes after the throw's and the "
+                      f"slam's own {short:.2f} s, the others after {max(own + added, short):.2f} s. Row, every Shield caught as it returns "
+                      f"(the same skip; how often you can isn't known: not counted): a throw every {short:.2f} s"),
+            "play": ("throw the Shield through the boss beside your Ice Crystals and slam down on them: the next throw is ready at once"
+                     if share > 0 else "make Ice Crystals at the boss (Frost Wall) and slam on them to throw again at once")})
+    return mods, notes
 
 
 def _hit(row: dict) -> float:

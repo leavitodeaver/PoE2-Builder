@@ -161,9 +161,45 @@ def test_bunkerbuster_adds_the_consumed_minions_life():
     assert [(m["name"], m["value"]) for m in mods] == [("FireMin", pytest.approx(980)), ("FireMax", pytest.approx(980))]
     assert "4,000 to 10,000" in notes[0]["basis"]
     none, said = m4.bunker_life(build, found, {})
-    assert none == [] and said[0]["value"] == 0  # (no minion: 0, with the reason)
+    assert none == [] and said[0]["value"] == 0  # (no Life read: nothing to add, with the reason)
     assert m4.bunker_life(build, [models.Skill("Fireball", group=1)], {"x": 1.0}) == ([], [])
     assert m4.bunker_life(build, found, {"x": 1.0}, {m4.BUNKER_ENTRY}) == ([], [])
+
+
+def _brutes(limit):
+    return models.Skill("Skeletal Brute", group=1, summon={"persistent": True, "limit": limit, "undead": True})
+
+
+def test_no_reviving_minion_no_explosion(monkeypatch):
+    """(OLD1, U404)"""
+    build = FakeBuild(answers={"activeSkills": {"skills": []}})
+    bunker = models.Skill(m4.BUNKER, group=2)
+    wolf = models.Skill("Wolf Pack", group=3, summon={"persistent": True, "limit": 2, "duration": 20})  # (Temporary)
+    for found in ([bunker], [bunker, wolf]):
+        mods, notes = m4.bunker_life(build, found, {}, stats={models.BUNKER_STAT: (0.25, 0.0, "")})
+        assert [(m["name"], m["type"], m["value"], m["skill"]) for m in mods] == [("DPS", "MORE", -100, m4.BUNKER)]
+        assert notes[0]["value"] == "x0.000" and "no Reviving minion" in notes[0]["basis"] and len(notes) == 1
+    mods, notes = m4.bunker_life(build, [bunker, _brutes(1)], {("Skeletal Brute", 1): 5000.0}, stats={models.BUNKER_STAT: (0.25, 0.0, "")})
+    share = 4 / models.revive_seconds([_brutes(1)])[0]
+    assert mods[0]["value"] == pytest.approx(100 * (share - 1), abs=0.5) and [m["name"] for m in mods[1:]] == ["FireMin", "FireMax"]
+    # many minions, or not cast yet: every cast finds one, and no line of ours
+    for stats in ({models.BUNKER_STAT: (0.25, 0.0, "")}, {}):
+        mods, _ = m4.bunker_life(build, [bunker, _brutes(8)], {("Skeletal Brute", 1): 5000.0}, stats=stats)
+        assert [m["name"] for m in mods] == ["FireMin", "FireMax"]
+    monkeypatch.setattr(m4, "BUNKER_MINIONS", False)
+    assert m4.bunker_life(build, [bunker], {}, stats={})[0] == []
+
+
+def test_the_timer_grows_with_each_minion_it_eats():
+    """Two minions, a cast each 4 s, 8 s: casts at 0 and 4; the second death puts the timer back to 8 s, so both are back at 12:
+    two explosions in 12 s where three casts were."""
+    assert m4.bunker_loaded(2, 0.25, 8.0) == pytest.approx(2 / 3)
+    assert m4.bunker_loaded(1, 0.25, 8.0) == pytest.approx(1 / 2)
+    assert m4.bunker_loaded(6, 0.25, 8.0) == pytest.approx(1.0) and m4.bunker_loaded(0, 0.25, 8.0) == 0.0
+    assert m4.bunker_loaded(3, 0.25, 8.0) > m4.bunker_loaded(2, 0.25, 8.0)
+    # Companions come back each by itself: one in 16 s for a cast each 4 s, and on top of the others'
+    assert m4.bunker_loaded(0, 0.25, 0.0, 1, 16.0) == pytest.approx(1 / 4)
+    assert m4.bunker_loaded(1, 0.25, 8.0, 1, 16.0) == pytest.approx(3 / 4)
 
 
 # --- the renamed stats, and the two stat maps -------------------------------------------------------------------------
