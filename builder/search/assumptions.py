@@ -32003,10 +32003,36 @@ class Assumptions:
         # Freeze consumer and the main skill's own hits; GEM37, R51-4: Fragmentation Rounds 2, Gelid Palm 4, Embrace The Fall the wall)
         seg = max((models.BREAK_SEGMENTS.get(b, 1.0) for b in breakers), default=1.0)
         glacial = self.glacial_walls(main, main_index, can_break, seg)
+        fangs = self.fangs_crystals(main, main_index, stats)  # (FIX5, U446)
         return models.verglas_model(main, [models.VERGLAS], walls, wall_life, wall_how,
                                     can_break(wall_life, models.FROST_WALL_SECONDS), locus, locus_life, locus_how,
-                                    forbidden, others=tuple(x for x in (zenith, glacial) if x),
+                                    forbidden, others=tuple(x for x in (zenith, glacial, *fangs) if x),
                                     segments=seg if breakers else 1.0)
+
+    def fangs_crystals(self, main, main_index, stats) -> list[tuple]:
+        """(FIX5, U446) Fangs of Agnar's own Ice Crystals for Verglas (r10_gemr1.fangs_shatter): the main skill's uses (PoB's Speed x its
+        share of the fight) and its side groups' (_side_rows)."""
+        from builder.search import bosses, r10_gemr1
+        build, name = self.build, r10_gemr1.FANGS_OF_AGNAR
+        if not r10_gemr1.FANGS_VERGLAS or not rules10.on():
+            return []
+        found = []  # (group, active, uses a second, its crystal's Life, how, the main skill itself)
+        if main is not None and main.name == name:
+            row = next(iter(build.call("useRates", indices=[main_index])["rates"]), {})
+            uses = number(build.call("stats", fields=["Speed"]).get("Speed")) * main_time_share(build, main, hits=False)
+            found.append((main_index, (build.main_group() or {}).get("mainActiveSkill") or 1, uses, number(row.get("iceCrystalLife")),
+                          "its own uses", True))
+        for row, uses, why in self._side_rows(main_index, lambda g: any(
+                x.get("name") == name and x.get("enabled", True) for x in g.get("gems") or [])):
+            if row.get("name") == name:
+                found.append((row.get("index"), row.get("active") or 1, uses, number(row.get("iceCrystalLife")), why, False))
+        if not found:
+            return []
+        longer = {x.get("group"): number((x.get("supportStats") or {}).get(models.CRYSTAL_WALL_LENGTH_STAT)) for x in (
+            build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT]) or {}).get("skills") or [] if x.get("name") == name}
+        boss_r = bosses.hit_radius(stats or {})[0]
+        return [r10_gemr1.fangs_shatter(uses, build.call("setRates", index=at, active=active)["sets"], longer.get(at, 0.0), boss_r, life, how,
+                                        own) for at, active, uses, life, how, own in found]
 
     def glacial_walls(self, main, main_index, can_break, segments=1.0):
         """(GEM36, R48-8) Glacial Bolt's Ice Crystal walls for Verglas: (name, walls broken a second (one segment each),

@@ -1734,6 +1734,36 @@ def fangs_crystals(per_wall: float, slam_r: float, reach: float, centre: float, 
     return got
 
 
+# (FIX5, U446; LOOP1's find of 31 Dec 2026, an UNDERCOUNT, large) The crystals its own Slam destroys feed Verglas, which read those of
+# every other maker only. Game 27643583, FangsOfAgnarDividePlayer: "Hits destroy Ice Crystals" and frost_wall_maximum_life on the Slam's
+# own set (12,714 at gem level 20; poe2db Fangs_of_Agnar the same), SupportVerglasPlayer 1 % for each 2,000 Life, 6 s, on "Skills you use
+# yourself which can Hit". Destroyed: every crystal inside the Slam (fangs_crystals), whether its explosion reaches the boss or not. The
+# uses come one after the other, so at a use the earlier ones of the past 6 s count, not the one under way: 6 s x uses a second less half a
+# use. POE2_FANGS_VERGLAS=0: as before.
+FANGS_VERGLAS = os.environ.get("POE2_FANGS_VERGLAS", "1") != "0"
+
+
+def fangs_shatter(uses: float, sets: list[dict], wall_pct: float, boss_r: float, life: float, how: str, own: bool = True) -> tuple | None:
+    """(name, uses a second whose crystals count, a crystal's Life, how, False, crystals a use) for models.verglas_model's `others`; None
+    without a use or a Life. `own`: Fangs of Agnar is the supported skill itself (else a side skill, its uses random against the main's)."""
+    from builder.search import models
+    if not FANGS_VERGLAS or uses <= 0 or life <= 0:
+        return None
+    slam = next((s for s in sets or [] if s.get("label") == "Slam"), {})
+    slam_r = number(slam.get("AreaOfEffectRadius")) / 10 or 5.0
+    per = FANGS_WALL_M * max(0.0, 1.0 + number(wall_pct) / 100.0) / models.CRYSTAL_SPACING
+    broken = FANGS_WALLS * fangs_crystals(per, slam_r, math.inf, FANGS_STANDOFF + max(number(boss_r), 0.0))
+    if broken <= 0:
+        return None
+    window = models.VERGLAS_SECONDS
+    counted = max(uses * window - 0.5, 0.0) / window if own else uses
+    half = models.verglas_expected([(counted, life * broken / 2)])
+    return (FANGS_OF_AGNAR, counted, life, f"{how}: {uses:.2f} uses a second" + (
+        f", less half a use in each {window:g} s (the use under way breaks its crystals too late for itself)" if own else "")
+        + f"; the Slam destroys {broken} of its {FANGS_WALLS} walls' ~{per:.1f} crystals each (one each {models.CRYSTAL_SPACING:g} m, the walls' "
+        f"place LOW); row: half as many crystals a wall +{half:.1f}%", False, float(broken))
+
+
 def fangs_of_agnar_model(main: str | None, scored: str | None, sets: list[dict], wall_pct: float = 0.0,
                          boss_r: float = 0.0, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
     """(see above) One Fangs of Agnar use's sets on the boss: a DPS MORE of (Slam + 2 Swings + N Crystals) over the

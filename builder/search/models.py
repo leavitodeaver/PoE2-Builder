@@ -18356,7 +18356,7 @@ def verglas_model(main: Skill | None, supports: list[str], walls: float, wall_li
             for k in VERGLAS_SEGMENT_ROWS))
     parts = "; ".join(f"{name}: {rate:.2f} breaks a second x {n:g} crystal(s) of {life:,.0f} Life ({how})"
                       for name, rate, life, how, _, n in sources) or ("no Ice Crystal maker in the build (Frost Wall / Frozen Locus / Midnight Zenith / "
-                                      "Glacial Bolt counted; Grim Pillars, the Ice Seeds line not)")
+                                      "Glacial Bolt / Fangs of Agnar counted; Grim Pillars, the Ice Seeds line not)")
     note = {"label": label, "value": f"+{gain:.1f}%", "confidence": "MEDIUM-LOW", "entry": VERGLAS_ENTRY,
             "basis": (f"PoB maps none of {VERGLAS}'s stats. {VERGLAS_PER:g}% of Damage Gained as extra Cold per 2,000 "
                       f"of the maximum Life of the Ice Crystals you destroyed in the past {VERGLAS_SECONDS:g} s, summed "
