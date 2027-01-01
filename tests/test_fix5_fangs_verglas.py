@@ -43,11 +43,11 @@ def test_the_reader_asks_the_main_skill_and_the_side_groups(monkeypatch):
     monkeypatch.setattr(bosses, "hit_radius", lambda *a, **k: (0.3, "test"))
     reader = assumptions.Assumptions.__new__(assumptions.Assumptions)
     reader.build = build
-    monkeypatch.setattr(assumptions.Assumptions, "_side_rows", lambda self, at, pick: [])
+    monkeypatch.setattr(assumptions.Assumptions, "_side_rows", lambda self, at, pick, fired: [])
     got = reader.fangs_crystals(Skill("Fangs of Agnar", 1), 1, {})
     assert len(got) == 1 and got[0][2] == 25428.0  # (Glacier's doubled Life comes with Path of Building's number)
     side = [({"index": 2, "name": "Fangs of Agnar", "iceCrystalLife": 12714.0}, 0.1, "pressed")]
-    monkeypatch.setattr(assumptions.Assumptions, "_side_rows", lambda self, at, pick: side)
+    monkeypatch.setattr(assumptions.Assumptions, "_side_rows", lambda self, at, pick, fired: side)
     got = reader.fangs_crystals(Skill("Cyclone", 1), 1, {})
     assert [x[1] for x in got] == [pytest.approx(0.1)]
     monkeypatch.setenv("POE2_RULES", "0.5")

@@ -10386,7 +10386,7 @@ def innervate_10(assumptions, skills: list[dict], main, stats: dict) -> tuple[li
                          f"{electro_cover:.0%} of the fight within {seconds * scale:.1f} s of one")
     side = held - {main_index}
     if side:
-        for row, uses, why in assumptions._side_rows(main_index, lambda g: g["index"] in side):
+        for row, uses, why in assumptions._side_rows(main_index, lambda g: g["index"] in side, fired=EVERY_FIRED):
             k = (uses * min(models.number(row.get("HitChance")) or 100.0, 100.0) / 100
                  * min(max(models.number(row.get("ShockChancePerHit")), 0.0), 100.0) / 100)
             exposure += k * seconds
@@ -11687,6 +11687,9 @@ def ward_free_parts() -> frozenset[str]:
         return skill_parts.free_parts()
     except OSError:
         return frozenset()
+
+
+EVERY_FIRED = lambda name: True  # noqa: E731  (U851: Assumptions._side_rows' `fired` for a reader that asks by group, whatever the skill)
 
 
 class Assumptions:
@@ -16740,7 +16743,8 @@ class Assumptions:
         if main is not None and group and main.name == mechr1.BLADE_PLUNGE and rules10.on() and (
                 m10_beams := [mechr1.beam_maker_row(m10_r, m10_u, m10_why, getattr(build, "orb_bolt_groups", None))
                               for m10_r, m10_u, m10_why in self._side_rows(group["index"],
-                                                                           lambda g: bool(mechr1.beam_makers([g])))]):
+                                                                           lambda g: bool(mechr1.beam_makers([g])),
+                                                                           mechr1.beam_makers(build.groups()))]):
             m10_beams, m10_taken = missing10.slash_beams(m10_beams, m10_readied, live_stats.blade_limit())
             build.plunge_beams = (m10_beams, {m10_s.get("label"): number(m10_s.get("AverageDamage")) for m10_s in build.call(
                 "setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]}, m10_taken)
@@ -16763,7 +16767,7 @@ class Assumptions:
             mr24bm_beams = []
             if main.stat_set == mechr1.ZAP_SETS[main.name] and mr23zp_makers:
                 for mr24bm_r, mr24bm_u, mr24bm_why in self._side_rows(group["index"],
-                                                                     lambda g: bool(mechr1.beam_makers([g]))):
+                                                                     lambda g: bool(mechr1.beam_makers([g])), mr23zp_makers):
                     mr24bm_beams.append(mechr1.beam_maker_row(mr24bm_r, mr24bm_u, mr24bm_why,
                                                               getattr(build, "orb_bolt_groups", None)))
                 mr24bm_own = [n for n in mechr1.beam_makers([group]) if n not in {b[0] for b in mr24bm_beams}]
@@ -19929,7 +19933,7 @@ class Assumptions:
                                             f"one per the main skill's {rb_hits:.2f} Hits/s, held to its "
                                             f"{models.BLOOD_NOVA_COOLDOWN:g} s cooldown"))
                 for rb_row, rb_rate, rb_why in rb_nova_rows + self._side_rows(main_index if main_index is not None else -1,
-                                                                         lambda g: True):
+                                                                         lambda g: True, fired=EVERY_FIRED):
                     rb_name = str(rb_row.get("name") or "")
                     rb_base = models.BLOOD_GROUND_IDS.get(str(rb_row.get("skillId") or ""))  # (PARSE17: by id; the
                     # Blood Stance skills are read above, not at every use)
@@ -29480,15 +29484,14 @@ class Assumptions:
         boss: MEDIUM), combined as independent. An Ignite from them is the resolver's, counted apart."""
         gems = getattr(self.build.ctx, "all_gems", None) or self.build.ctx.gems
 
+        def burning(name):
+            types = set((gems.get(name) or {}).get("skillTypes") or ())
+            return "CausesBurning" in types or {"Fire", "DamageOverTime"} <= types
+
         def burns(g):
-            for x in g.get("gems") or []:
-                types = set((gems.get(x["name"]) or {}).get("skillTypes") or ())
-                if x.get("enabled", True) and not x.get("support") and (
-                        "CausesBurning" in types or {"Fire", "DamageOverTime"} <= types):
-                    return True
-            return False
+            return any(x.get("enabled", True) and not x.get("support") and burning(x["name"]) for x in g.get("gems") or [])
         free, longest, parts = 1.0, 0.0, []
-        for row, uses, why in self._side_rows(main_index, burns):
+        for row, uses, why in self._side_rows(main_index, burns, fired=burning):
             sets = self.build.call("setRates", index=row.get("index"), active=row.get("active") or 1).get("sets") or []
             dot = [x for x in sets if number(x.get("TotalDot")) > 0]
             seconds = max((number(x.get("Duration")) for x in dot), default=0.0) or number(row.get("duration"))
@@ -29501,9 +29504,11 @@ class Assumptions:
             parts.append(f"{row.get('name')} {uses:.2f} uses/s x {seconds:.1f} s: up {up:.0%} ({why})")
         return 1.0 - free, longest, "; ".join(parts) or "no Fire DoT skill beside it"
 
-    def supported_uses(self, support: str, main, stats: dict) -> tuple[list[tuple[int, float, str]], set[int]]:
+    def supported_uses(self, support: str, main, stats: dict, fired=frozenset()) -> tuple[list[tuple[int, float, str]], set[int]]:
         """([(group index, the supported skill's uses a second, how)], the groups holding `support`): the main skill at
-        PoB's Speed x its share of the fight, other groups by _side_rows (MECHC50: Atziri's Impatience)."""
+        PoB's Speed x its share of the fight, other groups by _side_rows (MECHC50: Atziri's Impatience). `fired` (U851): the skills
+        that count when a trigger gem casts them too; none for a line on what you USE ("Triggering a Skill does not count as using
+        it", KeywordPopups Trigger)."""
         build = self.build
         holders = {g["index"] for g in build.groups() if g.get("enabled", True)
                    and any(n.get("name") == support and n.get("enabled", True) for n in g.get("gems") or [])}
@@ -29517,7 +29522,7 @@ class Assumptions:
                         + (f", used {share:.0%} of the fight" if share < 1 else "") + ")"))
         side = holders - {main_index}
         if side:
-            for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side):
+            for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side, fired):
                 out.append((row.get("index"), uses, f"{row.get('name') or 'a supported skill'} {uses:.2f} uses/s ({why})"))
         return out, holders
 
@@ -29645,7 +29650,7 @@ class Assumptions:
                             if abs(scale - 1) > 1e-6 else "") + ")")
         side = {g["index"] for g in holders if g["index"] != main_index}
         if side:
-            for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side):
+            for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side, fired=EVERY_FIRED):
                 k = (uses * models.hit_fraction(row) * conditions_mod.both_hands_hits(row)  # (MECHR48: both weapons)
                      * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100)
                 crits += k
@@ -29990,8 +29995,14 @@ class Assumptions:
         grounds = {"Cold": getattr(build, "chilled_ground_up", None) or (0.0, ""),
                    "Fire": getattr(build, "ignited_ground_up", None) or (0.0, ""),
                    "Lightning": getattr(build, "shocked_ground_up", None) or (0.0, "")}
-        rows, _ = self.supported_uses(models.CATALYSING_ELEMENTS, main, stats)
-        uses = {index: (rate, how) for index, rate, how in rows}
+        ctx = getattr(build, "ctx", None)
+        gems = getattr(ctx, "all_gems", None) or getattr(ctx, "gems", None) or {}
+        rows, _ = self.supported_uses(models.CATALYSING_ELEMENTS, main, stats, lambda name: "InteractsWithElementalGround" in (
+            (gems.get(name) or {}).get("skillTypes") or ()))  # (U851: one that a trigger gem casts is boosted by the ground as well)
+        uses = {}
+        for index, rate, how in rows:
+            before = uses.get(index, (0.0, ""))
+            uses[index] = (before[0] + rate, "; ".join(x for x in (before[1], how) if x))
         mods, notes, live = [], [], set()
         copies = [s for s in found if s.name == models.CATALYSING_DISCHARGE and s.group is not None]
         # (PBEXPORT8, models.CATALYSING_KIND_10) 1.0 grants a group TWO Discharges (spell and Attack) under one name: one
@@ -32009,10 +32020,12 @@ class Assumptions:
         moves = sorted({m for x in sets if moved for m in moved(x)})
         return {"beside_off": (" / ".join(moves), rows)} if moves and rows else {"beside": rows}
 
-    def _side_rows(self, main_index: int, pick) -> list[tuple[dict, float, str]]:
+    def _side_rows(self, main_index: int, pick, fired) -> list[tuple[dict, float, str]]:
         """[(useRates row, uses a second, how)] for the build's enabled groups outside the main one that `pick(group)`
         accepts (GEM20): a triggered group at PoB's trigger rate, else conditions.skill_use_rate with the search's press
-        choices (its cooldown, its duration, else the chosen press rate, else 0: no source, 0)."""
+        choices (its cooldown, its duration, else the chosen press rate, else 0: no source, 0).
+        `fired` (the names that the reader asks for, or a test of a name; U851): a trigger gem's own row has no uses, so the
+        skills that it sets off have rows of their own, each at PoB's trigger rate."""
         build = self.build
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index and pick(g)]
         if not indices:
@@ -32028,7 +32041,11 @@ class Assumptions:
             else:
                 uses, why, _ = conditions_mod.skill_use_rate(row, choices)
                 out.append((row, uses, why))
-        return out
+        wanted = fired if callable(fired) else fired.__contains__
+        cast = conditions_mod.fired_rows(build, indices, wanted)
+        holders = {r.get("index") for r in cast}  # (the trigger gem's own row, without uses, gives way: readers take a name or a hit)
+        return [x for x in out if x[1] > 0 or x[0].get("index") not in holders] + [
+            (r, number(r.get("speed")), "its trigger gem's rate, PoB's") for r in cast]
 
     def verglas(self, main, main_index, forbidden, found=None, stats=None):
         """(mods, notes) for models.verglas_model (GEM35): the build's Frost Walls and Frozen Loci outside the main group,
@@ -32050,7 +32067,7 @@ class Assumptions:
 
         def can_break(life, seconds):
             return ", ".join(breakers) if breakers else own_hits(life, seconds)
-        locus_rows = self._side_rows(main_index, lambda g: models.FROZEN_LOCUS in on(g))
+        locus_rows = self._side_rows(main_index, lambda g: models.FROZEN_LOCUS in on(g), {models.FROZEN_LOCUS})
         locus, locus_life, locus_how = 0.0, 0.0, "no Frozen Locus group"
         if locus_rows:
             breaks, breaks_how = self.locus_breaks(main_index, main.name)
@@ -32088,7 +32105,7 @@ class Assumptions:
             found.append((main_index, (build.main_group() or {}).get("mainActiveSkill") or 1, uses, number(row.get("iceCrystalLife")),
                           "its own uses", True))
         for row, uses, why in self._side_rows(main_index, lambda g: any(
-                x.get("name") == name and x.get("enabled", True) for x in g.get("gems") or [])):
+                x.get("name") == name and x.get("enabled", True) for x in g.get("gems") or []), {name}):
             if row.get("name") == name:
                 found.append((row.get("index"), row.get("active") or 1, uses, number(row.get("iceCrystalLife")), why, False))
         if not found:
@@ -32105,7 +32122,7 @@ class Assumptions:
         bolts (PoB's Speed x its share of the fight), 2 walls a bolt, broken by `can_break` within the walls' 8 s."""
         build = self.build
         on = lambda g: [x["name"] for x in g.get("gems") or [] if x.get("enabled", True)]
-        rows = self._side_rows(main_index, lambda g: models.GLACIAL_BOLT in on(g))
+        rows = self._side_rows(main_index, lambda g: models.GLACIAL_BOLT in on(g), {models.GLACIAL_BOLT})
         bolts = sum(u for _, u, _ in rows)
         hows = [f"{r.get('name')} {u:.2f} uses/s ({why})" for r, u, why in rows]
         lives = [number(r.get("iceCrystalLife")) for r, _, _ in rows]
@@ -32180,7 +32197,7 @@ class Assumptions:
         own explosion's average hit) for models.frostbolt_wall_row (GEM33; R45-2): its enabled groups outside the main
         one holding Frost Wall (_side_rows)."""
         on = lambda g: [x["name"] for x in g.get("gems") or [] if x.get("enabled", True)]
-        rows = self._side_rows(main_index, lambda g: models.FROST_WALL in on(g))
+        rows = self._side_rows(main_index, lambda g: models.FROST_WALL in on(g), fired={models.FROST_WALL})
         uses = sum(u for _, u, _ in rows)
         speed = max((number(r.get("castRate")) or number(r.get("speed")) for r, _, _ in rows), default=0.0)
         life = max((number(r.get("iceCrystalLife")) for r, _, _ in rows), default=0.0)
@@ -32201,7 +32218,7 @@ class Assumptions:
         named = set(re.findall(r"(?:^|; )([^;(]+?) \(", consumers[1]))
         gems = {g["index"]: on(g) for g in self.build.groups()}
         rows = self._side_rows(main_index, lambda g: any(
-            n in models.ICE_BREAKERS and n not in named for n in on(g)) or models.ICE_WARCRY_SUPPORT in on(g))
+            n in models.ICE_BREAKERS and n not in named for n in on(g)) or models.ICE_WARCRY_SUPPORT in on(g), set(models.ICE_BREAKERS) - named)
         out = []
         if number(consumers[0]) > 0:
             out.append(("Freeze consumers", 1.0, number(consumers[0]), False))
@@ -32220,7 +32237,7 @@ class Assumptions:
         consumers = (conditions_mod.side_consumes(self.build, main_skill).get("Freeze") or (0.0, "", ""))
         named = set(re.findall(r"(?:^|; )([^;(]+?) \(", consumers[1]))  # (the consumers side_consumes names)
         rows = self._side_rows(main_index, lambda g: any(
-            n in models.ICE_BREAKERS and n not in named for n in on(g)) or models.ICE_WARCRY_SUPPORT in on(g))
+            n in models.ICE_BREAKERS and n not in named for n in on(g)) or models.ICE_WARCRY_SUPPORT in on(g), set(models.ICE_BREAKERS) - named)
         total, parts = number(consumers[0]), ([f"Freeze consumers: {consumers[1]}"] if consumers[0] else [])
         for row, uses, why in rows:
             if uses <= 0:
@@ -32361,16 +32378,14 @@ class Assumptions:
         gem (ctx.all_gems), so an item-granted Slam counts."""
         gems = getattr(self.build.ctx, "all_gems", None) or self.build.ctx.gems
 
+        def breaker(name):
+            return name == models.SHIELD_WALL_CHARGE or bool(
+                set((gems.get(name) or {}).get("skillTypes") or ()) & set(models.SHIELD_WALL_BREAK_TYPES))
+
         def breaks(g):
-            for x in g.get("gems") or []:
-                if not x.get("enabled", True) or x.get("support"):
-                    continue
-                types = set((gems.get(x["name"]) or {}).get("skillTypes") or ())
-                if x["name"] == models.SHIELD_WALL_CHARGE or types & set(models.SHIELD_WALL_BREAK_TYPES):
-                    return True
-            return False
+            return any(x.get("enabled", True) and not x.get("support") and breaker(x["name"]) for x in g.get("gems") or [])
         total, parts = 0.0, []
-        for row, uses, why in self._side_rows(main_index, breaks):
+        for row, uses, why in self._side_rows(main_index, breaks, breaker):
             if uses <= 0:
                 parts.append(f"{row.get('name')} not counted (no uses: {why})")
                 continue
@@ -32386,11 +32401,13 @@ class Assumptions:
         count."""
         gems = getattr(self.build.ctx, "all_gems", None) or self.build.ctx.gems
 
+        def of_spears(name):
+            return models.SPITE_LANCE_TYPE in ((gems.get(name) or {}).get("skillTypes") or ())
+
         def spear(g):
-            return any(x.get("enabled", True) and not x.get("support") and models.SPITE_LANCE_TYPE in
-                       ((gems.get(x["name"]) or {}).get("skillTypes") or ()) for x in g.get("gems") or [])
+            return any(x.get("enabled", True) and not x.get("support") and of_spears(x["name"]) for x in g.get("gems") or [])
         total, parts = 0.0, []
-        for row, uses, why in self._side_rows(main_index, spear):
+        for row, uses, why in self._side_rows(main_index, spear, of_spears):
             each = models.SPEAR_HITS_A_USE.get(str(row.get("name")), 1)  # (GEM21, R31-10: one lance a strike that Hits)
             hits = uses * each * models.hit_fraction(row)
             if hits <= 0:
@@ -32431,7 +32448,7 @@ class Assumptions:
         own use rates (_side_rows: triggered, cooldown, duration or the search's presses), their Limit / duration (the
         bridge's useRates) and hit (average hit x hit chance)."""
         every = [(r, u, w) for r, u, w in self._side_rows(group["index"], lambda g: any(
-            x.get("enabled", True) and x["name"] in models.ROD_MAKERS for x in g.get("gems") or []))
+            x.get("enabled", True) and x["name"] in models.ROD_MAKERS for x in g.get("gems") or []), models.ROD_MAKERS)
             if r.get("name") in models.ROD_MAKERS and u > 0]  # (COV77: Shockchain Arrow's lodged Rods too)
         if not every:
             return [], []
@@ -32507,7 +32524,7 @@ class Assumptions:
         (_side_rows) x its arrows a use."""
         every = {**models.LINGERING_ARROWS, **models.LINGERING_ARROWS_ROW}
         rows = self._side_rows(main_index, lambda g: any(
-            x.get("enabled", True) and x["name"] in every for x in g.get("gems") or []))
+            x.get("enabled", True) and x["name"] in every for x in g.get("gems") or []), every)
         head, row_rate, parts, fastest = 0.0, 0.0, [], 0.0
         for row, uses, why in rows:
             name = row.get("name")

@@ -145,7 +145,7 @@ def vortex_burn(assume: Any, main: Any, stats: dict, copied: Iterable[str] = ())
             if own:
                 uses, how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
             else:
-                row, uses, how = next((r for r in assume._side_rows(main_index, lambda g, i=index: g["index"] == i)
+                row, uses, how = next((r for r in assume._side_rows(main_index, lambda g, i=index: g["index"] == i, {name})
                                        if r[0].get("name") == name), ({}, 0.0, "no use rate read from PoB"))
             seconds = number(burn.get("Duration")) or number(row.get("duration")) or BURN_SECONDS
             scored = 0.0
@@ -285,7 +285,7 @@ def splintering(assume: Any, main: Any, stats: dict, cut: Callable[[dict], Any] 
         if index == main_index:
             uses, uses_how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
         else:
-            uses, uses_how = next(((u, w) for r, u, w in assume._side_rows(main_index, lambda g, i=index: g["index"] == i)
+            uses, uses_how = next(((u, w) for r, u, w in assume._side_rows(main_index, lambda g, i=index: g["index"] == i, {maker})
                                    if r.get("name") == maker), (0.0, "no use rate read from PoB"))
         crystals, how = rules.crystal_explosion_count(build, maker, index, spot, breakers)
         worn = 0.0 if breakers or main is None or index == main_index else number(stats.get("AverageDamage"))
@@ -775,7 +775,7 @@ def hoarfrost(assume: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
             uses, how = number(models.at_main_share(stats, per_use=False).get("Speed")), "the main skill"
         else:
             uses, how = next(((u, w) for r, u, w in assume._side_rows(main.group if main is not None else None,
-                                                                     lambda g, i=index: g["index"] == i)
+                                                                     lambda g, i=index: g["index"] == i, {maker})
                               if r.get("name") == maker), (0.0, "no use rate read from PoB"))
         seconds = number(row.get("duration")) or models.FROST_WALL_SECONDS
         stay = bosses.stay_share(boss, HOARFROST_RADIUS, seconds)[0]

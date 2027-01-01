@@ -209,7 +209,7 @@ def crystal_groups(assumptions, found, main, main_index: int, stats: dict) -> tu
     build, total, parts = assumptions.build, 0.0, []
     holds = lambda g, name: any(x.get("name") == name and x.get("enabled", True) for x in g.get("gems") or [])
     for name in CRYSTAL_MAKERS:
-        uses = [(u, why) for row, u, why in assumptions._side_rows(main_index, lambda g, name=name: holds(g, name))
+        uses = [(u, why) for row, u, why in assumptions._side_rows(main_index, lambda g, name=name: holds(g, name), {name})
                 if not missing8.has_hoarfrost(build, row.get("index"))]
         if main is not None and main.name == name and not missing8.has_hoarfrost(build, main_index):
             own = number(build.call("stats", fields=["Speed"]).get("Speed")) * assumptions_mod.main_time_share(build, main, hits=False)

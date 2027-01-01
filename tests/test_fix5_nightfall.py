@@ -22,7 +22,7 @@ def _assumptions(walls: float | None, cooldown=4.5, mods=(), groups=None):
         assert what == "useRates", what
         return {"rates": [dict(rates[(i, a)], index=i) for i, a in zip(kw["indices"], kw["actives"])]}
 
-    def side(main_index, pick):
+    def side(main_index, pick, fired):
         return [({"index": 3, "name": "Frost Wall"}, walls, "its cooldown") for g in groups if g["index"] == 3 and pick(g)]
     return SimpleNamespace(build=SimpleNamespace(groups=lambda: groups, call=call, objective=SimpleNamespace(busy=lambda: 0.0)),
                            mods=list(mods), _side_rows=side)

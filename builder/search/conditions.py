@@ -11789,15 +11789,36 @@ def named(row: dict, name: str) -> bool:
 # answers with the gem's own row (no hit, speed 0), so what its spells do was read as nothing. TOO HIGH: a spell with Extraction or the
 # like in a trigger gem Sacrificed no Life, which then stood whole as protection (assumptions.sacrifice_life; its feeds read 0 too).
 # TOO LOW: their Shocks (other_shocks), hits (other_group_hits), Attacks of another form (savage_fury_sources) and Impales (impale).
-# The rows come from SIDE_ACTIVES' spots of the last round, so the rates are the trigger models' own. POE2_META_FIRED=0: as before
+# The rows' rates are the trigger models' own, of the last round (cast_spots). Since 1 Jan 2027 every reader that goes through
+# Assumptions._side_rows asks too (Frost Walls, what breaks ice crystals, burning, a support's uses, Rods, ...), so a skill counts
+# whether its use hits or not: a Frost Wall "doesn't hit", and was missing from SIDE_ACTIVES' spots. POE2_META_FIRED=0: as before
 META_FIRED = os.environ.get("POE2_META_FIRED", "1") != "0"
 
 
-def fired_rows(build, indices) -> list[dict]:
-    """(U851) The useRates rows of the skills that the trigger gems in groups `indices` cast, each at the rate a model gives it."""
+def cast_spots(groups: list[dict], skills: list[dict], triggered: dict, main_index, main_skill: str) -> dict:
+    """(U851) {(group index, active place): name} of the skills that something else sets off at a rate that a model gives
+    (`triggered`, as side_active_spots'), beside each group's selected one; whether their use hits or not."""
+    entries = {(e.get("group"), e["name"]): e for e in skills if not e.get("disabled")}
+    out = {}
+    for g in groups:
+        listed = g.get("skills") or [] if g.get("enabled") is not False else []
+        place = min(max(int(g.get("mainActiveSkill") or 1), 1), max(len(listed), 1))
+        for n, s in enumerate(listed, 1):
+            name = s.get("name")
+            if n == place or s.get("enabled") is False or not (entries.get((g["index"], name)) or {}).get("triggered") or (
+                    g["index"] == main_index and name == main_skill):
+                continue
+            if number(triggered.get((name, g["index"]), triggered.get((name, None)))) > 0:
+                out[(g["index"], n)] = name
+    return out
+
+
+def fired_rows(build, indices, wanted=None) -> list[dict]:
+    """(U851) The useRates rows of the skills that the trigger gems in groups `indices` cast, each at the rate a model gives it.
+    `wanted`: a test of the skill's name (None: every one)."""
     spots = getattr(build, "fired_spots", None) or {}
-    wanted = set(indices)
-    order = [spot for spot in spots if spot[0] in wanted] if META_FIRED else []
+    asked = set(indices)
+    order = [spot for spot, name in spots.items() if spot[0] in asked and (wanted is None or wanted(name))] if META_FIRED else []
     if not order:
         return []
     got = build.call("useRates", indices=[i for i, _ in order], actives=[n for _, n in order])["rates"]
@@ -18674,7 +18695,8 @@ class Conditions:
         spots, gaps = side_active_spots(groups, skills, getattr(self.build, "triggered_now", None) or {}, main_index,
                                         self.main_skill, models.press_choices(self.build),
                                         getattr(self.build, "press_actives", None))
-        self.build.fired_spots = {spot: name for spot, (name, triggered) in spots.items() if triggered}  # (U851: fired_rows)
+        self.build.fired_spots = cast_spots(groups, skills, getattr(self.build, "triggered_now", None) or {}, main_index,
+                                            self.main_skill)  # (U851: fired_rows)
         if not spots:
             return {}, [], "; ".join(gaps)
         order = list(spots)
