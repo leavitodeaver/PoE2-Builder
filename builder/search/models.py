@@ -63685,8 +63685,8 @@ _SHIELD_EXPLODED = [0.0]  # (R10 MODEL20: the last shielded minion_boss_kills' s
 # boss's Armour (A / (A + 10 x hit)) and Physical reduction as bodach_model. Rate: each shielded minion's shields lost a
 # second (minion_boss_kills' absorbed big hits, (1 - e^(-bT)) / T, x its shielded share): one explosion each. Reach: a
 # melee minion stands at the boss (inside the 2.4 m); a ranged one at its attack range, x0 beyond 2.4 m (LOW: the boss's
-# own radius not added, the lower reading). NOT read (said in the note, each an UNDERCOUNT): the 3 Impales, Area modifiers
-# on its radius. MEDIUM-LOW.
+# own radius not added, the lower reading). NOT read (said in the note, an UNDERCOUNT): Area modifiers on its radius. Its 3
+# Impales: bone_explosion_impales (U750). MEDIUM-LOW.
 BONE_EXPLOSION_ENTRY = "model-model20-bone-offering-explosion"
 BONE_EXPLOSION_INPUT = "BoneOfferingExplosion"
 BONE_EXPLOSION_EFFECTIVENESS = (5.62, 0.25, 0.0415)  # (base, incremental, DamageIncrementalEffectiveness)
@@ -63711,6 +63711,25 @@ def bone_explosion_hit(level: float) -> float:
     eff = SKILL_BASE_EFFECTIVENESS * base * (1 + inc * (lv - 1)) * (1 + dmg) ** (lv - 1)
     low, high = (round(eff * r) for r in BONE_EXPLOSION_ROLL)
     return (low + high) / 2
+
+
+def bone_explosion_impales(rows: list[dict], armour: float, phys_resist: float) -> list[tuple[str, float, dict]]:
+    """(U750) impale_others' rows for Bone Offering's explosions (`rows`, `armour` and `phys_resist`: bone_offering_explosion_model's):
+    each that reaches the boss leaves 3 Impales of its Physical hit, for your Attack Hits to Extract; none under 0.5's rules."""
+    if minion_impale_times({MINION_IMPALE_TIMES: BONE_EXPLOSION_IMPALES}) <= 0:
+        return []
+    out = []
+    for row in rows:
+        lands = max(number(row.get("count")), 0.0) * max(number(row.get("rate")), 0.0)
+        hit = bone_explosion_hit(row.get("level"))
+        taken = (hit * (1 - (armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 0.0))
+                 * (1 - min(max(number(phys_resist), 0.0), 100.0) / 100))
+        if lands > 0 and taken > 0 and (row.get("melee") or number(row.get("range")) <= BONE_EXPLOSION_RADIUS):
+            out.append((f"Bone Offering's explosions on {row.get('name')}", lands, {
+                "AverageHit": taken, "TotalDPS": taken * lands, "speed": lands, "CritChance": 0.0, "PhysicalHitAverage": taken,
+                "PhysicalCritAverage": taken, "LedgerImpaleChance": 100.0, "LedgerImpaleChanceCrit": 100.0, "LedgerImpaleEffect": 1.0,
+                "LedgerImpaleCount": float(BONE_EXPLOSION_IMPALES), "LedgerImpaleExtract": 0.0}))
+    return out
 
 
 def bone_offering_explosion_model(rows: list[dict], armour: float, phys_resist: float,
@@ -63759,8 +63778,10 @@ def bone_offering_explosion_model(rows: list[dict], armour: float, phys_resist: 
                       + (f". Row, with your minion modifiers on its hit (x{more_seen:.2f}, UNVERIFIED that they reach "
                          f"the spike's explosion): +{modified:,.1f} DPS" if more_seen is not None
                          and abs(modified - total) > 1e-9 else "")
-                      + f". Not read (each an UNDERCOUNT): its {BONE_EXPLOSION_IMPALES} Impales, Area modifiers on "
-                      "its radius"),
+                      + (f". Its {BONE_EXPLOSION_IMPALES} Impales are for your own Attack Hits to Extract (the Impale row: 0 "
+                         "with none)" if minion_impale_times({MINION_IMPALE_TIMES: BONE_EXPLOSION_IMPALES}) else
+                         f". Not read (an UNDERCOUNT): its {BONE_EXPLOSION_IMPALES} Impales")
+                      + ". Not read (an UNDERCOUNT): Area modifiers on its radius"),
             "play": "Keep Bone Offering's spike up while your minions take the boss's hits: each shield that breaks "
                     "explodes on the boss; a higher Bone Offering gem level raises the explosion steeply"}
     if more_seen is not None:
@@ -71275,13 +71296,40 @@ def minion_corrupted_blood_model(label: str, innate: dict, hit: dict, fight: flo
 MINION_IMPALE_CHANCE, MINION_IMPALE_MAGNITUDE = "impale_on_hit_%_chance", "impale_magnitude_+%"
 MINION_NO_EXTRACT = ("cannot_extract_impale", "cannot_consume_impale")
 MINION_IMPALE_ENTRY = "model-cov80-minion-impale"
+# (U750, REL12 31 Dec; an UNDERCOUNT to 0) 1.0 has another stat for it, inflict_impale_X_times_on_hit ("Impale X times on Hit"), and two
+# of your Minions carry it (REL12's search of all 108 stats with "impale" in the id, over every table of 27643583, scratch/rel12/imp12.txt;
+# two more are UNVERIFIED there: an Impale support on a Minion's attack, the Malignant Ridgeshell's nova):
+#   - Bone Offering's spike, 3 an explosion (bone_explosion_impales); 1.0.0's notes: "The Explosion now inflicts 3 Impales";
+#   - a tamed beast "of Impaling" (PlayerMonsterImpaleChance1: 1 a Hit, cannot_extract_impale), from its kept modifiers' own stats
+#     (beast_impale_stats): nothing until builder/data/beast_mods.json holds that modifier (U751, the branch mon-1).
+# YOUR Attack Hits Extract them, as impale_others shares them out, also after the Minion died (1.0.1 Hotfix 9, 30 Dec: "Fixed a bug where
+# impales applied by minions could fail to be extracted by the owner if those minions died"). POE2_MINION_IMPALES=0: before.
+MINION_IMPALE_TIMES = "inflict_impale_X_times_on_hit"
+MINION_IMPALES_10 = os.environ.get("POE2_MINION_IMPALES", "1") != "0"
+
+
+def minion_impale_times(innate: dict) -> float:
+    """(U750) The Impales each Hit of a Minion with these stats inflicts under 1.0 (0 without the stat, or under 0.5's rules)."""
+    return max(number(innate.get(MINION_IMPALE_TIMES)), 0.0) if MINION_IMPALES_10 and rules10.on() else 0.0
+
+
+def beast_impale_stats(mods, catalog: dict | None = None) -> dict:
+    """(U750) The Impale stats the player's twins of a tamed beast's kept modifiers `mods` give it ({} with none)."""
+    held = (catalog or beast_catalog())["mods"] if mods else {}
+    out: dict[str, float] = {}
+    for mod in mods or ():
+        stats = (held.get(mod) or {}).get("twin_stats") or {}
+        if number(stats.get(MINION_IMPALE_TIMES)) > 0:
+            out.update({k: number(stats[k]) for k in (MINION_IMPALE_TIMES, *MINION_NO_EXTRACT) if k in stats})
+    return out
 
 
 def minion_impale_row(label: str, innate: dict, hit: dict, alive: float = 1.0) -> tuple[str, float, dict] | None:
     """(name, landed hits a second, an impale_parts row) for a minion whose monster carries an innate Impale chance (the
     note above), for impale_others; None without one or without a hit. `hit`: the bridge's minionSkillHit with its
     counted skill (AverageHit, Speed, HitChance, CritChance, PhysicalHitAverage / CritAverage, ImpaleEffectInc / More)."""
-    chance = number(innate.get(MINION_IMPALE_CHANCE))
+    times = minion_impale_times(innate)
+    chance = 100.0 if times > 0 else number(innate.get(MINION_IMPALE_CHANCE))
     average = number(hit.get("AverageHit"))
     lands = (number(hit.get("Speed")) * spread_hits(hit) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
              * min(max(alive, 0.0), 1.0))
@@ -71294,7 +71342,7 @@ def minion_impale_row(label: str, innate: dict, hit: dict, alive: float = 1.0) -
         "PhysicalHitAverage": number(hit.get("PhysicalHitAverage")),
         "PhysicalCritAverage": number(hit.get("PhysicalCritAverage")) or number(hit.get("PhysicalHitAverage")),
         "LedgerImpaleChance": chance, "LedgerImpaleChanceCrit": chance, "LedgerImpaleEffect": effect,
-        "LedgerImpaleCount": 1.0,
+        "LedgerImpaleCount": times or 1.0,
         "LedgerImpaleExtract": 0.0 if any(number(innate.get(s)) for s in MINION_NO_EXTRACT) else 1.0})
 
 

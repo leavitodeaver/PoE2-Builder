@@ -10538,18 +10538,22 @@ def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
     """(COV80; models.minion_impale_row) One impale_others row for each enabled Spectre / Tamed Companion whose monster
     carries an innate Impale chance (models.monster_innate_stats: Shakari's minions): the bridge's minionSkillHit with its
     counted skill (models.counted_minion_skill at build.monster_skill_index), x its alive share (Build.minion_alive).
-    Its Impales count whether or not the score counts the minion: your Attack hits Extract them."""
+    Its Impales count whether or not the score counts the minion: your Attack hits Extract them. (U750) With the Impale
+    modifier a tamed beast keeps (build.beast_mods_kept) and Bone Offering's explosions (build.bone_impales)."""
     innate = models.monster_innate_stats()
+    kept = getattr(build, "beast_mods_kept", None) or {}
     dropped = getattr(build, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
     out = []
     for group in build.groups() if hasattr(build, "groups") else []:  # (a test double may hold no groups)
         if not group.get("enabled", True) or group.get("index") in dropped:
             continue
         for n, skill in enumerate(group.get("skills") or [], 1):
-            stats = innate.get(skill.get("minion") or "") or {}
-            if not number(stats.get(models.MINION_IMPALE_CHANCE)) or (group["index"], skill["name"]) in pob_disabled(build):
+            own = models.beast_impale_stats(kept.get(group["index"])) if skill.get("minion") else {}
+            stats = {**(innate.get(skill.get("minion") or "") or {}), **own}
+            if not (number(stats.get(models.MINION_IMPALE_CHANCE)) or models.minion_impale_times(stats)) or (
+                    group["index"], skill["name"]) in pob_disabled(build):
                 continue
-            if models.beast_swap_10(skill.get("id"), skill.get("minion")):  # (BEAST13, A67-48: 1.0's Chaos instead)
+            if not own and models.beast_swap_10(skill.get("id"), skill.get("minion")):  # (BEAST13, A67-48: 1.0's Chaos instead)
                 continue
             counted, _ = models.counted_minion_skill(skill.get("id"), skill.get("minion"),
                                                      (getattr(build, "monster_skill_index", None) or {}).get(group["index"]))
@@ -10558,7 +10562,7 @@ def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
             alive = number(models.copy_get(getattr(build, "minion_alive", None), skill["name"], group["index"], 1.0))
             if found := models.minion_impale_row(skill["name"], stats, hit, alive):
                 out.append(found)
-    return out
+    return out + list(getattr(build, "bone_impales", None) or [])
 
 
 def impale(build: Build, main: models.Skill | None, texts: list[str],
@@ -18090,8 +18094,13 @@ class Assumptions:
                 number(bosses.defence_vars(boss_name)["enemyArmour"]), number(config.get("enemyPhysicalReduction")),
                 inside, f"the boss at {metres:g} m, your Presence {presence:.1f} m: {'inside' if inside else 'outside'}")
             hand_mods, hand_notes = hand_mods + bodach_mods, hand_notes + bodach_notes
+        build.bone_impales = []  # (U750: their Impales, for impale() below)
         if getattr(build, "bone_explosions", None):  # (R10 MODEL20: models.bone_offering_explosion_model's note)
             bone_boss = bosses.of(stats).name
+            if models.BONE_EXPLOSION_ENTRY not in forbidden:
+                build.bone_impales = models.bone_explosion_impales(
+                    build.bone_explosions, number(bosses.defence_vars(bone_boss)["enemyArmour"]),
+                    number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
             _, bone_mods, bone_notes = models.bone_offering_explosion_model(
                 build.bone_explosions, number(bosses.defence_vars(bone_boss)["enemyArmour"]),
                 number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
@@ -35668,6 +35677,7 @@ class Assumptions:
         damage on the boss as an added source (beast_damage_line)."""
         dropped = getattr(self, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
         companions = [c for c in self.beast_alive_choices() if c.get("group") not in dropped]  # (BEAST6: alive)
+        self.build.beast_mods_kept = {c.get("group"): tuple(c.get("mods") or ()) for c in companions}  # (U750)
         if any(models.GEYSER_MOD in (c.get("mods") or ()) for c in companions):  # (MECHB118: Soulflame Geysers' ground
             fire = self.boss_fire_resist()  # through the boss's Fire resistance; read only when one is kept)
             companions = [{**c, "fire_resist": fire} for c in companions]
