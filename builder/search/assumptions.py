@@ -9451,6 +9451,34 @@ def entering_uses(build: Build, main: models.Skill | None, stats: dict, name: st
     return uses, how
 
 
+def boss_blood_grounds(build, main, group: dict | None, stats: dict) -> tuple[list[tuple], list[str]]:
+    """([(maker, share of the fight, how)] of your own Blood Grounds under the boss, rows that aren't counted): Blood Fever's list
+    (MECHR21), and since U449 what boosts a wind skill. `stats` the main skill's Speed, HitChance and its spread."""
+    grounds, rows = [], []
+    if main is not None and mechr1.SEVIRA in {g.get("name") for g in (group or {}).get("gems") or [] if g.get("enabled", True)}:
+        hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100
+        grounds.append((mechr1.SEVIRA, *mechr1.sevira_ground_up(stats, hits)))
+    # (MECHR21, the manager 07:18 row 3) Sevira's Devotion in a SIDE group: mechr1.sevira_side_grounds
+    side, side_rows = mechr1.sevira_side_grounds(build.groups() or [], getattr(build, "side_rows", None),
+                                                 main.group if main is not None else None, stats)
+    grounds, rows = grounds + side, rows + side_rows
+    for name, attr in (("Blade Plunge", "plunge_blood_ground"), ("Vaal Standard's Blood Fields", "vaal_blood_ground"),
+                       ("the Bat Idol's trail", "bat_blood_ground")):  # (MISSING8)
+        pair = getattr(build, attr, None)
+        if pair and number(pair[1]) > 0:
+            grounds.append((name, number(pair[1]), f"build.{attr}'s uptime"))
+    return grounds, rows
+
+
+def over_blood_ground(build, main, group: dict | None, stats: dict, texts: list[str], forbidden=()):
+    """(U449, U450) skill name -> mechr1.blood_ground_share's answer for this build (each ground's uptime a round behind)."""
+    from builder.search import missing8
+
+    drops = missing8.BAT_GROUND_ENTRY not in (forbidden or ()) and any(missing8.BAT_GROUND.search(t) for t in texts)
+    at_boss, under = boss_blood_grounds(build, main, group, stats)[0], mechr1.satiated_inputs(build, texts)[0]
+    return lambda skill: mechr1.blood_ground_share(at_boss, under, skill, drops)
+
+
 def stance_uses(build: Build, main: models.Skill | None, stats: dict, name: str) -> tuple[float, str]:
     """entering_uses, or with POE2_STANCE_ONCE=0 the asked uses, as every reader but the Tear's had them."""
     if stance_once():
@@ -12213,6 +12241,12 @@ class Assumptions:
             gold_mods, gold_notes = mechr1.molten_gold_mods(line_texts, main, models.heavy_stun_rate(
                 {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}))
             stat_mods, stat_notes = stat_mods + gold_mods, stat_notes + gold_notes
+        if mechr1.BLOOD_BOOST_ENTRY not in forbidden and mechr1.BLOOD_BOOST_LINE.search(" ".join(t.strip() for t in line_texts)):
+            u450_group = build.main_group()  # (U450: the amulet's line)
+            u450_over = over_blood_ground(build, main, u450_group, {**stats, **build.call("stats", fields=["Speed", "HitChance"])},
+                                          line_texts, forbidden)
+            u450_mods, u450_notes = mechr1.blood_boost_mods(line_texts, [s.name for s in found if s.group is not None], u450_over)
+            stat_mods, stat_notes = stat_mods + u450_mods, stat_notes + u450_notes
         haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U481: Haunted from your own Blinds)
             line_texts, number((getattr(build, "enemy_shares", None) or {}).get("Blinded")), number(getattr(build, "haunted_shades", 0.0)))
         stat_mods, stat_notes = stat_mods + haunt_mods, stat_notes + haunt_notes
@@ -16307,6 +16341,13 @@ class Assumptions:
             mr1sv_raw0 = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window
                           else mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both))
             mr1sv_shares = mechr1.coat_shares(mr1sv_raw0, mr1sv_pb, mr1sv_ps)
+            if main.name == "Cyclone" and mechr1.BLOOD_BOOST and mechr1.BLOOD_BOOST_ENTRY not in forbidden:  # (U449)
+                u449_up, u449_how = over_blood_ground(build, main, group, {**stats, **build.call("stats", fields=["Speed", "HitChance"])},
+                                                      line_texts, forbidden)(main.name)
+                if u449_up > 0:
+                    mr1sv_shares = mechr1.spun_over_blood(mr1sv_shares, u449_up)
+                    mr1sv_bhow = "; ".join(x for x in (mr1sv_bhow, f"Blood-Enhanced over your own Blood Ground {u449_up:.0%} of the "
+                                                       f"channel too ({u449_how})") if x)
             hand_notes = hand_notes + mechr1.stance_set_never(  # (MECHR25: a stance-only set with no use in its stance)
                 main.name, mr1sv_shares, (group.get("skills") or [{}])[(group.get("mainActiveSkill") or 1) - 1]
                 .get("statSets") if 0 < (group.get("mainActiveSkill") or 1) <= len(group.get("skills") or []) else None)
@@ -18717,24 +18758,9 @@ class Assumptions:
             # (MECHR21: Sanguinic Corruption's Blood Fever from the build's Blood Ground under the boss, one pool)
             mr21bf_stats = {**stats, **build.call("stats", fields=["TotalDPS", "CombinedDPS", "Speed", "HitChance",
                                                                     "SkillDPS"])}  # (MECHR22: the hits' own entries)
-            mr21bf_grounds, mr21bf_rows = [], []
-            mr21bf_main = {g.get("name") for g in (group or {}).get("gems") or [] if g.get("enabled", True)}
+            mr21bf_grounds, mr21bf_rows = boss_blood_grounds(build, main, group, mr21bf_stats)
             mr21bf_all = {g.get("name") for grp in build.groups() or [] for g in grp.get("gems") or []
                           if g.get("enabled", True)}
-            if main is not None and mechr1.SEVIRA in mr21bf_main:
-                mr21bf_hits = number(mr21bf_stats.get("Speed")) * models.spread_hits(mr21bf_stats) * (number(mr21bf_stats.get("HitChance")) or 100.0) / 100
-                mr21bf_up, mr21bf_how = mechr1.sevira_ground_up(mr21bf_stats, mr21bf_hits)
-                mr21bf_grounds.append((mechr1.SEVIRA, mr21bf_up, mr21bf_how))
-            # (MECHR21, the manager 07:18 row 3) Sevira's Devotion in a SIDE group: mechr1.sevira_side_grounds
-            mr21bf_sg, mr21bf_sr = mechr1.sevira_side_grounds(build.groups() or [], getattr(build, "side_rows", None),
-                                                              main.group if main is not None else None, mr21bf_stats)
-            mr21bf_grounds, mr21bf_rows = mr21bf_grounds + mr21bf_sg, mr21bf_rows + mr21bf_sr
-            for mr21bf_name, mr21bf_attr in (("Blade Plunge", "plunge_blood_ground"),
-                                                     ("Vaal Standard's Blood Fields", "vaal_blood_ground"),
-                                             ("the Bat Idol's trail", "bat_blood_ground")):  # (MISSING8)
-                mr21bf_pair = getattr(build, mr21bf_attr, None)
-                if mr21bf_pair and number(mr21bf_pair[1]) > 0:
-                    mr21bf_grounds.append((mr21bf_name, number(mr21bf_pair[1]), f"build.{mr21bf_attr}'s uptime"))
             for mr21bf_name, mr21bf_why in (("Blood Pool", "its uptime is only in gem-10's note"),
                                             ("Worldcutter", "ahead of you"), ("Perforate", "its Blood-Stance Nova")):
                 if mr21bf_name in mr21bf_all:

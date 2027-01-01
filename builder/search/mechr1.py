@@ -2291,6 +2291,76 @@ def channel_shares(window: float, blood: float, sand: float, soaked: float = 0.0
     return {"plain": 1.0 - bs - b - s, "both": bs, "blood": b, "sand": s}
 
 
+# --- Boosted by Blood Ground (OLD1, U449 and U450; UNDERCOUNTS: nothing read either) --------------------------------------------
+# KeywordPopups BloodGroundBoost (27643583): "Skills which can be boosted by Blood Ground are granted benefits when passing over Blood
+# Ground ... Tornado: Deals 100% more Physical damage. Twister / Whirling Slash / Whirlwind Lance: Gains 50% of damage as extra Physical
+# damage. Cyclone: Becomes Blood-Enhanced" (poe2db Boosted_by_Blood_Ground, read 31 Dec, the same; Arctic Cyclone isn't in the list).
+# - Cyclone by its own words (ActiveSkills cyclone: "spinning over Blood Ground causes it to become Blood-Enhanced"): its plain time
+#   over your Blood Ground throws the blood waves too, as the 6 s from Blood Stance do. Time in Sand Stance stays what it is (whether
+#   both hold at once isn't in the files: the lower reading).
+# - The other four only with the Bloodforged amulet line (stat skills_boosted_by_elemental_ground_effects_can_also_be_boosted_by_blood_
+#   ground; its one carrier in Mods, PassiveSkills, the stat sets and SoulCoreStats of 27643583 is ConquerorsAmuletBloodGroundBoost1;
+#   poe2db Bloodmarks: an amulet suffix). Counted for the main skill and for side ones.
+# Where your Blood Ground lies: under the boss (assumptions.boss_blood_grounds, Blood Fever's list: Sevira's Devotion, Blade Plunge, the
+# Vaal Standard, the Bat Idol's trail) and at your feet (satiated_inputs: a Life Flask's Blood Nova, the trail). Cyclone, Twister and
+# Whirling Slash start at you, so both count for them (independent in time, MEDIUM); Tornado and Whirlwind Lance are made at the boss:
+# his ground alone. With the Bat Idol in the boots a Cyclone moves by itself and drops the ground that it spins over: always (MEDIUM; a
+# player's account says the same, kami-labs.fr, 27 Dec). Not counted: Blood Pools where Sand Disks end (row in gem-10's note), a
+# Cyclone beside the main skill.
+BLOOD_BOOST = os.environ.get("POE2_BLOOD_BOOST", "1") != "0"
+BLOOD_BOOST_LINE = re.compile(r"Skills which can be boosted by Elemental Ground Surfaces can\s+also be Boosted by Blood Ground", re.I)
+BLOOD_BOOST_ENTRY = "model-old1-boosted-by-blood-ground"
+BLOOD_BOOST_GAIN = {"Twister": 50.0, "Whirling Slash": 50.0, "Whirlwind Lance": 50.0}  # (% of damage as extra Physical)
+BLOOD_BOOST_MORE = {"Tornado": 100.0}  # (% more Physical damage)
+BLOOD_BOOST_AT_BOSS = ("Whirlwind Lance", "Tornado")
+
+
+def blood_ground_share(at_boss, under, skill: str, drops: bool = False) -> tuple[float, str]:
+    """(the share of its time that `skill` passes over your own Blood Ground, how): `at_boss` [(maker, share, how)], `under`
+    satiated_inputs' sources [(maker, made every s, lasting s, how)], `drops` the boots drop it as you move."""
+    if skill == "Cyclone" and drops:
+        return 1.0, "it moves by itself and your boots drop Blood Ground as you move, so it always spins over it"
+    ups = {n: (min(max(number(u), 0.0), 1.0), "under the boss") for n, u, _ in at_boss or ()}
+    if skill not in BLOOD_BOOST_AT_BOSS:
+        for n, every, seconds, _ in under or ():
+            up = min(1.0, seconds / every) if every > 0 else 0.0
+            if up > ups.get(n, (0.0, ""))[0]:
+                ups[n] = (up, "at your feet")
+    ups = {n: v for n, v in ups.items() if v[0] > 0}
+    return 1.0 - math.prod(1.0 - u for u, _ in ups.values()), ", ".join(f"{n} {u:.0%} of the time {w}" for n, (u, w) in ups.items())
+
+
+def spun_over_blood(shares: dict[str, float], ground: float) -> dict[str, float]:
+    """(U449) Cyclone's channel_shares with its plain time over Blood Ground (the share `ground`) Blood-Enhanced."""
+    ground = min(max(ground, 0.0), 1.0)
+    moved = {k: shares.get(k, 0.0) * ground for k in ("plain", "ready")}
+    return {**shares, **{k: shares[k] - v for k, v in moved.items() if k in shares}, "blood": shares.get("blood", 0.0) + sum(moved.values())}
+
+
+def blood_boost_mods(texts, skills: list[str], share_of) -> tuple[list[dict], list[dict]]:
+    """(U450; mods, notes) of the amulet's line for the wind skills in `skills`; `share_of(skill)`: blood_ground_share's answer."""
+    from builder.search import models
+
+    names = [n for n in dict.fromkeys(skills) if n in BLOOD_BOOST_GAIN or n in BLOOD_BOOST_MORE]
+    if not (BLOOD_BOOST and rules10.on()) or not BLOOD_BOOST_LINE.search(" ".join(str(t or "").strip() for t in texts or ())):
+        return [], []
+    mods, notes = [], []
+    for name in names:
+        share, how = share_of(name)
+        gain = BLOOD_BOOST_GAIN.get(name)
+        what = f"{gain:g}% of damage as extra Physical" if gain else f"{BLOOD_BOOST_MORE[name]:g}% more Physical damage"
+        if share > 0:
+            mods.append(models.line("Gain 1% of Damage as Extra Physical Damage" if gain else "1% more Physical Damage",
+                                    (gain or BLOOD_BOOST_MORE[name]) * share, skill=name))
+        notes.append({"label": f"{name}: boosted by your Blood Ground*", "entry": BLOOD_BOOST_ENTRY, "confidence": "MEDIUM",
+                      "value": f"{what}, {share:.0%} of its time" if share > 0 else 0,
+                      "basis": (f"the amulet lets Blood Ground boost it: {what} while it passes over it; {how}" if share > 0 else
+                                f"the amulet lets Blood Ground boost it ({what}), but the build lays none that it passes over: 0"),
+                      "play": (f"Keep Blood Ground where {name} passes: without it {what.split(' ')[0]} less" if share > 0 else
+                               "Lay Blood Ground where it passes (Sevira's Devotion on an attack, the Bat Idol in your boots)")})
+    return mods, notes
+
+
 def _kind_sets(variants: dict, kind: str, plain: str, rows: dict) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """(the set a use of `kind` performs, the sets it adds, the sets whose gain over `plain` it adds). "both" (Blood and
     Sand Stance, BOTH_STANCES): the Blood use with the Blood and the Sand adds (each once), plus the Sand use's gain over
