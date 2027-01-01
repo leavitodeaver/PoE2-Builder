@@ -63,10 +63,21 @@ RECOVERY_FIELDS = {"Life": "FlaskLifeRecoveryRate", "Mana": "FlaskManaRecoveryRa
 KILL_TRIGGER = "used when you kill"  # charm triggers that need enemies to die (Golden Charm: a Rare or Unique)
 
 
+# (U454; LOOP1's card N108, an UNDERCOUNT: read nowhere before) "Use a Random Charm when you Deflect a Hit": Elevore's helmet in 1.0 and the
+# rune Legacy of Elevore (1.0.1 line 1408). Each Hit of the boss that you Deflect (his landed Hits at the "when hit" pace x your Deflect
+# chance: boss_hits.gain_hits) uses one of the charms you wear, each as likely as the other ("Random": that it can pick one whose effect is
+# up, or that has no charges, is UNVERIFIED; taken so, the lower reading), beside that charm's own trigger: one more source of its
+# events (trigger_rate). So a Golden Charm, whose own trigger waits for a kill, is used on a lone boss too. Its charges are the charm's own
+# (Elevore's "Charms use no Charges": none). POE2_RANDOM_CHARM=0: as before.
+RANDOM_CHARM_ON = os.environ.get("POE2_RANDOM_CHARM", "1") != "0"
+RANDOM_CHARM = re.compile(r"^\s*(?:\{[^}]*\})*use a random charm when you deflect a hit\s*$", re.I)
+
+
 def waits_for_a_kill(raw: str | None, gain) -> bool:
     """(MISSING6, U89) A charm used on killing a Rare or Unique, in a fight where none dies: never used. On a map the packs'
-    Rares die (Charges.rare_kills; before, 0 there too: an UNDERCOUNT)."""
-    return KILL_TRIGGER in (raw or "").lower() and float(getattr(gain, "rare_kills", 0.0) or 0.0) <= 0
+    Rares die (Charges.rare_kills; before, 0 there too: an UNDERCOUNT). (U454) Nor where your Deflected Hits use it."""
+    return (KILL_TRIGGER in (raw or "").lower() and float(getattr(gain, "rare_kills", 0.0) or 0.0) <= 0
+            and float(getattr(gain, "random_charm", 0.0) or 0.0) <= 0)
 
 
 # (R10 UNIQ10, AUDIT82 A67-158) A line that stops every charm's use: PoB's "cannot use charms" (ModParser 5664, CharmLimit
@@ -290,6 +301,7 @@ class Charges:
     # Last, with a default: from_bridge fills the earlier fields by position
     charms_unusable: bool = False
     rare_kills: float = 0.0  # (MISSING6, U89: packs.rare_kills, read by waits_for_a_kill and trigger_rate)
+    random_charm: float = 0.0  # (U454: RANDOM_CHARM's note) the uses a second that your Deflected Hits give each charm you wear
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -316,7 +328,9 @@ class Charges:
         emp_share = float(getattr(build, "empowered_threshold_share", 0.0) or 0.0) if emp_inc > 0 else 0.0
         gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
                                empowered=(emp_inc, emp_share),
-                               blind_kept=getattr(build, "blind_kept", None))  # (PARSE13: Solerai, a resolve behind)
+                               blind_kept=getattr(build, "blind_kept", None),  # (PARSE13: Solerai, a resolve behind)
+                               random_charms=(sum((getattr(build, "equipped", None) or {}).get(s) is not None for s in CHARM_SLOTS) or 1)
+                               if RANDOM_CHARM_ON and any(RANDOM_CHARM.match(str(t)) for t in texts or ()) else 0)  # (U454)
         if (rares := packs.rare_kills(build, kills)) > 0:  # (MISSING6, U89)
             from dataclasses import replace
 
@@ -470,7 +484,7 @@ class Charges:
     @classmethod
     def from_bridge(cls, data: dict, add_kills: float = 0.0, boss: str | None = None,
                     deflect_stops: tuple = (), light_immune: bool = False,
-                    empowered: tuple[float, float] = (0.0, 0.0), blind_kept: float | None = None) -> Charges:
+                    empowered: tuple[float, float] = (0.0, 0.0), blind_kept: float | None = None, random_charms: int = 0) -> Charges:
         every = float(data.get("enemySkillTime") or 0.0)
         # (red-flash hits land whatever the evade and block: builder/search/boss_hits.py, MECHC5). `boss`: the request's
         # (MECHC13, an over- or undercount for a named boss: before, the shares and the per-type weights in taken_per_hit
@@ -544,6 +558,8 @@ class Charges:
                    life_used_more=float(data.get("lifeChargesUsedMore") or 1.0),
                    life_gain_inc=float(data.get("lifeFlaskGainInc") or 0.0),
                    mana_gain_inc=float(data.get("manaFlaskGainInc") or 0.0),
+                   random_charm=(_bh.gain_hits(hit)[0] * min(hit["DeflectChance"], 100.0) / 100 / random_charms
+                                 if random_charms > 0 and every > 0 and hit["DeflectChance"] > 0 else 0.0),  # (U454)
                    **bloom_fields(data.get("blooms") or {}))
 
 
@@ -892,6 +908,14 @@ def perfect_timing_rates(build, gain: Charges, groups: list[int]) -> Charges:
 
 
 def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
+    """own_trigger_rate, and (U454: RANDOM_CHARM's note) the uses your Deflected Hits give each charm."""
+    got, more = own_trigger_rate(trigger, gain), float(getattr(gain, "random_charm", 0.0) or 0.0)
+    if got is None or more <= 0:
+        return got
+    return got[0] + more, f"{got[1]}; and {more:.3f}/s as the random charm each time you Deflect a Hit"
+
+
+def own_trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
     """Events per second that can fire a charm's "Used when ..." trigger on a lone boss, and how; None when the text has no
     trigger this reads (its charges alone decide, as before)."""
     import re
@@ -900,7 +924,7 @@ def trigger_rate(trigger: str, gain: Charges) -> tuple[float, str] | None:
         rares = float(getattr(gain, "rare_kills", 0.0) or 0.0)
         return rares, f"{rares:.3f} Rare monsters killed a second"
     if gain.own_off and (off := next((g for raw, g in gain.own_off if raw == trigger), None)) is not None:
-        got = trigger_rate(trigger, off)  # (MECHC88: OWN_OFF's note; `off` carries no own_off of its own)
+        got = own_trigger_rate(trigger, off)  # (MECHC88: OWN_OFF's note; `off` carries no own_off of its own)
         return got if got is None else (got[0], got[1] + OWN_OFF_MARK)
     text = trigger.lower()
     if m := re.search(r"used when you take (fire|cold|lightning|chaos|physical) damage from a hit", text):
