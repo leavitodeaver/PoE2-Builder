@@ -2404,7 +2404,7 @@ function bridge.takenAsFire(eff, kind, list, enemyDB, cfg, flags, resistFor, cou
 		inc = inc + enemyDB:Sum("INC", nil, "ProjectileDamageTaken") + (flags.attack and enemyDB:Sum("INC", nil, "ProjectileAttackDamageTaken") or 0)
 	end
 	local fire = (1 + inc / 100) * enemyDB:More(cfg, "DamageTaken", "FireDamageTaken")
-	if counts("Fire") then
+	if counts(cfg, "Fire") then
 		local resist = resistFor("Fire", cfg)
 		if not list:Flag(cfg, "CannotElePenIgnore") then
 			local least = list:Sum("BASE", cfg, "FirePenetrationMinimum", "ElementalPenetrationMinimum")

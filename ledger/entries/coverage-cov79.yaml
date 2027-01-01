@@ -72,6 +72,8 @@
     capacity: the main skill's and every Extracting group's) take them, strongest first, shared with your own Impales.
     The bridge's minionSkillHit now gives the minion's PhysicalHitAverage / PhysicalCritAverage, CritChance and its
     ImpaleEffect INC / MORE. stats lists only the two comment stats (impale_on_hit_%_chance is PoB's ImpaleChance mod).
+    (U750) 1.0's stat is inflict_impale_X_times_on_hit: Bone Offering's explosion (3) and a tamed beast "of Impaling" (1, once the
+    modifier table holds it) join the same pool, also after the Minion died (1.0.1 Hotfix 9).
   sources: ["vendor PathOfBuilding-PoE2 src/Data/Spectres.lua (Shakari minions)",
             "data/game-26650308/tables/KeywordPopups.json (Impale)", "builder/search/models.py (impale_others)"]
   test_in_game: "Tame Ashar (The Natural Order), let it hit a boss while you Attack: does your hit's damage rise by its stored Impales?"

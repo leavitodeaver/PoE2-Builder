@@ -118,6 +118,7 @@ def infernal_step_for(assumptions: Any, main: Any, forbidden=frozenset()) -> tup
     resist = min(max(models.number(got.get("FireResist")), 0.0), 90.0)
     a_second = len(uses) / sum(t for _, t in uses) if uses else models.number(got.get("Speed"))
     lost = a_second * burn * flames * (1 - resist / 100)
+    build.step_hits = a_second if lost > 0 else 0.0  # (U451: each use is a hit on yourself, missing8.own_hits)
     mods = [models.raw_mod("Speed", "MORE", 100 * (rate - 1), main.name, tag=INFERNAL_ENTRY, mod_flags=["Attack"]),
             models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (strikes - 1), main.name, tag=INFERNAL_ENTRY),
                                      strikes),

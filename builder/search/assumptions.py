@@ -5302,11 +5302,50 @@ def roll_paces(build) -> list[float]:
     """The faster paces inner.choose_roll_pace tries: ROLL_PACES, the build's roll time (rolling back to back) and the
     point between 1 s and it; none below the roll time, all below the default."""
     s = roll_seconds(build)
+    spends = mountain_pace(build)  # (U426: the one pace Mountain's Wake wants; a slower or faster one gives it less)
+    if spends > 0 and not roll_fed(build, chosen=False):
+        return [round(spends, 3)]
     got = {round(p, 3) for p in (*ROLL_PACES, (1.0 + s) / 2, s) if s - 1e-9 <= p < models.DODGE_EVERY}
     least = stampede_pace(build)
     if least > s:  # (U415: no faster than the Stags' Attacks can use; that pace itself is one to try)
         got = {p for p in got if p > least} | ({round(least, 3)} if least < models.DODGE_EVERY else set())
-    return sorted(got, reverse=True)
+    return sorted(got | ({round(spends, 3)} if spends > 0 else set()), reverse=True)
+
+
+MOUNTAIN_MOVES = os.environ.get("POE2_MOUNTAIN_MOVES", "1") != "0"  # (U426, below)
+MOUNTAIN_PACE = "mountain_pace"  # (the build's attribute, U426: s between rolls that spend all the Crushing Pressure you bank; 0: not offered)
+
+
+def mountain_pace(build) -> float:
+    """(U426) The time between moves on purpose, each as long as a dodge roll, that spends just what Kaom's Roots bank
+    standing (parse7_lines.mountain_share), where the main skill has to pay for them; 0 where that isn't offered: no such
+    boots, out of the slams' reach, a main skill you can walk with, or the fight's own rolls that already do it. No more
+    than an offer: without the search's choice the build moves only when the fight makes it."""
+    return number(getattr(build, MOUNTAIN_PACE, 0.0))
+
+
+def mountain_moves(build, texts: list[str], main, types: set, moving_all: bool, place: tuple | None) -> tuple[float, str]:
+    """(U426) (the share of the fight your own dodge rolls take, the main skill you can walk with at no cost, or "") for
+    parse7_lines.mountain_rate, and mountain_pace kept for this pass."""
+    from builder.search import conditions as conditions_mod, parse7_lines
+
+    if not MOUNTAIN_MOVES:
+        return 0.0, ""
+    seconds = roll_seconds(build)
+    fight = min(fight_rolls(build)[0] * seconds, 1.0)
+    best = parse7_lines.mountain_share(texts)
+    near = place is None or place[0] <= place[1] + 1e-9
+    stands = bool(build.call("getConfig")["input"].get("conditionStationary")) and any(
+        conditions_mod.STATIONARY_LINE.search(t) and not parse7_lines.MOUNTAIN_GAIN.match(t.strip()) for t in texts)
+    walks = (main.name if main is not None and not stands and "Channel" not in types
+             and models.pob_audit2.usable_while_moving(main.name, types) else "")
+    offer = near and not moving_all and not walks and best > fight + 1e-9
+    try:
+        setattr(build, MOUNTAIN_PACE, seconds / best if offer else 0.0)
+    except Exception:  # (a stand-in build in a unit test)
+        pass
+    rolls = 1 / roll_pace(build) if roll_feeds_headline(build, texts) else 0.0
+    return min(max(fight, rolls * seconds), 1.0), walks
 
 
 STAMPEDE_PACE = "stampede_pace"  # (the build's attribute, U415: s between rolls that fill every Attack's 3 Wisps; 0: no such bound)
@@ -5501,8 +5540,8 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
     purposeful = max(0.0, 1 / pace - fight)
     if purposeful <= 0:
         return [], []
-    walked = map_walk(build)
-    travel_share = walked[1] if walked else 0.0
+    walked = map_walk(build) if roll_fed(build, texts) else None  # (U426: slams on the way to the next pack hit no one, so no
+    travel_share = walked[1] if walked else 0.0  # move made for Mountain's Wake alone is counted as that walk)
     seconds = roll_seconds(build)
     paid = purposeful * (1 - travel_share) * seconds
     busy = min(max(paid - max(charged, 0.0), 0.0), 0.95)
@@ -5526,8 +5565,17 @@ def roll_pace_charge(build, main, texts: list[str] | None = None,
 
 
 def roll_feeds_headline(build, texts: list[str] | None = None, chosen: bool = True) -> bool:
-    """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_reliant, or a Vivid Stampede skill
-    (its Wisps from movement)."""
+    """Whether rolling feeds the build's HEADLINE (roll_pace_charge's gate): roll_fed, or (U426) Mountain's Wake, which
+    moving on purpose feeds only once the search has chosen a pace for it (`chosen` False: whether it's offered)."""
+    if mountain_pace(build) > 0 and (
+            not chosen or number(getattr(getattr(build, "objective", None), ROLL_PACE, None)) > 0):
+        return True
+    return roll_fed(build, texts, chosen)
+
+
+def roll_fed(build, texts: list[str] | None = None, chosen: bool = True) -> bool:
+    """Whether rolling every models.DODGE_EVERY s, THE USER's default, feeds the build's headline: roll_reliant, or a Vivid
+    Stampede skill (its Wisps from movement)."""
     if texts is None:
         try:
             texts = [e["text"] for e in build.call("sourceLines")["lines"]]
@@ -9575,6 +9623,34 @@ def entering_uses(build: Build, main: models.Skill | None, stats: dict, name: st
     return uses, how
 
 
+def boss_blood_grounds(build, main, group: dict | None, stats: dict) -> tuple[list[tuple], list[str]]:
+    """([(maker, share of the fight, how)] of your own Blood Grounds under the boss, rows that aren't counted): Blood Fever's list
+    (MECHR21), and since U449 what boosts a wind skill. `stats` the main skill's Speed, HitChance and its spread."""
+    grounds, rows = [], []
+    if main is not None and mechr1.SEVIRA in {g.get("name") for g in (group or {}).get("gems") or [] if g.get("enabled", True)}:
+        hits = number(stats.get("Speed")) * models.spread_hits(stats) * (number(stats.get("HitChance")) or 100.0) / 100
+        grounds.append((mechr1.SEVIRA, *mechr1.sevira_ground_up(stats, hits)))
+    # (MECHR21, the manager 07:18 row 3) Sevira's Devotion in a SIDE group: mechr1.sevira_side_grounds
+    side, side_rows = mechr1.sevira_side_grounds(build.groups() or [], getattr(build, "side_rows", None),
+                                                 main.group if main is not None else None, stats)
+    grounds, rows = grounds + side, rows + side_rows
+    for name, attr in (("Blade Plunge", "plunge_blood_ground"), ("Vaal Standard's Blood Fields", "vaal_blood_ground"),
+                       ("the Bat Idol's trail", "bat_blood_ground")):  # (MISSING8)
+        pair = getattr(build, attr, None)
+        if pair and number(pair[1]) > 0:
+            grounds.append((name, number(pair[1]), f"build.{attr}'s uptime"))
+    return grounds, rows
+
+
+def over_blood_ground(build, main, group: dict | None, stats: dict, texts: list[str], forbidden=()):
+    """(U449, U450) skill name -> mechr1.blood_ground_share's answer for this build (each ground's uptime a round behind)."""
+    from builder.search import missing8
+
+    drops = missing8.BAT_GROUND_ENTRY not in (forbidden or ()) and any(missing8.BAT_GROUND.search(t) for t in texts)
+    at_boss, under = boss_blood_grounds(build, main, group, stats)[0], mechr1.satiated_inputs(build, texts)[0]
+    return lambda skill: mechr1.blood_ground_share(at_boss, under, skill, drops)
+
+
 def stance_uses(build: Build, main: models.Skill | None, stats: dict, name: str) -> tuple[float, str]:
     """entering_uses, or with POE2_STANCE_ONCE=0 the asked uses, as every reader but the Tear's had them."""
     if stance_once():
@@ -10634,18 +10710,22 @@ def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
     """(COV80; models.minion_impale_row) One impale_others row for each enabled Spectre / Tamed Companion whose monster
     carries an innate Impale chance (models.monster_innate_stats: Shakari's minions): the bridge's minionSkillHit with its
     counted skill (models.counted_minion_skill at build.monster_skill_index), x its alive share (Build.minion_alive).
-    Its Impales count whether or not the score counts the minion: your Attack hits Extract them."""
+    Its Impales count whether or not the score counts the minion: your Attack hits Extract them. (U750) With the Impale
+    modifier a tamed beast keeps (build.beast_mods_kept) and Bone Offering's explosions (build.bone_impales)."""
     innate = models.monster_innate_stats()
+    kept = getattr(build, "beast_mods_kept", None) or {}
     dropped = getattr(build, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
     out = []
     for group in build.groups() if hasattr(build, "groups") else []:  # (a test double may hold no groups)
         if not group.get("enabled", True) or group.get("index") in dropped:
             continue
         for n, skill in enumerate(group.get("skills") or [], 1):
-            stats = innate.get(skill.get("minion") or "") or {}
-            if not number(stats.get(models.MINION_IMPALE_CHANCE)) or (group["index"], skill["name"]) in pob_disabled(build):
+            own = models.beast_impale_stats(kept.get(group["index"])) if skill.get("minion") else {}
+            stats = {**(innate.get(skill.get("minion") or "") or {}), **own}
+            if not (number(stats.get(models.MINION_IMPALE_CHANCE)) or models.minion_impale_times(stats)) or (
+                    group["index"], skill["name"]) in pob_disabled(build):
                 continue
-            if models.beast_swap_10(skill.get("id"), skill.get("minion")):  # (BEAST13, A67-48: 1.0's Chaos instead)
+            if not own and models.beast_swap_10(skill.get("id"), skill.get("minion")):  # (BEAST13, A67-48: 1.0's Chaos instead)
                 continue
             counted, _ = models.counted_minion_skill(skill.get("id"), skill.get("minion"),
                                                      (getattr(build, "monster_skill_index", None) or {}).get(group["index"]))
@@ -10654,7 +10734,7 @@ def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
             alive = number(models.copy_get(getattr(build, "minion_alive", None), skill["name"], group["index"], 1.0))
             if found := models.minion_impale_row(skill["name"], stats, hit, alive):
                 out.append(found)
-    return out
+    return out + list(getattr(build, "bone_impales", None) or [])
 
 
 def impale(build: Build, main: models.Skill | None, texts: list[str],
@@ -11675,6 +11755,7 @@ class Assumptions:
         source_lines = build.call("sourceLines")["lines"]  # (one call: the models below all read the build's lines)
         try:  # (R10 MAP4: roll_rate sets it again for a roll-reliant build this pass; inner.choose_roll_pace reads it)
             setattr(build, ROLL_PACE_OFFERED, False)
+            setattr(build, MOUNTAIN_PACE, 0.0)  # (U426: mountain_moves sets it again)
         except Exception:
             pass
         build.minion_deathless = minion_deathless(build)  # (MECHB39: Umbilicus Immortalis, for models.minion_deaths)
@@ -12336,6 +12417,12 @@ class Assumptions:
             gold_mods, gold_notes = mechr1.molten_gold_mods(line_texts, main, models.heavy_stun_rate(
                 {**models.at_paid(build, build.call("stats", fields=models.MODEL_FIELDS)), **models.dazed_stats(build)}))
             stat_mods, stat_notes = stat_mods + gold_mods, stat_notes + gold_notes
+        if mechr1.BLOOD_BOOST_ENTRY not in forbidden and mechr1.BLOOD_BOOST_LINE.search(" ".join(t.strip() for t in line_texts)):
+            u450_group = build.main_group()  # (U450: the amulet's line)
+            u450_over = over_blood_ground(build, main, u450_group, {**stats, **build.call("stats", fields=["Speed", "HitChance"])},
+                                          line_texts, forbidden)
+            u450_mods, u450_notes = mechr1.blood_boost_mods(line_texts, [s.name for s in found if s.group is not None], u450_over)
+            stat_mods, stat_notes = stat_mods + u450_mods, stat_notes + u450_notes
         haunt_mods, haunt_notes, build.haunted_blinds = mechr1.blind_haunted_mods(  # (U481: Haunted from your own Blinds)
             line_texts, number((getattr(build, "enemy_shares", None) or {}).get("Blinded")), number(getattr(build, "haunted_shades", 0.0)))
         stat_mods, stat_notes = stat_mods + haunt_mods, stat_notes + haunt_notes
@@ -13475,9 +13562,13 @@ class Assumptions:
             p7_place = None
             if conditions_mod.AROUND_YOU and any(parse7_lines.MOUNTAIN_SPEND.match(t.strip()) for t in texts):  # (U426)
                 p7_place = (missing6.boss_metres(build, main), conditions_mod.around_reach(build, conditions_mod.wake_metres(build))[0])
+            p7_own = (0.0, "")  # (U426: your own rolls' share of the fight, the main skill you can walk with)
+            if any(parse7_lines.MOUNTAIN_SPEND.match(t.strip()) for t in texts):
+                p7_own = mountain_moves(build, texts, main, set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
+                                        p7_moving, p7_place)
             p7_mods, p7_notes, p7_groups = parse7_lines.item_trigger_lines(
                 texts, found, main, number((getattr(build, "enemy_shares", None) or {}).get("Pinned")), p7_moving,
-                p7_rolling, p7_place)
+                p7_rolling, p7_place, *p7_own)
             doom_mods, doom_notes, doom_groups = doom_mods + p7_mods, doom_notes + p7_notes, doom_groups | p7_groups
         if any(parse7_lines.GEYSER_LINE.match(t.strip()) for t in texts):  # (PARSE10: Keelhaul's Geyser per Flask use)
             from builder.search import conditions as p10_conditions, passive_models as p10_passive
@@ -16436,6 +16527,13 @@ class Assumptions:
             mr1sv_raw0 = (mechr1.channel_shares(mr1sv_window, mr1sv_blood, mr1sv_sand, both=mr1sv_both) if mr1sv_window
                           else mechr1.stance_shares(mr1sv_r, mr1sv_u, mr1sv_blood, mr1sv_sand, both=mr1sv_both))
             mr1sv_shares = mechr1.coat_shares(mr1sv_raw0, mr1sv_pb, mr1sv_ps)
+            if main.name == "Cyclone" and mechr1.BLOOD_BOOST and mechr1.BLOOD_BOOST_ENTRY not in forbidden:  # (U449)
+                u449_up, u449_how = over_blood_ground(build, main, group, {**stats, **build.call("stats", fields=["Speed", "HitChance"])},
+                                                      line_texts, forbidden)(main.name)
+                if u449_up > 0:
+                    mr1sv_shares = mechr1.spun_over_blood(mr1sv_shares, u449_up)
+                    mr1sv_bhow = "; ".join(x for x in (mr1sv_bhow, f"Blood-Enhanced over your own Blood Ground {u449_up:.0%} of the "
+                                                       f"channel too ({u449_how})") if x)
             hand_notes = hand_notes + mechr1.stance_set_never(  # (MECHR25: a stance-only set with no use in its stance)
                 main.name, mr1sv_shares, (group.get("skills") or [{}])[(group.get("mainActiveSkill") or 1) - 1]
                 .get("statSets") if 0 < (group.get("mainActiveSkill") or 1) <= len(group.get("skills") or []) else None)
@@ -17075,6 +17173,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr25_hp_mods, hand_notes + gemr25_hp_notes
         gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)
         hand_mods, hand_notes = hand_mods + gemr26_fl_mods, hand_notes + gemr26_fl_notes
+        build.step_hits = 0.0  # (U451)
         missing4_mods, missing4_notes = missing4.infernal_step_for(self, main, forbidden)  # (its Flames' Strikes)
         missing4_more = missing4.bunker_life(build, found, build.minion_lives, forbidden, stats)  # (the consumed minion's Life)
         hand_mods, hand_notes = hand_mods + missing4_mods + missing4_more[0], hand_notes + missing4_notes + missing4_more[1]
@@ -18162,8 +18261,13 @@ class Assumptions:
                 number(bosses.defence_vars(boss_name)["enemyArmour"]), number(config.get("enemyPhysicalReduction")),
                 inside, f"the boss at {metres:g} m, your Presence {presence:.1f} m: {'inside' if inside else 'outside'}")
             hand_mods, hand_notes = hand_mods + bodach_mods, hand_notes + bodach_notes
+        build.bone_impales = []  # (U750: their Impales, for impale() below)
         if getattr(build, "bone_explosions", None):  # (R10 MODEL20: models.bone_offering_explosion_model's note)
             bone_boss = bosses.of(stats).name
+            if models.BONE_EXPLOSION_ENTRY not in forbidden:
+                build.bone_impales = models.bone_explosion_impales(
+                    build.bone_explosions, number(bosses.defence_vars(bone_boss)["enemyArmour"]),
+                    number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
             _, bone_mods, bone_notes = models.bone_offering_explosion_model(
                 build.bone_explosions, number(bosses.defence_vars(bone_boss)["enemyArmour"]),
                 number(build.call("getConfig")["input"].get("enemyPhysicalReduction")), forbidden)
@@ -18831,24 +18935,9 @@ class Assumptions:
             # (MECHR21: Sanguinic Corruption's Blood Fever from the build's Blood Ground under the boss, one pool)
             mr21bf_stats = {**stats, **build.call("stats", fields=["TotalDPS", "CombinedDPS", "Speed", "HitChance",
                                                                     "SkillDPS"])}  # (MECHR22: the hits' own entries)
-            mr21bf_grounds, mr21bf_rows = [], []
-            mr21bf_main = {g.get("name") for g in (group or {}).get("gems") or [] if g.get("enabled", True)}
+            mr21bf_grounds, mr21bf_rows = boss_blood_grounds(build, main, group, mr21bf_stats)
             mr21bf_all = {g.get("name") for grp in build.groups() or [] for g in grp.get("gems") or []
                           if g.get("enabled", True)}
-            if main is not None and mechr1.SEVIRA in mr21bf_main:
-                mr21bf_hits = number(mr21bf_stats.get("Speed")) * models.spread_hits(mr21bf_stats) * (number(mr21bf_stats.get("HitChance")) or 100.0) / 100
-                mr21bf_up, mr21bf_how = mechr1.sevira_ground_up(mr21bf_stats, mr21bf_hits)
-                mr21bf_grounds.append((mechr1.SEVIRA, mr21bf_up, mr21bf_how))
-            # (MECHR21, the manager 07:18 row 3) Sevira's Devotion in a SIDE group: mechr1.sevira_side_grounds
-            mr21bf_sg, mr21bf_sr = mechr1.sevira_side_grounds(build.groups() or [], getattr(build, "side_rows", None),
-                                                              main.group if main is not None else None, mr21bf_stats)
-            mr21bf_grounds, mr21bf_rows = mr21bf_grounds + mr21bf_sg, mr21bf_rows + mr21bf_sr
-            for mr21bf_name, mr21bf_attr in (("Blade Plunge", "plunge_blood_ground"),
-                                                     ("Vaal Standard's Blood Fields", "vaal_blood_ground"),
-                                             ("the Bat Idol's trail", "bat_blood_ground")):  # (MISSING8)
-                mr21bf_pair = getattr(build, mr21bf_attr, None)
-                if mr21bf_pair and number(mr21bf_pair[1]) > 0:
-                    mr21bf_grounds.append((mr21bf_name, number(mr21bf_pair[1]), f"build.{mr21bf_attr}'s uptime"))
             for mr21bf_name, mr21bf_why in (("Blood Pool", "its uptime is only in gem-10's note"),
                                             ("Worldcutter", "ahead of you"), ("Perforate", "its Blood-Stance Nova")):
                 if mr21bf_name in mr21bf_all:
@@ -19956,6 +20045,7 @@ class Assumptions:
                 m8_mods, m8_notes = m8_more.detonated_coin(
                     100 * (math.prod(1 + p / 100 for p in m8_coin) - 1), main.name, *m8_more.detonated_part(build, main, stats, m8_node))
                 mods, notes = mods + m8_mods, notes + m8_notes
+        build.glare_novas = None  # (U451)
         if m8_more.GLARE_ENTRY not in forbidden and any(
                 s.get("name") == m8_more.GLARE for g in build.groups() for s in g.get("skills") or []):  # (MISSING8 12)
             from builder.search import boss_hits as m8_hits
@@ -19963,7 +20053,7 @@ class Assumptions:
             m8_far = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or conditions_mod.natural_distance(
                 set(skill_types_of(build.ctx, main.name)) if main is not None else set(), main.name if main is not None else "")
             m8_dps, m8_notes = m8_more.blazing_glare(
-                build, {**stats, **build.call("stats", fields=list(m8_hits.ADAPT_FIELDS))}, m8_far, self.cut_entries)
+                build, {**stats, **build.call("stats", fields=list(m8_hits.ADAPT_FIELDS))}, m8_far, self.cut_entries, m8_texts)
             mods, notes = mods + ([models.added_input("BlazingGlare", m8_dps)] if m8_dps > 0 else []), notes + m8_notes
         build.bat_blood_ground = None
         if m8_more.BAT_GROUND_ENTRY not in forbidden and any(m8_more.BAT_GROUND.search(t) for t in m8_texts):  # (MISSING8 7)
@@ -35785,6 +35875,7 @@ class Assumptions:
         damage on the boss as an added source (beast_damage_line)."""
         dropped = getattr(self, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
         companions = [c for c in self.beast_alive_choices() if c.get("group") not in dropped]  # (BEAST6: alive)
+        self.build.beast_mods_kept = {c.get("group"): tuple(c.get("mods") or ()) for c in companions}  # (U750)
         if any(models.GEYSER_MOD in (c.get("mods") or ()) for c in companions):  # (MECHB118: Soulflame Geysers' ground
             fire = self.boss_fire_resist()  # through the boss's Fire resistance; read only when one is kept)
             companions = [{**c, "fire_resist": fire} for c in companions]

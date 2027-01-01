@@ -96,6 +96,20 @@
     share it stands on the build's own Blood Ground (Sevira's Devotion, Blade Plunge's, Vaal Standard's; none: 0),
     removed by Hits only. The match is the model's own regex (the line it reads).
 
+- id: model-old1-boosted-by-blood-ground
+  model: mechr1.BLOOD_BOOST_ENTRY
+  title: "\"Skills which can be boosted by Elemental Ground Surfaces can also be Boosted by Blood Ground\": Twister, Whirling Slash and Whirlwind Lance gain 50% of damage as extra Physical, Tornado deals 100% more, while they pass over your Blood Ground; Cyclone becomes Blood-Enhanced over it by its own words (mechr1.blood_boost_mods, spun_over_blood)"
+  kind: model
+  match: '^Skills which can be boosted by Elemental Ground Surfaces can(?:\s+also be Boosted by Blood Ground)?$'
+  confidence: MEDIUM
+  status: proposed
+  sources: ["KeywordPopups BloodGroundBoost (27643583)", "ActiveSkills cyclone (27643583)", "builder/search/mechr1.py BLOOD_BOOST_LINE / BLOOD_BOOST_ENTRY"]
+  notes: >-
+    OLD1, U449 and U450 (nothing read either). The share of the time is the build's own Blood Ground: under the boss (Sevira's
+    Devotion, Blade Plunge, the Vaal Standard, the Bat Idol's trail) and, for skills that start at you, at your feet (a Life
+    Flask's Blood Nova, the trail); none laid: 0.
+  test_in_game: "With the Bat Idol in the boots, Cyclone throws blood waves for as long as it spins, without Blood Stance."
+
 - id: model-mechr22-crush-chance
   model: mechr1.CRUSH_ENTRY
   title: "\"N% chance to Crush on Hit\": the boss Crushed (-15% Physical Damage Reduction) at 1 - e^(-4 s x chance x hits a second) of the fight (mechr1.CRUSH_CHANCE)"
