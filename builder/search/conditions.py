@@ -2548,8 +2548,8 @@ def natural_distance(main_types: set[str], skill: str = "", reach: float | None 
     shotgun main skill (models.SHOTGUN_SKILLS) stands at close range: its headline counts every projectile of a use on
     the boss at point-blank (the user's 9 Nov conditional rule), so the defence checks read the same distance. (MECH111)
     `reach`: a self-centred Nova main skill's reach (nova_reach): the build stands no further than its edge. Black Powder Blitz blasts
-    where you roll from, 2.4 m round (U381, follow_ups)."""
-    if skill in models.SHOTGUN_SKILLS or skill == "Black Powder Blitz":
+    where you roll from, 2.4 m round (U381, follow_ups); Hollow Focus's bells appear round you (U508, models.BELLS_SPREAD)."""
+    if skill in models.SHOTGUN_SKILLS or skill == "Black Powder Blitz" or (skill == models.HOLLOW_FOCUS and models.BELLS_SPREAD):
         metres = MELEE_DISTANCE
     else:
         metres = MELEE_DISTANCE if "Melee" in main_types or main_types & NEAR_TYPES else RANGED_DISTANCE
@@ -2851,6 +2851,8 @@ def around_places(build, natural: float) -> dict[float, str]:
         found.setdefault(nova_stand(natural, around_reach(build, GALE_FORCE_METRES)[0]), "within reach of Gale Force")
     if any(s.get("name") == "Mountain's Wake" for g in groups for s in g.get("skills") or []):  # (U426: Kaom's Roots)
         found.setdefault(nova_stand(natural, around_reach(build, wake_metres(build))[0]), "within reach of Mountain's Wake")
+    if models.BELLS_SPREAD and any(s.get("name") == models.HOLLOW_FOCUS for g in groups for s in g.get("skills") or []):  # (U508)
+        found.setdefault(MELEE_DISTANCE, f"beside the boss, so {models.HOLLOW_FOCUS}'s bells appear round him too")
     for index, place in flock_groups(build) if FLOCK_REACH else []:  # (U507)
         found.setdefault(nova_stand(natural, around_reach(build, flock_metres(build, index, place))[0]),
                          "within reach of Spiralling Conspiracy's flock")
@@ -2969,6 +2971,8 @@ def _boss_distance(lines: list[str], stats: dict) -> tuple[float, str]:
         # fragment count read ONE distance; the search's own distance choice (above) still wins
         metres, why = natural_distance(types, skill), (f"{skill} is a shotgun skill: you stand point-blank so every "
                                                        "projectile of a use can reach the boss")
+    elif skill == models.HOLLOW_FOCUS and models.BELLS_SPREAD:  # (U508)
+        metres, why = MELEE_DISTANCE, f"{skill}'s bells appear round you, so you stand at the boss"
     else:
         metres, why = RANGED_DISTANCE, "assumed for a non-melee main skill (attacks lose Accuracy beyond 2 m)"
     reach, reach_how = stats.get("_nova_reach") or (None, "")
