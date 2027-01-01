@@ -8431,7 +8431,8 @@ def moonbeam_main(build: Build, main: models.Skill, stats: dict) -> list[dict]:
                  "mods": follow_ups.at_rate(main.name, 0.0, group.get("index")),
                  "basis": f"{why}: nothing calls a Moonbeam down, so PoB's own, one a cooldown all fight, are taken out",
                  "play": "Moonbeams need a Werewolf Melee Attack that Hits while Lunar Blessing is active: put one beside it"}]
-    got = {**stats, **build.call("stats", fields=["MaximumRage"])}
+    got = {**stats, **build.call("stats", fields=["MaximumRage"]),
+           models.LUNAR_RAGE_KEY: getattr(build, "lunar_rage", None)}  # (FIX3, U841)
     up, up_how, _ = models.lunar_blessing_uptime(models.Skill.of(buff), got)
     cap = (models.number(beam.get("cooldownRecovery")) or 1.0) / (models.number(beam.get("cooldown")) or 1.0)
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
@@ -8479,7 +8480,8 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
     beam = models.number(row.get("TotalDPS")) / cap if cap > 0 else 0.0
-    got = {**stats, **build.call("stats", fields=["Speed", "HitChance", "MaximumRage"])}
+    got = {**stats, **build.call("stats", fields=["Speed", "HitChance", "MaximumRage"]),
+           models.LUNAR_RAGE_KEY: getattr(build, "lunar_rage", None)}  # (FIX3, U841)
     hits = (models.number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got)
             * main_time_share(build, main))
     info = next((s for s in build.call("activeSkills", levelStats=[models.LUNAR_BLESSING])["skills"]
@@ -11672,6 +11674,8 @@ class Assumptions:
         stats = {**stats, "_boss_power": power}
         if any(conditions_mod.BUFF_EXPIRY.search(e["text"]) for e in source_lines):  # (MECHC35, RESEARCH29)
             stats = {**stats, "_buff_expiry": conditions_mod.buff_expiry([e["text"] for e in source_lines])}
+        if (lunar := getattr(build, "lunar_rage", None)) is not None:  # (FIX3, U841: models.LUNAR_RAGE, a round behind)
+            stats = {**stats, models.LUNAR_RAGE_KEY: lunar}
         if (flame := models.flame_rules(texts)) is not None:  # (MECHC72: Pyromantic Pact's lines, models.FLAME_RULES)
             stats = {**stats, models.FLAME_RULES: flame}
         mods, notes = models.archon_model(inputs, with_main_share(build, stats, main), main, main_gems)  # (MECHC45)

@@ -6231,6 +6231,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     from builder.search import missing3
 
     stats["_rage_max_reaches"] = None  # (MECHC47: (reaches of the maximum a second, how), RAGE_MAX_CHARGE's note)
+    stats[models.LUNAR_RAGE_KEY] = None  # (FIX3, U841: models.LUNAR_RAGE's note)
     stats["_rage_spent_real"] = None  # (MECHC47: (Rage spent a second, how), DRUIDIC_PROWESS's note)
     stats["_rage_paid"] = None  # (MECHC48, for MECHB49: {"share", "asked", "paid"}, the spenders' Rage really paid)
     stats["_rage_own_events"] = 0.0  # (MECHC80: RAGE_RAMP's note)
@@ -6580,6 +6581,24 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         if consumed > 0:
             basis += (f"; all Rage consumed at each Blood Rage use ({blood[1]}): it builds from 0 again, "
                       f"{consumed / number(blood[0]):.1f} consumed a use, {held:.1f} held on average (was {before:.1f})")
+    lunar = stats.get("_lunar_uses")  # (FIX3, U841: models.LUNAR_RAGE's note: each blessing spends all Rage)
+    if lunar is not None and number(lunar[0]) > 0:
+        uses, before = number(lunar[0]), held
+        if lunar[2] is not None and held > 0 and net > 0:  # (U443: no cooldown: cast again as it ends)
+            base, per = lunar[2]
+            lasts = base + per * held
+            for _ in range(40):
+                lasts = base + per * min(held, net * lasts)
+            uses = 1 / lasts
+        if dread is not None:
+            each = (stats.get("_dreadroar") or (0.0,))[0]  # (a Warcry: its loss is in Dreadroar's already)
+        else:
+            held, consumed = on_shift(held, uses)
+            each = consumed / uses if consumed > 0 else before
+            if consumed > 0:
+                basis += (f"; all Rage spent at each Lunar Blessing ({lunar[1]}): it builds from 0 again, {each:.1f} spent a "
+                          f"use, {held:.1f} held on average (was {before:.1f})")
+        stats[models.LUNAR_RAGE_KEY] = (each, uses, lunar[1])
     if number(calamity[0]) > 0 and most > 0:  # (MECHC57: CALAMITY_REGEN's note)
         before = held
         held = calamity_rage(held, most, whole_net, number(calamity[0]),  # (MECHC83: the build's buff duration)
@@ -18331,6 +18350,24 @@ class Conditions:
                     if r.get("name") == RIVEN_SKILL), {})
         return number(row.get("durationMod")) or 1.0
 
+    def _lunar_uses(self, stats: dict) -> tuple[float, str, tuple[float, float] | None] | None:
+        """(FIX3, U841 / U443) (blessings a second, how, (its seconds, seconds a Rage) where it has no cooldown to wait out else
+        None) for the build's own Lunar Blessing; None where it has none that is used."""
+        name = models.LUNAR_BLESSING
+        spot = next(((g["index"], n) for g in self.build.call("groups")["groups"] if g.get("enabled") is not False
+                     for n, s in enumerate(g.get("skills") or [], 1) if s.get("name") == name and not s.get("triggered")), None)
+        raw = next((s for s in self.build.call("activeSkills", levelStats=[name])["skills"]
+                    if s.get("name") == name and not s.get("disabled")), None)
+        if spot is None or raw is None:
+            return None
+        row = next(iter(self.build.call("useRates", indices=[spot[0]], actives=[spot[1]])["rates"] or []), None) or {}
+        uses = skill_use_rate(row, models.press_choices(self.build))[0]
+        skill, free = models.Skill.of(raw), None
+        if skill.no_cooldown:
+            longer = (stats.get("_buff_expiry") or (1.0, ""))[0]
+            free = tuple(t * longer for t in models._lunar_blessing_times(skill)[:2])
+        return uses, (f"{name} {uses:.3f}/s" if free is None else f"{name} cast again as it ends, no cooldown"), free
+
     def _group_uses(self, groups: list[dict], names: set[str], rows: dict | None = None) -> dict[str, float]:
         """{gem name: uses per second} for skills beside the main one, each at its enabled group's rate
         (skill_use_rate, at the search's chosen rate where nothing else sets it); a name in no enabled group is left
@@ -21405,6 +21442,8 @@ class Conditions:
             uses = self._group_uses(groups_br, {"Blood Rage"} - triggered)
             got = number(uses.get("Blood Rage"))
             stats["_blood_rage_uses"] = (got, f"Blood Rage pressed {got:.3f}/s" if got > 0 else "Blood Rage not used: 0")
+        if rules10.on() and models.LUNAR_RAGE and models.LUNAR_BLESSING in gem_types and getattr(self, "build", None) is not None:
+            stats["_lunar_uses"] = self._lunar_uses(stats)  # (FIX3, U841)
         if getattr(self, "build", None) is not None:  # (MECHC74) Boon of the Beast's stays, for models.beast_boon_model
             self.build.beast_stays = (self._human_stays(number(stats.get("Speed")) * _main_share(stats))
                                       if any(models.BOON_LINE.match(t.strip()) for t in texts) else None)
@@ -22920,6 +22959,15 @@ class Conditions:
         self.build.dreadroar = stats.get("_dreadroar")
         # (R10 GEMR15, r10_gemr1.blood_rage_gains: (Rage consumed a use, Blood Rage uses a second, how), else None)
         self.build.blood_rage = stats.get("_blood_rage")
+        # (FIX3, U841: models.LUNAR_RAGE) (Rage a Lunar Blessing spends, blessings a second, how), else None; a round behind
+        lunar = stats.get("_lunar_uses")
+        self.build.lunar_rage = None
+        if lunar is not None:
+            if stats.get(models.LUNAR_RAGE_KEY) is None and RAGE_VAR not in found:  # (PoB asked for no Rage held)
+                own = dict(stats)
+                rage_held([line["text"] for line in lines], own)
+                stats[models.LUNAR_RAGE_KEY] = own.get(models.LUNAR_RAGE_KEY)
+            self.build.lunar_rage = stats.get(models.LUNAR_RAGE_KEY) or (0.0, number(lunar[0]), "no Rage held")
         # (MECHC59, models.GLORY_FROM_RAGE) (Rage gained a second while at maximum, gain events a second, how) or None
         self.build.rage_at_max = stats.get("_rage_at_max")
         # (MECHC46) Nebuloch: the share of the main Attack's uses that find an Endurance Charge (NEBULOCH_CRIT's note)

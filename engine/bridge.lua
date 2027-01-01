@@ -18204,6 +18204,9 @@ function bridge.activeSkills(args)
 				or nil,
 			skillId = effect.id,  -- (COV31) the granted effect: four names are shared by two gems
 			cooldown = activeSkill.skillData.cooldown,
+			-- (FIX3 U443) its uses leave the cooldown alone (PoB: CooldownRecovery OVERRIDE 0, Warcaller's Bellow on Warcries)
+			noCooldown = activeSkill.skillData.cooldown
+				and activeSkill.skillModList:Override(activeSkill.skillCfg, "CooldownRecovery") == 0 or nil,
 			-- (MECHB30, PATCH_CHECK M1-2) PoB's own cooldown (CalcOffence calcSkillCooldown: the base plus added
 			-- cooldown and Temporalis's cut, over Cooldown Recovery, floored at 0.1 s with Temporalis, rounded to server
 			-- ticks), and the recovery that gives it from the base: the models divide the base by cooldownRecovery, so

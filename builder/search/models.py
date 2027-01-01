@@ -515,6 +515,7 @@ class Skill:
     # (MECHR67, D95) a CHANNELLED Attack with the Repeatable tag (bridge repeatableChannel): attack_repeats
     repeatable_channel: bool = False
     projectiles_added: float = 0.0  # (MISSING10, U78) its projectiles past PoB's one (bridge projectilesAdded): grown_shard
+    no_cooldown: bool = False  # (FIX3, U443) its uses leave its cooldown alone (bridge noCooldown): _lunar_blessing_times
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -537,7 +538,8 @@ class Skill:
                    bool(raw.get("itemTriggered")),
                    bool(raw.get("cooldownWaitsBuff")), number(raw.get("buffWait")),
                    repeatable_channel=bool(raw.get("repeatableChannel")),
-                   projectiles_added=number(raw.get("projectilesAdded"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   projectiles_added=number(raw.get("projectilesAdded")),
+                   no_cooldown=bool(raw.get("noCooldown"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -24848,10 +24850,32 @@ def mana_tempest_linger(skill: Skill, stats: dict | None = None) -> tuple[float,
     return seconds, read
 
 
+# (FIX3, U443 and U841) Lunar Blessing (27643583, WolfLunarBlessingPlayer): "Spends all Rage to extend the Buff's duration", 5 s
+# + 0.2 s per Rage, 22 s cooldown, type Warcry.
+# - U443 (an UNDERCOUNT): "Warcries do not expend their Cooldown when used" (Warbringer's Warcaller's Bellow) leaves no
+#   cooldown to wait out, so it is cast again as it ends: up all fight. Its howls take the player's time once per PoB's own
+#   duration for it (conditions.skill_use_rate: a little more often than the Rage's extra seconds need, LOW). Enraged Warcry
+#   is another matter: its CooldownBypassType is 5 where the other Warcries have 1, left out (UNVERIFIED).
+# - U841 (an OVERCOUNT): every blessing was as long as a FULL Rage makes it, even in a build that gains no Rage, and the
+#   Rage it spends was still counted as held. Now the Rage a blessing finds is the build's own (conditions._rage_held_once:
+#   it builds from 0 after each, as after Blood Rage or Dreadroar's Warcries), build.lunar_rage, a round behind.
+# POE2_LUNAR_RAGE=0: both as before.
+LUNAR_RAGE = os.environ.get("POE2_LUNAR_RAGE", "1") != "0"
+LUNAR_RAGE_KEY = "_lunar_rage"  # (stats: (Rage a blessing spends, blessings a second, how) or None)
+
+
+def _lunar_rage_spent(stats: dict | None) -> float | None:
+    """The Rage a blessing finds in this build (LUNAR_RAGE's note); None where it wasn't read: the full Rage, as before."""
+    read = (stats or {}).get(LUNAR_RAGE_KEY)
+    return number(read[0]) if LUNAR_RAGE and read else None
+
+
 def _lunar_blessing_times(skill: Skill) -> tuple[float, float, float]:
     """(duration, seconds per Rage, cooldown)"""
     duration = number(skill.level_stats.get("base_skill_effect_duration")) / 1000 or 5.0
     per_rage = number(skill.level_stats.get("skill_lunar_blessing_extend_buff_by_X_ms_per_rage")) / 1000 or 0.2
+    if skill.no_cooldown and LUNAR_RAGE:
+        return duration, per_rage, 0.0
     return duration, per_rage, (skill.cooldown or 22.0) / (skill.cooldown_recovery or 1.0)
 
 
@@ -24864,7 +24888,8 @@ def _lunar_blessing_expiry(stats: dict | None) -> tuple[float, str]:
 
 
 def lunar_blessing_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
-    rage = number(stats.get("MaximumRage"))
+    spent = _lunar_rage_spent(stats)
+    rage = number(stats.get("MaximumRage")) if spent is None else spent
     duration, per_rage, cooldown = _lunar_blessing_times(skill)
     expiry, expiry_how = _lunar_blessing_expiry(stats)
     length = (duration + per_rage * rage) * expiry
@@ -24884,6 +24909,16 @@ UPTIME_INPUTS = {  # (skill, stats): the bridge's DERIVED args (stats carries "_
         ("duration", "perRage", "cooldown"),
         (t * _lunar_blessing_expiry(stats)[0] if i < 2 else t for i, t in enumerate(_lunar_blessing_times(skill)))))),
 }
+
+
+def _lunar_inputs(skill: Skill, stats: dict | None = None, own=UPTIME_INPUTS["lunar_blessing"]) -> tuple[str, dict]:
+    """(FIX3, U841) The bridge's inputs for Lunar Blessing with the Rage the build really spends on it in its seconds."""
+    fn, args = own(skill, stats)
+    spent = _lunar_rage_spent(stats)
+    return fn, args if spent is None else {**args, "duration": args["duration"] + args["perRage"] * spent, "perRage": 0.0}
+
+
+UPTIME_INPUTS["lunar_blessing"] = _lunar_inputs
 
 
 # Melting Maelstrom (model: maelstrom) -------------------------------------------------------------------------------------
