@@ -637,7 +637,8 @@ def test_the_bridge_keeps_shield_skills_from_a_two_hander():
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     # (U311 since: a two-hander leaves room for a shield only with Giant's Blood on him, a Quarterstaff never)
     assert 'return (not TWO_HANDS[weapon] or (weapon ~= "Staff" and bridge.squireGiant())) and (not other or other == "Shield")' in text
-    assert "if kind and takes(kind, effect) then" in text  # (a gem he can't use is not yours to use either)
+    # (a gem he can't use is not yours to use either; U865: nor is a second skill of a gem that he takes)
+    assert "if kind and (takes(kind, effect) or bridge.gemTaken(activeSkill, " in text
 
 
 # --- U202: Supercharged Slam in his gem stopped the whole build ----------------------------------------------------------
