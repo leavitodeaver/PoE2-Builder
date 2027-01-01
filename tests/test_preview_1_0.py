@@ -307,9 +307,9 @@ def test_pob_scores_the_four_sword_skills(engine):
     assert (_dps(engine, "Worldcutter 13/0 1").get("TotalDPS") or 0) == 0  # (two-handed only: off on a one-hand sword)
     cut = _dps(engine, "Worldcutter 13/0 1", great)
     print("PROBE worldcutter", cut)
-    # (E0: on the live gem PoB uses the Corroded Longsword's 1.3 a second: it reads a skill's own attackTime (2666 ms) for the
-    # off hand only. The Stage model puts the channel's own time in: r10_gemr1.worldcutter_for, tests/test_gemr23_worldcutter.py)
-    assert cut["TotalDPS"] > 0 and cut["Speed"] == pytest.approx(1.3, rel=0.02)
+    # (U365: the skill's own attackTime, 2666 ms, counts with the main hand too; before, PoB used the Corroded Longsword's 1.3 a
+    # second. The Stage model puts the channel's own time in: r10_gemr1.worldcutter_for, tests/test_gemr23_worldcutter.py)
+    assert cut["TotalDPS"] > 0 and cut["Speed"] == pytest.approx(1 / 2.666, rel=0.02)
 
 
 def test_the_preview_bases_carry_their_uniques_and_stay_out_of_a_plain_request():

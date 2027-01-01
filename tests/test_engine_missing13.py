@@ -329,7 +329,8 @@ def test_u266_a_part_the_game_does_not_mark_deals_no_area_damage(rows, skill, we
         assert wide[part]["AreaOfEffectRadius"] > plain[part]["AreaOfEffectRadius"]
 
 
-NO_AREA = {  # (each checked in the game's stat set tables of 27643583: none holds is_area_damage; scratch/missing13/out/raw266*.py)
+NO_AREA = {"TriggeredFistOfKalguurPlayer: Rune",  # (U866)
+             # (each checked in the game's stat set tables of 27643583: none holds is_area_damage; scratch/missing13/out/raw266*.py)
     "BatwingBrumePlayer: Batwing Brume", "BladeConduitPlayer: Blade Conduit",
     "BrinerotConduitPlayer: Conduit of the Stormy Seas", "CGESanctumBlackStriderWeb: Web Ground",
     "ChayulaCloneBodySwapPlayer: Dreamer's Path", "ChayulasGraspPlayer: Hands", "CloneSiegeOfSandsDashPlayer: Sand Dash",
