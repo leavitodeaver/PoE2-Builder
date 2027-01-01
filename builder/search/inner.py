@@ -1697,7 +1697,7 @@ ROLL_PACE_SETTLES = 3  # (R10 MAP4 pass 16: settles a roll pace gets to reach it
 
 
 PLAY_CHOICES = ("choose_distance", "choose_stationary", "choose_moving", "choose_curse_lapse", "choose_remnant_walk",
-                "choose_remnant_press", "choose_communion_feed", "choose_pool_keep", "choose_roll_pace")  # (Search.choose_play, in this order)
+                "choose_remnant_press", "choose_communion_feed", "choose_free_drink", "choose_pool_keep", "choose_roll_pace")  # (Search.choose_play, in this order)
 
 
 class Search:
@@ -2965,6 +2965,7 @@ class Search:
                     "vaal_blood_ground", "bf_rates",
                     "ghorr_withered",  # (MISSING8: Covenant of Ghorr's swarms, conditions._withered_stacks, a round behind)
                     "bat_blood_ground", "bat_leech", "stands_still", "core_rates",  # (MISSING8: the Bat Idol's trail and Leech)
+                    "bloodwell_seconds",  # (U452: how long a Bloodwell lasts where one is held, read by the flasks a round behind)
                     "glare_novas", "step_hits",  # (U451: Blazing Glare's Novas, a round behind; Infernal Step's hits on yourself)
                     "plunge_blood_ground",  # (MECHR14: Blade Plunge's Blood Ground, read a round behind)
                     "blood_pool_ground")  # (GEMR38: Blood Pool's (DoT, uptime), for mech-r1's Blood Fever)
@@ -7438,6 +7439,38 @@ class Search:
             "basis": (f"feeding its charges to Vile Communion: {feed_dps:,.0f} DPS, no Mana from the flask; drinking it: "
                       f"{drink_dps:,.0f} DPS (the search's choice on the full score, defence floors included; see "
                       "'Vile Communion: Mana Flask charges for Chaos damage over time')"),
+            "confidence": "theory"}
+        return chosen != before
+
+    def choose_free_drink(self) -> bool:
+        """(U452; flasks.FREE_FLASK's note) Cradle of Blood needs no charges: drunk as each Bloodwell ends it gives the most of those, drunk
+        every second it sets your "when you use a Flask" lines off that often. Where your Life costs fill it (build.bloodwell_seconds) both
+        are tried, the higher full score kept, ties to the choice held. The play note gives both DPS. True if the choice changed."""
+        from builder.search import flasks as flasks_module
+
+        attr, objective = flasks_module.FREE_DRINK, self.build.objective
+        before = bool(getattr(objective, attr, False))
+        self.play_notes.pop(attr, None)
+        if not number(getattr(self.build, "bloodwell_seconds", 0.0)):
+            if before:  # (no Bloodwell to hold: every second is the way it is drunk then)
+                setattr(objective, attr, False)
+                self.settle()
+                return True
+            return False
+        kept, kept_dps = self._guarded_rest("Cradle of Blood as it is drunk")
+        setattr(objective, attr, not before)
+        trial, trial_dps = self._guarded_rest("Cradle of Blood the other way")
+        better = trial > kept + EPSILON
+        if not better:
+            setattr(objective, attr, before)
+            self._guarded_rest("Cradle of Blood as it was")
+        chosen = (not before) if better else before
+        often_dps, held_dps = (kept_dps, trial_dps) if before else (trial_dps, kept_dps)
+        self.play_notes[attr] = {
+            "label": "Drink Cradle of Blood every second" if chosen else "Drink Cradle of Blood as each Bloodwell ends",
+            "value": f"{(often_dps if chosen else held_dps):,.0f} DPS",
+            "basis": (f"as each Bloodwell ends: {held_dps:,.0f} DPS; every second, for the lines that a drink sets off: {often_dps:,.0f} DPS "
+                      "(the search's choice on the full score, defence floors included)"),
             "confidence": "theory"}
         return chosen != before
 

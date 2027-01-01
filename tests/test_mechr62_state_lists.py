@@ -21,7 +21,7 @@ XML = "<PathOfBuilding2><Notes>mine</Notes><Build/>\n</PathOfBuilding2>"
 CHOICES = {  # one value beside its default for each of play_state.FIELDS
     "moving_scales": {("Sword Slash", None): 0.8}, "moving_main": 0.7, "curse_lapse": {"Despair"}, "roll_pace": 1.5,
     "remnant_skip": True, "communion_feed": True, "remnant_press": {"Living Bomb": 0.25, "Snap": 0.0},
-    "raised_taps": False, "barrier_parry": True, "pool_keep": True}
+    "raised_taps": False, "barrier_parry": True, "pool_keep": True, "free_drink": True}
 
 
 LOOPS = {("inner.py", "k"), ("play_state.py", "name")}  # (a restore's and put_fields' loops over the lists themselves)
@@ -86,7 +86,7 @@ def test_no_attribute_is_classed_twice_and_each_choice_has_a_case_here():
 # choose_play's rounds, and the field (of play_state.FIELDS, or of the conditions') each writes
 ROUNDS = {"choose_distance": "distance", "choose_stationary": "stationary_off", "choose_moving": "moving",
           "choose_curse_lapse": "curse_lapse", "choose_remnant_walk": "remnant_skip", "choose_remnant_press": "remnant_press",
-          "choose_communion_feed": "communion_feed", "choose_pool_keep": "pool_keep", "choose_roll_pace": "roll_pace"}
+          "choose_communion_feed": "communion_feed", "choose_free_drink": "free_drink", "choose_pool_keep": "pool_keep", "choose_roll_pace": "roll_pace"}
 
 
 def test_every_round_that_chooses_the_play_has_its_choice_in_the_code():
