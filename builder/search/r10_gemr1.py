@@ -8534,6 +8534,7 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
             or getattr(main, "triggered", False)):
         return [], []
     build = assumptions.build
+    build.batwing_main = None  # (U509: its storms, for batwing_side's further copies)
     read = build.call("stats", fields=["Speed", "AverageDamage", "Duration", "AreaOfEffectRadius"])
     uses = number(read.get("Speed"))
     if uses <= 0 or number(read.get("AverageDamage")) <= 0:
@@ -8553,6 +8554,7 @@ def batwing_for(assumptions, main, stats: dict, forbidden=frozenset()) -> tuple[
     factor, storms, life = batwing_factor(uses, plain_life, stay, share)
     plain, plain_storms, _ = batwing_factor(uses, plain_life, stay, 0.0)
     both = batwing_factor(uses, plain_life, stay, share, on_boss=BATWING_LIMIT)[0]  # (A67-452's row)
+    build.batwing_main = (factor, storms)
     mods = [models.raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
     stealth_how = (f"{share:.0%} of its uses from Stealth ({'; '.join(entries_how)}): storms last x1.5 then"
                    if share > 0 else "no Stealth entry in the build: its 50% more Duration from Stealth never applies (x1)")
@@ -8651,6 +8653,28 @@ def earthrend_for(main, level_stats: dict, support_stats: dict, texts: list[str]
 # grant is "more Evasion to Allies" in the storm (evasion_+%_final_granted_while_within_batwing_brume_bat_swarm, a
 # defence; checked: BatwingBrumePlayer's one stat set, 1.0 overlay other.lua, game 27491293), so its own damage is what
 # it adds to the score (the no-pure-utility rule: outside Full DPS a side Batwing Brume adds no damage here).
+# (U509, AUD1 31 Dec; an OVERCOUNT of x16 on a recorded build that holds the skill twice) The entry's scale goes by the skill's NAME, as
+# does batwing_for's DPS MORE, so with Batwing Brume as the main skill AND in another group both entries got both (x10.97 and x21.07).
+# Two side copies multiplied their factors together the same way. Now the copies share what the game gives the skill once: the limit of
+# 2 storms (KeywordPopups Limit: "When multiple Skills share the same type of Limit, the value of the Skill you're using applies") and,
+# under the lower reading above, the one storm that hits the boss at a time. The main's storms come first, each further copy adds what
+# they leave open (0 where they always cover him), and the name's scale is the copies' own, each weighed by its DPS at its real uses.
+# POE2_BATWING_COPIES=0: before.
+BATWING_COPIES = os.environ.get("POE2_BATWING_COPIES", "1") != "0"
+
+
+def batwing_added(ahead: float, own: float, on_boss: float = BATWING_ON_BOSS, limit: float = BATWING_LIMIT) -> float:
+    """(U509) The storms that `own` more of a copy put on the boss beside the `ahead` of the copies before it."""
+    return max(min(ahead + own, limit, on_boss) - min(ahead, limit, on_boss), 0.0)
+
+
+def batwing_scale(copies: list[tuple[float, float]]) -> float:
+    """(U509) The one scale of entries that share the name: `copies` = [(a copy's DPS as Path of Building and the press scale count it,
+    its own factor on that)]; weighed alike where no DPS is read."""
+    whole = sum(w for w, _ in copies)
+    return sum(w * x for w, x in copies) / whole if whole > 0 else sum(x for _, x in copies) / len(copies)
+
+
 def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
     """Notes for Batwing Brume side groups; scales their Full DPS entries in place (see above)."""
     from builder.search import bosses, models
@@ -8663,6 +8687,10 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}
     choices = models.press_choices(build)
     notes: list[dict] = []
+    held = getattr(build, "batwing_main", None) if BATWING_COPIES and main is not None and main.name == BATWING else None
+    first, ahead = held or (1.0, 0.0)  # (the DPS MORE that the main's model puts on the name, its storms up)
+    copies = [(number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
+               * number((getattr(build.objective, "press_scales", None) or {}).get("_main_share", 1.0)), 1.0)] if held else []
     for group in build.groups():
         if not group.get("enabled") or not group.get("fullDPS") or group["index"] == main_index:
             continue
@@ -8686,10 +8714,20 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
         stay, _fixed, stay_how = models.storm_stay(boss, radius, longest)
         factor, storms, _ = batwing_factor(uses, life, stay, share)
         both = batwing_factor(uses, life, stay, share, on_boss=BATWING_LIMIT)[0]  # (A67-452's row)
-        if abs(factor - 1.0) <= 1e-9:
+        beside = ""
+        if BATWING_COPIES:
+            took = [batwing_added(ahead, storms, most) * stay / BATWING_INTERVAL_S / uses for most in (BATWING_ON_BOSS, BATWING_LIMIT)]
+            if ahead > 0:
+                beside = (f" {ahead:.2f} storms of your other {BATWING} stand already and share the limit: it adds what they leave open. "
+                          f"Counted alone: x{factor:.2f}.")
+            factor, both, ahead = took[0], took[1], min(ahead + storms, BATWING_LIMIT)
+            speed = number(row.get("speed"))
+            copies.append((number(row.get("TotalDPS")) * (min(uses / speed, 1.0) if speed > 0 else 1.0), factor / first))
+        elif abs(factor - 1.0) <= 1e-9:
             continue
-        scales = build.objective.entry_scales
-        scales[BATWING] = scales.get(BATWING, 1.0) * factor
+        else:
+            scales = build.objective.entry_scales
+            scales[BATWING] = scales.get(BATWING, 1.0) * factor
         notes.append({"label": f"{BATWING}'s storm of bats (beside the main skill)*", "value": f"x{factor:.2f} on its entry",
                       "confidence": "MEDIUM-LOW", "entry": BATWING_ENTRY,
                       "basis": (f"its Full DPS entry is PoB's one hit a use; at {uses:.3f} uses/s ({how}) its storms "
@@ -8697,9 +8735,12 @@ def batwing_side(build, main, stats: dict, forbidden=frozenset()) -> list[dict]:
                                 if share > 0 else "no Stealth entry in the build: x1 life") + ") "
                                 f"keep {storms:.2f} up, one hitting the boss at a time (two overlapping both hitting it is UNVERIFIED: the "
                                 f"lower reading, AUDIT106 A67-452; row: every storm up, x{both:.2f}, RESEARCH128's lean, MEDIUM-LOW), every "
-                                f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}). "
+                                f"{BATWING_INTERVAL_S:g} s with the boss in it {stay:.0%} of the time ({stay_how}).{beside} "
                                 f"Its own damage only (its grant is more Evasion, a defence)"),
                       "play": f"Recast {BATWING} as its cooldown allows to keep its storms on the boss"})
+    if BATWING_COPIES and notes:
+        scales = build.objective.entry_scales
+        scales[BATWING] = scales.get(BATWING, 1.0) * batwing_scale(copies)
     return notes
 
 
