@@ -22149,7 +22149,7 @@ end
 -- CalcsTab:BuildOutput ends every recalculation with calcs.getMiscCalculator (Modules/Calcs.lua 92-105): a THIRD whole
 -- calculation (setup, the main skill's pass, Full DPS over every Full DPS skill) that only fills the what-if function's
 -- store and base output. Headless, its readers are this bridge's calculator() and ConfigTab's calcFunc / calcBase
--- (Modules/Build.lua 1400), which only a drawn tooltip calls (checked: every GetMiscCalculator / miscCalculator /
+-- (Modules/Build.lua 1400), which a tooltip calls, and the item tooltip is made headless too, by addItem (read: every GetMiscCalculator / miscCalculator /
 -- calcFunc in vendor src: CalcsTab's power coroutine, CompareTab, ConfigTab 65 / 797, GemSelectControl, ItemDBControl,
 -- ItemsTab, TreeTab and the tooltips, all drawing or clicks; and engine/*.lua: calculator() alone).
 -- BRIDGE_MISC_PASS = "late" (POE2_MISC_PASS, builder/pob/engine.py): BuildOutput leaves it owed; calculator(true) makes it,
@@ -22205,9 +22205,15 @@ BRIDGE_MISC_COUNT = { late = 0, made = 0, plain = 0 }
 				return plain(self), nil
 			end
 			if wanted ~= true then  -- (Build.lua 1400, after each recalculation: a function that makes it when called)
+				-- The base output is made when one of its numbers is first read: adding an item has PoB write its comparison text
+				-- (SetDisplayItem -> AddItemTooltip -> CompareStatList), which reads it, drawn or not. With nil there, addItem ended
+				-- in an error (1 Jan 2027, test_meta1_weaver_pob.py).
 				return function(...)
 					return (self:GetMiscCalculator(true))(...)
-				end, nil
+				end, setmetatable({ }, { __index = function(_, key)
+					local _, base = self:GetMiscCalculator(true)
+					return base[key]
+				end })
 			end
 			make(self)
 		end
