@@ -267,8 +267,15 @@ def test_a_triggered_summon_counts_the_minions_alive_not_one_casting_nonstop(eng
     count, basis = models.minion_count(skill, 0.1)
     assert count == pytest.approx(0.1 * 6 / skill.minion["speed"]) and "6 casts" in basis
     search.resolve()
-    note = next(n for n in search.assumptions.active if "minions alive on average" in n["label"])
-    assert 0 < note["value"] < 1  # one roll per 2 s pays for a use every ~10 s: well under PoB's one caster
+    alive = lambda: next(n for n in search.assumptions.active if "minions alive on average" in n["label"])["value"]  # noqa: E731
+    assert alive() == 0  # (each use costs 59 Runic Ward and this build has none: never used, so none alive)
+    ward = "\n".join(["Rarity: Rare", "Test Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0", "+300 to maximum Runic Ward"])
+    build.call("equip", slot="Amulet", raw=ward, fields=[])
+    build.refresh()
+    search.resolve()
+    search.resolve()  # (the Ward's income is read a round behind)
+    # one roll per 2 s pays for a use every 12 s, each minion lives 6 s: half a minion, up to three times that by the Ward that is left over
+    assert 0 < alive() <= 1.51
 
 
 def test_pob_gives_every_input_of_the_recovery_report(engine):
