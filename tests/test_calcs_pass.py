@@ -81,3 +81,18 @@ def test_the_check_takes_an_items_base_lines_in_another_order_as_equal_and_anoth
     assert both.call("bridge_dispatch", "equipped", "{}") == _answer({"slots": {"Weapon 2": text}})
     with pytest.raises(PobError, match="equipped: PoB with its second pass put off answers differently"):
         both.call("bridge_dispatch", "equipped", "{}")
+
+
+def test_the_check_takes_an_item_granted_gems_saved_level_as_the_last_tries_and_any_other_gems_as_a_difference():
+    code = ('<Skill enabled="true" source="{source}" slot="Weapon 1">\n<Gem corruptLevel="0" gemId="SkillGemSpellslinger" '
+            'level="{level}" nameSpec="Spellslinger"/>\n<Gem corruptLevel="0" gemId="Comet" level="{other}"/></Skill>')
+    answer = lambda **kw: _answer({"xml": code.format(**{"source": "Item:3:A Wand", "level": 7, "other": 20, **kw})})
+    both = _Checked(_State([answer(level=3)]), _State([answer()]))
+    assert both.call("bridge_dispatch", "exportXml", "{}") == answer(level=3)
+    assert both.try_levels == 1
+    with pytest.raises(PobError, match="differently"):  # (a gem put into that group by the search)
+        _Checked(_State([answer(other=19)]), _State([answer()])).call("bridge_dispatch", "exportXml", "{}")
+    own = code.replace(' source="{source}"', "")
+    with pytest.raises(PobError, match="differently"):  # (a group that no item grants)
+        _Checked(_State([_answer({"xml": own.format(level=3, other=20)})]),
+                 _State([_answer({"xml": own.format(level=7, other=20)})])).call("bridge_dispatch", "exportXml", "{}")

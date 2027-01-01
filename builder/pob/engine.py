@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -383,6 +384,22 @@ def _table_orders_out(value: Any) -> Any:
     return replay.table_order_free(value) if isinstance(value, str) else value
 
 
+# The saved level of a gem that an item grants: every setup works it out anew from the item's level and the attributes, a
+# what-if's too (CalcSetup.lua 2167-2179), and writes it into the group, so a code saved after a what-if holds the level of
+# the last TRY; with the Calcs pass put off, Build:Save makes that pass first, and the code holds the build's own. A load
+# takes the item's level and works it out again (CalcSetup.lua 1952, 2170): no number depends on the saved one.
+_GRANTED_LEVEL = re.compile(r'(<Skill\b[^>]*\bsource="[^"]*"[^>]*>\s*<Gem\b[^>]*?\blevel=")\d+(?=")')
+
+
+def _granted_levels_out(value: Any) -> Any:
+    """value with the saved level of each item-granted gem left out (_GRANTED_LEVEL's note)."""
+    if isinstance(value, dict):
+        return {key: _granted_levels_out(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_granted_levels_out(item) for item in value]
+    return _GRANTED_LEVEL.sub(r"\1*", value) if isinstance(value, str) else value
+
+
 class _Checked:
     """Two Lua states used as one (POE2_CALCS_PASS=check): everything runs on both, the "late" one first, and the
     answers must be the same (replay.same_answer: equal but for the bridge's stopwatch readings and the orders PoB
@@ -391,6 +408,7 @@ class _Checked:
     def __init__(self, late: LuaState, now: LuaState) -> None:
         self.late, self.now = late, now
         self.compared = self.unequal_bytes = 0
+        self.try_levels = 0  # how many saved codes differed in an item-granted gem's level alone (_GRANTED_LEVEL)
 
     @property
     def calls(self) -> int:
@@ -433,7 +451,11 @@ class _Checked:
                 a, b = ({"ok": replay._strip_timings(json.loads(answer[1]))} for answer in (now, late))
                 same = replay.same_answer(f"call:{method}", a, b)
                 if not same:  # (an item's raw text holds the same table-order lines as an export: bridge.equipped)
-                    same = _table_orders_out(a) == _table_orders_out(b)
+                    a, b = _table_orders_out(a), _table_orders_out(b)
+                    same = a == b
+                if not same and _granted_levels_out(a) == _granted_levels_out(b):
+                    same = True
+                    self.try_levels += 1
                 where = "" if same else replay.difference(a, b)
             else:
                 where = f"put off: {late!r:.2000}; as it is: {now!r:.2000}"
