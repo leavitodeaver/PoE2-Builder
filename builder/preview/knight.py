@@ -26,6 +26,7 @@ the start free.
 from __future__ import annotations
 
 import math
+import os
 from copy import deepcopy
 from typing import Any
 
@@ -166,6 +167,7 @@ SHRINE_SECONDS = 20.0
 #   Karui: a Warcry near the protrusions shatters every one (each a 140% Slam, 1 m): explosions a second = the
 #     protrusions made, at most 10 (the limit) a Warcry, at the build's own Warcry rate (assumptions.warcries_used_
 #     recently). No Warcry: 0. The boss taken within 1 m of each (the Banner planted at it). Row: none reach it (0).
+#   (U707, 31 Dec 2026: for all four, only what lies where the boss is: STANDARD_SPREAD's note; "every one" below is a row now)
 #   Kalguuran: every Runemark is set off by the boss (it fights in the Banner's area; 0.5 m activation, limit 20), a 40%
 #     Attack on its own 1-8 Lightning, "not based on your Weapon's damage". Row: none set off (a boss standing still).
 #   Vaal: Blood Fields (2 m) under the boss for the seconds each lasts (GEMR41: VAAL_FIELD_SECONDS' note; was "while
@@ -466,6 +468,144 @@ def karui_explosions(made: float, cries: float) -> float:
     return min(made, STANDARD_L1["Karui Standard"]["limit"] * cries)
 
 
+# (FIX5, U707; RCK1's find of 31 Dec 2026, an OVERCOUNT: about x20 for the Runemarks) Where a Standard's objects lie. Every one was taken
+# to reach the boss ("best judgment, LOW"). Seen in a 1.0 fight (DrMVG94, Z3fwskdFk6k, 1668 to 1700 s): 15 to 20 Runemarks spread over the
+# whole Banner circle out to its rim, one or two near the pole; and said there: against a boss that stands in one spot "you want a smaller
+# war banner because the Kalguuran standard runes will be less spread out. So they're more likely to overlap on the boss". The game
+# files give no spot for any of the four (checked: the stat sets of the eight CulturalBanner skills, 27643583); for Karui's a player says
+# "within the radius of the banner" (DEQB947NNyw, 147 to 157 s), for the Maraketh and Vaal ones the spread isn't seen: the same, the lower
+# reading, with the old one as a row. So any spot of the circle is as likely as another:
+# - the boss stands within `reach` (the object's own radius + his hit radius) of a share (reach / the Banner's radius)^2 of them;
+# - his moves carry him over others while they lie: each sweeps a strip 2 x reach wide (bosses.relocations, the fewest tallied: a gain).
+#   How long an object lies isn't in the data (no duration stat): until its Banner ends, the lower reading; the limit of 20 isn't reached
+#   in a Banner's 10 s. The Karui stones go off together at the Warcry, so a move doesn't help there.
+# - a boss who leaves the circle meets none (a melee main's `stands` has that in it already; a ranged one's hasn't).
+# The Banner's radius is the build's own (PoB's AreaOfEffectRadius of its set), so a smaller one helps, as the player says; the objects' own
+# radii are the files' (the build's area on them not read: an UNDERCOUNT). POE2_STANDARD_SPREAD=0: every one reaches him, as before.
+STANDARD_SPREAD = os.environ.get("POE2_STANDARD_SPREAD", "1") != "0"
+STANDARD_REACH = {"Maraketh Standard": 1.8, "Karui Standard": 1.0, "Kalguuran Standard": 0.5, "Vaal Standard": VAAL_FIELD_RADIUS}  # m
+WHIRLWIND_STAGE_REACH = 0.3  # m more a stage past the first (sandstorm_swipe_storm_radius_+_per_stage 3)
+
+
+def banner_area(build: Any) -> tuple[float, str]:
+    """(metres, how): the radius of the build's Banners, the widest of several (the lower reading); the level-20 one where PoB gives none."""
+    from builder.search import conditions, models as _m, r10_mechc2
+
+    got = []
+    try:
+        for group in build.groups():
+            for n, skill in enumerate(group.get("skills") or [], 1):
+                if group.get("enabled") is not False and skill.get("name") in conditions.BANNERS:
+                    sets = build.call("setRates", index=group["index"], active=n).get("sets") or []
+                    got += [(_m.number(s.get("AreaOfEffectRadius")) / 10, skill["name"]) for s in sets]
+    except Exception:  # noqa: BLE001 (a stand-in build)
+        got = []
+    metres, name = max(got, default=(0.0, ""))
+    if metres > 0:
+        return metres, f"{name}'s {metres:.1f} m"
+    metres = r10_mechc2.banner_metres(conditions.BANNER_METRES)
+    return metres, f"{metres:g} m, a level-20 Banner's (PoB gave none)"
+
+
+def touch_share(reach: float, area: float, moves: float = 0.0, metres: float = 0.0, seconds: float = 0.0, aged: bool = False) -> float:
+    """(U707) The chance that an object lying anywhere in a circle of `area` m is touched by a boss within `reach` m: where he stands, or as
+    his `moves` a second of `metres` m each carry him over it in the `seconds` it lies. `aged`: the mean of objects laid down evenly over
+    those seconds, each lying until their end."""
+    if area <= 0:
+        return 1.0
+    still = min(1.0, (max(reach, 0.0) / area) ** 2)
+    strip = 2 * max(reach, 0.0) * metres * (1 - math.exp(-area / metres)) / (math.pi * area * area) if metres > 0 else 0.0
+    k = max(moves, 0.0) * strip * max(seconds, 0.0)
+    missed = ((1 - math.exp(-k)) / k if aged else math.exp(-k)) if k > 1e-12 else 1.0
+    return 1.0 - (1.0 - still) * missed
+
+
+def boss_walk(stats: dict | None) -> tuple[float, float, float, str]:
+    """(his hit radius, moves a second, metres each, how): the fewest moves tallied (they help here); none where they can't be read."""
+    from builder.search import bosses
+
+    try:
+        rate, metres, how = bosses.relocations(stats or {}, "headline", gain=True)
+        return bosses.hit_radius(stats or {})[0], max(rate, 0.0), max(metres, 0.0), how
+    except Exception:  # noqa: BLE001 (a stand-in's stats)
+        return bosses.HIT_RADIUS[bosses.WORST], 0.0, 0.0, "his moves not read: none"
+
+
+def standard_share(standard: str, sources: list[dict], made: float, every: float, recovery: float, area: float, stats: dict | None,
+                   stage: int = 1) -> float:
+    """(U707) The share of a Standard's objects that reach the boss: the placing's and the Chariot's charge's lie the whole window, the
+    others from their forming on."""
+    from builder.search import bosses
+
+    radius, moves, metres, _ = boss_walk(stats)
+    reach = STANDARD_REACH[standard] + WHIRLWIND_STAGE_REACH * (stage - 1) + radius
+    if standard == "Karui Standard":
+        moves = 0.0
+    hit = total = 0.0
+    for s in sources:
+        window = s.get("window", s.get("stands", 0.0))
+        first = made + max(0.0, s.get("charging", 0.0)) * (recovery + CHARGING_RECOVERY) / every
+        later = max(0.0, s["stands"]) * recovery / every
+        inside = 1.0
+        if s.get("stay", 1.0) >= 1.0:  # (a ranged main's: the boss may still leave the circle)
+            try:
+                inside = bosses.stay_share(stats or {}, area, window)[0]
+            except Exception:  # noqa: BLE001
+                inside = 1.0
+        uses = max(0.0, s["uses"])
+        total += uses * (first + later)
+        hit += uses * inside * (first * touch_share(reach, area, moves, metres, window)
+                                + later * touch_share(reach, area, moves, metres, window, aged=True))
+    return hit / total if total > 0 else 0.0
+
+
+def spread_words(standard: str, share: float, area_how: str, stats: dict | None, stage: int = 1) -> str:
+    radius, moves, metres, how = boss_walk(stats)
+    reach = STANDARD_REACH[standard] + WHIRLWIND_STAGE_REACH * (stage - 1)
+    return (f"{share:.1%} of them reach the boss: they lie anywhere in the Banner's circle ({area_how}), he touches what is within "
+            f"{reach:g} m of him (his own {radius:g} m more)"
+            + ("" if standard == "Karui Standard" or moves <= 0 else
+               f", standing or on his way ({moves * 60:.1f} moves a minute, {metres:g} m each, LOW: {how})")
+            + " (U707: a 1.0 fight's Runemarks lay spread out to the rim; no spot in the files, LOW)")
+
+
+def vaal_field_scattered(window: float, seconds: float, every: float, share: float, leaves: float = 0.0) -> float:
+    """(U707) Seconds of a Banner's `window` the boss is in at least one Blood Field, each lying anywhere in the circle and holding him with
+    chance `share`: two at the placing, one every `every` s, `seconds` long each; `leaves`: his moves a second out of the circle."""
+    window = max(0.0, window)
+    births = [0.0, 0.0]
+    while every > 0 and births[-1] + every < window - 1e-12:
+        births.append(births[-1] + every)
+    marks = sorted({0.0, window, *(t for b in births for t in (b, b + seconds) if t < window)})
+    out = 0.0
+    for a, b in zip(marks, marks[1:]):
+        lying = min(sum(1 for t in births if t <= a + 1e-12 and a < t + seconds - 1e-12), STANDARD_L1["Vaal Standard"]["limit"])
+        there = (math.exp(-leaves * a) - math.exp(-leaves * b)) / leaves if leaves > 1e-12 else b - a
+        out += (1 - (1 - min(max(share, 0.0), 1.0)) ** lying) * there
+    return out
+
+
+def vaal_spread(sources: list[dict], seconds: float, every: float, area: float, area_how: str, stats: dict | None) -> tuple[float, str]:
+    """(U707) (the share of the fight the boss is in a Blood Field, the fields scattered over the Banner's circle, how)."""
+    from builder.search import bosses, conditions
+
+    radius = boss_walk(stats)[0]
+    try:
+        wide = VAAL_FIELD_RADIUS * conditions.ground_surface_scale(stats or {})
+    except Exception:  # noqa: BLE001
+        wide = VAAL_FIELD_RADIUS
+    try:
+        rate, metres, _ = bosses.relocations(stats or {}, "headline", gain=False)
+        leaves = rate * math.exp(-(area + radius) / metres) if rate > 0 and metres > 0 else 0.0
+    except Exception:  # noqa: BLE001
+        leaves = 0.0
+    share = touch_share(wide + radius, area)
+    up = min(1.0, sum(max(0.0, s["uses"]) * vaal_field_scattered(s.get("window", s.get("stands", 0.0)), seconds, every, share, leaves)
+                      for s in sources))
+    return up, (f"; but the fields form anywhere in the Banner's circle ({area_how}; the spot isn't in the files: the lower reading, U707), "
+                f"so each holds the boss with {share:.0%} ({wide:.1f} m + his own {radius:g} m)")
+
+
 def _recovery(build: Any) -> tuple[float, str]:
     """The build's global Cooldown Recovery multiplier: the lowest over its enabled skills (PoB's calcLib.mod of
     CooldownRecovery on each; a skill's own supports only raise it), 1 when not read."""
@@ -604,6 +744,8 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
     added, notes, play = 0.0, [], ""
     ally_mods: list[dict] = []  # (MISSING10 U76: the Runemarks' buff on your minions)
     half_at: list[dict] = []  # (U409: what the main skill's own entry gets)
+    area, area_how = banner_area(build) if STANDARD_SPREAD else (0.0, "")  # (U707)
+    lands = (lambda stage=1: standard_share(standard, sources, made, every, recovery, area, stats, stage)) if STANDARD_SPREAD else lambda stage=1: 1.0  # noqa: E501
     if standard == "Maraketh Standard":
         pct = knight_pct(standard, lvl)
         full = maraketh_factor(spec["stages"])
@@ -613,18 +755,22 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
         # (R10 MODEL10, AUDIT77 A67-123, an OVERCOUNT-risk) ONE stage a second shared by the Banner's Whirlwinds is the
         # headline (maraketh_stage3_rate); every Whirlwind gaining its own stage a second (the old reading) is a row
         full_rate = min(rate, maraketh_stage3_rate(sources, made, every, recovery))
-        each_reading = rate * hit
-        added = full_rate * hit + (rate - full_rate) * hit / full
+        wide, near = lands(spec["stages"]), lands()  # (U707: the boss in one at 3 stages, at stage 1)
+        each_reading = rate * hit * wide
+        added = full_rate * hit * wide + (rate - full_rate) * hit / full * near
+        walked = full_rate * hit + (rate - full_rate) * hit / full
         if half is not None:  # (PoB's Whirlwind is one at stage 1: sandstorm_swipe_max_stages is "Display Only" there)
-            half_at = half_mods(half, rate, (full_rate * full + rate - full_rate) / rate if rate > 0 else 1.0)
-        basis = (f"{where}. Collapsed on the boss (you walk into it with the boss inside: best judgment, LOW). The "
+            half_at = half_mods(half, rate * near, (full_rate * full * wide / near + rate - full_rate) / rate if rate * near > 0 else 1.0)
+        basis = (f"{where}. Collapsed on the boss (you walk into it with the boss inside: best judgment, LOW"
+                 + (f"; at 3 stages {spread_words(standard, wide, area_how, stats, spec['stages'])}; at stage 1 {near:.1%}; row, you lead "
+                    f"him into every one: {walked:,.0f}" if STANDARD_SPREAD else "") + "). The "
                  f"Banner adds ONE stage a second shared by its Whirlwinds (the card's 'add a stage to a Whirlwind ... "
                  f"every second', read like its 'create a Whirlwind every 2.2 s'; AUDIT77 A67-123, LOW): "
                  f"{full_rate:.3f} a second reach 3 stages (at most a placement's standing seconds x recovery / 2), "
                  f"the other {rate - full_rate:.3f} collapse at stage 1. {pct:g}% (level {lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files; "
                  f"60% at level 1) x{full:g} at 3 stages (+150% more per extra stage) = {hit:,.0f} a hit, x1 at "
                  f"stage 1 ({hit_how or 'none'}). Rows: every Whirlwind gains its own stage a second (all at 3 stages) "
-                 f"{each_reading:,.0f}; all collapsed at stage 1 {rate * hit / full:,.0f}; {growth_rows(added, standard, lvl)}; never "
+                 f"{each_reading:,.0f}; all collapsed at stage 1 {rate * hit / full * near:,.0f}; {growth_rows(added, standard, lvl)}; never "
                  f"on the boss 0. Not counted: its Slow and Blind on the "
                  f"boss; its Evasion buff (Allies only: 'You do not count as your own Ally', KeywordPopups); 'Elemental "
                  f"Whirlwinds' (what makes one isn't printed); {tail}")
@@ -639,7 +785,9 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
         except Exception as error:
             count, cry_how = 0.0, f"Warcries not read ({type(error).__name__})"
         cries = count / conditions.RECENTLY
-        booms = karui_explosions(rate, cries)
+        every_boom = karui_explosions(rate, cries)
+        near = lands()  # (U707)
+        booms = every_boom * near
         if half is not None:
             half_at = half_mods(half, booms)
         pct = knight_pct(standard, lvl)
@@ -647,32 +795,40 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
             if booms > 0 else (0.0, "")
         added = booms * hit
         basis = (f"{where}. A Warcry near them shatters them all (at most {spec['limit']} a Warcry): the build's "
-                 f"Warcries {cries:.3f}/s ({cry_how}), so {booms:.3f} explosions a second, each {pct:g}% (level {lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the "
-                 f"1.0 files; 140% at level 1) = {hit:,.0f} a hit ({hit_how or 'none'}); the boss taken within 1 m of each "
-                 f"(the Banner planted at it, LOW). No Warcry: 0. Rows: {growth_rows(added, standard, lvl)}; none reach the boss 0. "
+                 f"Warcries {cries:.3f}/s ({cry_how}), so {every_boom:.3f} explosions a second, each {pct:g}% (level {lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the "
+                 f"1.0 files; 140% at level 1) = {hit:,.0f} a hit ({hit_how or 'none'}); "
+                 + (f"{spread_words(standard, near, area_how, stats)}; row, every one within 1 m of him: {every_boom * hit:,.0f}"
+                    if STANDARD_SPREAD else "the boss taken within 1 m of each (the Banner planted at it, LOW)")
+                 + f". No Warcry: 0. Rows: {growth_rows(added, standard, lvl)}; none reach the boss 0. "
                  f"Not counted: its Armour buff (Allies only: 'You do not count as your own Ally', KeywordPopups); {tail}")
         play = (f"Warcry beside the Karui protrusions at the boss: without a Warcry 0, with your Warcries "
                 f"{added:,.0f} DPS{ASTERISK}")
     elif standard == "Kalguuran Standard":
         from builder.search import missing10
 
-        ally_mods, ally_how = missing10.runemark_allies(build, rate)
+        near = lands()  # (U707)
+        set_off = rate * near
+        ally_mods, ally_how = missing10.runemark_allies(build, set_off)
         if half is not None:
-            half_at = half_mods(half, rate)
+            half_at = half_mods(half, set_off)
         pct = knight_pct(standard, lvl)
         lo, hi = kalguur_base(lvl)
         hit, hit_how = flat_attack_hit(build, "KalguuranRunemark", standard, pct, {"Lightning": [lo, hi]},
                                        ["Area", "Lightning"]) if rate > 0 else (0.0, "")
-        added = rate * hit
-        basis = (f"{where}. Each Runemark set off by the boss (it fights in the Banner's area; 0.5 m activation, limit "
-                 f"{spec['limit']}: best judgment, LOW), a hit of {pct:g}% (level {lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files; 40% at level 1) on its "
+        added = set_off * hit
+        basis = (f"{where}. " + (f"{spread_words(standard, near, area_how, stats)}: {set_off:.3f} a second; row, every one set off: "
+                                 f"{rate * hit:,.0f}" if STANDARD_SPREAD else
+                                 f"Each Runemark set off by the boss (it fights in the Banner's area; 0.5 m activation, limit "
+                                 f"{spec['limit']}: best judgment, LOW)") + f". A hit of {pct:g}% (level {lvl} (the granted level: PoB's rule, UNVERIFIED for 1.0) in the 1.0 files; 40% at level 1) on its "
                  f"own {lo:g}-{hi:g} Lightning (level {lvl}: the 1.0 row's base through PoB's effectiveness formula, "
                  f"LOW; RECHECK2) = {hit:,.0f} ({hit_how or 'none'}). Rows: {growth_rows(added, standard, lvl)} (the "
                  f"base held at level {lvl}'s); the card's level-1 base 1-8 kept (the old reading) "
                  f"{added * 4.5 / ((lo + hi) / 2):,.0f}; none set off (a boss standing still) 0. Not counted: its "
                  f"Electrocution buildup; its Guard on Allies ('You do not count as your own Ally', KeywordPopups). "
                  f"{ally_how} (MISSING10 U76); {tail}")
-        play = f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS{ASTERISK}"
+        play = (f"Fight the boss over the Kalguuran Runemarks: {added:,.0f} DPS"
+                + (" (the smaller the Banner's area, the closer they lie, and the more of them he sets off)" if STANDARD_SPREAD else "")
+                + ASTERISK)
     elif standard == "Vaal Standard":
         upper = standard_uptime(sources)  # (the old reading: the boss in a field whenever the Banner stands, a row)
         seconds, sec_how = vaal_field_seconds(build)
@@ -704,6 +860,10 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
             timed = never
         else:
             up = timed
+        pole_up, spread_how = up, ""
+        if STANDARD_SPREAD and up > 0:  # (U707)
+            scattered, spread_how = vaal_spread(sources, seconds, cycle, area, area_how, stats)
+            up = min(up, scattered)
         dot = spec["dot"] * vaal_growth(lvl)
         # (GEMR38, from MECHR21: Coagulation's Bleeding Magnitude on Blood Ground damage, which PoB leaves out)
         from builder.search import r10_gemr1 as _g38, r10_models10 as _m38
@@ -730,22 +890,24 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
         scale = added / (up * dot) if up * dot > 0 else 0.0  # (beyond the plunge, the rows below at the same share)
         if half is not None:
             half_at = half_mods(half, 0.0, share=up * scale)
+        pole = dot * scale
         basis = (f"{where}. Its Blood Fields (2 m, limit {spec['limit']}) form in the placed Banner's area, not under "
                  f"enemies (RESEARCH131 Q5, MEDIUM; the spot UNVERIFIED): the Banner planted at the boss, the fields at "
                  f"it (LOW). Each lasts {sec_how}: 2 at placing, then one every {cycle:.1f} s ({every:g} s over "
                  f"recovery x{recovery:.2f}), so a field stands under the boss {timed:.0%} of the fight (the Banners' "
                  f"windows{'' if escape is not None else ', the boss in their area'}), x{stay:.2f} for the boss "
                  f"staying inside the field ({stay_how}) = "
-                 f"{up:.0%} x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
+                 f"{f'{pole_up:.0%}{spread_how}: ' if spread_how else ''}{up:.0%} x {dot:,.0f} Physical a second (10.1 on the level-1 card x"
                  f"{vaal_growth(lvl):.1f}, the Blood Field's own 1.0 row to level {lvl}, LOW; one field at a time, as "
-                 f"ground effects); the build's other modifiers to it not read (an UNDERCOUNT). Rows: the boss in a "
+                 f"ground effects); the build's other modifiers to it not read (an UNDERCOUNT). Rows"
+                 f"{f', every field at the pole: as he moves {pole_up * pole:,.1f};' if spread_how else ':'} the boss in a "
                  f"field whenever the Banner stands (the old reading, an OVERCOUNT by RESEARCH131) "
                  f"{upper * dot * scale:,.1f}; the boss's fixed-move reading x{stay_fixed:.2f} "
                  f"{timed * stay_fixed * dot * scale:,.1f};{back_row.format(back_up * dot * scale)} the boss never "
                  f"leaving the field {timed * dot * scale:,.1f}; "
                  f"level 1 "
                  f"{up * spec['dot'] * coag[0] * scale:,.1f}; the boss outside them 0."
-                 f"{vaal_spot_rows(stats, added, build, main_name)} Not counted: its 30% Recoup (Allies only: 'You do "
+                 f"{'' if spread_how else vaal_spot_rows(stats, added, build, main_name)} Not counted: its 30% Recoup (Allies only: 'You do "
                  f"not count as your own Ally', KeywordPopups). Corrupted Blood is poe2db-only (not on GGG's card);"
                  + (f" {coag[1]}." if coag[1] else "")
                  + (" Coagulation's 20% more Area of Effect of Ground Surfaces you create reaches the Blood Fields "
@@ -753,7 +915,7 @@ def standard_model(build: Any, main_name: str, standard: str, have: set, spend: 
                     "'Ground Surfaces' supports take): the field's radius x sqrt(1.2) in the boss's stay above."
                     if coag[1] else "")
                  + f"{beyond} {tail}")
-        play = (f"Plant the Banner at the boss so its Blood Fields form under it: without it 0, with it "
+        play = (f"Plant the Banner at the boss so its Blood Fields form {'around' if spread_how else 'under'} it: without it 0, with it "
                 f"{added:,.0f} DPS{ASTERISK}")
     if half is not None:
         nothing = "" if added > 0 else ". Nothing in the build sets it off: 0"

@@ -266,6 +266,7 @@ def _standard(monkeypatch, skill_id, sources, cries=0.0):
     build = Build([group], [])
     main = models.Skill("Made", 1, attack=True, skill_id=skill_id)
     assert knight.standard_half(build, main) == standard
+    monkeypatch.setattr(knight, "STANDARD_SPREAD", False)  # (the rates; where the objects lie: test_fix5_standards)
     monkeypatch.setattr(knight, "standard_sources", lambda *a: (sources, ["stub"]))
     monkeypatch.setattr(knight, "_recovery", lambda b: (1.0, "stub"))
     monkeypatch.setattr(knight, "knight_level", lambda b: 15)

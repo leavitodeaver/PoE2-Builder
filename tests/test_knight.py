@@ -303,6 +303,7 @@ def test_the_standards_rates_come_from_the_placements():
 def _standard(monkeypatch, standard):
     from builder.search import conditions, missing10
 
+    monkeypatch.setattr(knight, "STANDARD_SPREAD", False)  # (these ask for the rates and the hits; where the objects lie: test_fix5_standards)
     monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {"_boss_in_presence": True})
     stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
     build = _build()
