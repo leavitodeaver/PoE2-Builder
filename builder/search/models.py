@@ -9512,6 +9512,21 @@ def gem_stat_skills() -> list[str]:
 # reads the store's three numbers (SPECTRAL_FAMILY_STATS) from the main's support_stats and stands still without them, and
 # nothing asked the engine for them, so it never ran. POE2_SPECTRAL_FAMILY=0: as before.
 SPECTRAL_FAMILY_ASKED = os.environ.get("POE2_SPECTRAL_FAMILY", "1") != "0"
+# (U612, AUD1's find, an OVERCOUNT) Ambrosia I / II ("Supported Skills consume a percentage of your maximum Mana Flask charges, Gaining a
+# percentage of damage as extra Lightning damage per Mana Flask charge consumed": 14 % and 2 % a charge, 35 % and 1 %) and Concoct I / II
+# (20 % / 30 % of the Life Flask's, 3 % more Bleeding magnitude a charge), 27643583's sup_int / sup_str. PoB counts floor(share x maximum)
+# charges on every hit, whatever the flask holds, and our only reader of the need was the search's own choice of supports
+# (usage.Usage.sustained). Now each of the main skill's uses gets its share of what the flask makes a second, its stock spread over
+# the fight (flasks.charges_per_second), so the bonus counts x min(1, made / (uses a second x charges a use)); and those charges leave the
+# flask before you drink it (flasks.drink_charges, a round behind). UNVERIFIED: that a use with fewer charges than it asks still goes off and
+# takes what is there (read from "per charge consumed"; the other reading gives the whole bonus to as many uses as are paid in full, the
+# same mean for Ambrosia). Not read: such a support on a skill beside the main one (the full bonus, as before). POE2_FLASK_FED=0: as before.
+FLASK_FED = os.environ.get("POE2_FLASK_FED", "1") != "0"
+FLASK_FED_STATS = {  # {pool: (the share of its charges a use consumes, the bonus a charge)}
+    "Mana": ("consume_%_of_maximum_mana_flask_charges_on_skill_use", "gain_%_damage_as_lighting_per_mana_flask_charge_consumed"),
+    "Life": ("consume_%_of_maximum_life_flask_charges_on_skill_use",
+             "support_concoct_bleed_effect_+%_final_per_life_flask_charge_consumed")}
+FLASK_FED_TAG = "FlaskFedSupport"
 
 
 def gem_stat_support_stats() -> list[str]:
@@ -9526,7 +9541,8 @@ def gem_stat_support_stats() -> list[str]:
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
                                          COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, *RISING_TEMPEST_STATS}
-                  | (set(SPECTRAL_FAMILY_STATS) if SPECTRAL_FAMILY_ASKED else set()))  # (gem_stat_life_loss and muster_kinds_model read these;
+                  | (set(SPECTRAL_FAMILY_STATS) if SPECTRAL_FAMILY_ASKED else set())  # (gem_stat_life_loss and muster_kinds_model read these;
+                  | ({s for pair in FLASK_FED_STATS.values() for s in pair} if FLASK_FED else set()))
     # GEM42: vruun_combo_share reads the Combo decay)
 
 
@@ -58753,6 +58769,34 @@ SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "sup
                          "support_spectral_arrows_delay_between_projectiles_ms")  # (U609: Staggershot's and Twinshot's too)
 
 
+def flask_fed_model(name: str, pool: str, percent: float, per: float, maxima: list[float], made: float, uses: float,
+                    how: str = "") -> tuple[list[dict], list[dict], float]:
+    """(U612) (mods, notes, charges eaten a second) for Ambrosia (`pool` Mana) or Concoct (Life) on the main skill `name`: `percent` of
+    each flask's `maxima` charges a use, `per` the bonus % a charge, `made` what those flasks make a second, `uses` of it a second."""
+    need = sum(percent / 100 * m for m in maxima)
+    counted = sum(math.floor(percent / 100 * m + 1e-9) for m in maxima)  # (PoB's)
+    if percent <= 0 or per <= 0 or uses <= 0 or need <= 0:
+        return [], [], 0.0
+    share = min(1.0, max(made, 0.0) / (uses * need))
+    full = per * counted
+    support, what = (("Ambrosia", "of damage gained as Lightning") if pool == "Mana" else ("Concoct", "more magnitude of Bleeding"))
+    mods = []
+    if share < 1 and full > 0:
+        mods = [raw_mod("DamageGainAsLightning", "BASE", -full * (1 - share), name, tag=FLASK_FED_TAG) if pool == "Mana" else
+                raw_mod("AilmentMagnitude", "MORE", 100 * ((1 + full * share / 100) / (1 + full / 100) - 1), name,
+                        tag=FLASK_FED_TAG, keywords=["Bleed"])]
+    return mods, [{
+        "label": f"{name}: {support} at the charges your {pool} Flask really has*",
+        "value": f"{full * share:.1f}% {what}, of {full:g}%", "confidence": "MEDIUM",
+        "basis": (f"each use consumes {percent:g}% of its maximum: {need:.1f} charges, {uses:.2f} uses a second: {uses * need:.1f} a "
+                  f"second; the flask makes {made:.2f} a second, its stock spread over the fight{f' ({how})' if how else ''}: {share:.0%} of "
+                  "what the uses ask. PoB counts a full use every time. UNVERIFIED: that a use takes what is there when it finds "
+                  f"fewer. The {pool} Flask is drunk with what is left ({max(made - uses * need, 0.0):.2f} charges a second)"),
+        "rows": [["without the charges", 0.0], ["with them for every use", round(full, 1)]],
+        "play": (f"Charges for your {pool} Flask (charges gained a second, kills, a flask with a larger maximum) or fewer, harder "
+                 f"uses feed {support}; drinking the flask takes them from it.")}], min(max(made, 0.0), uses * need)
+
+
 def spectral_fire(speed: float, most: float, wait: float, delay: float) -> tuple[float, float, str]:
     """(U608) (volleys a second, Spectral Projectiles in each, how) of a store of at most `most` that one use fills by one and
     that fires `wait` s after the last was made, `delay` s apart, at `speed` uses a second (see above)."""
@@ -59131,6 +59175,21 @@ def flame_breath_cooldown_1_0(cooldown: float, base: float | None = None) -> flo
     return number(cooldown) * FLAME_BREATH_COOLDOWN_1_0 / FLAME_BREATH_COOLDOWN_05
 
 
+# (U614, AUD1's find, an OVERCOUNT of 9 %) Two rules read one skill by two cycles. 1.0.0 line 858: "Most skills with cooldowns are now
+# put on cooldown when their effect begins, rather than immediately when you begin to use the skill": the wind-up comes first, then the
+# cooldown runs with the breath, as conditions.flame_breath_cycle has it (MECH148); the damage's share had the wind-up inside the
+# cooldown. UNVERIFIED: whether the cooldown waits for the channel's END in 1.0 (channelled_skill_do_not_go_on_cooldown_on_finishing_
+# channel, 0.4.0c's line, is gone from Stats.json since 27404403 and no patch note names it): a row. POE2_FLAME_BREATH_CYCLE=0: as before.
+FLAME_BREATH_CYCLE = os.environ.get("POE2_FLAME_BREATH_CYCLE", "1") != "0"
+
+
+def flame_breath_every(windup: float, channel: float, cooldown: float) -> float:
+    """Seconds from one Flame Breath's wind-up to the next one's: see U614's note; 0.5: the cooldown from the first moment."""
+    if rules10.on() and FLAME_BREATH_CYCLE:
+        return windup + max(cooldown, channel)
+    return max(windup + channel, cooldown)
+
+
 def flame_breath_model(main: Skill | None, speed: float, cooldown: float, free: float, rage_share: float,
                        rage_how: str, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Flame Breath's damage share of its cooldown cycle (see above). `speed` PoB's hits a second, `cooldown` its
@@ -59142,20 +59201,24 @@ def flame_breath_model(main: Skill | None, speed: float, cooldown: float, free: 
     free = free or FLAME_BREATH_FREE
 
     def share(paid: float, windup: float) -> float:
-        cycle = max(windup + free, cooldown)
-        channel = free + max(0.0, min(1.0, paid)) * max(0.0, cooldown - windup - free)
+        cycle = flame_breath_every(windup, free, cooldown)
+        channel = free + max(0.0, min(1.0, paid)) * max(0.0, cycle - windup - free)
         return min(1.0, channel / cycle) if paid < 1.0 else max(0.0, 1.0 - windup / max(cycle, windup + free))
     windup = FLAME_BREATH_WINDUP / speed
-    head = share(rage_share, windup)
+    head, every = share(rage_share, windup), flame_breath_every(windup, free, cooldown)
+    late = rules10.on() and FLAME_BREATH_CYCLE
     return [raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=FLAME_BREATH_ENTRY)], [{
-        "label": f"{main.name}: its channel {head:.0%} of each {max(windup + free, cooldown):.1f} s cooldown*",
+        "label": f"{main.name}: its channel {head:.0%} of each {every:.1f} s {'cycle' if late else 'cooldown'}*",
         "value": f"x{head:.3f}", "confidence": "LOW", "entry": FLAME_BREATH_ENTRY,
         "basis": (f"PoB scores its hits nonstop ({speed:.2f} a second) with the {cooldown:.2f} s cooldown not limiting "
-                  "them (probe POE2T4763). The game: the cooldown runs from each channel's start, a channel lasts its "
+                  "them (probe POE2T4763). The game: the cooldown runs from "
+                  + ("the breath's start, after the wind-up" if late else "each channel's start") + ", a channel lasts its "
                   f"{free:g} s Rage-free window plus what Rage pays ({rage_how}; no Rage gained while in use), after a "
                   f"{windup:.2f} s wind-up (4 attack times at its own speed, MEDIUM-LOW): x{head:.3f}. Rows: no Rage "
                   f"x{share(0.0, windup):.3f}; Rage paying all x{share(1.0, windup):.3f}; the wind-up at 8x that "
-                  f"(without its attack speed multiplier) x{share(rage_share, windup * 8):.3f}. The ailment readers take the "
+                  f"(without its attack speed multiplier) x{share(rage_share, windup * 8):.3f}"
+                  + (f"; the cooldown only from the channel's end (UNVERIFIED) x{free / (windup + free + cooldown):.3f}" if late else "")
+                  + ". The ailment readers take the "
                   "same cut (build.main_hit_cut)"),
         "play": (f"Press {main.name} as its cooldown ends and channel through the Rage-free window"
                  + (" and on with Rage" if rage_share > 0 else "") + "; use other skills while it recovers.")}]

@@ -7561,6 +7561,31 @@ def charged_use_cut(build) -> float:
     return main_use_cut(build) if held is None else max(0.0, min(1.0, number(held)))
 
 
+def flask_fed(build: Build, main: models.Skill | None, stats: dict) -> tuple[list[dict], list[dict], dict[str, float]]:
+    """(U612, models.flask_fed_model) (mods, notes, {pool: charges eaten a second}) for Ambrosia and Concoct on the main skill: its
+    uses at its share of the fight, the charges each flask of the pool makes before anything drinks it."""
+    mods, notes, eaten = [], [], {}
+    asked = {pool: (number(main.support_stats.get(share)), number(main.support_stats.get(per)))
+             for pool, (share, per) in models.FLASK_FED_STATS.items()} if models.FLASK_FED and main is not None else {}
+    if not any(share > 0 and per > 0 for share, per in asked.values()) or main.triggered:
+        return mods, notes, eaten
+    gain, equipped = flasks_mod.Charges.of(build), getattr(build, "equipped", None) or {}
+    uses = number(stats.get("Speed")) * main_time_share(build, main, hits=False)
+    for pool, (share, per) in asked.items():
+        raws = [equipped[s].raw for s in flasks_mod.pool_slots(equipped, pool) if equipped.get(s) is not None]
+        if share <= 0 or per <= 0 or not raws:  # (no such flask: PoB counts no charges either)
+            continue
+        infos = build.call("flaskData", raws=raws)["results"]
+        more, why, eats = models.flask_fed_model(
+            main.name, pool, share, per, [number(x.get("chargesMax")) for x in infos],
+            sum(flasks_mod.unfed_charges(x, gain, pool) for x in infos), uses,
+            f"with {flasks_mod.kill_charges(gain):.2f} from the boss's adds killed, LOW" if gain.add_kills > 0 else "")
+        mods, notes = mods + more, notes + why
+        if eats > 0:
+            eaten[pool] = eats
+    return mods, notes, eaten
+
+
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, cost: bool = True) -> float:
     """The main skill's share of the fight as objective.dps scores it (GEM22): its press-model scale (objective.
     press_scales: the time the pressed side skills leave it in Full DPS) x (1 - objective.busy()) (the search's chosen
@@ -12310,6 +12335,8 @@ class Assumptions:
                                                          strike=bool(main and main.melee) and mechr1.is_strike(
                                                              build.ctx, name, main_types),
                                                          conditioned="HasUsageCondition" in main_types)  # (MECHR5, 1.0)
+        fed_mods, fed_notes, build.flask_fed = flask_fed(build, main, stats)  # (U612: Ambrosia, Concoct)
+        hand_mods, hand_notes = hand_mods + fed_mods, hand_notes + fed_notes
         texts = [e["text"] for e in source_lines]
         # (COV76, COVU4's hook) Sine Aequo's Stonefist line comes as three fragments: joined for the Mountain readers only
         mountain_texts = models.join_split_lines(texts)
@@ -15426,8 +15453,8 @@ class Assumptions:
             fb_share, fb_how = models.fissure_rage_paid(main.name, getattr(build, "rage_paid", None))
             # (GEM44: an Empowered breath per Power Charge the build gains, its 50% gained as Lightning)
             fb_speed = number(fb_stats.get("Speed"))
-            fb_cycle = max(models.FLAME_BREATH_WINDUP / fb_speed + (fb_free or models.FLAME_BREATH_FREE),
-                           number(fb_stats.get("Cooldown"))) if fb_speed > 0 else 0.0
+            fb_cycle = models.flame_breath_every(models.FLAME_BREATH_WINDUP / fb_speed, fb_free or models.FLAME_BREATH_FREE,
+                                                 number(fb_stats.get("Cooldown"))) if fb_speed > 0 else 0.0  # (FIX3, U614)
             fb_charge_stats = with_main_share(build, dict(build.call("stats", fields=models.MODEL_FIELDS + [
                 "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance"])), main)
             fb_lines = [e["text"] for e in source_lines]

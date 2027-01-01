@@ -15254,6 +15254,7 @@ def flame_breath_cycle(free: float, cooldown: float, speed: float, cut: float | 
     # (R10 MECH148, 1.0.0 line 854: the cooldown starts when the effect begins: the breath, after the wind-up, so a
     # cycle is the wind-up + max(cooldown, channel); BEST JUDGMENT LOW, RE-CHECK at 1.0: MECHBB3 left channelled skills
     # on 0.5's timing as UNVERIFIED; the 0.5 cycle, max(cooldown, wind-up + channel), is the row in the words below)
+    # (FIX3, U614: the damage's share of the cycle reads the same one now, so the channel below is the Rage-free 4 s again)
     cycle = windup + max(cooldown, free) if rules10.on() else max(cooldown, windup + free)
     if cut is not None and 0 < number(cut) <= 1:
         channel = number(cut) * cycle
