@@ -9699,6 +9699,27 @@ def _daze_others(lines: list[str], stats: dict) -> list[tuple[str, tuple[float, 
     return found
 
 
+# (U453; LOOP1's card N98, an UNDERCOUNT) 1.0.0 line 888: "Broken Stance now refreshes the duration of the existing Daze on targets when
+# applied, and inherits the duration of that Daze". So a boss Dazed once (Opening Move, one early Wind Blast) stays Dazed while a leap of
+# Vaulting Impact lands on him at least once in a Daze; his Daze was taken as running out after each source's own 8 s. From the first Daze
+# to the end of the fight, anew after each time he is off the field for longer than a Daze (bank.off_gaps). That a leap refreshes it while
+# an earlier Broken Stance still stands: KeywordPopups BrokenStance, "the duration is refreshed when applied" (MEDIUM); the share without is
+# named. Not with Dazzle, whose hits Consume the Daze. Rarer leaps: nothing (the lower reading). POE2_STANCE_KEEPS_DAZE=0: as before.
+STANCE_KEEPS_DAZE = os.environ.get("POE2_STANCE_KEEPS_DAZE", "1") != "0"
+
+
+def stance_kept_daze(vault_hits: float, duration: float, fight: float, sources: float, opening: bool, entries: int = 1,
+                     gaps: float = 0.0) -> float:
+    """(U453) The share of the fight the boss is Dazed where leaps keep his Daze: `sources` the Dazes a second of your other sources,
+    `opening` a Daze at each of his `entries` on Full Life, `gaps` how often he is gone for longer than a Daze. 0: nothing is kept."""
+    if not STANCE_KEEPS_DAZE or not models.stance_rules()[1] or vault_hits * duration < 1 or fight <= 0 or not (sources > 0 or opening):
+        return 0.0
+    parts = 1.0 + max(gaps, 0.0)
+    opened = min(max(entries, 1), parts) if opening else 0.0  # (the stretches that begin with a Daze)
+    later = max(1 - 1 / (sources * fight / parts), 0.0) if sources > 0 else 0.0  # (the others wait for the first one)
+    return min((opened + (parts - opened) * later) / parts, 1.0)
+
+
 def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
     """The Dazed box at the share of the fight the boss carries Daze from the main skill's hits (see the note above)."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
@@ -9776,6 +9797,16 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
         up = min(up, dazzle_m8.daze_left(sum(min(c, 1.0) * e for _, (c, e, _) in found) or 1 / duration, eaten, duration))
         how.append(f"Dazzle: {eaten:.2f} hits a second Consume it, and he can't be Dazed for 1 s after: {up:.0%} left")
     stance = ""
+    if (broke := stats.get("_broken_stance")) and up > 0 and not number(stats.get("_dazzle")) and pack <= 0:  # (U453)
+        from builder.search import bank
+
+        fight = number(stats.get("_daze_fight_seconds"))
+        kept = stance_kept_daze(number(broke.get("vault_hits")), duration, fight, sum(min(c, 1.0) * max(number(e), 0.0) for _, (c, e, _) in found),
+                                opening[0] > 0, entries_of(stats), sum(n for t, n, _ in bank.off_gaps(stats, fight) if t > duration))
+        if kept > up:
+            how.insert(0, f"Vaulting Impact's leaps ({number(broke.get('vault_hits')):.2f} a second) refresh it with Broken Stance before it "
+                          f"runs out: from the first Daze on, {up:.0%} without (MEDIUM)")
+            up = kept
     if (broke := stats.get("_broken_stance")) and up > 0:
         # (MECH74, AUDIT35 A35-3: "Enemies with Broken Stance cannot be Dazed again", KeywordPopups BrokenStance. One
         # second pass: Broken Stance's window from this share (models.broken_stance_window), and the share of the fight
@@ -22834,6 +22865,7 @@ class Conditions:
             vault = main_hits if self.main_skill == models.STANCE_SKILL else number(
                 next((o["uses"] for o in stats["_daze_others"] if o["name"] == models.STANCE_SKILL),
                      uses.get(models.STANCE_SKILL, self._chosen_use(models.STANCE_SKILL))))
+            stats.setdefault("_daze_fight_seconds", self._daze_fight_seconds())  # (U453)
             stats["_broken_stance"] = {"vault_hits": vault, "hits": main_hits,
                                        "limit": number((stance.get("levelStats") or {}).get("broken_stance_hit_limit"))}
         stats["_thorns_fill"] = self._thorns_fill(texts, stats)  # (MECH84: Thorns hits' buildup, models.thorns_fills)

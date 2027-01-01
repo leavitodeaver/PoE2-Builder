@@ -155,3 +155,33 @@ def test_broken_stance_takes_its_blocked_share_off_the_dazed_share(monkeypatch):
     assert _dazed(lines, fast)[2] == pytest.approx(first)
     # no Vaulting Impact hits: nothing taken off
     assert _dazed(lines, {**HITS, "_broken_stance": {"vault_hits": 0.0, "hits": 0.5, "limit": 10}})[2] == pytest.approx(first)
+
+
+def test_leaps_keep_the_daze_of_a_boss_dazed_once(monkeypatch):
+    """(U453; 1.0.0 line 888) A leap of Vaulting Impact inside each Daze refreshes it: from the first Daze on to the end of the fight."""
+    from builder.search import conditions as c
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    # one Daze at the start and 100 s: for good; rare leaps (one in 10 s) keep nothing; none of it without a Daze or a fight's length
+    assert c.stance_kept_daze(0.2, 8.0, 100.0, 0.0, True) == 1.0
+    assert c.stance_kept_daze(0.1, 8.0, 100.0, 0.0, True) == 0 == c.stance_kept_daze(0.2, 8.0, 100.0, 0.0, False) == c.stance_kept_daze(0.2, 8.0, 0.0, 1.0, True)
+    assert c.stance_kept_daze(0.2, 8.0, 100.0, 0.05, False) == pytest.approx(0.8)  # (20 s until the first)
+    # gone once for longer than a Daze: the first half only, unless he comes back on Full Life or another source Dazes him again
+    assert c.stance_kept_daze(0.2, 8.0, 100.0, 0.0, True, 1, 1.0) == pytest.approx(0.5)
+    assert c.stance_kept_daze(0.2, 8.0, 100.0, 0.0, True, 2, 1.0) == pytest.approx(1.0)
+    assert c.stance_kept_daze(0.2, 8.0, 100.0, 0.05, True, 1, 1.0) == pytest.approx(0.8)
+    monkeypatch.setattr(c, "STANCE_KEEPS_DAZE", False)
+    assert c.stance_kept_daze(0.2, 8.0, 100.0, 0.0, True) == 0
+
+
+def test_the_dazed_box_takes_the_kept_share(monkeypatch):
+    from builder.search import bank
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(bank, "off_gaps", lambda stats, fight: [])
+    slow = {**HITS, "Speed": 0.1, "_daze_fight_seconds": 200.0}
+    lines = ["50% chance to Daze on Hit"]
+    plain = _dazed(lines, slow)[2]
+    on, basis, up = _dazed(lines, {**slow, "_broken_stance": {"vault_hits": 0.5, "hits": 2.0, "limit": 10}})
+    assert plain < 0.5 and up == pytest.approx(1 - 20 / 200) and "refresh it with Broken Stance" in basis
+    assert _dazed(lines, {**slow, "_dazzle": 0.01, "_broken_stance": {"vault_hits": 0.5, "hits": 2.0, "limit": 10}})[2] < 0.6  # (Consumed)
