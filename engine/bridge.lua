@@ -3507,6 +3507,7 @@ function bridge.ofBothHands(output, field)
 	end
 	return main or off
 end
+bridge.KILL_GAINS = { LifeOnKill = "CannotGainLife", ManaOnKill = "CannotGainMana", EnergyShieldOnKill = "CannotGainEnergyShield" }  -- (U868)
 local function pickStats(output, fields)
 	-- An object even when empty (dkjson would otherwise encode {} as an array)
 	local picked = setmetatable({ }, { __jsontype = "object" })
@@ -3591,6 +3592,18 @@ local function pickStats(output, fields)
 		end
 		if value == nil and field == "HeavyStunHitMult" then
 			value = heavyStunHitMult()  -- (MECH95: Blood Loss isn't a Hit; models.bloodhound_fill)
+		end
+		if value == nil and bridge.KILL_GAINS[field] and os.getenv("POE2_KILL_GAINS") ~= "0" then
+			-- (U868; E6B's find, an UNDERCOUNT of recovery) "Recover 1% of maximum Life on Kill", "Gain 4 to 6 Life per enemy killed" name no
+			-- skill (27643583 recover_%_maximum_life_on_kill; poe2db Gloves_dex), but PoB works them out in the main skill's own pass
+			-- (CalcOffence 4546 to 4556), which it leaves at once for a skill that can't be used (the wrong weapon in hand): then the
+			-- kills of your other skills gave nothing. Its own sum, over your modifiers without a skill. A trap's, a mine's or a
+			-- totem's 0 stays PoB's
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local db = env and env.player and env.player.modDB
+			if db and output == env.player.output and not db:Flag(nil, bridge.KILL_GAINS[field]) and not (field == "LifeOnKill" and db:Flag(nil, "CannotRecoverLifeOutsideLeech")) then
+				value = math.floor(db:Sum("BASE", nil, field))
+			end
 		end
 		if field == "FreezeDurationMod" and (value == nil or value == 0) and os.getenv("POE2_FREEZE_DURATION") ~= "0" then
 			-- (U869; E6B's find, an UNDERCOUNT) PoB writes it only where FreezeChanceOnHit or FreezeChanceOnCrit is above 0 (CalcOffence 5703),

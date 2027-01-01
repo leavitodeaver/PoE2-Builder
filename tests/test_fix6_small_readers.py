@@ -142,3 +142,31 @@ def test_freeze_duration_is_worked_out_where_path_of_building_wrote_none(lua):
     assert float(freeze(lua, "0", "30", "0", "1")[0]) == pytest.approx(1.3)
     assert float(freeze(lua, "1.2", "30", "20", "1")[0]) == pytest.approx(1.2)  # (its own number stays)
     assert freeze(lua, "", "30", "20", "0")[0] == "nil"
+
+
+KILLS = r"""
+local block, field, written, forbidden, mended = ...
+local saved = os.getenv
+os.getenv = function(name) return name == "POE2_KILL_GAINS" and mended or saved(name) end
+bridge = { KILL_GAINS = { LifeOnKill = "CannotGainLife", ManaOnKill = "CannotGainMana" } }
+local output = { }
+local db = { Flag = function(_, _, name) return name == forbidden end, Sum = function(_, kind, cfg, name) return name == "LifeOnKill" and 25.9 or 7 end }
+build = { calcsTab = { mainEnv = { player = { modDB = db, output = output } } } }
+local value = assert(loadstring("local field, value, output = ...\n" .. block .. "\nreturn value", "=kills"))(field, tonumber(written), output)
+os.getenv = saved
+return tostring(value)
+"""
+
+
+def kills(lua, *args):
+    bridge = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
+    at = bridge.index("\t\tif value == nil and bridge.KILL_GAINS[field]")
+    return lua.run(KILLS, "kills", bridge[at:bridge.index("\n\t\tend\n", at) + 7], *args)[0].decode()
+
+
+def test_kills_give_their_life_where_the_main_skill_cant_be_used(lua):
+    """(U868) "Recover 1% of maximum Life on Kill" names no skill: the other skills' kills give it too."""
+    assert kills(lua, "LifeOnKill", "", "", "1") == "25" and kills(lua, "ManaOnKill", "", "", "1") == "7"
+    assert kills(lua, "LifeOnKill", "0", "", "1") == "0"  # (a trap's, a totem's: Path of Building's own 0)
+    assert kills(lua, "LifeOnKill", "", "CannotGainLife", "1") == "nil" == kills(lua, "LifeOnKill", "", "CannotRecoverLifeOutsideLeech", "1")
+    assert kills(lua, "LifeOnKill", "", "", "0") == "nil" == kills(lua, "TotalDPS", "", "", "1")
