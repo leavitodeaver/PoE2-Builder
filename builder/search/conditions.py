@@ -19030,7 +19030,21 @@ class Conditions:
     def _skill_blind(self, stats: dict, main_types: set[str], texts: list[str],
                      side_rows: list[dict] | None = None) -> tuple[float, str] | None:
         """(MECH109; BLIND_HIT_STATS' note) (share of the fight the boss is Blinded by the build's skills whose own stats
-        or supports' stats Blind on Hit, how), or None with no such skill."""
+        or supports' stats Blind on Hit, how), or None with no such skill. (U451) With Blazing Glare's Novas at the hits you take."""
+        from builder.search import missing8
+
+        got = self._skills_blind(stats, main_types, texts, side_rows)
+        glare = (missing8.glare_blind(self.build, DEBUFF_DURATION * models.duration_scale(list(texts), "blind"))
+                 if self.main_skill else None)
+        if got is None or glare is None:
+            return got or glare
+        return 1.0 - (1.0 - got[0]) * (1.0 - glare[0]), f"{got[1]}; {glare[1]}"
+
+    def _skills_blind(self, stats: dict, main_types: set[str], texts: list[str],
+                      side_rows: list[dict] | None = None) -> tuple[float, str] | None:
+        """_skill_blind without Blazing Glare, whose rate is no side row's (U451: missing8.glare_blind has it)."""
+        from builder.search import missing8
+
         if not self.main_skill:
             return None
         main_index = self.build.call("groups").get("mainSocketGroup")
@@ -19044,7 +19058,7 @@ class Conditions:
             opening = self._opening_blind(texts)
         found = []
         for s in raw:
-            if s.get("disabled"):
+            if s.get("disabled") or (s.get("name") == missing8.GLARE and missing8.GLARE_OWN):
                 continue
             own, sup = s.get("levelStats") or {}, s.get("supportStats") or {}
             if number(own.get(NO_BLIND_STAT)) or number(sup.get(NO_BLIND_STAT)):

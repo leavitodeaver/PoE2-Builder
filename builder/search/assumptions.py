@@ -16984,6 +16984,7 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gemr25_hp_mods, hand_notes + gemr25_hp_notes
         gemr26_fl_mods, gemr26_fl_notes = r10_gemr1.flicker_for(self, main, forbidden)  # (GEMR26)
         hand_mods, hand_notes = hand_mods + gemr26_fl_mods, hand_notes + gemr26_fl_notes
+        build.step_hits = 0.0  # (U451)
         missing4_mods, missing4_notes = missing4.infernal_step_for(self, main, forbidden)  # (its Flames' Strikes)
         missing4_more = missing4.bunker_life(build, found, build.minion_lives, forbidden, stats)  # (the consumed minion's Life)
         hand_mods, hand_notes = hand_mods + missing4_mods + missing4_more[0], hand_notes + missing4_notes + missing4_more[1]
@@ -19868,6 +19869,7 @@ class Assumptions:
                 m8_mods, m8_notes = m8_more.detonated_coin(
                     100 * (math.prod(1 + p / 100 for p in m8_coin) - 1), main.name, *m8_more.detonated_part(build, main, stats, m8_node))
                 mods, notes = mods + m8_mods, notes + m8_notes
+        build.glare_novas = None  # (U451)
         if m8_more.GLARE_ENTRY not in forbidden and any(
                 s.get("name") == m8_more.GLARE for g in build.groups() for s in g.get("skills") or []):  # (MISSING8 12)
             from builder.search import boss_hits as m8_hits
@@ -19875,7 +19877,7 @@ class Assumptions:
             m8_far = number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or conditions_mod.natural_distance(
                 set(skill_types_of(build.ctx, main.name)) if main is not None else set(), main.name if main is not None else "")
             m8_dps, m8_notes = m8_more.blazing_glare(
-                build, {**stats, **build.call("stats", fields=list(m8_hits.ADAPT_FIELDS))}, m8_far, self.cut_entries)
+                build, {**stats, **build.call("stats", fields=list(m8_hits.ADAPT_FIELDS))}, m8_far, self.cut_entries, m8_texts)
             mods, notes = mods + ([models.added_input("BlazingGlare", m8_dps)] if m8_dps > 0 else []), notes + m8_notes
         build.bat_blood_ground = None
         if m8_more.BAT_GROUND_ENTRY not in forbidden and any(m8_more.BAT_GROUND.search(t) for t in m8_texts):  # (MISSING8 7)
