@@ -61,7 +61,7 @@ def test_the_model_reads_the_builds_hounds_and_keeper(monkeypatch):
     assert added == 0 and any(n["label"].startswith("Shared Teachings") and n["value"] == 0 for n in notes)
     chayula.new_nodes.append("Order of the Keepers")
     _, notes, added = nn.new_nodes_model(chayula, main, stats)
-    assert added == pytest.approx((531 + 797) / 2 / 8.0)  # (one use a Keeper revival: 8 s, the 1.0 Reviving keyword, RECHECK2)
+    assert added == pytest.approx((531 + 797) / 2 / 15.0)  # (U615: a Companion's revival; no skill rows here, so the bare base)
     assert any(n["label"].startswith("Order of the Keepers") and n["value"] == 0 for n in notes)  # (a GAP row)
 
 
@@ -250,3 +250,51 @@ def test_dominate_curses_the_boss_from_gem_level_18(monkeypatch):
     mods, notes, _ = nn.new_nodes_model(Blood(100.0, 90, pob), main, stats)
     assert mods == [] and "PoB already applies" in next(
         n for n in notes if n["label"].startswith("Dominate: its Curse"))["basis"]
+
+
+def _keeper_build(hit=3000.0, his=0.0, speed=1.0, total=0.0):
+    class Build(_Build):
+        def groups(self):
+            own = [{"name": "Keeper of the Flame", "support": False}] + ([{"name": "Ice Strike", "support": False}] if his else [])
+            return [{"index": 1, "enabled": True, "fullDPS": True, "gems": own, "skills": [{"name": "Keeper of the Flame"}]},
+                    {"index": 2, "enabled": True, "fullDPS": True, "gems": [{"name": "Dreamer's Path", "support": False}],
+                     "skills": [{"name": "Elemental Discharge"}, {"name": "Dreamer's Path"}]}]
+
+        def call(self, method, **asked):
+            if method == "setRates":
+                assert asked == {"index": 2, "active": 2}
+                return {"sets": [{"label": "Dreamer's Path", "AverageDamage": hit, "TotalDPS": total}]}
+            if method == "activeSkills":
+                return {"skills": [{"name": "Keeper of the Flame", "group": 1, "companion": True,
+                                    "summon": {"limit": 1, "reviving": True, "reviveSpeed": speed}}]}
+            if method == "stats":
+                return {"SkillDPS": [{"name": "Ice Strike", "dps": his, "count": 1}, {"name": "Spark", "dps": 9000.0, "count": 1}]}
+            return super().call(method, **asked)
+
+    return Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Shared Teachings", "Order of the Keepers"))
+
+
+def test_dreamers_path_is_the_engines_blast_each_companion_revival(monkeypatch):
+    """U615: your own Spell damage in the blast, 15 s over the revival speed; a Keeper with skills lives or is blown up, not both."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    main, stats = SimpleNamespace(name="Spark"), {"TotalDPS": 500.0}
+
+    def asked(**build):
+        made = _keeper_build(**build)
+        _, notes, added = nn.new_nodes_model(made, main, stats)
+        return added, next(n for n in notes if n["label"].startswith("Shared Teachings")), nn.pressed_buttons(made)
+
+    added, row, pressed = asked()
+    assert added == pytest.approx(3000 / 15) and row["value"] == "200 DPS" and pressed == ["Dreamer's Path"]
+    assert asked(speed=1.5)[0] == pytest.approx(3000 / 10)
+    assert asked(total=50.0)[0] == pytest.approx(150.0)  # (what the engine counts of it already isn't counted twice)
+    added, row, pressed = asked(his=120.0)
+    assert added == pytest.approx(80.0) and "his damage is taken off" in row["basis"] and pressed
+    added, row, pressed = asked(his=450.0)
+    assert added == 0 and row["value"] == "not pressed" and pressed == []
+
+
+def test_dreamers_path_can_be_switched_back(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(nn, "DREAMERS_PATH_OWN", False)
+    assert nn.new_nodes_model(_keeper_build(), SimpleNamespace(name="Spark"), {})[2] == pytest.approx((531 + 797) / 2 / 8.0)
