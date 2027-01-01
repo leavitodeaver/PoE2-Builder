@@ -285,6 +285,17 @@ def test_the_cost_loop_shares_one_environment_unless_the_variable_says_otherwise
         cost_loop_mode()
 
 
+def test_luajit_keeps_more_translated_code_unless_the_variable_says_otherwise(monkeypatch):
+    monkeypatch.delenv(engine_module.LUAJIT_LIMITS_VARIABLE, raising=False)
+    assert engine_module.luajit_limits() == "large"
+    for text, mode in (("", "large"), (" Large ", "large"), ("own", "own"), ("0", "own")):
+        monkeypatch.setenv(engine_module.LUAJIT_LIMITS_VARIABLE, text)
+        assert engine_module.luajit_limits() == mode
+    monkeypatch.setenv(engine_module.LUAJIT_LIMITS_VARIABLE, "20000")
+    with pytest.raises(PobError, match="POE2_LUAJIT_LIMITS"):
+        engine_module.luajit_limits()
+
+
 def test_the_distances_are_settled_side_by_side_and_the_best_is_settled_here(monkeypatch):
     """(row 4) With idle engines each distance is an arm from the state as it stands; this engine then settles the best one to
     rest itself. Without them nothing changes."""
@@ -316,11 +327,11 @@ def test_pob_is_lean_unless_the_variable_says_otherwise(monkeypatch):
 
 
 def test_an_engine_with_nothing_set_puts_the_unread_passes_off(monkeypatch):
-    """What an engine starts its PoB with: all three savings, unless one is switched off by name."""
+    """What an engine starts its PoB with: all four savings, unless one is switched off by name."""
     asked = []
 
-    def boot(self, pob_dir, src, calcs, misc="now", costs="own", lean=True):
-        asked.append((calcs, misc, costs))
+    def boot(self, pob_dir, src, calcs, misc="now", costs="own", lean=True, limits="own"):
+        asked.append((calcs, misc, costs, limits))
         raise KeyboardInterrupt  # (no PoB here)
 
     from builder.pob.replay import PobEngine  # (the real class: the tests' own stand-in has engine.PobEngine's name)
@@ -328,10 +339,12 @@ def test_an_engine_with_nothing_set_puts_the_unread_passes_off(monkeypatch):
     monkeypatch.setattr(PobEngine, "_boot", boot)
     monkeypatch.setattr(engine_module.slots, "take", lambda: None)
     monkeypatch.setattr(engine_module.os, "chdir", lambda path: None)
-    names = (engine_module.CALCS_PASS_VARIABLE, engine_module.MISC_PASS_VARIABLE, engine_module.COST_LOOP_VARIABLE)
-    for off in ((), (0,), (1,), (2,), (0, 1, 2)):
+    names = (engine_module.CALCS_PASS_VARIABLE, engine_module.MISC_PASS_VARIABLE, engine_module.COST_LOOP_VARIABLE,
+             engine_module.LUAJIT_LIMITS_VARIABLE)
+    for off in ((), (0,), (1,), (2,), (3,), (0, 1, 2, 3)):
         for at, name in enumerate(names):
             monkeypatch.setenv(name, "0") if at in off else monkeypatch.delenv(name, raising=False)
         with pytest.raises(KeyboardInterrupt):
             PobEngine()
-    assert asked == [("late", "late", "shared"), ("now", "late", "shared"), ("late", "now", "shared"), ("late", "late", "own"), ("now", "now", "own")]
+    assert asked == [("late", "late", "shared", "large"), ("now", "late", "shared", "large"), ("late", "now", "shared", "large"), ("late", "late", "own", "large"),
+                     ("late", "late", "shared", "own"), ("now", "now", "own", "own")]
