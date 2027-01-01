@@ -98,3 +98,52 @@ def test_a_series_kinds_add_up_to_its_ailments():
             got = strikes.series_kinds(name, sets, dual)
             assert got[:2] == strikes.series(name, sets, dual)
             assert [sum(k.values()) for k in got[2:]] == [pytest.approx(got[0][1]), pytest.approx(got[1][1])]
+
+
+def over_full(dps, stacks=54.8, most=1, low=10.0, high=30.0, crit=0.05):
+    """(FIX6, U852) PoB's Bleeding where more stacks than fit are made: the strongest ones' roll and crit share (CalcOffence 5140-5192)."""
+    made = stacks * dps
+    potential = made / most
+    roll = (made - (most - 1) / 2) / (made + 1) if potential > 1 else 0.5
+    share = 1 - (1 - crit) ** max(potential, 1)
+    hit = low + (high - low) * roll
+    return (hit * (1 - share) + 2 * hit * share) * min(made, most)
+
+
+@pytest.mark.parametrize("stacks", [0.1, 0.8, 1.5, 54.8])
+def test_an_ailment_over_its_cap_follows_the_engine(monkeypatch, stacks):
+    asked = []
+
+    def at(x):
+        asked.append(x)
+        return {"BleedDPS": over_full(x, stacks)}
+    sets = [row("Strikes", 100.0, stacks=stacks, BleedDPS=over_full(1.0, stacks)), row("Drill", 500.0, BleedDPS=110.0)]
+    sets[0][mechr1.AT_DPS] = at
+    shares = {"plain": 0.5, "ready": 0.5}
+
+    def real(mods):  # (what the engine makes of the lines)
+        lifted = next(1 + m["value"] / 100 for m in mods if m["name"] == "DPS")
+        own = next((1 + m["value"] / 100 for m in mods if m["name"] == "AilmentEffect"), 1.0)
+        return own * over_full(lifted, stacks)
+    want = (over_full(1.0, stacks) + 110.0) / 2
+    mods, _ = mechr1.stance_variant_model("Perforate", "Strikes", sets, shares)
+    assert real(mods) == pytest.approx(want, rel=1e-4)
+    assert len(asked) == (1 if stacks * 3 > 1 else 0)  # (the engine is asked once, and only where the stacks pass full)
+    if stacks > 1:
+        del sets[0][mechr1.AT_DPS]  # (=0: the cap alone)
+        assert real(mechr1.stance_variant_model("Perforate", "Strikes", sets, shares)[0]) > want * 1.005
+
+
+def test_the_rows_ask_for_their_own_set_alone(monkeypatch):
+    asked = []
+
+    def call(method, **kw):
+        asked.append((method, kw))
+        return {"sets": [{"label": "Strikes", "BleedDPS": 9.0}] if "only" in kw else [{"label": "Strikes", "BleedDPS": 3.0}, {"label": ""}]}
+    build = type("Build", (), {"call": staticmethod(call)})()
+    sets = mechr1.stance_sets(build, 2, 1, "tag")
+    assert asked == [("setRates", {"index": 2, "active": 1, "without": ["tag"]})] and mechr1.AT_DPS not in sets[1]
+    assert sets[0][mechr1.AT_DPS](3.9681)["BleedDPS"] == 9.0
+    assert asked[1][1] == {"index": 2, "active": 1, "without": ["tag"], "only": "Strikes", "dps": 296.81}
+    monkeypatch.setattr(mechr1, "STANCE_STACKS", False)
+    assert mechr1.AT_DPS not in mechr1.stance_sets(build, 2, 1, "tag")[0]

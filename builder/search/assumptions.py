@@ -16711,8 +16711,9 @@ class Assumptions:
                                 main.name)
             mr27ss_spent = {"sand": build.sand_spent[0],
                             "blood": mr1sv_blood if mr1sv_window else mr1sv_u * (mr5sp_raw["blood"] + mr5sp_raw["both"])}
-            mr1sv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
-                                    **({"without": [mechr1.STANCE_VARIANT_ENTRY]} if mechr1.STANCE_AILMENTS else {}))["sets"]  # (U500)
+            mr1sv_sets = (mechr1.stance_sets(build, group["index"], group.get("mainActiveSkill") or 1, mechr1.STANCE_VARIANT_ENTRY)
+                          if mechr1.STANCE_AILMENTS else  # (U500, U852)
+                          build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
             mr1sv_mods, mr1sv_notes = mechr1.stance_variant_model(
                 main.name, main.stat_set, mr1sv_sets, mr1sv_shares,
                 "; ".join(x for x in (mr1sv_how, mr1sv_show, mr1sv_bhow) if x), by_time=bool(mr1sv_window),
@@ -16876,8 +16877,7 @@ class Assumptions:
                         mr27ss_path[0], disks=True, wave_speed=t195w_side))
                     mr27ss_mods, mr27ss_note = mechr1.side_stance_more(
                         mr27ss_skill, mr27ss_label,
-                        build.call("setRates", index=mr27ss_i, active=mr27ss_act,
-                                   without=[mechr1.SIDE_STANCE_ENTRY])["sets"], mr27ss_share, mr27ss_u,
+                        mechr1.stance_sets(build, mr27ss_i, mr27ss_act, mechr1.SIDE_STANCE_ENTRY), mr27ss_share, mr27ss_u,
                         f"{mr27ss_had:.3f} {mr27ss_kind.capitalize()} Stance entries/s left by the main skill and the "
                         f"side skills before it over its {mr27ss_u:.2f} uses/s ({mr27ss_how or 'no entry source'})",
                         # (MECHR30: a side Worldcutter's storm at its own Skill Effect Duration, PoB's durationMod)
@@ -16917,8 +16917,7 @@ class Assumptions:
                                 if mr48sc_rows else 0.0)
                     t195w_side = mr48sc_rows[0] if mr48sc_rows else None  # (TRAIN195 U213)
                     mr48sc_had = dict(mr48sc_left)
-                    mr48sc_sets = build.call("setRates", index=mr48sc_i, active=mr48sc_act,
-                                             without=[mechr1.SIDE_CHANNEL_ENTRY])["sets"]
+                    mr48sc_sets = mechr1.stance_sets(build, mr48sc_i, mr48sc_act, mechr1.SIDE_CHANNEL_ENTRY)
                     mr67sw_path = mechr1.side_disk_path(mr48sc_skill, r10_models10.build_lines(build),
                                                         self.spread_boss_radius())
                     mr48sc_echo = missing10.spirits_held(self.mods, mr48sc_skill, mr48sc_i)  # (A67-661: no wave, no disk is theirs)
@@ -17010,8 +17009,9 @@ class Assumptions:
             mr4fv_u = number(models.at_main_share(stats).get("Speed"))
             mr4fv_f, mr4fv_fh = conditions_mod.charges_reaching(build, "Frenzy", main.name)
             mr4fv_shares = mechr1.frenzy_shares(mr4fv_u, mr4fv_f)
-            mr4fv_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
-                                    **({"without": [mechr1.STANCE_VARIANT_ENTRY]} if mechr1.STANCE_AILMENTS else {}))["sets"]  # (U500)
+            mr4fv_sets = (mechr1.stance_sets(build, group["index"], group.get("mainActiveSkill") or 1, mechr1.STANCE_VARIANT_ENTRY)
+                          if mechr1.STANCE_AILMENTS else  # (U500, U852)
+                          build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"])
             mr7fv_lines = r10_models10.build_lines(build)
             mr7fv_path = mechr1.disk_path_model(main.name, mr7fv_lines, self.spread_boss_radius())
             mr4fv_disks = missing6.more_disks(build, main.name)  # (MISSING6, U96: its alternate quality)

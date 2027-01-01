@@ -17897,9 +17897,14 @@ function bridge.setRates(args)
 		savedAssumed, assumedMods = assumedMods, kept
 		build.configTab:BuildModList()
 	end
-	for k, statSet in ipairs(granted.statSets or { }) do
+	-- (FIX6, U852: mechr1.stance_sets) args.only = <a set's label>: that set's row alone; args.dps = a percentage: the rows with that much
+	-- "more DPS" on the skill, PoB's own answer to how far an ailment over its stack cap follows it (CalcOffence 5140-5192)
+	for k, statSet in ipairs(granted.statSets or { }) do if not (args and args.only) or statSet.label == args.only then
 		instance.statSet[id], instance.statSetCalcs[id] = k, k
 		local ok, env = pcall(calcs.initEnv, build, "CALCULATOR")
+		if ok and env and env.modDB and args and tonumber(args.dps) then
+			env.modDB:NewMod("DPS", "MORE", tonumber(args.dps), "Bridge DPS")
+		end
 		local entry = { index = k, label = statSet.label or "" }
 		if ok and env and env.player.mainSkill and pcall(calcs.perform, env, true) then
 			local output = env.player.output
@@ -18071,7 +18076,7 @@ function bridge.setRates(args)
 			entry.without = without
 		end
 		sets[#sets + 1] = entry
-	end
+	end end
 	if savedAssumed then
 		assumedMods = savedAssumed
 		build.configTab:BuildModList()

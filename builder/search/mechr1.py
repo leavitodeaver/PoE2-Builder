@@ -2310,13 +2310,31 @@ AILMENT_FIELDS = ("BleedDPS", "IgniteDPS", "PoisonDPS", "TotalDot")
 # own damage over time keeps the Dot line, and the DPS MORE moves it only where it stacks (6139). POE2_STANCE_AILMENTS=0: as before.
 STANCE_AILMENTS = os.environ.get("POE2_STANCE_AILMENTS", "1") != "0"
 AILMENTS_OF = {"BleedDPS": "Bleed", "IgniteDPS": "Ignite", "PoisonDPS": "Poison"}
+# (FIX6, U852; U500's rest, found on real PoB: build 1029's Bleeding stood at 67 where its uses' average is 51) An ailment whose stacks are
+# full still grows with the DPS MORE: PoB counts that line into the stacks, and the more of them compete, the better the strongest one's
+# roll (RollAverage, CalcOffence 5140-5148) and the likelier it is a critical's (5187). Neither can be worked out from a row (it lacks the
+# hit's two ends), so the engine is asked for the scored set with that line on it (bridge.setRates' `only` and `dps`), only where the
+# stacks go past full. POE2_STANCE_STACKS=0: the cap alone, as in 09cc88f24
+STANCE_STACKS = os.environ.get("POE2_STANCE_STACKS", "1") != "0"
+AT_DPS = "_at_dps"  # (a setRates row's key: the set's row with the DPS MORE of x times on it)
+
+
+def stance_sets(build, index: int, active: int, tag: str) -> list[dict]:
+    """(U500, U852) The setRates rows of the skill's sets without the lines of `tag`, each able to ask the engine for itself at x times the
+    DPS (AT_DPS)."""
+    def at_dps(label: str):
+        return lambda x: next(iter(build.call("setRates", index=index, active=active, without=[tag], only=label,
+                                              dps=round(100 * (x - 1), 4))["sets"]), None) or {}
+
+    sets = build.call("setRates", index=index, active=active, without=[tag])["sets"]
+    return [{**s, AT_DPS: at_dps(s["label"])} if s.get("label") else s for s in sets] if STANCE_STACKS else sets
 
 
 def ailment_lines(skill: str | None, tag: str, was: dict[str, float], now: dict[str, float], dps: float,
                   row: dict) -> tuple[list[dict], float]:
     """(U500) (mods that bring `skill`'s damage a second by AILMENT_FIELDS from `was` (the scored set's) to `now` beside a DPS MORE
     of x`dps`, what no line can bring because the scored set has none of it). `row`: the scored set's own setRates row."""
-    mods, rest = [], 0.0
+    mods, rest, lifted = [], 0.0, None
     for field in AILMENT_FIELDS:
         a, b = max(float(was.get(field) or 0.0), 0.0), max(float(now.get(field) or 0.0), 0.0)
         if field == "TotalDot":
@@ -2324,6 +2342,10 @@ def ailment_lines(skill: str | None, tag: str, was: dict[str, float], now: dict[
         else:
             full = float(row.get(f"{AILMENTS_OF[field]}StackPotential") or 0.0)
             moved = min(1.0, full * dps) / min(1.0, full) if full > 0 else dps
+            if a > 0 and full * max(dps, 1.0) > 1 + 1e-9 and abs(dps - 1) > 1e-9 and callable(row.get(AT_DPS)):  # (U852)
+                lifted = row[AT_DPS](dps) if lifted is None else lifted
+                if float(lifted.get(field) or 0.0) > 0 and float(row.get(field) or 0.0) > 0:
+                    moved = float(lifted[field]) / float(row[field])
         if a <= 0 or moved <= 0:
             rest += b
             continue
