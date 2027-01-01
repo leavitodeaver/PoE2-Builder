@@ -9544,6 +9544,21 @@ def gem_stat_skills() -> list[str]:
 # reads the store's three numbers (SPECTRAL_FAMILY_STATS) from the main's support_stats and stands still without them, and
 # nothing asked the engine for them, so it never ran. POE2_SPECTRAL_FAMILY=0: as before.
 SPECTRAL_FAMILY_ASKED = os.environ.get("POE2_SPECTRAL_FAMILY", "1") != "0"
+# (U612, AUD1's find, an OVERCOUNT) Ambrosia I / II ("Supported Skills consume a percentage of your maximum Mana Flask charges, Gaining a
+# percentage of damage as extra Lightning damage per Mana Flask charge consumed": 14 % and 2 % a charge, 35 % and 1 %) and Concoct I / II
+# (20 % / 30 % of the Life Flask's, 3 % more Bleeding magnitude a charge), 27643583's sup_int / sup_str. PoB counts floor(share x maximum)
+# charges on every hit, whatever the flask holds, and our only reader of the need was the search's own choice of supports
+# (usage.Usage.sustained). Now each of the main skill's uses gets its share of what the flask makes a second, its stock spread over
+# the fight (flasks.charges_per_second), so the bonus counts x min(1, made / (uses a second x charges a use)); and those charges leave the
+# flask before you drink it (flasks.drink_charges, a round behind). UNVERIFIED: that a use with fewer charges than it asks still goes off and
+# takes what is there (read from "per charge consumed"; the other reading gives the whole bonus to as many uses as are paid in full, the
+# same mean for Ambrosia). Not read: such a support on a skill beside the main one (the full bonus, as before). POE2_FLASK_FED=0: as before.
+FLASK_FED = os.environ.get("POE2_FLASK_FED", "1") != "0"
+FLASK_FED_STATS = {  # {pool: (the share of its charges a use consumes, the bonus a charge)}
+    "Mana": ("consume_%_of_maximum_mana_flask_charges_on_skill_use", "gain_%_damage_as_lighting_per_mana_flask_charge_consumed"),
+    "Life": ("consume_%_of_maximum_life_flask_charges_on_skill_use",
+             "support_concoct_bleed_effect_+%_final_per_life_flask_charge_consumed")}
+FLASK_FED_TAG = "FlaskFedSupport"
 
 
 def gem_stat_support_stats() -> list[str]:
@@ -9558,7 +9573,8 @@ def gem_stat_support_stats() -> list[str]:
                                          BHATAIR_STAT, TRICKSTER_STAT, OLROTH_STAT, VRUUN_STAT,
                                          UHTRED_RITE_STAT, NOVA_STAT, SACRIFICE_STAT,
                                          COMBO_DECAY_STAT, COMBO_FALLOFF_STAT, *RETREAT_STATS, *RISING_TEMPEST_STATS}
-                  | (set(SPECTRAL_FAMILY_STATS) if SPECTRAL_FAMILY_ASKED else set()))  # (gem_stat_life_loss and muster_kinds_model read these;
+                  | (set(SPECTRAL_FAMILY_STATS) if SPECTRAL_FAMILY_ASKED else set())  # (gem_stat_life_loss and muster_kinds_model read these;
+                  | ({s for pair in FLASK_FED_STATS.values() for s in pair} if FLASK_FED else set()))
     # GEM42: vruun_combo_share reads the Combo decay)
 
 
@@ -10463,6 +10479,9 @@ STUN_BAR_HOW = "_stun_bar_how"  # (MECHC94: Assumptions sets both from recovery.
 RETALIATE_STATS = ("support_max_attack_damage_+%_final_from_current_poise",
                    "support_max_attack_damage_+%_final_if_current_poise_is_nonzero")
 STUN_BAR_READERS = (*RETALIATE_STATS, "support_hit_damage_stun_multiplier_+%_final_from_current_poise")  # (MECHC94: who needs the fill)
+# (FIX3 found the same the same day, U840: POE2_RETALIATE_10=0 takes the new name out, as before)
+if os.environ.get("POE2_RETALIATE_10", "1") == "0":
+    STUN_BAR_READERS = tuple(s for s in STUN_BAR_READERS if s != RETALIATE_STATS[1])
 
 
 def stun_bar_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
@@ -11657,6 +11676,52 @@ def anaemia_10(texts: list[str], stats: dict) -> tuple[float, str]:
                  "MEDIUM)")
 
 
+# (U505, AUD1's find; an OVERCOUNT up to the build's whole number) "Losing Life due to taking damage removes an equal amount of
+# Corrupted Blood to double the amount of Life lost" (KeywordPopups CorruptedBlood): it adds at most as much again as the damage
+# the build really does. Every reader took PoB's raw Full DPS for that damage: it still holds the entries our rules cut
+# (Objective.entry_scales / press_scales) and lacks what is added beside PoB. Fragments of the Past (1734), whose own explosion counts 0
+# for want of Ward, read 443 DPS of Corrupted Blood doubling nothing. Now BLOOD_LOSS holds Objective.boss_loss of the build as it last
+# settled (a round behind), less what Corrupted Blood itself added (BLOOD_INPUTS: extra Life lost is no new damage to double; Bloodmoon
+# Beams' own hits inflict it, so can't remove it). Under Blood Fever only hits remove it: PoB's hit entries at the same scales (hits
+# added beside PoB aren't told from damage over time there: an UNDERCOUNT). Without an objective (a stand-in): Full DPS, as before.
+# POE2_BLOOD_REAL_DAMAGE=0: as before.
+BLOOD_REAL_DAMAGE = os.environ.get("POE2_BLOOD_REAL_DAMAGE", "1") != "0"
+BLOOD_LOSS = "_blood_loss"
+BLOOD_INPUTS = frozenset(f"Added{n}" for n in (
+    "CorruptedBlood", "TwistedPact", "Bloodbarrier", "SevirasMalice", "GreatwolfsBane", "AmbushCorruptedBlood", "HitCorruptedBlood",
+    "BloodSacrifice", "BloodFever"))
+BLOOD_PARRY_INPUT = "AddedBloodbarrierParry"
+
+
+def blood_loss(objective, stats: dict, mods: list[dict] | None) -> dict | None:
+    """(U505) BLOOD_LOSS's value: `objective`.boss_loss of `stats` without what the last round's `mods` added for Corrupted Blood,
+    and "parry", what Bloodbarrier's Parry added ("all" holds it); None without a whole objective."""
+    if not BLOOD_REAL_DAMAGE or not callable(getattr(objective, "boss_loss", None)):
+        return None
+    added = {m.get("name"): number(m.get("value")) / 100 for m in mods or [] if m.get("kind") == "Derived"}
+    try:
+        loss = objective.boss_loss(stats, sum(v for n, v in added.items() if n in BLOOD_INPUTS))
+    except (AttributeError, TypeError):  # (a partial objective in a test double: Full DPS, as before)
+        return None
+    return {**loss, "parry": min(added.get(BLOOD_PARRY_INPUT, 0.0), loss["all"])}
+
+
+def blood_damage(stats: dict, hits: bool = False) -> float | None:
+    """(U505) The damage a second that can remove Corrupted Blood from the boss: the build's real damage (`hits`: its hits), PoB's Full
+    DPS without BLOOD_LOSS (`hits`: None, the caller's own reading). It moves in a what-if as Full DPS does."""
+    loss, full = stats.get(BLOOD_LOSS), number(stats.get("FullDPS"))
+    if not loss:
+        return None if hits else full
+    real = float(loss["hits" if hits else "all"])
+    return full * (real / float(full)) if full > 0 else real
+
+
+def blood_scale(stats: dict, name: str | None, source: str | None = None, main: bool = False) -> float | None:
+    """(U505) What the score leaves of the Full DPS entry `name` (`main`: of the main skill's hits); None where that isn't known."""
+    loss = stats.get(BLOOD_LOSS) or {}
+    return loss.get("main") if main else (loss.get("scales") or {}).get((name, source))
+
+
 def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float,
                           boost: float = 1.0) -> tuple[float, str]:
     """(R10 MECH146) (added DPS over the boss's whole pool, how) from `inflict` Corrupted Blood a second on a boss of
@@ -11755,7 +11820,7 @@ def bloodbarrier_10(texts: list[str], stats: dict, other_inflict: float = 0.0) -
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     part = bosses.life_share_of_pool(boss.name)
-    dps = number(stats.get("FullDPS"))
+    dps = blood_damage(stats)  # (U505)
     k = 1 + anaemia_10(texts, stats)[0] / 100  # (RECHECK4: Anaemia's 1.0 boost on the one pool)
     both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
     alone = (corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
@@ -11797,7 +11862,7 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
     k = 1 + (anaemia[0] / 100 if rules10.on() and anaemia[1].startswith("Anaemia:") else 0.0)  # (RECHECK4: anaemia_10)
-    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share), k)
+    extra, how = corrupted_blood_extra(inflict, blood_damage(stats), pool * share, pool * (1 - share), k)  # (U505)
     note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
             "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
             "cb_inflict": inflict,  # (MECH147: read by twisted_pact_10, one pool on the boss)
@@ -12960,6 +13025,18 @@ BELL_WEAPON_UNCOUNTED = re.compile(r"^Hits with this weapon do not count towards
 # Hit (k > h: R63-3's next-hit rule) for the rest of the Bell (the Freeze / Electrocute taken to outlast the Bell, and the
 # buildup not decaying between Hits: MEDIUM-LOW); a type both give is present when either is (independent).
 BELL_AILMENT_STAT, BELL_THRESHOLD_STAT = "tempest_bell_physical_damage_%_as_elemental_per_ailment", "bell_ailment_threshold"
+# (U611, AUD1's find, an UNDERCOUNT) 1.0 has the threshold under another name (TempestBellPlayer, 27643583: 18 .. 6,357, the Molten
+# Forge anvil's too); the old one is gone from Stats.json, so the Ailments on the Bell gave nothing. POE2_BELL_THRESHOLD_10=0: as before.
+BELL_THRESHOLD_STAT_10 = "spawned_object_ailment_threshold"
+BELL_THRESHOLD_10 = os.environ.get("POE2_BELL_THRESHOLD_10", "1") != "0"
+
+
+def bell_threshold(level: dict | None) -> float:
+    """The Bell's ailment threshold from its `level` stats, by either name."""
+    level = level or {}
+    return number(level.get(BELL_THRESHOLD_STAT)) or (number(level.get(BELL_THRESHOLD_STAT_10)) if BELL_THRESHOLD_10 else 0.0)
+
+
 BELL_AILMENT_TYPES = {"Fire": "Ignite", "Cold": "Chill", "Lightning": "Shock"}
 BELL_BUILDUP_TYPES = {"Cold": "Freeze", "Lightning": "Electrocute"}  # (MECHB69, R64-8)
 
@@ -22812,7 +22889,7 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
-    dps = number(stats.get("FullDPS"))
+    dps = blood_damage(stats)  # (U505)
     k = 1 + max(anaemia, 0.0) / 100  # (RECHECK4: Anaemia's 1.0 boost, anaemia_10)
     both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share), k)
     alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share), k)[0] if cry_inflict > 0 else 0.0
@@ -31881,14 +31958,48 @@ def ruzhan_recent(main_speed: float, side: dict[str, float] | None = None) -> tu
                         "OVER side; no cap stated)")
 
 
+# (U506, AUD1's find, an OVERCOUNT for a build that uses no damaging Skill) Ruzhan's Zealotry struck at every 4 s cooldown in
+# every build that has him. The game (27643583): "When you use a damaging Skill, Ruzhan emerges to Strike enemies near your
+# target" (ActiveSkills djinn_fire_slice; summon_fire_djinn.csd "Attacks with Ruzhan's Zealotry when you use a damaging Skill
+# with a 4 second cooldown"). So a strike each cooldown at most, and no more often than you use damaging Skills (`zeal`: the main
+# skill where it deals damage and you use it yourself, and the pressed side skills: Assumptions' djinn_commands). With none, the
+# weapon's own attack (every weapon brings one: PoB's "Default Attack" group) pressed once a cooldown is the play that feeds him:
+# a button of its own under the cap, its time a player main's loss; no button free: 0, with the row. That a Command counts as a
+# damaging Skill you use is UNVERIFIED (not counted). POE2_ZEALOTRY_USES=0: a strike every cooldown, as before.
+ZEALOTRY_USES = os.environ.get("POE2_ZEALOTRY_USES", "1") != "0"
+ZEALOTRY = "FlameSliceFireDjinn"
+ZEALOTRY_COOLDOWN = 4.0
+BASIC_ATTACK_SECONDS = 1.0  # s (a slow weapon's attack; the time a press of the weapon's own attack takes: LOW)
+DAMAGING_TYPES = frozenset({"Damage", "Hit", "Attack", "DamageOverTime"})
+
+
+def zealotry_plan(own: float, cooldown: float, attack: str, room: bool, player_dps: float = 0.0, each: float = 0.0,
+                  how: str = "") -> tuple[float, float, str]:
+    """(U506) (strikes a second, presses of the weapon's own attack a second, how) of Ruzhan's Zealotry: `own` your damaging
+    uses a second (`how`), `cooldown` its cooldown, `attack` the weapon's own attack, `room` a button left for it, `each` a
+    strike's hit, `player_dps` what a player main loses a second you attack with it."""
+    most = 1.0 / max(cooldown, 0.1)
+    if own > 0:
+        return min(own, most), 0.0, f"you use a damaging Skill {own:.3g} times a second ({how})"
+    row = f"you use no damaging Skill yourself; with {attack} pressed once each {cooldown:.3g} s: {each * most:,.1f} DPS"
+    if not room:
+        return 0.0, 0.0, f"{row}, but every button is taken (max_buttons): 0"
+    if player_dps * BASIC_ATTACK_SECONDS >= each:
+        return 0.0, 0.0, f"{row}, less than the {player_dps * BASIC_ATTACK_SECONDS * most:,.1f} DPS its time costs: 0"
+    return most, most, (f"you use no damaging Skill yourself, so {attack} is pressed once each {cooldown:.3g} s to set him off, a "
+                        "button of its own; without it: 0")
+
+
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,
                          radius: tuple[float, str] = (0.3, "the worst-case 0.3 m"),
-                         recent: tuple[float, float, str] | None = None, boss: dict | None = None
+                         recent: tuple[float, float, str] | None = None, boss: dict | None = None,
+                         zeal: tuple[float, float, str] | None = None
                          ) -> tuple[float, list[dict], list[dict], dict]:
     """(added DPS, mods, notes, presses {Command: (uses a second, how)}) for the djinn Commands. `rows`: each Command
     the build has with {stat set: the bridge's minionSkillHit with it}; `player_dps`: the main skill's DPS a press's
     0.4 s costs (0 for a minion main skill); `chilled`: the share of the fight the boss stands on your Chilled Ground;
-    `radius`: the scored boss's hit radius (bosses.hit_radius), for Brutality's blades."""
+    `radius`: the scored boss's hit radius (bosses.hit_radius), for Brutality's blades; `zeal` (U506): zealotry_plan's
+    (strikes a second, presses of your weapon's own attack, how) for Ruzhan's Zealotry."""
     def score(command: DjinnCommand, hits: dict, share: float, run: float | None = None
               ) -> tuple[float, dict, tuple | None, float]:
         """(DPS, note, press, the share of the djinn's time it fills) at `share` of the Command's free use rate; `run`:
@@ -31907,6 +32018,14 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
         cooldown = min(found) if found else command.cooldown
         factor, how, more, rows, spaced = 1.0, "", "", "", ""
         cost = DJINN_COMMAND_CAST if command.pressed else 0.0
+        if zeal is not None and command.skill == ZEALOTRY:  # (U506)
+            if zeal[0] <= 0:
+                return 0.0, {"label": label, "value": 0, "confidence": "MEDIUM",
+                             "basis": (f"{command.name}: 'When you use a damaging Skill, Ruzhan emerges to Strike': {zeal[2]}")
+                             }, None, 0.0
+            cooldown = max(cooldown, 1.0 / zeal[0])
+            if zeal[1] > 0:
+                cost, spaced = BASIC_ATTACK_SECONDS, "Hit once with your weapon's own attack each time he is ready: "
         if command.skill == "KnifeThrowSandDjinn":
             factor = blades_on_boss(radius[0])
             how = (f"{factor:.1f} of its {KNIVES} blades' 1 m eruptions reach the boss (spread evenly over 3 m; "
@@ -31983,6 +32102,8 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             more = f"; all {EMBERS}: {EMBERS * each / max(cooldown, 0.1):,.1f} DPS"
         elif command.skill == "FlameSliceFireDjinn":
             how = "one strike a cooldown while you use damaging skills (Barya of Ruzhan's passive; no press)"
+            if zeal is not None:  # (U506)
+                how = f"a strike when you use a damaging Skill, at most one a cooldown: {zeal[2]}"
         elif command.skill == "ChilledGroundBurstWaterDjinn":
             factor = chilled
             how = f"only with the boss on your Chilled Ground, {chilled:.0%} of the fight"
@@ -58871,6 +58992,34 @@ SPECTRAL_FAMILY_STATS = ("support_spectral_arrows_maximum_spectral_arrows", "sup
                          "support_spectral_arrows_delay_between_projectiles_ms")  # (U609: Staggershot's and Twinshot's too)
 
 
+def flask_fed_model(name: str, pool: str, percent: float, per: float, maxima: list[float], made: float, uses: float,
+                    how: str = "") -> tuple[list[dict], list[dict], float]:
+    """(U612) (mods, notes, charges eaten a second) for Ambrosia (`pool` Mana) or Concoct (Life) on the main skill `name`: `percent` of
+    each flask's `maxima` charges a use, `per` the bonus % a charge, `made` what those flasks make a second, `uses` of it a second."""
+    need = sum(percent / 100 * m for m in maxima)
+    counted = sum(math.floor(percent / 100 * m + 1e-9) for m in maxima)  # (PoB's)
+    if percent <= 0 or per <= 0 or uses <= 0 or need <= 0:
+        return [], [], 0.0
+    share = min(1.0, max(made, 0.0) / (uses * need))
+    full = per * counted
+    support, what = (("Ambrosia", "of damage gained as Lightning") if pool == "Mana" else ("Concoct", "more magnitude of Bleeding"))
+    mods = []
+    if share < 1 and full > 0:
+        mods = [raw_mod("DamageGainAsLightning", "BASE", -full * (1 - share), name, tag=FLASK_FED_TAG) if pool == "Mana" else
+                raw_mod("AilmentMagnitude", "MORE", 100 * ((1 + full * share / 100) / (1 + full / 100) - 1), name,
+                        tag=FLASK_FED_TAG, keywords=["Bleed"])]
+    return mods, [{
+        "label": f"{name}: {support} at the charges your {pool} Flask really has*",
+        "value": f"{full * share:.1f}% {what}, of {full:g}%", "confidence": "MEDIUM",
+        "basis": (f"each use consumes {percent:g}% of its maximum: {need:.1f} charges, {uses:.2f} uses a second: {uses * need:.1f} a "
+                  f"second; the flask makes {made:.2f} a second, its stock spread over the fight{f' ({how})' if how else ''}: {share:.0%} of "
+                  "what the uses ask. PoB counts a full use every time. UNVERIFIED: that a use takes what is there when it finds "
+                  f"fewer. The {pool} Flask is drunk with what is left ({max(made - uses * need, 0.0):.2f} charges a second)"),
+        "rows": [["without the charges", 0.0], ["with them for every use", round(full, 1)]],
+        "play": (f"Charges for your {pool} Flask (charges gained a second, kills, a flask with a larger maximum) or fewer, harder "
+                 f"uses feed {support}; drinking the flask takes them from it.")}], min(max(made, 0.0), uses * need)
+
+
 def spectral_fire(speed: float, most: float, wait: float, delay: float) -> tuple[float, float, str]:
     """(U608) (volleys a second, Spectral Projectiles in each, how) of a store of at most `most` that one use fills by one and
     that fires `wait` s after the last was made, `delay` s apart, at `speed` uses a second (see above)."""
@@ -59257,6 +59406,21 @@ def flame_breath_cooldown_1_0(cooldown: float, base: float | None = None) -> flo
     return number(cooldown) * FLAME_BREATH_COOLDOWN_1_0 / FLAME_BREATH_COOLDOWN_05
 
 
+# (U614, AUD1's find, an OVERCOUNT of 9 %) Two rules read one skill by two cycles. 1.0.0 line 858: "Most skills with cooldowns are now
+# put on cooldown when their effect begins, rather than immediately when you begin to use the skill": the wind-up comes first, then the
+# cooldown runs with the breath, as conditions.flame_breath_cycle has it (MECH148); the damage's share had the wind-up inside the
+# cooldown. UNVERIFIED: whether the cooldown waits for the channel's END in 1.0 (channelled_skill_do_not_go_on_cooldown_on_finishing_
+# channel, 0.4.0c's line, is gone from Stats.json since 27404403 and no patch note names it): a row. POE2_FLAME_BREATH_CYCLE=0: as before.
+FLAME_BREATH_CYCLE = os.environ.get("POE2_FLAME_BREATH_CYCLE", "1") != "0"
+
+
+def flame_breath_every(windup: float, channel: float, cooldown: float) -> float:
+    """Seconds from one Flame Breath's wind-up to the next one's: see U614's note; 0.5: the cooldown from the first moment."""
+    if rules10.on() and FLAME_BREATH_CYCLE:
+        return windup + max(cooldown, channel)
+    return max(windup + channel, cooldown)
+
+
 def flame_breath_model(main: Skill | None, speed: float, cooldown: float, free: float, rage_share: float,
                        rage_how: str, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Flame Breath's damage share of its cooldown cycle (see above). `speed` PoB's hits a second, `cooldown` its
@@ -59268,20 +59432,24 @@ def flame_breath_model(main: Skill | None, speed: float, cooldown: float, free: 
     free = free or FLAME_BREATH_FREE
 
     def share(paid: float, windup: float) -> float:
-        cycle = max(windup + free, cooldown)
-        channel = free + max(0.0, min(1.0, paid)) * max(0.0, cooldown - windup - free)
+        cycle = flame_breath_every(windup, free, cooldown)
+        channel = free + max(0.0, min(1.0, paid)) * max(0.0, cycle - windup - free)
         return min(1.0, channel / cycle) if paid < 1.0 else max(0.0, 1.0 - windup / max(cycle, windup + free))
     windup = FLAME_BREATH_WINDUP / speed
-    head = share(rage_share, windup)
+    head, every = share(rage_share, windup), flame_breath_every(windup, free, cooldown)
+    late = rules10.on() and FLAME_BREATH_CYCLE
     return [raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=FLAME_BREATH_ENTRY)], [{
-        "label": f"{main.name}: its channel {head:.0%} of each {max(windup + free, cooldown):.1f} s cooldown*",
+        "label": f"{main.name}: its channel {head:.0%} of each {every:.1f} s {'cycle' if late else 'cooldown'}*",
         "value": f"x{head:.3f}", "confidence": "LOW", "entry": FLAME_BREATH_ENTRY,
         "basis": (f"PoB scores its hits nonstop ({speed:.2f} a second) with the {cooldown:.2f} s cooldown not limiting "
-                  "them (probe POE2T4763). The game: the cooldown runs from each channel's start, a channel lasts its "
+                  "them (probe POE2T4763). The game: the cooldown runs from "
+                  + ("the breath's start, after the wind-up" if late else "each channel's start") + ", a channel lasts its "
                   f"{free:g} s Rage-free window plus what Rage pays ({rage_how}; no Rage gained while in use), after a "
                   f"{windup:.2f} s wind-up (4 attack times at its own speed, MEDIUM-LOW): x{head:.3f}. Rows: no Rage "
                   f"x{share(0.0, windup):.3f}; Rage paying all x{share(1.0, windup):.3f}; the wind-up at 8x that "
-                  f"(without its attack speed multiplier) x{share(rage_share, windup * 8):.3f}. The ailment readers take the "
+                  f"(without its attack speed multiplier) x{share(rage_share, windup * 8):.3f}"
+                  + (f"; the cooldown only from the channel's end (UNVERIFIED) x{free / (windup + free + cooldown):.3f}" if late else "")
+                  + ". The ailment readers take the "
                   "same cut (build.main_hit_cut)"),
         "play": (f"Press {main.name} as its cooldown ends and channel through the Rage-free window"
                  + (" and on with Rage" if rage_share > 0 else "") + "; use other skills while it recovers.")}]

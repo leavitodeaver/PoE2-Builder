@@ -1547,8 +1547,11 @@ def ambush_cb_hit_dps(stats: dict, hit: dict | None) -> float:
 def hit_dps(stats: dict) -> tuple[float, str]:
     """(MECHR22) (the hit part of the build's Full DPS, how): FullDPS x the main skill's hit share (TotalDPS /
     CombinedDPS), capped at PoB's own SkillDPS entries with no ailment source when `stats` holds them (POE2T31852: the
-    share alone counted half of Viper Strike's Poison as hits)."""
+    share alone counted half of Viper Strike's Poison as hits). (FIX3, U505) At the scales the score leaves of those entries."""
+    from builder.search import models
     from builder.search.passive_models import hit_share
+    if (real := models.blood_damage(stats, hits=True)) is not None:
+        return real, "PoB's own hit entries as the build really uses them"
     share = number(stats.get("FullDPS")) * hit_share(stats)
     entries = stats.get("SkillDPS")
     if isinstance(entries, list) and entries:
@@ -1602,14 +1605,14 @@ def ambush_corrupted_blood(texts: list[str], stats: dict, hit: dict | None, name
     # CorruptedBlood): the drain is FullDPS less those hits; under Blood Fever (blood_fever_pct) damage over time can't
     # remove it either, so only the hit part (passive_models.hit_share, MEDIUM: the main's split) less those hits
     own_hits = inflict * 100.0 / pct
-    full = models.number(stats.get("FullDPS"))
+    full = models.blood_damage(stats)  # (FIX3, U505: the damage the build really does)
     fever = blood_fever_pct(texts) > 0
     dps = max((hit_dps(stats)[0] if fever else full) - own_hits, 0.0)  # (MECHR22: PoB's own hit entries under Fever)
     k = 1 + models.anaemia_10(texts, stats)[0] / 100
     both, how = models.corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
     alone = (models.corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
              if other_inflict > 0 else 0.0)
-    drain_how = (f"; it is removed by {dps:,.0f} DPS: {'the hit part of ' if fever else ''}FullDPS {full:,.0f} less the "
+    drain_how = (f"; it is removed by {dps:,.0f} DPS: {'the hit part of ' if fever else ''}your damage {full:,.0f} less the "
                  f"Ambushing hits' own {own_hits:,.0f} (hits that inflict Corrupted Blood can't remove it"
                  + ("; under Blood Fever damage over time can't either" if fever else "") + ")")
     added = max(both - alone, 0.0)
@@ -2774,7 +2777,7 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
 # - PoB's own duration for the copy skill (its useRates row: base_skill_effect_duration 2000 x the build's Skill Effect
 #   Duration modifiers; KW 1108 Shade: "affected by modifiers to Skill Effect Duration"), else the 2 s base;
 # - x the build's "N% increased Shade duration" (stealth.shade_inputs' ShadeDuration total, which PoB can't read; summed
-#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM);
+#   apart from PoB's Duration increases, a small overcount against adding them, MEDIUM; FIX3, U703: in one sum with them);
 # - "Shade duration is infinite" (UniqueShadesDoNotExpire1, shades_do_not_expire): the Shade stands until destroyed.
 # 1.0 only (0.5's copy isn't a Shade).
 SHADES_NEVER_EXPIRE = re.compile(r"^Shade duration is infinite$|^Shades do not expire$", re.I)
@@ -2800,6 +2803,9 @@ def void_shade_seconds(build, row: dict | None) -> tuple[float, str]:
 
     shade_s, _, how = stealth.shade_inputs(build)
     scale = shade_s / stealth.SHADE_SECONDS if stealth.SHADE_SECONDS > 0 else 1.0
+    # (FIX3, U703) PoB's seconds hold the build's Skill Effect Duration already: the Shade lines join that sum, once
+    if pob > 0 and (mods := stealth.duration_mods(build)) != (0.0, 1.0):
+        scale /= mods[1] * (1 + mods[0] / 100) if mods[1] > 0 and mods[0] > -100 else 1.0
     seconds = base * scale
     parts = [f"PoB's {pob:.2f} s with the build's Skill Effect Duration" if pob > 0 and abs(pob - VOID_COPY_SECONDS) > 1e-6
              else "", f"x{scale:.2f} from {how}" if abs(scale - 1) > 1e-9 else ""]
@@ -4366,20 +4372,27 @@ CB_NO_CONSUME_STAT = "hits_cannot_consume_corrupted_blood"
 
 
 def cb_blocked_hits(skills: list[dict], main_name: str | None, main_group, main_hit_dps: float,
-                    skill_dps: list[dict] | None) -> list[tuple[str, float]]:
+                    skill_dps: list[dict] | None, stats: dict | None = None) -> list[tuple[str, float]]:
     """[(what, hit DPS)] of the build's hits that can't remove Corrupted Blood by CB_NO_CONSUME_STAT (the bridge's
     activeSkills rows' supportStats): the main skill's own hit DPS (PoB's TotalDPS) when it carries it; a side skill's
-    PoB SkillDPS entries of its name (its Full DPS part; none: 0, it isn't in Full DPS) once a name."""
+    PoB SkillDPS entries of its name (its Full DPS part; none: 0, it isn't in Full DPS) once a name. (FIX3, U505) Each at what the
+    score leaves of it, where `stats` say."""
+    from builder.search import models
+
     out, seen = [], set()
+    left = {} if stats is None else {"main": models.blood_scale(stats, None, main=True)}
     for s in skills or []:
         if s.get("disabled") or number((s.get("supportStats") or {}).get(CB_NO_CONSUME_STAT)) <= 0:
             continue
         name = s.get("name")
         if name == main_name and s.get("group") == main_group:
-            out.append((f"{name} (main)", max(number(main_hit_dps), 0.0)))
+            scale = left.get("main")
+            out.append((f"{name} (main)", max(number(main_hit_dps), 0.0) * (1.0 if scale is None else scale)))
         elif name and name != main_name and name not in seen:
             seen.add(name)
             dps = sum(number(e.get("dps")) for e in skill_dps or [] if e.get("name") == name and not e.get("source"))
+            scale = models.blood_scale(stats or {}, name)
+            dps *= 1.0 if scale is None else scale
             if dps > 0:
                 out.append((name, dps))
     return out

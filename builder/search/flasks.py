@@ -232,6 +232,8 @@ class Charges:
     bow_attacks: float = 0.0
     # (MECHC103, AUDIT66 A66-28) Trarthan Ingenuity: Mana Flask charges a Grenade main skill consumes a use (0 without it)
     grenade_charges: float = 0.0
+    # (U612, models.FLASK_FED_STATS) charges a second that Ambrosia / Concoct on the main skill eat of the Mana / Life flask: ((pool, rate), ...)
+    fed: tuple = ()
     life_flask_to_es: bool = False
     life_flask_es_instead: bool = False
     es_recovery_mod: float = 1.0
@@ -366,6 +368,10 @@ class Charges:
                 from dataclasses import replace
 
                 gain = replace(gain, vile_burst=burst, vile_every=every)
+        if fed := getattr(build, "flask_fed", None):  # (U612: a round behind)
+            from dataclasses import replace
+
+            gain = replace(gain, fed=tuple(sorted(fed.items())))
         if trarthan := trarthan_draw(build, gain, texts if texts is not None else _texts(build)):  # (A66-28)
             from dataclasses import replace
 
@@ -1305,7 +1311,12 @@ def _texts(build) -> list[str]:
 
 
 def drink_charges(info: dict, gain: Charges, pool: str | None) -> float:
-    """Charges a second left for drinking the flask: charges_per_second less what The Lethal Draw's Bow Attacks consume
+    """Charges a second left for drinking the flask: what unfed_charges leaves, less what Ambrosia / Concoct eat (U612)."""
+    return max(unfed_charges(info, gain, pool) - sum(rate for of, rate in gain.fed if of == pool), 0.0)
+
+
+def unfed_charges(info: dict, gain: Charges, pool: str | None) -> float:
+    """charges_per_second less what The Lethal Draw's Bow Attacks consume
     from the Life flask first (MECHC27; COV31's G4-1: its damage, assumptions.lethal_draw_share, and drinking the flask
     both counted the same charges, a double credit). It consumes "if possible" on every Bow Attack, so it takes the
     charges as they come: min(made, attacks x N% x the flask's maximum charges)."""

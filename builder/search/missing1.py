@@ -106,10 +106,16 @@ def hit_corrupted_blood(parts: list[tuple[str, float, float, str]], name: str, s
     if not HIT_BLOOD or not rules10.on() or not parts:
         return [], []
     total = number(stats.get("TotalDPS"))
-    main = total * min(max(share, 0.0), 1.0)
-    whole = max(number(stats.get("FullDPS")), number(stats.get("CombinedDPS")))
-    whole = max(whole - (total - main), main)
-    hits = max(mechr1.hit_dps(stats)[0] - (total - main), main) if number(stats.get("FullDPS")) > 0 else main
+    if stats.get(models.BLOOD_LOSS):  # (FIX3, U505: every part as the score counts it)
+        left = models.blood_scale(stats, None, main=True)
+        main = total * (min(max(share, 0.0), 1.0) if left is None else left)
+        whole = models.blood_damage(stats)
+        hits = mechr1.hit_dps(stats)[0]
+    else:
+        main = total * min(max(share, 0.0), 1.0)
+        whole = max(number(stats.get("FullDPS")), number(stats.get("CombinedDPS")))
+        whole = max(whole - (total - main), main)
+        hits = max(mechr1.hit_dps(stats)[0] - (total - main), main) if number(stats.get("FullDPS")) > 0 else main
     crit = crit_damage_share(number(stats.get("CritChance")) / 100, number(stats.get("CritMultiplier")))
     typed = models.typed_averages(stats)
     every = sum(number(v[0]) for v in typed.values())
@@ -118,8 +124,10 @@ def hit_corrupted_blood(parts: list[tuple[str, float, float, str]], name: str, s
     sides = 0.0  # (FIX3, U371: the hits of the skills beside the main one that inflict it themselves)
     for kind, pct, weight, text in parts:
         if kind == "side":
-            dealt = sum(number(e.get("dps")) * models.entry_count(e.get("count")) for e in stats.get("SkillDPS") or []
-                        if e.get("name") == text and not e.get("source"))
+            left = models.blood_scale(stats, text)  # (FIX3, U505)
+            dealt = (1.0 if left is None else left) * sum(
+                number(e.get("dps")) * models.entry_count(e.get("count")) for e in stats.get("SkillDPS") or []
+                if e.get("name") == text and not e.get("source"))
             sides += dealt
             inflict += pct / 100 * dealt * weight
             words.append(f"{text}: {pct:g}% of its own {dealt * weight:,.0f} hit DPS" + ("" if dealt > 0 else " (not in Full DPS)"))
@@ -298,8 +306,10 @@ def blood_sacrifice_model(level: dict, stats: dict, duration: float, cast: float
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM", "entry": BLOOD_SACRIFICE_ENTRY,
                      "basis": f"{said}, but the boss isn't in your Presence{f' ({presence_how})' if presence_how else ''}: 0, "
                               "not pressed", "play": "Fight inside your Presence, or make it larger, to use it"}], 0.0, 0.0
-    whole = max(number(stats.get("FullDPS")), number(stats.get("CombinedDPS")))
-    hits = mechr1.hit_dps(stats)[0] if number(stats.get("FullDPS")) > 0 else number(stats.get("TotalDPS"))
+    whole = (models.blood_damage(stats) if stats.get(models.BLOOD_LOSS) else  # (FIX3, U505)
+             max(number(stats.get("FullDPS")), number(stats.get("CombinedDPS"))))
+    hits = (mechr1.hit_dps(stats)[0] if stats.get(models.BLOOD_LOSS) or number(stats.get("FullDPS")) > 0
+            else number(stats.get("TotalDPS")))
     drain = max((hits if fever else whole) - other_hits, 0.0)
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)

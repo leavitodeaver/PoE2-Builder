@@ -1407,6 +1407,14 @@ CHARGED_STAFF_MS = "charged_staff_buff_duration_per_stack_ms"
 CHARGED_STAFF_TAG = "ChargedStaff"
 CHARGED_STAFF_IGNORED = "active_skill_is_ignored_by_charged_staff"
 CHARGED_STAFF_IGNORES = ("Frozen Locus",)
+# (U613, AUD1's find; an OVERCOUNT over (maximum / 6) Power Charges spent a second, an UNDERCOUNT under it) The buff "grants {0} to {1}
+# Added Quarterstaff Attack Lightning damage per Power Charge Consumed, up to your maximum Power Charges", "duration is 6 seconds per
+# Power Charge Consumed", and "Reusing this skill while the Buff is active adds to the Buff's duration and damage" (charged_staff.csd,
+# 27643583; poe2wiki: "does not allow you to bypass the max"): ONE counted buff, as Slicing Winds', whose sentence is the same for Frenzy
+# Charges: up = min(1, charges a second x the seconds each buys); stacks = the maximum while it never ends, else what a press consumes.
+# Ours was charges x seconds, without an end. POE2_CHARGED_STAFF_CAP=0: as before.
+CHARGED_STAFF_CAP = os.environ.get("POE2_CHARGED_STAFF_CAP", "1") != "0"
+POWER_CHARGES_BASE = 3.0  # (the game's own maximum, where PoB gives none)
 # (MECHC54; RESEARCH47 R47-3 row 9, the manager 12:05 22 Nov; a possible OVERCOUNT) a live bug: maxroll (Whirling
 # Assault guide, 4 Sep) says Charged Staff with a TALISMAN equipped "appears to be active, but provides no damage or
 # buffs"; no patch line fixes it (grep_notes.py --history "Charged Staff": the last entry 0.5.4f, a shapeshift fix), so
@@ -6016,6 +6024,50 @@ def dark_effigy(build: Build) -> tuple[list[dict], list[dict]]:
     return models.dark_effigy_model(debuffs, pob, 1.0 if hexed else 0.0, 1.0 if poisoned else 0.0)
 
 
+def used_by_you(build: Build, main: models.Skill | None) -> bool:
+    """(U506) Whether the main skill is a damaging Skill that you use yourself: it deals damage by its types, and no minion,
+    totem or trigger uses it."""
+    if main is None or getattr(main, "triggered", False) or getattr(main, "by_totem", False):
+        return False
+    types = set(skill_types_of(build.ctx, main.name))
+    return bool(types & models.DAMAGING_TYPES) and not types & {"Minion", PRESSED_TOTEM, "Triggered", "InbuiltTrigger"}
+
+
+def button_free(build: Build, but: set[str], more: int = 0) -> bool:
+    """(U506) Whether the request's button cap leaves room for one more press, beside the search's own count of the build's
+    buttons (Gems.buttons; `but`: names not to count, `more`: presses this pass still has to record)."""
+    cap = getattr(getattr(getattr(build, "ctx", None), "request", None), "max_buttons", None)
+    if cap is None:
+        return True
+    from types import SimpleNamespace
+
+    from builder.search import gems as gems_mod
+
+    try:
+        names = gems_mod.Gems.buttons(SimpleNamespace(build=build, ctx=build.ctx))
+    except Exception:  # noqa: BLE001 - (a stand-in build: nothing to count)
+        return True
+    last = getattr(build, persist_press.PRESSES_LAST, None) or {}  # (those that a model of this pass hasn't recorded yet)
+    return len((set(names) | set(last)) - but) + more < cap
+
+
+def zealotry_uses(build: Build, main: models.Skill | None, speed: float, side: dict[str, float], hits: dict, player: float
+                  ) -> tuple[tuple[float, float, str], str]:
+    """(U506) (models.zealotry_plan's answer, the weapon's own attack) for Ruzhan's Zealotry with `hits` its minionSkillHit
+    by stat set, `speed` the main skill's uses a second (0 where you don't use it), `side` the pressed damaging side skills'."""
+    found = [models.number(h.get("Cooldown")) for h in hits.values() if models.number(h.get("Cooldown")) > 0]
+    each = sum(models.number(h.get("AverageDamage")) or models.number(h.get("AverageHit")) for h in hits.values())
+    attack = next((g["skills"][0]["name"] for g in build.groups()
+                   if g.get("source") == "Default Attack" and g.get("skills")), "your weapon's own attack")
+    parts = ([f"{main.name} {speed:.3g}"] if speed > 0 and main is not None else []) + [
+        f"{n} {r:.3g}" for n, r in side.items() if r > 0]
+    own = speed + sum(r for r in side.values() if r > 0)
+    pressed = f"{attack} (sets off Ruzhan's Zealotry)"
+    room = own > 0 or button_free(build, {pressed}, len(getattr(build, "djinn_presses_last", None) or ()))
+    return models.zealotry_plan(own, min(found) if found else models.ZEALOTRY_COOLDOWN, attack, room, player, each,
+                                ", ".join(parts)), pressed
+
+
 def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Disciple of Varashta's djinn Commands (models.djinn_commands_model, MECH83): the
     djinns' groups (the Barya notables' granted summons), the Commands the tree grants, each scored by the bridge's
@@ -6070,9 +6122,18 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
             for r in build.call("useRates", indices=sorted(side_groups))["rates"]:
                 if r.get("index") in side_groups:
                     side_rates[side_groups[r["index"]]] = conditions_mod.skill_use_rate(r, choices)[0]
+    zeal, attack = None, ""
+    strikes = next((h for c, h in rows if c.skill == models.ZEALOTRY), None)
+    if models.ZEALOTRY_USES and strikes is not None:  # (U506)
+        speed = speed if used_by_you(build, main) else 0.0
+        zeal, attack = zealotry_uses(build, main, speed, side_rates, strikes, player)
+        if zeal[1] > 0:  # (the weapon's own attack is a damaging Skill you use, so his "used Recently" counts it too)
+            side_rates[attack] = zeal[1]
+            persist_press.record(build, attack, zeal[1], zeal[2])
     dps, mods, notes, presses = models.djinn_commands_model(rows, player, chilled, radius,
                                                             models.ruzhan_recent(speed, side_rates),  # (RAMP13)
-                                                            boss={"_boss": boss})  # (MECH142, A62-2: Ruzhan's stay)
+                                                            boss={"_boss": boss}, zeal=zeal)  # (MECH142, A62-2: Ruzhan's stay)
+    build.djinn_presses_last = tuple(presses)  # (U506: button_free's `more`, a round behind)
     fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the ledger's share, its presses with it)
     dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))
     presses = {n: (r * fit, how) for n, (r, how) in presses.items()} if fit < 1 else presses
@@ -6142,7 +6203,8 @@ def blood_sacrifice(build: Build, main: models.Skill | None, level: dict, before
                 continue
             row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
             minion = main is not None and bool(main.summon)
-            stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            stats = {**build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"]),
+                     models.BLOOD_LOSS: getattr(build, "blood_loss", None)}  # (FIX3, U505)
             place = conditions_mod.boss_in_presence(build, None)
             mods, notes, rate, spent = missing1.blood_sacrifice_model(
                 level, stats, number(row.get("duration")), number(row.get("castTime")),
@@ -7718,6 +7780,31 @@ def charged_use_cut(build) -> float:
         return 1.0
     held = getattr(build, "main_cost_cut_charged", None)
     return main_use_cut(build) if held is None else max(0.0, min(1.0, number(held)))
+
+
+def flask_fed(build: Build, main: models.Skill | None, stats: dict) -> tuple[list[dict], list[dict], dict[str, float]]:
+    """(U612, models.flask_fed_model) (mods, notes, {pool: charges eaten a second}) for Ambrosia and Concoct on the main skill: its
+    uses at its share of the fight, the charges each flask of the pool makes before anything drinks it."""
+    mods, notes, eaten = [], [], {}
+    asked = {pool: (number(main.support_stats.get(share)), number(main.support_stats.get(per)))
+             for pool, (share, per) in models.FLASK_FED_STATS.items()} if models.FLASK_FED and main is not None else {}
+    if not any(share > 0 and per > 0 for share, per in asked.values()) or main.triggered:
+        return mods, notes, eaten
+    gain, equipped = flasks_mod.Charges.of(build), getattr(build, "equipped", None) or {}
+    uses = number(stats.get("Speed")) * main_time_share(build, main, hits=False)
+    for pool, (share, per) in asked.items():
+        raws = [equipped[s].raw for s in flasks_mod.pool_slots(equipped, pool) if equipped.get(s) is not None]
+        if share <= 0 or per <= 0 or not raws:  # (no such flask: PoB counts no charges either)
+            continue
+        infos = build.call("flaskData", raws=raws)["results"]
+        more, why, eats = models.flask_fed_model(
+            main.name, pool, share, per, [number(x.get("chargesMax")) for x in infos],
+            sum(flasks_mod.unfed_charges(x, gain, pool) for x in infos), uses,
+            f"with {flasks_mod.kill_charges(gain):.2f} from the boss's adds killed, LOW" if gain.add_kills > 0 else "")
+        mods, notes = mods + more, notes + why
+        if eats > 0:
+            eaten[pool] = eats
+    return mods, notes, eaten
 
 
 def main_time_share(build: Build, main: models.Skill | None, hits: bool = True, cost: bool = True) -> float:
@@ -11706,6 +11793,10 @@ class Assumptions:
         stats = build.call("stats", fields=models.MODEL_FIELDS)
         stats[models.IGNITE_STANDING] = getattr(build, "ignite_standing", None)  # (FIX2, U339: a round behind)
         stats.update(models.dazed_stats(build))  # (MECH70: a Dazed boss's Stun Buildup, heavy_stun_rate)
+        build.blood_loss = models.blood_loss(getattr(build, "objective", None), build.call(  # (FIX3, U505: a round behind)
+            "stats", fields=["FullDPS", "SkillDPS", "LedgerAddedDPS", *HUNT_FIELDS]), getattr(self, "mods", None)
+        ) if rules10.on() and models.BLOOD_REAL_DAMAGE else None
+        stats[models.BLOOD_LOSS] = build.blood_loss
         # (R10 MODEL18: COST_CUT_READERS) the cut for the pure models that read the main's uses off this Speed
         # (models.MAIN_PAID_KEY: _skill_rate's main branch, own_uses / minion_deaths' Sacrifice and Minion Pact)
         stats[models.MAIN_PAID_KEY] = main_use_cut(build)
@@ -12540,6 +12631,8 @@ class Assumptions:
                                                          strike=bool(main and main.melee) and mechr1.is_strike(
                                                              build.ctx, name, main_types),
                                                          conditioned="HasUsageCondition" in main_types)  # (MECHR5, 1.0)
+        fed_mods, fed_notes, build.flask_fed = flask_fed(build, main, stats)  # (U612: Ambrosia, Concoct)
+        hand_mods, hand_notes = hand_mods + fed_mods, hand_notes + fed_notes
         texts = [e["text"] for e in source_lines]
         # (COV76, COVU4's hook) Sine Aequo's Stonefist line comes as three fragments: joined for the Mountain readers only
         mountain_texts = models.join_split_lines(texts)
@@ -15676,8 +15769,8 @@ class Assumptions:
             fb_share, fb_how = models.fissure_rage_paid(main.name, getattr(build, "rage_paid", None))
             # (GEM44: an Empowered breath per Power Charge the build gains, its 50% gained as Lightning)
             fb_speed = number(fb_stats.get("Speed"))
-            fb_cycle = max(models.FLAME_BREATH_WINDUP / fb_speed + (fb_free or models.FLAME_BREATH_FREE),
-                           number(fb_stats.get("Cooldown"))) if fb_speed > 0 else 0.0
+            fb_cycle = models.flame_breath_every(models.FLAME_BREATH_WINDUP / fb_speed, fb_free or models.FLAME_BREATH_FREE,
+                                                 number(fb_stats.get("Cooldown"))) if fb_speed > 0 else 0.0  # (FIX3, U614)
             fb_charge_stats = with_main_share(build, dict(build.call("stats", fields=models.MODEL_FIELDS + [
                 "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance"])), main)
             fb_lines = [e["text"] for e in source_lines]
@@ -18817,7 +18910,8 @@ class Assumptions:
             m13_blood, m13_blood_notes = missing13.blood_parry(
                 [e["text"] for e in source_lines],
                 sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes + gemr5_sm_notes),
-                models.number(stats.get("FullDPS")), m13_pool * m13_part, m13_pool * (1 - m13_part),
+                models.blood_damage(stats) - models.number((stats.get(models.BLOOD_LOSS) or {}).get("parry")),  # (FIX3, U505)
+                m13_pool * m13_part, m13_pool * (1 - m13_part),
                 models.number(getattr(m13_plan, "parries", 0.0)) if m13_plan is not None else 0.0,
                 models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
             hand_mods += [models.added_input("BloodbarrierParry", m13_blood)] if m13_blood > 0 else []
@@ -18948,7 +19042,7 @@ class Assumptions:
             mr22_blocked = mechr1.cb_blocked_hits(
                 mr22_skills, main.name if main is not None else None, main.group if main is not None else None,
                 number(mr21bf_stats.get("TotalDPS")),
-                mr21bf_stats.get("SkillDPS") or [])
+                mr21bf_stats.get("SkillDPS") or [], mr21bf_stats)
             mr22_cbhits = sum(models.number(n.get("cb_hit_dps")) for n in stat_notes + dot_notes + hand_notes)
             mr22_blocked += [("hits that inflict Corrupted Blood", mr22_cbhits)] if mr22_cbhits > 0 else []
             # (MECHR22, the manager 08:03: an OVERCOUNT) the Ambushing hits that inflict Corrupted Blood (the Ambush
@@ -20082,7 +20176,8 @@ class Assumptions:
         if m8_more.VIPER_ENTRY not in forbidden and any(m8_more.VIPER_REGEN.match(t.strip()) for t in m8_texts):  # (MISSING8 8)
             from builder.search import mechr1 as m8_mr
 
-            m8_stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            m8_stats = {**build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"]),
+                        models.BLOOD_LOSS: getattr(build, "blood_loss", None)}  # (FIX3, U505)
             m8_seen = {id(n): n for n in [*notes, *hand_notes, *stat_notes, *dot_notes]}.values()
             m8_hits = (m8_mr.hit_dps(m8_stats)[0] if number(m8_stats.get("FullDPS")) > 0 else number(m8_stats.get("TotalDPS")))
             m8_pool, m8_part = conditions_mod.boss_pool(bosses.of(stats).name), bosses.life_share_of_pool(bosses.of(stats).name)
@@ -22160,7 +22255,7 @@ class Assumptions:
         # the Ailments' stats) (GEM67: Durability's extra Hits a Bell, from the Bell's supports)
         bell_lasts = max((number((x.get("supportStats") or {}).get(models.DURABILITY_STAT)) for x in bell_rows), default=0.0)
         per = number(level.get(models.BELL_AILMENT_STAT))
-        threshold = number(level.get(models.BELL_THRESHOLD_STAT))
+        threshold = models.bell_threshold(level)  # (U611)
         gain = {"label": "Shockwave", "percent": per, "types": list(models.BELL_AILMENT_TYPES)} if per > 0 else None
         sets = {str(x.get("label")): x for x in build.call("setRates", index=group["index"], gainAs=gain)["sets"]}
         impact = number((sets.get("Impact") or {}).get("AverageDamage"))
@@ -29695,6 +29790,8 @@ class Assumptions:
         seconds = (number(level.get(CHARGED_STAFF_MS)) or 6000.0) / 1000
         spent, _presses, how = ((getattr(build, "consume_all", None) or {}).get("Power") or {}).get(
             CHARGED_STAFF, (0.0, 0.0, "no Power Charge source, or Charged Staff has no press rate"))
+        if CHARGED_STAFF_CAP:  # (U613: a stack lasts as long here as in the buff, Skill Effect Duration and all)
+            seconds *= number((next(iter(build.call("useRates", indices=[wave.group])["rates"]), None) or {}).get("durationMod")) or 1.0
         staff = main.attack and not main.triggered and "Staff" in (gem_named(build.ctx, main.name).get("weaponTypes") or [])
         share = main_time_share(build, main)
         uses = number(stats.get("Speed")) * share
@@ -30033,7 +30130,14 @@ class Assumptions:
         rows = build.call("useRates", indices=[group])["rates"] if group else []
         scale = number((rows[0] if rows else {}).get("durationMod")) or 1.0
         flat = number(spent) * seconds
-        stacks = flat * scale
+        stacks, every, shape = flat * scale, flat * scale, ""
+        if CHARGED_STAFF_CAP:  # (U613)
+            from builder.search import r10_gemr1
+
+            most = number(build.call("stats", fields=["PowerChargesMax"]).get("PowerChargesMax")) or POWER_CHARGES_BASE
+            up, stacks, _ = r10_gemr1.slicing_winds_shape(number(spent), seconds * scale, most, number(presses))
+            shape = (f", ONE buff of at most your {most:g} maximum Power Charges: up {up:.0%} of the time at {stacks / up:.1f} stacks = "
+                     f"{stacks:.1f} on average" if up > 0 else "")
         config = build.call("getConfig")["input"]
         held = number(config.get("overridePowerCharges")) if config.get("usePowerCharges") else 0.0
         attack = bool(main is not None and main.attack) and not ignored
@@ -30052,14 +30156,15 @@ class Assumptions:
                           else "no effect on the main skill (not an Attack)")),
             "basis": (f"{how}; each spent charge is a {seconds:g} s stack x its Skill Effect Duration x{scale:.2f} (one "
                       f"shared buff, RESEARCH41 R41-6; the duration RESEARCH44 R44-5, MEDIUM-HIGH): {number(spent):.2f}/s "
-                      f"x {seconds * scale:.2f} s = {stacks:.1f}. Rows: the flat {seconds:g} s (LOW): {flat:.1f} stacks; "
+                      f"x {seconds * scale:.2f} s = {every:.1f}{shape}. Rows: the flat {seconds:g} s (LOW): {flat:.1f} stacks; "
                       f"PoB's reading, the {held:g} Power Charges held as stacks ({low * held:.0f}-{high * held:.0f})"
                       + (f". A Talisman is equipped ({talisman}): maxroll (4 Sep) reports Charged Staff with a Talisman "
                          "\"appears to be active, but provides no damage or buffs\" and no patch line fixes it "
                          "(UNVERIFIED on 0.5.5h), so the buff counts 0; if it works: "
                          f"{stacks:.1f} stacks, {low * stacks:.0f}-{high * stacks:.0f} added Lightning"
                          if attack and talisman else "")),
-            "confidence": "MEDIUM (game numbers; the stacks as charges spent x 6 s)",
+            "confidence": ("MEDIUM (game numbers; one counted buff)" if CHARGED_STAFF_CAP else
+                           "MEDIUM (game numbers; the stacks as charges spent x 6 s)"),
             "play": (f"Charged Staff: press it to spend your Power Charges as they come (its press rate "
                      f"{number(presses):.2f}/s): {stacks:.1f} stacks up; without it, none"
                      + (f". Take the Talisman out of {talisman}: with one equipped the buff is reported to do nothing "

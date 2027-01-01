@@ -281,9 +281,10 @@ def test_staggering_palms_projectile_is_held_to_the_buff_and_the_hitting_attacks
     assert models.staggering_palm_keep(1.0, 7.5, 3.0, 0.77)[0] == 1.0
 
 
-def test_flame_breath_channels_only_part_of_its_cooldown():
+def test_flame_breath_channels_only_part_of_its_cooldown(monkeypatch):
     """Probe POE2T4763: PoB scores its hits nonstop; the game: a 4 s free window (+ Rage) each 10 s cooldown, after a
     wind-up of 4 attack times."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (U614: 0.5's cooldown from the first moment; 1.0's: test_fix3_flask_fed)
     fb = models.Skill("Flame Breath", 1, attack=True)
     mods, notes = models.flame_breath_model(fb, 7.257, 10.032, 4.0, 0.0, "no Rage")
     assert mods[0]["value"] == pytest.approx(100 * (4.0 / 10.032 - 1), abs=0.01)

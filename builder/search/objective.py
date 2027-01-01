@@ -1792,6 +1792,32 @@ class Objective:
             added += self.main_dot_time(stats, share) * self.main_cull(stats) * self.main_entry_scale()
         return (main * share + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
 
+    def boss_loss(self, stats: dict, beside: float = 0.0) -> dict:
+        """(FIX3, U505; models.BLOOD_LOSS's note) What the boss loses a second while the build fights, as dps() counts it before
+        the factors on the whole of it (its Life, uptime and whole-fight gains, which any added damage meets later too):
+        {"all": Full DPS at the entries' real scales + the damage added beside PoB less `beside`, "hits": the part of Full
+        DPS that is hits, "scales": {(entry name, source): what is left of it}, "main": the main skill's hits' own}. Full DPS
+        in both modes, as the boss loses it all; without one the main skill's."""
+        added = max((number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(self.added_dps)) - beside, 0.0)
+        busy, cull = self.busy(), number(getattr(self, "cull_scale", 1.0))
+        moving = getattr(self, "moving_scales", None) or {}
+        scales, hits = {}, 0.0
+        for e in stats.get("SkillDPS") or []:
+            name, source = e.get("name"), e.get("source")
+            walk, own = moving.get((name, source), 1.0), own_scale(self, e)
+            scale = (number(self.entry_scales.get(name, 1.0)) * number(self.press_scales.get(press_key(name, source), 1.0))
+                     * (max(cull, 0.0) if name == CULL_ENTRY else 1.0) * walk - (busy * own * walk if own_entry(self, e) else 0.0))
+            scales[name, source] = 0.0 if name in self.on_death or (source or name) in self.on_death else max(scale, 0.0)
+            if not source and name != POOLED_DOT:
+                hits += number(e.get("dps")) * entry_count(e.get("count")) * scales[name, source]
+        full = number(stats.get("FullDPS"))
+        if full > 0:
+            full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - busy_off(self, stats, busy), full)
+        elif stats.get("FullDPS") is None:
+            full = main_dps(stats) * self.main_entry_scale() * Objective.main_time(self)
+        return {"all": full + added, "hits": min(hits, full), "scales": scales,
+                "main": scales.get((getattr(self, "main_entry", None), None))}
+
     def main_time(self) -> float:
         """The main skill's share of the fight outside Full DPS. (TIME1) The player-time ledger's (models.MAIN_TIME: its
         time lines added, the pressed side skills and the busy already in it), else the busy alone as before."""
