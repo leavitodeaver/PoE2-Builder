@@ -160,7 +160,9 @@ def test_byrnabas_storm_caster_tornado_counts_in_full_dps(engine10):
     mods, notes, groups = a.storm_caster(found, main)
     assert groups == {storm["index"]}
     rate = notes[0]["value"]
-    assert rate == pytest.approx(5.0, rel=0.02)  # (6.006 s up / 6 s apart, a hit every 0.2 s)
+    # 6.006 s up / 6 s apart, a hit every 0.2 s: 5 a second if it followed the boss all the way; it chases for one second and is then
+    # left behind (U702), so the boss stands in it for about four fifths of its time
+    assert 3.5 < rate < 4.9, rate
     hit = float(notes[0]["basis"].split(" of ")[1].split(".")[0].replace(",", "") or 0)
     assert hit > 40  # (level 20: 58.04, probe POE2T24411)
     before = engine10.call("stats", fields=["FullDPS"])["FullDPS"]
