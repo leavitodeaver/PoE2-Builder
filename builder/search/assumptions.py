@@ -15995,6 +15995,9 @@ class Assumptions:
                 build.call, found, float(skip_m.group(1)) / 100,
                 prior_skip if isinstance(prior_skip, dict) else {}, buffs, self.mods)
             hand_mods, hand_notes = hand_mods + cs_mods, hand_notes + cs_notes
+        # (FIX5, U447: Nightfall's throw again at once where its slam broke an Ice Crystal)
+        nf_mods, nf_notes = follow_ups.throw_skipped(self, found, main, (build.main_group() or {}).get("index"), stats, forbidden)
+        hand_mods, hand_notes = hand_mods + nf_mods, hand_notes + nf_notes
         # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
         bgr_mods, bgr_notes = background_reload(build, found, main, line_texts)
         hand_mods, hand_notes = hand_mods + bgr_mods, hand_notes + bgr_notes
