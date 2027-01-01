@@ -450,16 +450,19 @@ def test_deprecated_metas_trigger_nothing_and_say_why():
 # Darkness ----------------------------------------------------------------------------------------
 
 
-def test_darkness_joins_the_max_hit_pool_once():
-    stats = {"Darkness": 1000, "PhysicalMaximumHitTaken": 4000, "PhysicalTotalHitPool": 2000,
+@pytest.mark.parametrize("rules, pool, other", [("1.0", "Nightguard", "Darkness"), ("0.5", "Darkness", "Nightguard")])
+def test_the_nights_pool_joins_the_max_hit_pool_once(monkeypatch, rules, pool, other):
+    """(FIX3, U616) 1.0 calls Embrace the Darkness's pool Nightguard; its Darkness is what Ambushing Attacks spend, no shield."""
+    monkeypatch.setenv("POE2_RULES", rules)
+    stats = {pool: 1000, other: 777, "PhysicalMaximumHitTaken": 4000, "PhysicalTotalHitPool": 2000,
              "FireMaximumHitTaken": "inf", "FireTotalHitPool": 2000}
     models.with_darkness(stats)
     assert stats["PhysicalMaximumHitTaken"] == pytest.approx(6000) and stats["PoBPhysicalMaximumHitTaken"] == 4000
     models.with_darkness(stats)  # idempotent
     assert stats["PhysicalMaximumHitTaken"] == pytest.approx(6000)
     assert stats["FireMaximumHitTaken"] == "inf"
-    assert models.darkness_note(stats)["confidence"] == "reported"
-    plain = {"Darkness": 0, "PhysicalMaximumHitTaken": 4000, "PhysicalTotalHitPool": 2000}
+    assert models.darkness_note(stats)["confidence"] == "reported" and pool in models.darkness_note(stats)["label"]
+    plain = {pool: 0, other: 777, "PhysicalMaximumHitTaken": 4000, "PhysicalTotalHitPool": 2000}
     assert models.with_darkness(dict(plain)) == plain
 
 

@@ -69,7 +69,7 @@ MODEL_FIELDS = sorted({
     *(f"{h}{a}Chance{k}" for h in ("MainHand.", "OffHand.") for a in ("Ignite", "Shock", "Poison") for k in ("OnHit", "OnCrit")),
     "IgniteDPS", "IgniteDuration",  # (an Ignite's Energy share of the Ailment Threshold: ignite_energy_share, MECHB30)
     "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "HeavyStunBuildupAvg",
-    "Darkness", "Str", "Dex", "Int", *(f"{t}CritAverage" for t in DAMAGE_TYPES), *(f"{t}HitAverage" for t in DAMAGE_TYPES),
+    "Darkness", "Nightguard", "Str", "Dex", "Int", *(f"{t}CritAverage" for t in DAMAGE_TYPES), *(f"{t}HitAverage" for t in DAMAGE_TYPES),
     *(f"MainHand.{t}CritAverage" for t in DAMAGE_TYPES),
     # Barrier Invocation: the Energy Shield each boss hit takes
     *(f"{t}TakenHit" for t in DAMAGE_TYPES),
@@ -9048,6 +9048,18 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 # Embrace the Darkness (https://poe2db.tw/Embrace_the_Darkness): "Damage taken is Reserved from
 # Darkness before being taken from Life or Energy Shield", and the reservation lasts 5 seconds.
 # PoB calculates the pool (base 100, +10 per level, increased maximum) but not what it does.
+# (FIX3, U616) 1.0 has the same keystone as Embrace the Night, its pool as Nightguard (patch notes 1.0.0 line 836: "Damage taken is
+# Reserved from Nightguard before being taken from Life or Energy Shield"), and gave the word Darkness to something else: what
+# Ambushing Attacks expend for damage (KeywordPopups Darkness). So the rule never ran for the keystone, and 1.0's "+N to maximum
+# Darkness" lines (Shadow passives, daggers) raised the biggest hit of builds without it. Whether a hit larger than the pool takes
+# what is there and sends the rest on: "before being taken from" and "if able" read so (UNVERIFIED in the game, as 0.5's was).
+NIGHTGUARD = os.environ.get("POE2_NIGHTGUARD", "1") != "0"  # (=0: as before, the engine's Darkness under every rules set)
+
+
+def night_pool(stats: dict) -> float:
+    """The pool damage is Reserved from before Life and Energy Shield: 1.0's Nightguard (bridge.nightguard), 0.5's Darkness."""
+    return number(stats.get("Nightguard" if NIGHTGUARD and rules10.on() else "Darkness"))
+
 
 # (U413, r10_gemr1.pact_for) in build.recovery_sources: the main skill's own part of LifeSacrificed, and the Life it keeps you short of
 MAIN_SACRIFICED, MAIN_LIFE_MISSING = "LifeSacrificedMain", "LifeMissingMain"
@@ -9068,7 +9080,7 @@ def with_darkness(stats: dict) -> dict:
     bridge's) takes the Life above Low Life out of the pool (MECHC8): Life recovery other than flasks stops at Low Life,
     so the build meets the boss's hits at Low Life once its first hits land (LOW_LIFE_SHARE of maximum Life; LOW for
     how much of the fight a Life flask holds it higher, said in its note)."""
-    darkness = number(stats.get("Darkness"))
+    darkness = night_pool(stats)
     lost = pool_missing(stats)
     if darkness <= 0 and lost <= 0:
         return stats
@@ -9291,14 +9303,14 @@ def unbound_uptime(stats: dict, duration: float, on: bool) -> tuple[float, str, 
 
 
 def darkness_note(stats: dict) -> dict | None:
-    darkness = number(stats.get("Darkness"))
+    darkness, name = night_pool(stats), "Nightguard" if NIGHTGUARD and rules10.on() else "Darkness"
     if darkness <= 0:
         return None
     changes = ", ".join(f"{kind} {number(stats.get(f'PoB{kind}MaximumHitTaken')):,.0f} → "
                         f"{number(stats.get(f'{kind}MaximumHitTaken')):,.0f}" for kind in DAMAGE_TYPES
                         if f"PoB{kind}MaximumHitTaken" in stats)
-    return {"label": "Darkness added to maximum hit taken", "value": darkness,
-            "basis": "damage taken comes out of Darkness before Life and Energy Shield and returns 5s later, so the "
+    return {"label": f"{name} added to maximum hit taken", "value": darkness,
+            "basis": f"damage taken comes out of {name} before Life and Energy Shield and returns 5s later, so the "
                      f"whole pool is assumed to meet the biggest hit ({changes}); you have no Spirit",
             "confidence": "reported"}
 

@@ -491,10 +491,22 @@ def test_a_warcry_that_leaves_its_cooldown_alone_says_so(engine):
     def blessing():
         return next(s for s in engine.call("activeSkills")["skills"] if s["name"] == "Lunar Blessing")
 
-    fresh(engine, None, "Lunar Blessing 20/0 1")
+    fresh(engine, "Rarity: Rare\nProbe Talisman\nChangeling Talisman\nImplicits: 0\n", "Lunar Blessing 20/0 1")  # (without one it is off)
     plain = blessing()
     wear(engine, "Ignore Warcry Cooldowns")
     told(engine, "Speed")
     free = blessing()
     print("U443", {k: (plain.get(k), free.get(k)) for k in ("cooldown", "computedCooldown", "cooldownRecovery", "noCooldown")})
     assert plain["cooldown"] == 22 and not plain.get("noCooldown") and free.get("noCooldown") is True
+
+
+def test_embrace_the_night_gives_its_nightguard(engine):
+    """U616: 100 + 10 a level while the keystone is taken, and no Spirit; models.night_pool reads it."""
+    fresh(engine, MACE, "Boneshatter 20/0 1")
+    none = told(engine, "Nightguard", "Spirit", "FireTotalHitPool")
+    node = int(lua(engine, """for id, node in pairs(build.spec.tree.nodes) do
+        if node.dn == "Embrace the Night" then return tostring(id) end end return "0" """))
+    engine.call("allocate", add=[node])
+    held = told(engine, "Nightguard", "Spirit", "FireTotalHitPool")
+    print("U616", node, none, held)
+    assert node and not none["Nightguard"] and held["Nightguard"] == 1000 and not held["Spirit"]
