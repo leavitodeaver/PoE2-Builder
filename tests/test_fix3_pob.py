@@ -473,3 +473,28 @@ def test_a_what_if_follows_a_steep_slope_to_double_and_no_further(engine):
     got = [moved(3, 5), moved(3, 5, 2), moved(1.5, 5, 2), moved(3, 1, 2), moved(3, -2, 2), moved(0.25, 2, 2), moved(0, 2, 2)]
     print("U256", got)
     assert got == pytest.approx([243, 32 * 1.5, 1.5 ** 5, 3, 0.25 / 1.5, 0.25 * 0.5, 0])
+
+
+def test_your_general_skill_effect_duration_is_told(engine):
+    """U703: what a Shade's six seconds grow with; a line for one kind of skill isn't in it."""
+    fresh(engine, MACE, "Boneshatter 20/0 1")
+    assert engine.call("playerDuration") == {"found": True, "inc": 0, "more": 1}
+    wear(engine, "20% increased Skill Effect Duration", "Marks have 30% increased Skill Effect Duration")
+    told(engine, "Speed")
+    got = engine.call("playerDuration")
+    print("U703", got)
+    assert got["inc"] == 20 and got["more"] == 1
+
+
+def test_a_warcry_that_leaves_its_cooldown_alone_says_so(engine):
+    """U443: Warbringer's line on Lunar Blessing, a Warcry of 22 s."""
+    def blessing():
+        return next(s for s in engine.call("activeSkills")["skills"] if s["name"] == "Lunar Blessing")
+
+    fresh(engine, None, "Lunar Blessing 20/0 1")
+    plain = blessing()
+    wear(engine, "Ignore Warcry Cooldowns")
+    told(engine, "Speed")
+    free = blessing()
+    print("U443", {k: (plain.get(k), free.get(k)) for k in ("cooldown", "computedCooldown", "cooldownRecovery", "noCooldown")})
+    assert plain["cooldown"] == 22 and not plain.get("noCooldown") and free.get("noCooldown") is True
