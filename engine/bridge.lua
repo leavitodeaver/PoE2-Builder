@@ -4034,11 +4034,11 @@ function DERIVED.manaTempest(out, a)
 end
 
 -- Lunar Blessing (models.lunar_blessing_uptime): its duration plus args.perRage per Rage, against
--- args.cooldown
+-- args.cooldown and, under 1.0, its howl before it (args.howl; U709)
 function DERIVED.lunarBlessing(out, a)
 	local length = (a.duration or 5) + (a.perRage or 0.2) * num(out.MaximumRage)
-	local cooldown = math.max(a.cooldown or 22, length)
-	return math.floor(DERIVED_UNIT * math.min(1, length / cooldown) + 0.5)
+	local cycle = math.max((a.cooldown or 22) + (a.howl or 0), length)
+	return math.floor(DERIVED_UNIT * math.min(1, length / cycle) + 0.5)
 end
 
 -- Sanguine Tides (models.sanguine_model): % of damage gained as Physical, x DERIVED_UNIT

@@ -24786,6 +24786,18 @@ def _lunar_blessing_times(skill: Skill) -> tuple[float, float, float]:
     return duration, per_rage, (skill.cooldown or 22.0) / (skill.cooldown_recovery or 1.0)
 
 
+# (FIX5, U709; RCK1's find of 31 Dec 2026, an OVERCOUNT of 4 to 6 % of the uptime) 1.0.0.md:858: "Most skills with cooldowns are now put
+# on cooldown when their effect begins", so the next blessing comes its cooldown AND its howl after this one, as
+# warcry_cooldown_cycle has it for a Warcry's use rate (game 27643583, WolfLunarBlessingPlayer: type Warcry, cast 1000 ms). The gem's
+# own 1 s: Warcry speed isn't read here (the lower reading, 0.3 s of 23 at +50 %). POE2_LUNAR_HOWL=0: as before.
+LUNAR_HOWL = os.environ.get("POE2_LUNAR_HOWL", "1") != "0"
+
+
+def _lunar_howl(skill: Skill) -> float:
+    """The seconds of Lunar Blessing's howl its cooldown doesn't run in; 0 under the 0.5 rules."""
+    return number(skill.cast_time) if LUNAR_HOWL and rules10.on() else 0.0
+
+
 def _lunar_blessing_expiry(stats: dict | None) -> tuple[float, str]:
     """"Buffs on you expire N% slower" on Lunar Blessing (MECHC36): its buff, wolf_lunar_blessing, is in the game's Buff
     category (BuffDefinitions BuffCategory 1, read from RESEARCH29's export), so its timer runs slower: x the factor on
@@ -24799,10 +24811,12 @@ def lunar_blessing_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
     duration, per_rage, cooldown = _lunar_blessing_times(skill)
     expiry, expiry_how = _lunar_blessing_expiry(stats)
     length = (duration + per_rage * rage) * expiry
-    up = min(1.0, length / max(cooldown, length))
+    howl = _lunar_howl(skill)
+    up = min(1.0, length / max(cooldown + howl, length))
     return up, (f"lasts {duration:g} s + {per_rage:g} s per Rage spent ({rage:.0f} Rage: {length:.1f} s"
                 + (f", x{expiry:.3f}: {expiry_how}" if expiry != 1.0 else "")
-                + f"); its cooldown, {cooldown:.1f} s, recovers while it lasts"), \
+                + f"); its cooldown, {cooldown:.1f} s, recovers while it lasts"
+                + (f" and starts after its howl of {howl:g} s" if howl else "")), \
         "Assumes you use it off cooldown with full Rage; using it with less Rage shortens it by 0.2 s per Rage."
 
 
@@ -24811,9 +24825,10 @@ UPTIMES = {"mana_tempest": mana_tempest_uptime, "lunar_blessing": lunar_blessing
 UPTIME_INPUTS = {  # (skill, stats): the bridge's DERIVED args (stats carries "_buff_expiry", MECHC36)
     "mana_tempest": lambda skill, stats=None: ("manaTempest", {"spent": _mana_tempest_spent(skill),
                                                                "linger": mana_tempest_linger(skill, stats)[0]}),
-    "lunar_blessing": lambda skill, stats=None: ("lunarBlessing", dict(zip(
+    "lunar_blessing": lambda skill, stats=None: ("lunarBlessing", {**dict(zip(
         ("duration", "perRage", "cooldown"),
-        (t * _lunar_blessing_expiry(stats)[0] if i < 2 else t for i, t in enumerate(_lunar_blessing_times(skill)))))),
+        (t * _lunar_blessing_expiry(stats)[0] if i < 2 else t for i, t in enumerate(_lunar_blessing_times(skill))))),
+        **({"howl": _lunar_howl(skill)} if _lunar_howl(skill) else {})}),
 }
 
 
