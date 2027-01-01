@@ -64,6 +64,12 @@ def test_charges_lapse_and_rebuild_while_a_named_boss_is_off_the_field(monkeypat
     assert conditions.events_by(40.0, (50.0, 70.0)) == 0.0
     assert conditions.events_by(60.0, (50.0, 70.0)) == pytest.approx(0.5)
     assert conditions.events_by(130.0, (50.0, 70.0)) == pytest.approx(1.0 + 0.75)
+    # (FIX6) a build without damage: a fight that as good as never ends is counted in no time, as one by one
+    for fight in (4481.0, 4550.0, 60_000.0, 1_234_567.0):
+        one_by_one = sum(min(1.0, (fight - 50.0 * k) / (20.0 * k)) for k in range(1, int(fight // 50) + 1))
+        assert conditions.events_by(fight, (50.0, 70.0)) == pytest.approx(one_by_one, rel=1e-9)
+    assert conditions.events_by(1e12, (50.0, 70.0)) / 1e12 == pytest.approx(math.log(70 / 50) / 20, rel=1e-6)
+    assert conditions.events_by(math.inf, (50.0, 70.0)) > 0
     assert conditions.charge_lapse({"_boss": "Zarokh, the Temporal", "_fight_on": 40.0}, 3.0, 1.5, 15.0)[0] == 3.0
     z, how = conditions.charge_lapse({"_boss": "Zarokh, the Temporal", "_fight_on": 120.0}, 3.0, 1.5, 15.0)
     # (14.5 s against 15 s: it lapses when the last gain came 0.5 s+ before it left, e^(-0.5 x gains))

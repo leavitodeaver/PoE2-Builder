@@ -8689,7 +8689,8 @@ def moonbeam_main(build: Build, main: models.Skill, stats: dict) -> list[dict]:
                  "mods": follow_ups.at_rate(main.name, 0.0, group.get("index")),
                  "basis": f"{why}: nothing calls a Moonbeam down, so PoB's own, one a cooldown all fight, are taken out",
                  "play": "Moonbeams need a Werewolf Melee Attack that Hits while Lunar Blessing is active: put one beside it"}]
-    got = {**stats, **build.call("stats", fields=["MaximumRage"])}
+    got = {**stats, **build.call("stats", fields=["MaximumRage"]),
+           models.LUNAR_RAGE_KEY: getattr(build, "lunar_rage", None)}  # (FIX3, U841)
     up, up_how, _ = models.lunar_blessing_uptime(models.Skill.of(buff), got)
     cap = (models.number(beam.get("cooldownRecovery")) or 1.0) / (models.number(beam.get("cooldown")) or 1.0)
     boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT,
@@ -8737,7 +8738,8 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     row = max(sets, key=lambda x: models.number(x.get("TotalDPS")))
     cap = models.number(row.get("Speed"))
     beam = models.number(row.get("TotalDPS")) / cap if cap > 0 else 0.0
-    got = {**stats, **build.call("stats", fields=["Speed", "HitChance", "MaximumRage"])}
+    got = {**stats, **build.call("stats", fields=["Speed", "HitChance", "MaximumRage"]),
+           models.LUNAR_RAGE_KEY: getattr(build, "lunar_rage", None)}  # (FIX3, U841)
     hits = (models.number(got.get("Speed")) * models.spread_hits(got) * models.hit_fraction(got)
             * main_time_share(build, main))
     info = next((s for s in build.call("activeSkills", levelStats=[models.LUNAR_BLESSING])["skills"]
@@ -11992,6 +11994,8 @@ class Assumptions:
         stats = {**stats, "_boss_power": power}
         if any(conditions_mod.BUFF_EXPIRY.search(e["text"]) for e in source_lines):  # (MECHC35, RESEARCH29)
             stats = {**stats, "_buff_expiry": conditions_mod.buff_expiry([e["text"] for e in source_lines])}
+        if (lunar := getattr(build, "lunar_rage", None)) is not None:  # (FIX3, U841: models.LUNAR_RAGE, a round behind)
+            stats = {**stats, models.LUNAR_RAGE_KEY: lunar}
         if (flame := models.flame_rules(texts)) is not None:  # (MECHC72: Pyromantic Pact's lines, models.FLAME_RULES)
             stats = {**stats, models.FLAME_RULES: flame}
         mods, notes = models.archon_model(inputs, with_main_share(build, stats, main), main, main_gems)  # (MECHC45)
@@ -12293,6 +12297,7 @@ class Assumptions:
                       # carriers' levelStats for their hold a press)
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
+                      models.SALVO_OIL: getattr(build, "salvo_oil", None),  # (FIX3, U708: a round behind)
                       models.CRY_LEVELS: cry_levels(build, found),  # (R10 MECH146: Corrupting Cry's 1.0 amount)
                       models.VOLT_WALK: volt_walk(build, found, main, [e["text"] for e in source_lines]),  # (GEM55: walking while using the main skill)
                       models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
@@ -17429,6 +17434,13 @@ class Assumptions:
                     main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
                     previous=self.mods)
                 hand_mods, hand_notes = hand_mods + oil_mods, hand_notes + oil_notes
+                oil_sets = models.unscale_own(sets, self.mods, models.OIL_VOLLEY_ENTRY)  # (FIX3, U708: Salvo's Seals)
+                oil_read = build.call("stats", fields=["ProjectileCount", "PowerChargesMax"])
+                build.salvo_oil = {
+                    "share": gate_share, "volley": bool(oil_mods), "held": oil_sets.get("Empowered", 0.0),
+                    "charges": models.number(oil_read.get("PowerChargesMax")),
+                    "plain": oil_sets.get("Base", 0.0) * (models.number(oil_read.get("ProjectileCount")) or models.OIL_GROUP)
+                    / (models.OIL_WINDUP + 1)}
                 hand_notes = hand_notes + models.oil_barrage_hidden_rows(  # (BEAST9: R92-9's two hidden stats, rows)
                     main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
                     previous=self.mods)
@@ -17783,7 +17795,9 @@ class Assumptions:
             aa_mods, aa_notes = r10_gemr1.advantage_10(
                 main, aa_strike, "Slam" in aa_types,
                 min(aa_plan.box * models.hits_per_second(aa_st),  # (at most one consume a Parried: a hit that keeps
-                    aa_plan.parries) if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
+                    aa_plan.parries + mechr1.greentusk_consumes(build)  # (FIX3, U442: its main-hand hits all count)
+                    * aa_plan.box * models.hits_per_second(aa_st))
+                if aa_plan.parries > 0  # it on, parried_keep, consumes nothing, so boosts nothing)
                 else aa_plan.box * models.hits_per_second(aa_st), number(aa_st.get("Speed")),
                 aa_plan.how or "no Parry or Refutation in the build", forbidden, aa_already, aa_gate, m10_aa)
             hand_mods, hand_notes = hand_mods + aa_mods, hand_notes + aa_notes

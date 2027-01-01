@@ -69,7 +69,7 @@ MODEL_FIELDS = sorted({
     *(f"{h}{a}Chance{k}" for h in ("MainHand.", "OffHand.") for a in ("Ignite", "Shock", "Poison") for k in ("OnHit", "OnCrit")),
     "IgniteDPS", "IgniteDuration",  # (an Ignite's Energy share of the Ailment Threshold: ignite_energy_share, MECHB30)
     "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "HeavyStunBuildupAvg",
-    "Darkness", "Str", "Dex", "Int", *(f"{t}CritAverage" for t in DAMAGE_TYPES), *(f"{t}HitAverage" for t in DAMAGE_TYPES),
+    "Darkness", "Nightguard", "Str", "Dex", "Int", *(f"{t}CritAverage" for t in DAMAGE_TYPES), *(f"{t}HitAverage" for t in DAMAGE_TYPES),
     *(f"MainHand.{t}CritAverage" for t in DAMAGE_TYPES),
     # Barrier Invocation: the Energy Shield each boss hit takes
     *(f"{t}TakenHit" for t in DAMAGE_TYPES),
@@ -515,6 +515,7 @@ class Skill:
     # (MECHR67, D95) a CHANNELLED Attack with the Repeatable tag (bridge repeatableChannel): attack_repeats
     repeatable_channel: bool = False
     projectiles_added: float = 0.0  # (MISSING10, U78) its projectiles past PoB's one (bridge projectilesAdded): grown_shard
+    no_cooldown: bool = False  # (FIX3, U443) its uses leave its cooldown alone (bridge noCooldown): _lunar_blessing_times
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -537,7 +538,8 @@ class Skill:
                    bool(raw.get("itemTriggered")),
                    bool(raw.get("cooldownWaitsBuff")), number(raw.get("buffWait")),
                    repeatable_channel=bool(raw.get("repeatableChannel")),
-                   projectiles_added=number(raw.get("projectilesAdded"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
+                   projectiles_added=number(raw.get("projectilesAdded")),
+                   no_cooldown=bool(raw.get("noCooldown"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -9046,6 +9048,18 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
 # Embrace the Darkness (https://poe2db.tw/Embrace_the_Darkness): "Damage taken is Reserved from
 # Darkness before being taken from Life or Energy Shield", and the reservation lasts 5 seconds.
 # PoB calculates the pool (base 100, +10 per level, increased maximum) but not what it does.
+# (FIX3, U616) 1.0 has the same keystone as Embrace the Night, its pool as Nightguard (patch notes 1.0.0 line 836: "Damage taken is
+# Reserved from Nightguard before being taken from Life or Energy Shield"), and gave the word Darkness to something else: what
+# Ambushing Attacks expend for damage (KeywordPopups Darkness). So the rule never ran for the keystone, and 1.0's "+N to maximum
+# Darkness" lines (Shadow passives, daggers) raised the biggest hit of builds without it. Whether a hit larger than the pool takes
+# what is there and sends the rest on: "before being taken from" and "if able" read so (UNVERIFIED in the game, as 0.5's was).
+NIGHTGUARD = os.environ.get("POE2_NIGHTGUARD", "1") != "0"  # (=0: as before, the engine's Darkness under every rules set)
+
+
+def night_pool(stats: dict) -> float:
+    """The pool damage is Reserved from before Life and Energy Shield: 1.0's Nightguard (bridge.nightguard), 0.5's Darkness."""
+    return number(stats.get("Nightguard" if NIGHTGUARD and rules10.on() else "Darkness"))
+
 
 # (U413, r10_gemr1.pact_for) in build.recovery_sources: the main skill's own part of LifeSacrificed, and the Life it keeps you short of
 MAIN_SACRIFICED, MAIN_LIFE_MISSING = "LifeSacrificedMain", "LifeMissingMain"
@@ -9098,7 +9112,7 @@ def with_darkness(stats: dict) -> dict:
     bridge's) takes the Life above Low Life out of the pool (MECHC8): Life recovery other than flasks stops at Low Life,
     so the build meets the boss's hits at Low Life once its first hits land (LOW_LIFE_SHARE of maximum Life; LOW for
     how much of the fight a Life flask holds it higher, said in its note)."""
-    darkness = number(stats.get("Darkness"))
+    darkness = night_pool(stats)
     lost = pool_missing(stats)
     if darkness <= 0 and lost <= 0 and number(stats.get(MANA_MISSING)) <= 0:
         return stats
@@ -9321,14 +9335,14 @@ def unbound_uptime(stats: dict, duration: float, on: bool) -> tuple[float, str, 
 
 
 def darkness_note(stats: dict) -> dict | None:
-    darkness = number(stats.get("Darkness"))
+    darkness, name = night_pool(stats), "Nightguard" if NIGHTGUARD and rules10.on() else "Darkness"
     if darkness <= 0:
         return None
     changes = ", ".join(f"{kind} {number(stats.get(f'PoB{kind}MaximumHitTaken')):,.0f} → "
                         f"{number(stats.get(f'{kind}MaximumHitTaken')):,.0f}" for kind in DAMAGE_TYPES
                         if f"PoB{kind}MaximumHitTaken" in stats)
-    return {"label": "Darkness added to maximum hit taken", "value": darkness,
-            "basis": "damage taken comes out of Darkness before Life and Energy Shield and returns 5s later, so the "
+    return {"label": f"{name} added to maximum hit taken", "value": darkness,
+            "basis": f"damage taken comes out of {name} before Life and Energy Shield and returns 5s later, so the "
                      f"whole pool is assumed to meet the biggest hit ({changes}); you have no Spirit",
             "confidence": "reported"}
 
@@ -12333,6 +12347,22 @@ def burgeon_groups(skills: list[Skill]) -> set[int]:
 # counted (labelled): Pierce / Chain / Fork / Return sending a missed projectile back to the boss, "Sealed Skills" Seal
 # gain lines from other sources beyond SEAL_FREQUENCY_LINE / SEAL_MAX_LINE (read), a side skill with Salvo (PoB's aimed
 # number kept, said in the note).
+# (FIX3, U708, an UNDERCOUNT for Oil Barrage) A HELD channel is ONE use: KeywordPopups Seal (27643583): "When you use a
+# Sealed Skill, its Seals are broken, and that use of the skill will gain some benefit based on how many Seals it had"; two
+# players show it (KTKZyiSErJU, 1.0, 12 Dec 2026, 87 to 104 s: "Salvo can snapshot the extra projectiles for the entire
+# channel"; bZeb3oyoZ0s, 0.5, 88 to 98 s). Oil Barrage's Empowered barrage (held 1.5 s a Power Charge) spent its Seals anew
+# on every spit here. salvo_oil_factor now gives its plain uses the Seals of one plain use's time (4.5 attack times), and the
+# channel the Seals since the last use, in the better of two ways to play: plain uses right up to the channel, or none for
+# the seconds that fill the Seals (none at all where the plain time is shorter: then the channel's own time counts too).
+# A channel is taken as long as a full stock of Power Charges (the build's maximum) holds it: LOW. The other player Attacks
+# with a channel fire once a use by their own texts, so they keep the plain count (checked by the row: every support=False
+# ...Player skill of 27643583 with the types Attack, Projectile and Channel: Snipe, Plasma Blast, Maligaro's Extraction,
+# Perfect Squall, Detonating Arrow; not run).
+# Nova Projectiles beside Salvo: the projectiles leave in a circle again, not at random (bZeb3oyoZ0s, 207 to 213 s, 0.5; not
+# seen for 1.0: LOW), one of them aimed (nova_circle_hits). A shotgun skill's fragments have that cut in _shotgun_count
+# already, so they keep the random directions here. =0: as before, both.
+SALVO_CHANNEL = os.environ.get("POE2_SALVO_CHANNEL", "1") != "0"
+SALVO_OIL = "_salvo_oil"  # (gem_stat_model's stats key: salvo_oil_factor's inputs, from the round before)
 SALVO_PROJECTILE_STAT = "skill_additional_projectiles_per_seal_broken"
 SALVO_INTERVAL_STAT = "base_skill_seal_gain_interval_ms"
 SALVO_MAX_STAT = "base_maximum_seals_for_skill"
@@ -12345,6 +12375,37 @@ def salvo_hit_chance(metres: float, radius: float = DEFAULT_BOSS_RADIUS) -> floa
     if metres <= 0:
         return 0.5
     return math.asin(min(1.0, radius / metres)) / math.pi
+
+
+def salvo_oil_factor(gain: float, most: float, attacks: float, oil: dict, value) -> tuple[float, str]:
+    """(FIX3, U708) (what Salvo makes of a main Oil Barrage's DPS, how). `gain` Seals a second, `most` Seals, `attacks` a
+    second (a plain use takes OIL_WINDUP + 1 attack times), `oil`: {"share": of the time the Empowered barrage runs,
+    "charges": Power Charges that hold one channel, "plain" / "held": the two parts' DPS while each runs}, `value(seals)`:
+    a use's damage with that many Seals over PoB's."""
+    use = (OIL_WINDUP + 1) / attacks if attacks > 0 else 0.0
+    plain_seals = min(most, gain * use)
+    share = min(1.0, max(0.0, number(oil.get("share"))))
+    plain, held = number(oil.get("plain")), number(oil.get("held"))
+    if share <= 0 or plain + held <= 0:
+        return value(plain_seals), f"{plain_seals:.2f} Seals a use, one every {use:.2f} s"
+    length = OIL_CHARGE_SECONDS * max(1.0, number(oil.get("charges")))
+    cycle = length / share
+    between = cycle - length
+    before = between * plain + length * held
+    if before <= 0:
+        return 1.0, ""
+
+    def played(wait: float) -> tuple[float, float]:
+        since = cycle if wait >= between - 1e-9 else max(wait, use)  # (no plain use at all: since the last channel began)
+        seals = min(most, gain * since)
+        return ((between - wait) * plain * value(plain_seals) + length * held * value(seals)) / before, seals
+
+    wait = min(between, most / gain if gain > 0 else 0.0)
+    best, seals, held_back = max((*played(0.0), 0.0), (*played(wait), wait))
+    return best, (f"{plain_seals:.2f} Seals a plain use (one every {use:.2f} s); the held barrage is one use: {seals:.2f} "
+                  f"Seals for all of its {length:.1f} s"
+                  + (f", with no plain use in the last {held_back:.1f} s before it" if held_back > 0 else "")
+                  + f", once every {cycle:.1f} s")
 
 
 def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: dict | None = None,
@@ -12392,8 +12453,21 @@ def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: di
 
     def factor_at(d: float, turn: float = 1.0, r: float = radius) -> float:
         q = min(1.0, salvo_hit_chance(d, r) / turn)
-        return fired * q / count if every else 1 - (1 - q) ** fired
 
+        def value(broken: float) -> float:
+            n = count + broken * per_seal
+            if circle:
+                return nova_circle_hits(n, r, d) / count if every else 1.0
+            return n * q / count if every else 1 - (1 - q) ** n
+
+        return salvo_oil_factor(gain, most, attacks, oil, value)[0] if oil else value(seals)
+
+    circle = SALVO_CHANNEL and nova_on(own) and main.name not in SHOTGUN_SKILLS  # (U708)
+    oil = (stats.get(SALVO_OIL) or {}) if SALVO_CHANNEL and main.name == OIL_BARRAGE else {}
+    attacks = speed
+    if oil.get("volley"):  # (the volley model's line turned PoB's attacks a second into hits a second)
+        share = min(1.0, max(0.0, number(oil.get("share"))))
+        attacks = speed / ((1 - share) * count / (OIL_WINDUP + 1) + share)
     factor, near, half = factor_at(metres), factor_at(MELEE_DISTANCE), factor_at(metres, 0.5)
     q = salvo_hit_chance(metres, radius)
     how = (f"{seals:.2f} Seals a use (one every {interval / max(1e-9, 1 + increased / 100):.2f} s, at most {most:g}, "
@@ -12403,6 +12477,18 @@ def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: di
               if every else f"one projectile of a use can hit the boss ({group_rule_label(None)[1]}): "
                             f"{1 - (1 - q) ** fired:.2f} hits a use for PoB's aimed 1; if each can hit, "
                             f"{fired * q:.2f}"))
+    if circle:
+        how = (f"{seals:.2f} Seals a use add {seals * per_seal:.2f} projectiles to PoB's {count:g}; Nova Projectiles beside "
+               f"Salvo sends them round a circle, one aimed, not at random (a 0.5 video; LOW): "
+               f"{nova_circle_hits(fired, radius, metres):g} of {fired:.2f} reach a boss {radius:g} m in radius {metres:g} m "
+               f"away ({where})")
+    if oil:
+        how = (f"{salvo_oil_factor(gain, most, attacks, oil, lambda s: 1.0 + s * per_seal / count)[1]}; each Seal adds "
+               f"{per_seal:g} projectile to PoB's {count:g}, "
+               + ("round a circle with one aimed (Nova Projectiles; LOW)" if circle else
+                  f"each in a random direction, {q:.1%} of them at a boss {radius:g} m in radius")
+               + f" {metres:g} m away ({where}). The Seals hold for a whole channel: one use (the game's words on Seals; two "
+               "players' videos); a channel held as long as a full stock of Power Charges: LOW")
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "LOW", "entry": SALVO_ENTRY,
             "basis": f"{how}. The boss's radius: {radius_how}; the upper reading {upper:g} m: x{factor_at(metres, r=upper):.3f}; "
                      f"a {big:g} m boss ({bosses.LARGEST_RADIUS}): x{factor_at(metres, r=big):.3f}. LOW: the "
@@ -12478,7 +12564,7 @@ def nova_projectiles_model(main: Skill | None, stats: dict, config: dict | None 
     label = f"{main.name}: Nova Projectiles fires its projectiles in a circle*"
     if number(main.support_stats.get(SALVO_PROJECTILE_STAT)):
         return [], [{"label": label, "value": "not applied", "confidence": "theory", "entry": NOVA_ENTRY,
-                     "basis": "Salvo's random directions are counted for it (salvo_model): the circle isn't added"}]
+                     "basis": "Salvo is on it too: what reaches the boss is counted there (salvo_model), once"}]
     if main.name in CROSSBOW_SEQUENCE_RATIO:
         count, whose = number(stats.get("ProjectileCount")), "crossbow_sequence_model's"
     elif main.name == "Frost Darts":
@@ -24930,10 +25016,32 @@ def mana_tempest_linger(skill: Skill, stats: dict | None = None) -> tuple[float,
     return seconds, read
 
 
+# (FIX3, U443 and U841) Lunar Blessing (27643583, WolfLunarBlessingPlayer): "Spends all Rage to extend the Buff's duration", 5 s
+# + 0.2 s per Rage, 22 s cooldown, type Warcry.
+# - U443 (an UNDERCOUNT): "Warcries do not expend their Cooldown when used" (Warbringer's Warcaller's Bellow) leaves no
+#   cooldown to wait out, so it is cast again as it ends: up all fight. Its howls take the player's time once per PoB's own
+#   duration for it (conditions.skill_use_rate: a little more often than the Rage's extra seconds need, LOW). Enraged Warcry
+#   is another matter: its CooldownBypassType is 5 where the other Warcries have 1, left out (UNVERIFIED).
+# - U841 (an OVERCOUNT): every blessing was as long as a FULL Rage makes it, even in a build that gains no Rage, and the
+#   Rage it spends was still counted as held. Now the Rage a blessing finds is the build's own (conditions._rage_held_once:
+#   it builds from 0 after each, as after Blood Rage or Dreadroar's Warcries), build.lunar_rage, a round behind.
+# POE2_LUNAR_RAGE=0: both as before.
+LUNAR_RAGE = os.environ.get("POE2_LUNAR_RAGE", "1") != "0"
+LUNAR_RAGE_KEY = "_lunar_rage"  # (stats: (Rage a blessing spends, blessings a second, how) or None)
+
+
+def _lunar_rage_spent(stats: dict | None) -> float | None:
+    """The Rage a blessing finds in this build (LUNAR_RAGE's note); None where it wasn't read: the full Rage, as before."""
+    read = (stats or {}).get(LUNAR_RAGE_KEY)
+    return number(read[0]) if LUNAR_RAGE and read else None
+
+
 def _lunar_blessing_times(skill: Skill) -> tuple[float, float, float]:
     """(duration, seconds per Rage, cooldown)"""
     duration = number(skill.level_stats.get("base_skill_effect_duration")) / 1000 or 5.0
     per_rage = number(skill.level_stats.get("skill_lunar_blessing_extend_buff_by_X_ms_per_rage")) / 1000 or 0.2
+    if skill.no_cooldown and LUNAR_RAGE:
+        return duration, per_rage, 0.0
     return duration, per_rage, (skill.cooldown or 22.0) / (skill.cooldown_recovery or 1.0)
 
 
@@ -24958,7 +25066,8 @@ def _lunar_blessing_expiry(stats: dict | None) -> tuple[float, str]:
 
 
 def lunar_blessing_uptime(skill: Skill, stats: dict) -> tuple[float, str, str]:
-    rage = number(stats.get("MaximumRage"))
+    spent = _lunar_rage_spent(stats)
+    rage = number(stats.get("MaximumRage")) if spent is None else spent
     duration, per_rage, cooldown = _lunar_blessing_times(skill)
     expiry, expiry_how = _lunar_blessing_expiry(stats)
     length = (duration + per_rage * rage) * expiry
@@ -24981,6 +25090,16 @@ UPTIME_INPUTS = {  # (skill, stats): the bridge's DERIVED args (stats carries "_
         (t * _lunar_blessing_expiry(stats)[0] if i < 2 else t for i, t in enumerate(_lunar_blessing_times(skill))))),
         **({"howl": _lunar_howl(skill)} if _lunar_howl(skill) else {})}),
 }
+
+
+def _lunar_inputs(skill: Skill, stats: dict | None = None, own=UPTIME_INPUTS["lunar_blessing"]) -> tuple[str, dict]:
+    """(FIX3, U841) The bridge's inputs for Lunar Blessing with the Rage the build really spends on it in its seconds."""
+    fn, args = own(skill, stats)
+    spent = _lunar_rage_spent(stats)
+    return fn, args if spent is None else {**args, "duration": args["duration"] + args["perRage"] * spent, "perRage": 0.0}
+
+
+UPTIME_INPUTS["lunar_blessing"] = _lunar_inputs
 
 
 # Melting Maelstrom (model: maelstrom) -------------------------------------------------------------------------------------
@@ -33458,6 +33577,31 @@ def map_stun_held(life: dict | None) -> float | None:
     alive, first, n, d = (number(life.get(k)) for k in ("alive", "first", "n", "d"))
     held = min(n * d, max(alive - first, 0.0)) if n > 0 else 0.0
     return min(1.0, held / alive)
+
+
+# (FIX3, U441, an UNDERCOUNT) With Brink I / II on the main skill and nothing else that stuns, the bar fills to just under 100%
+# and stays there (27643583, SupportBrinkPlayerTwo: "Stun buildup caused by Supported Skills cannot reach 100%"): no Heavy Stun
+# comes, so none empties the bar or makes the next one six times as dear, and a Unique enemy is Primed from 70% of it
+# (KeywordPopups PrimedStun) to the fight's end. Read as "no stuns, never at 70%" before. Who needs a Primed boss and no stun of
+# its own: Moment of Vulnerability (checked by LOOP1, 31 Dec: every line with "Primed" in the export's skills, supports, passives,
+# uniques, runes and bases; the others cause the stun themselves and are counted there; poe2db Brink_II and
+# Moment_of_Vulnerability, the same words). POE2_BRINK_PRIMED=0: as before.
+BRINK_PRIMED = os.environ.get("POE2_BRINK_PRIMED", "1") != "0"
+
+
+def brink_primed_after(stats: dict) -> float:
+    """(FIX3, U441) The seconds after which Brink's main skill has the boss Primed for Stun for good; math.inf where it hasn't
+    Brink, another source finishes the bar (its stuns are counted), or its hits build none."""
+    if not BRINK_PRIMED or not stats.get(f"Flag:{MECH_BRINK}") or stats.get("Flag:CannotStun") or heavy_stun_rate(stats)[0] > 0:
+        return math.inf
+    stats = at_main_share(stats)
+    hits = hits_per_second(stats)
+    dazed = min(1.0, max(0.0, number(stats.get("_dazed_share"))))
+    daze = (1 + DAZED_STUN_MORE * max(0.0, 1 + number(stats.get("_daze_magnitude")) / 100) * dazed) / (
+        (1 + DAZED_STUN_MORE) if stats.get("_dazed_box") else 1.0)  # (as _heavy_stun)
+    fill = own_stun_per_hit(stats) * stun_uncold(stats) * hits * bosses.threshold_scale(stats) * daze
+    net = fill - bosses.poise_decay(hits, False, fill)[0] if fill > 0 else 0.0
+    return PRIMED_UNIQUE / net if net > 0 else math.inf
 
 
 def _heavy_stun(stats: dict) -> tuple:
@@ -44985,9 +45129,14 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     if stuns > 0:
         kinds.append(("Heavy Stun", 1.0 / stuns, bosses.of(stats).heavy_stun_s))
     seconds = min(fight, MOV_FIGHT_CAP) if fight and fight > 0 else MOV_FIGHT_CAP
+    primed_at, brink = PRIMED_FREEZE_UNIQUE, brink_primed_after(stats)
+    held = brink < seconds and not kinds  # (FIX3, U441: Primed from `brink` seconds on to the end, no stun ever)
+    if held:
+        kinds.append(("Heavy Stun (Brink)", 4 * seconds + bosses.of(stats).heavy_stun_s, bosses.of(stats).heavy_stun_s))
+        primed_at = brink / (4 * seconds)
     rows = []
     for kind, period, duration in kinds:
-        up, made = mov_visages(period, duration, fight, immune)
+        up, made = mov_visages(period, duration, fight, immune, primed_at)
         rows.append((up, kind, period, duration, seconds / made if made else math.inf))
     note = {"label": f"{MOV}: the boss's visage takes your damage too*", "entry": MOV_ENTRY,
             "confidence": "MEDIUM-LOW (R49-8)"}
@@ -45001,7 +45150,7 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     reach, reach_why = mov_reach(area, radius, passes)
     hits = hits_per_second(stats)
     lasts, lasts_bare, life_why = mov_visage_life(life, average_hit(stats), hits, duration)  # (MECH123: an attack's hands)
-    up = mov_visages(period, duration, fight, immune, lasts=lasts)[0]  # (MECH103: until it dies)
+    up = mov_visages(period, duration, fight, immune, primed_at, lasts)[0]  # (MECH103: until it dies)
     gain = share / 100 * up * reach
     cost = min(1.0, cast / every) if gain > 0 else 0.0
     total = (1 + gain) * (1 - cost) - 1
@@ -45009,13 +45158,15 @@ def moment_of_vulnerability_model(main: Skill | None, stats: dict, area: bool, l
     def at(b: float, u: float) -> float:
         return (1 + share / 100 * u * b) * (1 - (min(1.0, cast / every) if u * b > 0 else 0.0)) - 1
     reach_rows = ", ".join(f"{b:g}: {at(b, up):+.1%}" for b in (1.0, MOV_SMALL_REACH, 0.0) if b != reach)
-    up_bare = mov_visages(period, duration, fight, immune, lasts=lasts_bare)[0]
+    up_bare = mov_visages(period, duration, fight, immune, primed_at, lasts_bare)[0]
     # (the other reading of R49-8's open point: making the visage spends the buildup, so one visage a cycle at most)
-    spent = mov_visages(period, duration, fight, max(period, immune), lasts=lasts)[0]
+    spent = mov_visages(period, duration, fight, max(brink if held else period, immune), primed_at, lasts)[0]
     row_spent = at(reach, spent)
     others = "; ".join(f"{k}: every {e:.1f} s, up {u:.0%}" for u, k, _, _, e in sorted(rows, reverse=True)[1:])
-    basis = (f"Primed by {kind}: the build's own cycle {period:.1f} s ({duration:g} s each, the boss Primed from 70% of "
-             f"the refill), so a visage every {every:.1f} s on average over the {seconds:.0f} s fight (its {immune:g} s "
+    basis = ((f"Primed by {kind}: the bar fills to just under 100% and no stun ever empties it, so the boss is Primed from "
+              f"{brink:.1f} s to the end of the fight" if held else
+              f"Primed by {kind}: the build's own cycle {period:.1f} s ({duration:g} s each, the boss Primed from 70% of "
+              f"the refill)") + f", so a visage every {every:.1f} s on average over the {seconds:.0f} s fight (its {immune:g} s "
              f"immunity), up {up_full:.0%} of the fight if it lived its whole {duration:g} s; it dies sooner: "
              f"{life_why} (R52-3: a monster with its own Life, deleted when it dies; whether the skill raises its Life: "
              f"UNVERIFIED), so it takes damage {up:.1%} of the fight; {share:g}% of the damage dealt to it also dealt "

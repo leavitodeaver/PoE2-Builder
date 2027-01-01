@@ -623,3 +623,11 @@ def test_a_skill_that_cannot_inflict_an_ailment_inflicts_none():
     before, after = _run(CANNOT).split(";")
     assert before == "yes yes no yes no yes"
     assert after == "no no no yes no yes"
+
+
+def test_the_one_boss_is_counted_for_the_new_words_too():
+    from builder.search import conditions
+
+    for line in ("3% increased Attack Speed per Enemy within 2 metres", "3% increased Attack Speed per Enemy in Close Range"):
+        assert conditions._nearby_enemies([line], {})[0] == 1
+    assert conditions._nearby_enemies(["30% increased Stun Buildup against enemies within 2 metres"], {}) == (0, "")

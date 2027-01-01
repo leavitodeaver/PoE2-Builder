@@ -1969,12 +1969,30 @@ def opening_blow_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # PARRY_CONSUMERS) keeps it on for its hits with the main hand. Read as models.parried_keep's chance not to consume,
 # raised to 1 - (1 - keep)(1 - w), w the main hand's share of the main skill's hits (hand_weight: 1 alone, 0.5
 # alternating: the off hand's hits still consume; 0 both at once, A67-367), capped at parried_keep's 0.99. Only when Greentusk is the
-# Weapon 1 item ("while in your Main Hand"). Not read (named): "All Hits count as Consuming the Parried Debuff while in
-# your Main Hand" (a non-consuming main's hits would trigger "on consuming Parried" lines: Frenzied Riposte's Frenzy
-# Charges, Ancestral Advantage's boost; Bloodied Blade's Blood Stance entry), "Engage applies Parried on Hit while in
-# Off-hand" (a second Parried source). MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
+# Weapon 1 item ("while in your Main Hand"). "All Hits count as Consuming the Parried Debuff while in your Main Hand" (FIX3,
+# U442): every main-hand hit on a Parried boss feeds what asks for a use of Parried. Engage, Disengage, Bloodied Blade,
+# Gladiator's Prowess and the Frenzied Riposte support had that already, by this chance alone (consume_gain at the plan's share
+# of their hits); Ancestral Advantage was held to one a Parried (greentusk_consumes lifts it; its own 2 s stands). Not read
+# (named): a second Greentusk, whose off-hand Engage hits put Parried on again while the main hand's leave it there (the
+# lower side); whether such a hit "counted as Consuming" starts the 1 s of immunity (UNVERIFIED). "Engage applies Parried on
+# Hit while in Off-hand": greentusk_engage below. MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
 # and chance_to_not_consume_parried_% are the skills' own; Greentusk's stat is its own line, 16 Dec.)
 GREENTUSK_KEEP = re.compile(r"^Hits do not remove the Parried Debuff while in your Main Hand$", re.I)
+GREENTUSK_CONSUMES = re.compile(r"^All Hits count as Consuming the Parried Debuff while in your Main Hand$", re.I)
+GREENTUSK_ALL = os.environ.get("POE2_GREENTUSK_CONSUMES", "1") != "0"
+
+
+def greentusk_consumes(build) -> float:
+    """(FIX3, U442) The share of the main skill's hits that count as Consuming Parried whether they remove it or not: its
+    main-hand hits with Greentusk there (hand_weight); 0 without it."""
+    if not GREENTUSK_ALL or not rules10.on():
+        return 0.0
+    try:
+        lines = [e for e in build.call("sourceLines")["lines"] if e.get("source") == "item:Weapon 1"
+                 and GREENTUSK_CONSUMES.match(str(e.get("text") or "").strip())]
+        return max((hand_weight(e["source"], build.call("stats", fields=HAND_FIELDS)) for e in lines), default=0.0)
+    except (KeyError, TypeError, AttributeError):  # (a stand-in build without the reads)
+        return 0.0
 
 
 def greentusk_keep(entries: list[dict], hands: dict | None, keep: float) -> float:

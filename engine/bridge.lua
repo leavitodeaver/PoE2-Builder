@@ -6516,6 +6516,19 @@ local function setLowLifeCap(env, output)
 	output.LowLifeRecoveryCap = found
 end
 
+-- (FIX3, U616; an UNDERCOUNT of the keystone's defence) Embrace the Night, KeywordPopups EmbraceTheNight (27643583): "You have no Spirit /
+-- Base Maximum Nightguard is 100 / +10 to Maximum Nightguard per Level / If you would lose Energy Shield or Life from taking Damage,
+-- Reserved that much Nightguard instead if able / Nightguard Reservation lasts for 5 seconds". PoB reads its first line alone. It is the
+-- pool that 0.5's Embrace the Darkness had under another name; models.night_pool reads it. Nothing else names it (checked, AUD2, 31 Dec
+-- 2026: every modifier, passive, support and skill text of 27643583; second source: patch notes 1.0.0, the keystone's own line).
+function bridge.nightguard(env)
+	local added = env and env.keystonesAdded
+	if not (added and added["Embrace the Night"]) then
+		return 0
+	end
+	return 100 + 10 * (env.build and env.build.characterLevel or 1)
+end
+
 -- "N% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half" (MECHC22; COV26 section 3, the
 -- split-pool model the manager accepted 14 Nov). Stat hit_damage_bypass_energy_shield_%_when_below_half_energy_shield
 -- (checked: game 26476662 Stats by id keywords bypass + energy_shield + half / below; its users in Mods, PassiveSkills,
@@ -11100,6 +11113,9 @@ local function installDerived()
 		setBaseChanceSwap(env)
 		local function finish(...)
 			setLowLifeCap(env, env and env.player and env.player.output)
+			if env and env.player and env.player.output then
+				env.player.output.Nightguard = bridge.nightguard(env)
+			end
 			setEsBypassBelowHalf(env, env and env.player and env.player.output)
 			setEverlastingSacrifice(env, env and env.player and env.player.output)
 			bridge.setDamageShift(env)  -- (MECHD33: "taken as" read by its source type)
@@ -18514,6 +18530,9 @@ function bridge.activeSkills(args)
 				or nil,
 			skillId = effect.id,  -- (COV31) the granted effect: four names are shared by two gems
 			cooldown = activeSkill.skillData.cooldown,
+			-- (FIX3 U443) its uses leave the cooldown alone (PoB: CooldownRecovery OVERRIDE 0, Warcaller's Bellow on Warcries)
+			noCooldown = activeSkill.skillData.cooldown
+				and activeSkill.skillModList:Override(activeSkill.skillCfg, "CooldownRecovery") == 0 or nil,
 			-- (MECHB30, PATCH_CHECK M1-2) PoB's own cooldown (CalcOffence calcSkillCooldown: the base plus added
 			-- cooldown and Temporalis's cut, over Cooldown Recovery, floored at 0.1 s with Temporalis, rounded to server
 			-- ticks), and the recovery that gives it from the base: the models divide the base by cooldownRecovery, so
