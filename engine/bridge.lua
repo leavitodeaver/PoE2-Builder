@@ -11212,7 +11212,14 @@ local function installDerived()
 	local calcs = require("Modules.CalcBase")
 	bridge.installCrossbowShotCost(calcs)  -- (PBEXPORT3: over the 1.0 overlay only)
 	bridge.installGainInSteps(calcs)  -- (SEEDFIX1; FIX2, U359: a skill's own conversion and gain first, then the others')
-	if calcs.perform == wrappedPerform or not calcs.perform then
+	-- (1 Jan 2027, an OVERCUT of hit pools) The shared cost loop puts a counter round calcs.perform (BRIDGE_COST_LOOP, below): looked
+	-- through here, or this hook went on a second time and everything after PoB's own pass was done twice (Everlasting Sacrifice and
+	-- The Unleashed took their share of the hit pools twice).
+	local now = calcs.perform
+	while BRIDGE_PERFORM_INNER and BRIDGE_PERFORM_INNER[now] do
+		now = BRIDGE_PERFORM_INNER[now]
+	end
+	if now == wrappedPerform or not now then
 		return
 	end
 	local perform = calcs.perform
@@ -22324,7 +22331,9 @@ BRIDGE_COST_COUNT = { shared = 0, own = 0 }
 	class.BuildOutput = function(self, ...)
 		if BRIDGE_COST_LOOP == "shared" then
 			if not hooked then
-				calcs.perform = guarded(calcs.perform, function() inside = inside + 1 end, function() inside = inside - 1 end)
+				local real = calcs.perform
+				calcs.perform = guarded(real, function() inside = inside + 1 end, function() inside = inside - 1 end)
+				BRIDGE_PERFORM_INNER = setmetatable({ [calcs.perform] = real }, { __mode = "k" })
 				hooked = true
 			end
 			install()
