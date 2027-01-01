@@ -12296,6 +12296,22 @@ def burgeon_groups(skills: list[Skill]) -> set[int]:
 # counted (labelled): Pierce / Chain / Fork / Return sending a missed projectile back to the boss, "Sealed Skills" Seal
 # gain lines from other sources beyond SEAL_FREQUENCY_LINE / SEAL_MAX_LINE (read), a side skill with Salvo (PoB's aimed
 # number kept, said in the note).
+# (FIX3, U708, an UNDERCOUNT for Oil Barrage) A HELD channel is ONE use: KeywordPopups Seal (27643583): "When you use a
+# Sealed Skill, its Seals are broken, and that use of the skill will gain some benefit based on how many Seals it had"; two
+# players show it (KTKZyiSErJU, 1.0, 12 Dec 2026, 87 to 104 s: "Salvo can snapshot the extra projectiles for the entire
+# channel"; bZeb3oyoZ0s, 0.5, 88 to 98 s). Oil Barrage's Empowered barrage (held 1.5 s a Power Charge) spent its Seals anew
+# on every spit here. salvo_oil_factor now gives its plain uses the Seals of one plain use's time (4.5 attack times), and the
+# channel the Seals since the last use, in the better of two ways to play: plain uses right up to the channel, or none for
+# the seconds that fill the Seals (none at all where the plain time is shorter: then the channel's own time counts too).
+# A channel is taken as long as a full stock of Power Charges (the build's maximum) holds it: LOW. The other player Attacks
+# with a channel fire once a use by their own texts, so they keep the plain count (checked by the row: every support=False
+# ...Player skill of 27643583 with the types Attack, Projectile and Channel: Snipe, Plasma Blast, Maligaro's Extraction,
+# Perfect Squall, Detonating Arrow; not run).
+# Nova Projectiles beside Salvo: the projectiles leave in a circle again, not at random (bZeb3oyoZ0s, 207 to 213 s, 0.5; not
+# seen for 1.0: LOW), one of them aimed (nova_circle_hits). A shotgun skill's fragments have that cut in _shotgun_count
+# already, so they keep the random directions here. =0: as before, both.
+SALVO_CHANNEL = os.environ.get("POE2_SALVO_CHANNEL", "1") != "0"
+SALVO_OIL = "_salvo_oil"  # (gem_stat_model's stats key: salvo_oil_factor's inputs, from the round before)
 SALVO_PROJECTILE_STAT = "skill_additional_projectiles_per_seal_broken"
 SALVO_INTERVAL_STAT = "base_skill_seal_gain_interval_ms"
 SALVO_MAX_STAT = "base_maximum_seals_for_skill"
@@ -12308,6 +12324,37 @@ def salvo_hit_chance(metres: float, radius: float = DEFAULT_BOSS_RADIUS) -> floa
     if metres <= 0:
         return 0.5
     return math.asin(min(1.0, radius / metres)) / math.pi
+
+
+def salvo_oil_factor(gain: float, most: float, attacks: float, oil: dict, value) -> tuple[float, str]:
+    """(FIX3, U708) (what Salvo makes of a main Oil Barrage's DPS, how). `gain` Seals a second, `most` Seals, `attacks` a
+    second (a plain use takes OIL_WINDUP + 1 attack times), `oil`: {"share": of the time the Empowered barrage runs,
+    "charges": Power Charges that hold one channel, "plain" / "held": the two parts' DPS while each runs}, `value(seals)`:
+    a use's damage with that many Seals over PoB's."""
+    use = (OIL_WINDUP + 1) / attacks if attacks > 0 else 0.0
+    plain_seals = min(most, gain * use)
+    share = min(1.0, max(0.0, number(oil.get("share"))))
+    plain, held = number(oil.get("plain")), number(oil.get("held"))
+    if share <= 0 or plain + held <= 0:
+        return value(plain_seals), f"{plain_seals:.2f} Seals a use, one every {use:.2f} s"
+    length = OIL_CHARGE_SECONDS * max(1.0, number(oil.get("charges")))
+    cycle = length / share
+    between = cycle - length
+    before = between * plain + length * held
+    if before <= 0:
+        return 1.0, ""
+
+    def played(wait: float) -> tuple[float, float]:
+        since = cycle if wait >= between - 1e-9 else max(wait, use)  # (no plain use at all: since the last channel began)
+        seals = min(most, gain * since)
+        return ((between - wait) * plain * value(plain_seals) + length * held * value(seals)) / before, seals
+
+    wait = min(between, most / gain if gain > 0 else 0.0)
+    best, seals, held_back = max((*played(0.0), 0.0), (*played(wait), wait))
+    return best, (f"{plain_seals:.2f} Seals a plain use (one every {use:.2f} s); the held barrage is one use: {seals:.2f} "
+                  f"Seals for all of its {length:.1f} s"
+                  + (f", with no plain use in the last {held_back:.1f} s before it" if held_back > 0 else "")
+                  + f", once every {cycle:.1f} s")
 
 
 def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: dict | None = None,
@@ -12355,8 +12402,21 @@ def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: di
 
     def factor_at(d: float, turn: float = 1.0, r: float = radius) -> float:
         q = min(1.0, salvo_hit_chance(d, r) / turn)
-        return fired * q / count if every else 1 - (1 - q) ** fired
 
+        def value(broken: float) -> float:
+            n = count + broken * per_seal
+            if circle:
+                return nova_circle_hits(n, r, d) / count if every else 1.0
+            return n * q / count if every else 1 - (1 - q) ** n
+
+        return salvo_oil_factor(gain, most, attacks, oil, value)[0] if oil else value(seals)
+
+    circle = SALVO_CHANNEL and nova_on(own) and main.name not in SHOTGUN_SKILLS  # (U708)
+    oil = (stats.get(SALVO_OIL) or {}) if SALVO_CHANNEL and main.name == OIL_BARRAGE else {}
+    attacks = speed
+    if oil.get("volley"):  # (the volley model's line turned PoB's attacks a second into hits a second)
+        share = min(1.0, max(0.0, number(oil.get("share"))))
+        attacks = speed / ((1 - share) * count / (OIL_WINDUP + 1) + share)
     factor, near, half = factor_at(metres), factor_at(MELEE_DISTANCE), factor_at(metres, 0.5)
     q = salvo_hit_chance(metres, radius)
     how = (f"{seals:.2f} Seals a use (one every {interval / max(1e-9, 1 + increased / 100):.2f} s, at most {most:g}, "
@@ -12366,6 +12426,18 @@ def salvo_model(skills: list[Skill], stats: dict, main: Skill | None, config: di
               if every else f"one projectile of a use can hit the boss ({group_rule_label(None)[1]}): "
                             f"{1 - (1 - q) ** fired:.2f} hits a use for PoB's aimed 1; if each can hit, "
                             f"{fired * q:.2f}"))
+    if circle:
+        how = (f"{seals:.2f} Seals a use add {seals * per_seal:.2f} projectiles to PoB's {count:g}; Nova Projectiles beside "
+               f"Salvo sends them round a circle, one aimed, not at random (a 0.5 video; LOW): "
+               f"{nova_circle_hits(fired, radius, metres):g} of {fired:.2f} reach a boss {radius:g} m in radius {metres:g} m "
+               f"away ({where})")
+    if oil:
+        how = (f"{salvo_oil_factor(gain, most, attacks, oil, lambda s: 1.0 + s * per_seal / count)[1]}; each Seal adds "
+               f"{per_seal:g} projectile to PoB's {count:g}, "
+               + ("round a circle with one aimed (Nova Projectiles; LOW)" if circle else
+                  f"each in a random direction, {q:.1%} of them at a boss {radius:g} m in radius")
+               + f" {metres:g} m away ({where}). The Seals hold for a whole channel: one use (the game's words on Seals; two "
+               "players' videos); a channel held as long as a full stock of Power Charges: LOW")
     note = {"label": label, "value": f"x{factor:.3f}", "confidence": "LOW", "entry": SALVO_ENTRY,
             "basis": f"{how}. The boss's radius: {radius_how}; the upper reading {upper:g} m: x{factor_at(metres, r=upper):.3f}; "
                      f"a {big:g} m boss ({bosses.LARGEST_RADIUS}): x{factor_at(metres, r=big):.3f}. LOW: the "
@@ -12441,7 +12513,7 @@ def nova_projectiles_model(main: Skill | None, stats: dict, config: dict | None 
     label = f"{main.name}: Nova Projectiles fires its projectiles in a circle*"
     if number(main.support_stats.get(SALVO_PROJECTILE_STAT)):
         return [], [{"label": label, "value": "not applied", "confidence": "theory", "entry": NOVA_ENTRY,
-                     "basis": "Salvo's random directions are counted for it (salvo_model): the circle isn't added"}]
+                     "basis": "Salvo is on it too: what reaches the boss is counted there (salvo_model), once"}]
     if main.name in CROSSBOW_SEQUENCE_RATIO:
         count, whose = number(stats.get("ProjectileCount")), "crossbow_sequence_model's"
     elif main.name == "Frost Darts":

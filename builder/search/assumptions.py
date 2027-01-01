@@ -11973,6 +11973,7 @@ class Assumptions:
                       # carriers' levelStats for their hold a press)
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
+                      models.SALVO_OIL: getattr(build, "salvo_oil", None),  # (FIX3, U708: a round behind)
                       models.CRY_LEVELS: cry_levels(build, found),  # (R10 MECH146: Corrupting Cry's 1.0 amount)
                       models.VOLT_WALK: volt_walk(build, found, main, [e["text"] for e in source_lines]),  # (GEM55: walking while using the main skill)
                       models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
@@ -17047,6 +17048,13 @@ class Assumptions:
                     main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
                     previous=self.mods)
                 hand_mods, hand_notes = hand_mods + oil_mods, hand_notes + oil_notes
+                oil_sets = models.unscale_own(sets, self.mods, models.OIL_VOLLEY_ENTRY)  # (FIX3, U708: Salvo's Seals)
+                oil_read = build.call("stats", fields=["ProjectileCount", "PowerChargesMax"])
+                build.salvo_oil = {
+                    "share": gate_share, "volley": bool(oil_mods), "held": oil_sets.get("Empowered", 0.0),
+                    "charges": models.number(oil_read.get("PowerChargesMax")),
+                    "plain": oil_sets.get("Base", 0.0) * (models.number(oil_read.get("ProjectileCount")) or models.OIL_GROUP)
+                    / (models.OIL_WINDUP + 1)}
                 hand_notes = hand_notes + models.oil_barrage_hidden_rows(  # (BEAST9: R92-9's two hidden stats, rows)
                     main, build.call("stats", fields=["ProjectileCount"]), sets, gate_share, forbidden,
                     previous=self.mods)
