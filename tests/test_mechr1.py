@@ -1747,3 +1747,20 @@ def test_side_mana_spend_charges_a_mark_at_its_models_rate():
 
     spend, how = assumptions.side_mana_spend(B())
     assert spend == pytest.approx(79.0 * 0.125) and "its own model" in how
+
+
+def test_a_second_greentusk_gives_each_parried_two_consuming_uses(monkeypatch):
+    """(FIX6, U442) One in each hand, alternating: the main hand's hits consume without removing, the off hand's Engage puts Parried
+    on and removes it: two uses on a Parried boss for each Parried, where one in the off hand alone has one."""
+    from builder import rules10
+    from builder.search import mechr1
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    key, use, main_key = mechr1.GREENTUSK_ENGAGE_KEY, mechr1.GREENTUSK_ENGAGE_USE, mechr1.GREENTUSK_ENGAGE_MAIN
+    text, hands = "Hits do not remove the Parried Debuff while in your Main Hand", {"MainHandHitChance": 100.0, "OffHandHitChance": 100.0}
+    pair = [{"text": text, "source": "item:Weapon 1"}, {"text": text, "source": "item:Weapon 2"}]
+    both, off = mechr1.greentusk_keep(pair, hands, 0.0), mechr1.greentusk_keep(pair[1:], hands, 0.0)
+    assert both == 0.5 and off == 0.0
+    lasts = {key: 2.0, use: 0.5, main_key: 1.0}
+    two, one = (mechr1.greentusk_engage_option(lasts, 2.0, True, keep, 0.5) for keep in (both, off))
+    assert two[1] == pytest.approx(2 / 4) and one[1] == pytest.approx(1 / 3)  # (two uses in the 1 s that he is immune)
+    assert "a second Greentusk" not in two[3]

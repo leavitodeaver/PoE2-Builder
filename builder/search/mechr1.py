@@ -1972,9 +1972,10 @@ def opening_blow_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # Weapon 1 item ("while in your Main Hand"). "All Hits count as Consuming the Parried Debuff while in your Main Hand" (FIX3,
 # U442): every main-hand hit on a Parried boss feeds what asks for a use of Parried. Engage, Disengage, Bloodied Blade,
 # Gladiator's Prowess and the Frenzied Riposte support had that already, by this chance alone (consume_gain at the plan's share
-# of their hits); Ancestral Advantage was held to one a Parried (greentusk_consumes lifts it; its own 2 s stands). Not read
-# (named): a second Greentusk, whose off-hand Engage hits put Parried on again while the main hand's leave it there (the
-# lower side); whether such a hit "counted as Consuming" starts the 1 s of immunity (UNVERIFIED). "Engage applies Parried on
+# of their hits); Ancestral Advantage was held to one a Parried (greentusk_consumes lifts it; its own 2 s stands). A second
+# Greentusk in the off hand (FIX6, U442, 1 Jan 2027: counted since MECHR4, which the notes denied): its Engage puts Parried on and
+# this chance, 50% with alternating hands, gives each Parried two consuming uses instead of one (greentusk_engage_option's `keep`).
+# Not read (named): whether a hit "counted as Consuming" starts the 1 s of immunity (UNVERIFIED). "Engage applies Parried on
 # Hit while in Off-hand": greentusk_engage below. MEDIUM. (checked: the Parried stat ids in game 27404403: consume_parried_on_hit
 # and chance_to_not_consume_parried_% are the skills' own; Greentusk's stat is its own line, 16 Dec.)
 GREENTUSK_KEEP = re.compile(r"^Hits do not remove the Parried Debuff while in your Main Hand$", re.I)
@@ -2719,7 +2720,7 @@ def with_parried_added(got: tuple[dict, str], texts, names=("Parry", "Refutation
 # ceil(1 s / its use time) (0 if Parried runs out before the next use). Another main skill: Engage pressed each time
 # Parried runs out (a play strategy; the press's time is lost to the main skill): a non-consuming main attacks a Parried
 # boss all the time; a consuming main eats it on its next hit, then the 1 s immunity passes before the next press.
-# Not read (named): Engage's own hits / Explosion as a pressed side skill, two Greentusks, and Parry beside it (the plan
+# Not read (named): Engage's own hits / Explosion as a pressed side skill, and Parry beside it (the plan
 # takes the best one source). 1.0 only (the item is 1.0's).
 GREENTUSK_ENGAGE = re.compile(r"^Engage applies Parried on Hit while in Off-?hand$", re.I)
 GREENTUSK_ENGAGE_KEY = "Engage (Greentusk)"
@@ -2774,7 +2775,7 @@ def greentusk_engage_option(lasts: dict, hps: float, consumes: bool, keep: float
         return None
     per = 1 / (1 - min(max(keep, 0.0), 0.99)) if consumes else 1.0
     tail = ("; the order of Consume and apply inside one hit is UNSETTLED, MEDIUM-LOW (RE-CHECK at 1.0); Engage's own "
-            "pressed hits, a second Greentusk and Parry beside it aren't read")
+            "pressed hits and Parry beside it aren't read")
     if lasts.get(GREENTUSK_ENGAGE_MAIN):
         if use >= lasting:
             return 1.0, 0.0, 0.0, (f"Engage (Greentusk in the off hand): its uses come every {use:.2f} s, after the "
