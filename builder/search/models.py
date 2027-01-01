@@ -11619,6 +11619,52 @@ def anaemia_10(texts: list[str], stats: dict) -> tuple[float, str]:
                  "MEDIUM)")
 
 
+# (U505, AUD1's find; an OVERCOUNT up to the build's whole number) "Losing Life due to taking damage removes an equal amount of
+# Corrupted Blood to double the amount of Life lost" (KeywordPopups CorruptedBlood): it adds at most as much again as the damage
+# the build really does. Every reader took PoB's raw Full DPS for that damage: it still holds the entries our rules cut
+# (Objective.entry_scales / press_scales) and lacks what is added beside PoB. Fragments of the Past (1734), whose own explosion counts 0
+# for want of Ward, read 443 DPS of Corrupted Blood doubling nothing. Now BLOOD_LOSS holds Objective.boss_loss of the build as it last
+# settled (a round behind), less what Corrupted Blood itself added (BLOOD_INPUTS: extra Life lost is no new damage to double; Bloodmoon
+# Beams' own hits inflict it, so can't remove it). Under Blood Fever only hits remove it: PoB's hit entries at the same scales (hits
+# added beside PoB aren't told from damage over time there: an UNDERCOUNT). Without an objective (a stand-in): Full DPS, as before.
+# POE2_BLOOD_REAL_DAMAGE=0: as before.
+BLOOD_REAL_DAMAGE = os.environ.get("POE2_BLOOD_REAL_DAMAGE", "1") != "0"
+BLOOD_LOSS = "_blood_loss"
+BLOOD_INPUTS = frozenset(f"Added{n}" for n in (
+    "CorruptedBlood", "TwistedPact", "Bloodbarrier", "SevirasMalice", "GreatwolfsBane", "AmbushCorruptedBlood", "HitCorruptedBlood",
+    "BloodSacrifice", "BloodFever"))
+BLOOD_PARRY_INPUT = "AddedBloodbarrierParry"
+
+
+def blood_loss(objective, stats: dict, mods: list[dict] | None) -> dict | None:
+    """(U505) BLOOD_LOSS's value: `objective`.boss_loss of `stats` without what the last round's `mods` added for Corrupted Blood,
+    and "parry", what Bloodbarrier's Parry added ("all" holds it); None without a whole objective."""
+    if not BLOOD_REAL_DAMAGE or not callable(getattr(objective, "boss_loss", None)):
+        return None
+    added = {m.get("name"): number(m.get("value")) / 100 for m in mods or [] if m.get("kind") == "Derived"}
+    try:
+        loss = objective.boss_loss(stats, sum(v for n, v in added.items() if n in BLOOD_INPUTS))
+    except (AttributeError, TypeError):  # (a partial objective in a test double: Full DPS, as before)
+        return None
+    return {**loss, "parry": min(added.get(BLOOD_PARRY_INPUT, 0.0), loss["all"])}
+
+
+def blood_damage(stats: dict, hits: bool = False) -> float | None:
+    """(U505) The damage a second that can remove Corrupted Blood from the boss: the build's real damage (`hits`: its hits), PoB's Full
+    DPS without BLOOD_LOSS (`hits`: None, the caller's own reading). It moves in a what-if as Full DPS does."""
+    loss, full = stats.get(BLOOD_LOSS), number(stats.get("FullDPS"))
+    if not loss:
+        return None if hits else full
+    real = float(loss["hits" if hits else "all"])
+    return full * (real / float(full)) if full > 0 else real
+
+
+def blood_scale(stats: dict, name: str | None, source: str | None = None, main: bool = False) -> float | None:
+    """(U505) What the score leaves of the Full DPS entry `name` (`main`: of the main skill's hits); None where that isn't known."""
+    loss = stats.get(BLOOD_LOSS) or {}
+    return loss.get("main") if main else (loss.get("scales") or {}).get((name, source))
+
+
 def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float,
                           boost: float = 1.0) -> tuple[float, str]:
     """(R10 MECH146) (added DPS over the boss's whole pool, how) from `inflict` Corrupted Blood a second on a boss of
@@ -11717,7 +11763,7 @@ def bloodbarrier_10(texts: list[str], stats: dict, other_inflict: float = 0.0) -
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     part = bosses.life_share_of_pool(boss.name)
-    dps = number(stats.get("FullDPS"))
+    dps = blood_damage(stats)  # (U505)
     k = 1 + anaemia_10(texts, stats)[0] / 100  # (RECHECK4: Anaemia's 1.0 boost on the one pool)
     both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part), k)
     alone = (corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part), k)[0]
@@ -11759,7 +11805,7 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
     k = 1 + (anaemia[0] / 100 if rules10.on() and anaemia[1].startswith("Anaemia:") else 0.0)  # (RECHECK4: anaemia_10)
-    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share), k)
+    extra, how = corrupted_blood_extra(inflict, blood_damage(stats), pool * share, pool * (1 - share), k)  # (U505)
     note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
             "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
             "cb_inflict": inflict,  # (MECH147: read by twisted_pact_10, one pool on the boss)
@@ -22731,7 +22777,7 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
-    dps = number(stats.get("FullDPS"))
+    dps = blood_damage(stats)  # (U505)
     k = 1 + max(anaemia, 0.0) / 100  # (RECHECK4: Anaemia's 1.0 boost, anaemia_10)
     both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share), k)
     alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share), k)[0] if cry_inflict > 0 else 0.0

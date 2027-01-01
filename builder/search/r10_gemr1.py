@@ -2125,13 +2125,16 @@ def seviras_malice(build, main, stats: dict, texts: list[str], other_inflict: fl
     part = bosses.life_share_of_pool(boss.name)
     k = 1 + models.anaemia_10(texts, stats)[0] / 100
     own_dps = number(own.get("TotalDPS"))  # (as FullDPS holds it: PoB's own, not at the main's share)
+    full = number(stats.get("FullDPS")) or number(own.get("FullDPS"))
+    if stats.get(models.BLOOD_LOSS):  # (FIX3, U505: both as the score counts them)
+        left = models.blood_scale(stats, None, main=True)
+        full, own_dps = models.blood_damage(stats), own_dps * (1.0 if left is None else left)
     hit = number(own.get("AverageHit"))
     if hit <= 0 and number(own.get("Speed")) > 0:  # (an attack's top-level AverageHit can be absent, its hands hold it:
         # a use's damage that lands, PoB's TotalDPS / Speed / HitChance; a use of several hits counts as one: LOW)
         hit = number(own.get("TotalDPS")) / number(own.get("Speed")) / ((number(own.get("HitChance")) or 100.0) / 100)
     added, note = seviras_malice_model(freezes, hits, models.immobilise_duration(own, "Freeze"),
-                                       hit, number(stats.get("FullDPS")) or number(
-                                           own.get("FullDPS")), own_dps, pool * part, pool * (1 - part),
+                                       hit, full, own_dps, pool * part, pool * (1 - part),
                                        other_inflict, k)
     return added, [note]
 
@@ -5379,7 +5382,7 @@ def greatwolfs_bane(build, main, stats: dict, texts: list[str] | None = None,
         try:
             boss = bosses.of(stats)
             pool, part = conditions_mod.boss_pool(boss.name), bosses.life_share_of_pool(boss.name)
-            full = number(stats.get("FullDPS"))
+            full = models.blood_damage(stats)  # (FIX3, U505)
             k = 1 + models.anaemia_10(texts or [], stats)[0] / 100
             both, cb_how = models.corrupted_blood_extra(other_inflict + inflict, full, pool * part, pool * (1 - part), k)
             alone = (models.corrupted_blood_extra(other_inflict, full, pool * part, pool * (1 - part), k)[0]

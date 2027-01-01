@@ -5978,7 +5978,8 @@ def blood_sacrifice(build: Build, main: models.Skill | None, level: dict, before
                 continue
             row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
             minion = main is not None and bool(main.summon)
-            stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            stats = {**build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"]),
+                     models.BLOOD_LOSS: getattr(build, "blood_loss", None)}  # (FIX3, U505)
             place = conditions_mod.boss_in_presence(build, None)
             mods, notes, rate, spent = missing1.blood_sacrifice_model(
                 level, stats, number(row.get("duration")), number(row.get("castTime")),
@@ -11477,6 +11478,10 @@ class Assumptions:
         stats = build.call("stats", fields=models.MODEL_FIELDS)
         stats[models.IGNITE_STANDING] = getattr(build, "ignite_standing", None)  # (FIX2, U339: a round behind)
         stats.update(models.dazed_stats(build))  # (MECH70: a Dazed boss's Stun Buildup, heavy_stun_rate)
+        build.blood_loss = models.blood_loss(getattr(build, "objective", None), build.call(  # (FIX3, U505: a round behind)
+            "stats", fields=["FullDPS", "SkillDPS", "LedgerAddedDPS", *HUNT_FIELDS]), getattr(self, "mods", None)
+        ) if rules10.on() and models.BLOOD_REAL_DAMAGE else None
+        stats[models.BLOOD_LOSS] = build.blood_loss
         # (R10 MODEL18: COST_CUT_READERS) the cut for the pure models that read the main's uses off this Speed
         # (models.MAIN_PAID_KEY: _skill_rate's main branch, own_uses / minion_deaths' Sacrifice and Minion Pact)
         stats[models.MAIN_PAID_KEY] = main_use_cut(build)
@@ -18542,7 +18547,8 @@ class Assumptions:
             m13_blood, m13_blood_notes = missing13.blood_parry(
                 [e["text"] for e in source_lines],
                 sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes + bb_notes + gemr5_sm_notes),
-                models.number(stats.get("FullDPS")), m13_pool * m13_part, m13_pool * (1 - m13_part),
+                models.blood_damage(stats) - models.number((stats.get(models.BLOOD_LOSS) or {}).get("parry")),  # (FIX3, U505)
+                m13_pool * m13_part, m13_pool * (1 - m13_part),
                 models.number(getattr(m13_plan, "parries", 0.0)) if m13_plan is not None else 0.0,
                 models.number(build.call("getConfig")["input"].get("enemyPhysicalReduction")))
             hand_mods += [models.added_input("BloodbarrierParry", m13_blood)] if m13_blood > 0 else []
@@ -18688,7 +18694,7 @@ class Assumptions:
             mr22_blocked = mechr1.cb_blocked_hits(
                 mr22_skills, main.name if main is not None else None, main.group if main is not None else None,
                 number(mr21bf_stats.get("TotalDPS")),
-                mr21bf_stats.get("SkillDPS") or [])
+                mr21bf_stats.get("SkillDPS") or [], mr21bf_stats)
             mr22_cbhits = sum(models.number(n.get("cb_hit_dps")) for n in stat_notes + dot_notes + hand_notes)
             mr22_blocked += [("hits that inflict Corrupted Blood", mr22_cbhits)] if mr22_cbhits > 0 else []
             # (MECHR22, the manager 08:03: an OVERCOUNT) the Ambushing hits that inflict Corrupted Blood (the Ambush
@@ -19821,7 +19827,8 @@ class Assumptions:
         if m8_more.VIPER_ENTRY not in forbidden and any(m8_more.VIPER_REGEN.match(t.strip()) for t in m8_texts):  # (MISSING8 8)
             from builder.search import mechr1 as m8_mr
 
-            m8_stats = build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"])
+            m8_stats = {**build.call("stats", fields=[*HUNT_FIELDS, "FullDPS", "Life", "SkillDPS"]),
+                        models.BLOOD_LOSS: getattr(build, "blood_loss", None)}  # (FIX3, U505)
             m8_seen = {id(n): n for n in [*notes, *hand_notes, *stat_notes, *dot_notes]}.values()
             m8_hits = (m8_mr.hit_dps(m8_stats)[0] if number(m8_stats.get("FullDPS")) > 0 else number(m8_stats.get("TotalDPS")))
             m8_pool, m8_part = conditions_mod.boss_pool(bosses.of(stats).name), bosses.life_share_of_pool(bosses.of(stats).name)
