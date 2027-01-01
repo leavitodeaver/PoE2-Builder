@@ -21,5 +21,5 @@ def test_the_roar_takes_its_time_off_the_maul():
 
 
 def test_the_switch_gives_the_old_numbers(monkeypatch):
-    monkeypatch.setattr(models, "BEAR_ROAR", False)
+    monkeypatch.setattr(models, "BEAR_SPIRIT_ROARS", False)
     assert models.bear_roar_intimidate()[0] == 0 and models.bear_roar_maul({"Cooldown": 5.0}) == ([], "")

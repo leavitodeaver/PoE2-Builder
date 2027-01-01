@@ -70347,7 +70347,7 @@ BEAR_SLAM_ENTRY = "model-beast10-bear-slam"
 # It asks for a Taunt: whether a boss can be Taunted is UNVERIFIED (Mods hold TauntImmunityDurationActBoss, MapBoss and MapBossUber, 8 s,
 # which make sense for bosses that are Taunted, and CannotBeTaunted; which bosses carry that isn't in the tables read): LOW, 0 as a row.
 # Not read: your Intimidate Duration lines and his Cooldown Recovery on the Intimidate (undercounts). POE2_BEAR_ROAR=0: as before.
-BEAR_ROAR = os.environ.get("POE2_BEAR_ROAR", "1") != "0"
+BEAR_SPIRIT_ROARS = os.environ.get("POE2_BEAR_ROAR", "1") != "0"
 BEAR_ROAR_COOLDOWN, BEAR_ROAR_CAST, BEAR_ROAR_SECONDS = 12.0, 1.333, 8.0
 BEAR_ROAR_TAG = "BearRoar"
 
@@ -70355,7 +70355,7 @@ BEAR_ROAR_TAG = "BearRoar"
 def bear_roar_intimidate(alive: float = 1.0) -> tuple[float, str]:
     """(U516) (share of the fight the boss is Intimidated by the Wild Bear Spirit's Roar, how)."""
     alive = min(max(alive, 0.0), 1.0)
-    up = BEAR_ROAR_SECONDS / BEAR_ROAR_COOLDOWN * alive if BEAR_ROAR else 0.0
+    up = BEAR_ROAR_SECONDS / BEAR_ROAR_COOLDOWN * alive if BEAR_SPIRIT_ROARS else 0.0
     return up, (f"the Wild Bear Spirit's Roar (Wild Protector: every {BEAR_ROAR_COOLDOWN:g} s it Taunts and Intimidates for "
                 f"{BEAR_ROAR_SECONDS:g} s, the bear alive {alive:.0%} of the fight: {up:.0%}; LOW: that a boss can be Taunted is "
                 "UNVERIFIED, else 0)")
@@ -70363,7 +70363,7 @@ def bear_roar_intimidate(alive: float = 1.0) -> tuple[float, str]:
 
 def bear_roar_maul(slam: dict) -> tuple[list[dict], str]:
     """(U516) (the mods that take the Roar's time off the bear's Maul, how); `slam`: bear_slam_model's (its Cooldown Recovery)."""
-    if not BEAR_ROAR:
+    if not BEAR_SPIRIT_ROARS:
         return [], ""
     every = max(BEAR_ROAR_COOLDOWN * (number(slam.get("Cooldown")) or BEAR_SLAM_COOLDOWN) / BEAR_SLAM_COOLDOWN, BEAR_ROAR_CAST)
     lost = BEAR_ROAR_CAST / every
