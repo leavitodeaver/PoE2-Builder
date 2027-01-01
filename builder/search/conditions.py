@@ -17800,18 +17800,28 @@ def _hit_melee_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # hits (not yours, RESEARCH77 (4), MEDIUM: not counted); Thorns / Retaliation hits (not in side_hit_rows: a GAP, LOW, an
 # undercount where a build hits only with them); a trap's / mine's side hits (side_hit_rows doesn't mark them; counted as
 # yours, UNVERIFIED: PoB doesn't count a trap / mine main's hits as yours).
+# (U860; E6B's find, an UNDERCOUNT: Emboldening Lead 34553 "Minions deal 30% increased Damage if you've Hit Recently") PoB sets it only in
+# the pass in which your skill is the main one: Full DPS counts each skill as if it alone were used (Calcs.lua calcFullDPS), so while a
+# minion's entry is counted you had hit nothing. With a minion skill beside a main skill of your own the main skill's hits now feed the box
+# too (not a totem's, a trap's, a mine's or a minion's: none is your hit, as above). POE2_MAIN_HIT_RECENTLY=0: as before.
+MAIN_HIT_RECENTLY = os.environ.get("POE2_MAIN_HIT_RECENTLY", "1") != "0"
+NOT_YOUR_HIT = {"SummonsTotem", "Trapped", "RemoteMined", "Minion", "CreatesMinion"}
 HIT_RECENTLY_VAR = "conditionHitRecently"
 
 
 def _you_hit_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     """(MECH126: HIT_RECENTLY_VAR's note) PoB's "Hit Recently" box from your own hits in the other groups."""
     rows = [r for r in stats.get("_own_side_hits") or () if number(r.get("hits")) > 0]
+    own = (models.hits_per_second(models.at_main_share(stats)) if MAIN_HIT_RECENTLY and stats.get("_minion_beside")
+           and not NOT_YOUR_HIT & set(stats.get("_main_types") or ()) and not _totem_main(stats) and not stats.get("_main_by_totem") else 0.0)
+    if own > 0:  # (U860)
+        rows = [{"hits": own, "how": f"the main skill {own:.2f} hits/s, for the minions beside it"}, *rows]
     hits = sum(number(r["hits"]) for r in rows)
     if hits <= 0:
         return 0.0, ""
     up = min(1.0, RECENTLY * hits)
     how = "; ".join(str(r.get("how") or r.get("name")) for r in rows[:3])
-    return _box(up, f"your own hits in other groups land {hits:.2f} a second ({how}): one in the last {RECENTLY:g} s "
+    return _box(up, f"your own hits{' in other groups' if own <= 0 else ''} land {hits:.2f} a second ({how}): one in the last {RECENTLY:g} s "
                     f"{up:.0%} of the fight ({shared(up)}; uses taken as evenly spaced, MEDIUM; a totem's or minion's hits "
                     "not counted, RESEARCH77). PoB sets it itself when your main skill hits and isn't a totem, trap or mine")
 
@@ -18309,7 +18319,7 @@ CONDITIONS: list[Condition] = [
     Condition(MELEE_RECENTLY_VAR, "Melee hit recently (your own melee hits; MECH125)", value_fn=_hit_melee_recently,
               fields=("Speed", "TotemLife")),
     Condition(HIT_RECENTLY_VAR, "Hit recently (your own hits in other groups; MECH126)", value_fn=_you_hit_recently,
-              fields=()),
+              fields=("Speed", "HitChance", "TotemLife")),
     Condition("conditionAtCloseRange", "Enemy at close range (a melee main skill)", main_types=("Melee",)),
     *(Condition(var, label, value_fn=ash_box if var == "conditionEnemyCoveredInAsh" else debuff_uptime(var),  # (MISSING8 25)
                 fields=("Speed", "HitChance", "CritChance", "enemySkillTime", "EvadeChance", "EffectiveBlockChance", "EffectiveProjectileBlockChance",
@@ -22533,6 +22543,8 @@ class Conditions:
         self.build.melee_hit_share = melee_hit_share(texts, stats)  # (MISSING11, U173: missing11.fork_on_packs)
         # (MECH126: HIT_RECENTLY_VAR's note) your own hits of any type in the other groups (a totem's aren't yours)
         stats["_own_side_hits"] = [r for r in stats["_side_rows"] if r.get("index") not in totem_groups]
+        stats["_minion_beside"] = any({"Minion", "CreatesMinion"} & set((every.get(e["name"]) or {}).get("skillTypes") or ()) for e in raw["skills"]  # (U860)
+                                      if not e.get("disabled") and e["name"] != self.main_skill)
         for r in stats["_own_side_hits"]:
             r["kinds"] = sorted((every.get(r["name"]) or {}).get("skillTypes") or ())  # (FIX2, U353: side_debuff)
         self._side_twisters(stats["_side_rows"])  # (MECHC47: SIDE_TWISTER's note)
