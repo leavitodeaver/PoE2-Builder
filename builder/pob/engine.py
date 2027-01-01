@@ -756,7 +756,9 @@ class PobEngine:
         if any(not isinstance(v, list) or len(v) < len(indices) or any(x is None for x in v[:len(indices)])
                for v in lists.values()):
             return None
-        base = json.dumps({k: v for k, v in args.items() if k not in RATE_SPLIT}, sort_keys=True)
+        # (U872) which lists the call gives is part of the key: "skill 2 of group 3" (actives) and "part 2 of its skill" (statSets) are
+        # both [3, 2], and the one was answered with the other's row until the next write
+        base = json.dumps([sorted(lists), {k: v for k, v in args.items() if k not in RATE_SPLIT}], sort_keys=True)
         keys = [("useRates#", base, json.dumps([index] + [lists[k][n] for k in RATE_SPLIT[1:] if k in lists]))
                 for n, index in enumerate(indices)]
         self.rate_asks += len(keys)

@@ -3006,6 +3006,12 @@ do
 			{ [SkillType.Attack] = true, [SkillType.Area] = true, [SkillType.Damage] = true, [SkillType.Cooldown] = true,
 				[SkillType.Physical] = true, [SkillType.Chaos] = true, },
 			{ cooldown = 12, storedUses = 1, attackSpeedMultiplier = (1 / 2.666 - 1) * 100, })  -- (R35-6: 2,666 ms)
+		-- (U871; E6B's find, an UNDERCOUNT) the dive is a Command: its stat set holds is_commandable_skill 1 (27643583, as 21 other minion
+		-- skills'; poe2db Mirror_Breaker: "is commandable skill [1]"), so "Minions deal N% increased Damage with Command Skills" reaches it.
+		-- POE2_RAVEN_COMMAND=0: as before
+		if os.getenv("POE2_RAVEN_COMMAND") ~= "0" then
+			table.insert(data.skills.MistRavenCommandDiveBomb.statSets[1].stats, "is_commandable_skill")
+		end
 		data.minions.MistRavenCompanion = {
 			name = "Mist Raven",
 			monsterTags = { "ranged", },
@@ -3223,6 +3229,14 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 			local mult = data.gameConstants[ailment .. "ChanceMultiplier"] or (ailment == "Ignite" and 20 or 25)
 			-- PoB's chance is slope x damage + offset, capped at 100 (CalcOffence 5617-5628)
 			local slope, offset = mult / threshold * (1 + inc / 100) * more, base * (1 + inc / 100) * more
+			-- (U867; E6B's find, an UNDERCOUNT) "Shock enemies as though dealing N% more damage" (ShockAsThoughDealing: Stormcaller Arrow's
+			-- active_skill_shock_as_though_damage_+%_final 50, item lines): 1% to Shock for every 4% of the threshold dealt (KeywordPopups
+			-- Shock), so the damage counts as that much more; PoB parses it and only shows it (CalcOffence 5122, CalcSections 1438), its
+			-- chance never asks. Put on after the guard below has found PoB's own number again. POE2_SHOCK_AS_THOUGH=0: as before
+			local plainSlope, though = slope, 1
+			if ailment == "Shock" and os.getenv("POE2_SHOCK_AS_THOUGH") ~= "0" then
+				though = mods:More(out == output.MainHand and skill.weapon1Cfg or out == output.OffHand and skill.weapon2Cfg or cfg, "ShockAsThoughDealing")
+			end
 			local function chance(damage)
 				return math.min(100, math.max(0, slope * damage + offset))
 			end
@@ -3282,6 +3296,7 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 			-- crits TAKEN; MECH113 widened MECH111's "luck" search after R64-5).
 			local function over(pob, crits, pts)
 				local fixed, varying, avg = 0, { }, 0
+				slope = plainSlope  -- (U867)
 				for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
 					local lo, hi = out[ailment .. kind .. "Min"] or 0, out[ailment .. kind .. "Max"] or 0
 					if crits then
@@ -3301,6 +3316,7 @@ local function ailmentChancePerHit(output, skill, enemyDB, ailment, roll)
 				if math.abs(chance(avg) - pob) > 1e-6 * math.max(1, pob) then
 					return pob
 				end
+				slope = plainSlope * though  -- (U867)
 				-- the widest even roll in closed form; the others as points: Esh's two, an even roll at 16 midpoints
 				-- (Lucky weighting them), past two such types the rest summed into the closed-form range (the lower
 				-- reading: a wider spread loses more past the cap)
@@ -3575,6 +3591,19 @@ local function pickStats(output, fields)
 		end
 		if value == nil and field == "HeavyStunHitMult" then
 			value = heavyStunHitMult()  -- (MECH95: Blood Loss isn't a Hit; models.bloodhound_fill)
+		end
+		if field == "FreezeDurationMod" and (value == nil or value == 0) and os.getenv("POE2_FREEZE_DURATION") ~= "0" then
+			-- (U869; E6B's find, an UNDERCOUNT) PoB writes it only where FreezeChanceOnHit or FreezeChanceOnCrit is above 0 (CalcOffence 5703),
+			-- and writes both as 0 (5563, 5564; checked: every line of Modules and Classes that writes a ChanceOnHit), so the readers took 1
+			-- and no "Freeze Duration" line did anything. Its own sum (5712), whatever the chance says; INC alone, as there
+			-- (models.immobilise_duration reads the "less Freeze Duration on Enemies" line itself)
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			if skill and skill.skillModList then
+				value = math.max(0, 1 + (skill.skillModList:Sum("INC", skill.skillCfg, "EnemyFreezeDuration", "EnemyAilmentDuration",
+					"EnemyElementalAilmentDuration") + (env.enemyDB and env.enemyDB:Sum("INC", nil, "SelfFreezeDuration",
+					"SelfElementalAilmentDuration", "SelfAilmentDuration", "HoarfrostFreezeDuration") or 0)) / 100)
+			end
 		end
 		if value == nil and field == "ElectrocuteDurationMod" then
 			-- (POBAFIX2; POBA4 ranks 151 / 165 / 463, UNDERCOUNT) the main skill's Electrocute length factor, which PoB
@@ -7042,6 +7071,18 @@ function bridge.attackHits(skill, flags)
 	return #sets == 0 or nil
 end
 
+-- (U870; E6B's find, both ways) uses a second of an attack with a weapon in each hand, before its cooldown: the two strike in turn
+-- (KeywordPopups DualWield: "will alternate which weapon is used each time you Attack"), so the two times' mean, as PoB joins its Speed
+-- (CalcOffence 3179, HARMONICMEAN); the main hand's alone was read. nil with one weapon. POE2_BOTH_HANDS_RATE=0: as before.
+function bridge.bothHandsRate(output)
+	local main, off = output.MainHand, output.OffHand
+	main, off = type(main) == "table" and tonumber(main.CastRate) or 0, type(off) == "table" and tonumber(off.CastRate) or 0
+	if main <= 0 or off <= 0 or os.getenv("POE2_BOTH_HANDS_RATE") == "0" then
+		return nil
+	end
+	return 2 / (1 / main + 1 / off)
+end
+
 local function setImpale(env)
 	local skill = env and env.player and env.player.mainSkill
 	local output = env and env.player and env.player.output
@@ -7077,12 +7118,23 @@ local function setImpale(env)
 	end
 	output.LedgerImpaleFrozenTimes = frozenTimes > 0
 		and frozenTimes + math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount")) or nil
-	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	local extract = attack and 1 or 0
 	output.LedgerImpaleNoExtractGem = nil
 	local scored = skill.activeEffect and skill.activeEffect.statSet
 	scored = type(scored) == "table" and type(scored.statSet) == "table" and scored.statSet or scored
 	scored = type(scored) == "table" and (scored.stats or scored.constantStats) and scored or nil
+	-- (U510; AUD1's find, both ways) "Cannot Impale" (cannot_impale, skill_stat_descriptions.csd; in 27643583 on Batwing Brume, Blade Vortex
+	-- and Maligaro's Perfection): no Impale whatever the build's chance, so under 1.0's "Hits that can inflict Impale" rule below it may
+	-- Extract again where the game lets it. POE2_CANNOT_IMPALE=0: as before
+	if os.getenv("POE2_CANNOT_IMPALE") ~= "0" then
+		for _, effect in ipairs(skill.effectList or { }) do
+			if effectCarries(effect.grantedEffect, "cannot_impale", effect == skill.activeEffect and scored or nil) then
+				chance, crit, times = 0, 0, 0
+				output.LedgerImpaleFrozenTimes = nil
+			end
+		end
+	end
+	output.LedgerImpaleChance, output.LedgerImpaleChanceCrit = chance, crit
 	for _, effect in ipairs(skill.effectList or { }) do
 		for _, stat in ipairs(IMPALE_NO_EXTRACT) do
 			if extract > 0 and effectCarries(effect.grantedEffect, stat, effect == skill.activeEffect and scored or nil) then
@@ -16497,6 +16549,7 @@ function bridge.useRates(args)
 				castRate = (type(output.WarcryCastTime) == "number" and (output.WarcryCastTime > 0
 						and jsonNumber(1 / output.WarcryCastTime) or jsonNumber(data.misc.ServerTickRate)))
 					or (type(output.CastRate) == "number" and output.CastRate > 0 and jsonNumber(output.CastRate))
+					or bridge.bothHandsRate(output)
 					or (output.MainHand and type(output.MainHand.CastRate) == "number" and output.MainHand.CastRate > 0
 						and jsonNumber(output.MainHand.CastRate))
 					-- (U378) an Attack of the off hand alone (Nightfall's Soaring Midnight, 1 s: poe2db, 30 Dec 2026)

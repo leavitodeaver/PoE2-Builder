@@ -99,3 +99,13 @@ def test_on_by_default(monkeypatch):
     monkeypatch.setenv(engine_mod.READ_CACHE_RATES_VARIABLE, "yes")
     with pytest.raises(PobError):
         engine_mod.read_cache_rates()
+
+
+def test_a_skills_number_isnt_a_parts_number():
+    """(U872) "skill 2 of group 3" and "part 2 of group 3's skill" are two questions."""
+    eng = _engine()
+    skill = _rates(eng, indices=[3], actives=[2])
+    part = _rates(eng, indices=[3], statSets=[2])
+    assert len(eng.asked) == 2 and "statSets" in eng.asked[-1][1]
+    assert skill[0]["active"] == 2 and part[0]["active"] is None
+    assert _rates(eng, indices=[3], actives=[2]) == skill and _rates(eng, indices=[3], statSets=[2]) == part and len(eng.asked) == 2  # (each kept)
