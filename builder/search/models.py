@@ -70317,6 +70317,35 @@ BEAR_SLAM_COOLDOWN = 5.0  # s (minion.lua CompanionBearSlam levels: cooldown 5; 
 BEAR_STANDING_CUT = 0.5  # s (bear_skills_additional_base_attack_time_when_performing_from_standing_stance -500 ms)
 BEAR_BASE_TIME = 0.8  # s (Minions.lua BearCompanion attackTime)
 BEAR_SLAM_ENTRY = "model-beast10-bear-slam"
+# (U516; AUD1's find, both ways) His Roar: "periodically roars to Intimidate enemies" (ActiveSkills, Wild Protector). 27643583
+# CompanionBearWarcry: cooldown 12 s, one use, cast 1,333 ms, radius 6 m, no damage, enemies_taunted_by_your_warcies_are_intimidated,
+# warcry_intimidate_for_ms 8000; KeywordPopups Intimidate: 10% increased damage taken, 10% reduced damage dealt. So the bear stands 1.33 s
+# of every 12 roaring and not Mauling (an OVERCOUNT of PoB's Maul), and the boss is Intimidated 8 s of every 12 he lives (an UNDERCOUNT).
+# It asks for a Taunt: whether a boss can be Taunted is UNVERIFIED (Mods hold TauntImmunityDurationActBoss, MapBoss and MapBossUber, 8 s,
+# which make sense for bosses that are Taunted, and CannotBeTaunted; which bosses carry that isn't in the tables read): LOW, 0 as a row.
+# Not read: your Intimidate Duration lines and his Cooldown Recovery on the Intimidate (undercounts). POE2_BEAR_ROAR=0: as before.
+BEAR_ROAR = os.environ.get("POE2_BEAR_ROAR", "1") != "0"
+BEAR_ROAR_COOLDOWN, BEAR_ROAR_CAST, BEAR_ROAR_SECONDS = 12.0, 1.333, 8.0
+BEAR_ROAR_TAG = "BearRoar"
+
+
+def bear_roar_intimidate(alive: float = 1.0) -> tuple[float, str]:
+    """(U516) (share of the fight the boss is Intimidated by the Wild Bear Spirit's Roar, how)."""
+    alive = min(max(alive, 0.0), 1.0)
+    up = BEAR_ROAR_SECONDS / BEAR_ROAR_COOLDOWN * alive if BEAR_ROAR else 0.0
+    return up, (f"the Wild Bear Spirit's Roar (Wild Protector: every {BEAR_ROAR_COOLDOWN:g} s it Taunts and Intimidates for "
+                f"{BEAR_ROAR_SECONDS:g} s, the bear alive {alive:.0%} of the fight: {up:.0%}; LOW: that a boss can be Taunted is "
+                "UNVERIFIED, else 0)")
+
+
+def bear_roar_maul(slam: dict) -> tuple[list[dict], str]:
+    """(U516) (the mods that take the Roar's time off the bear's Maul, how); `slam`: bear_slam_model's (its Cooldown Recovery)."""
+    if not BEAR_ROAR:
+        return [], ""
+    every = max(BEAR_ROAR_COOLDOWN * (number(slam.get("Cooldown")) or BEAR_SLAM_COOLDOWN) / BEAR_SLAM_COOLDOWN, BEAR_ROAR_CAST)
+    lost = BEAR_ROAR_CAST / every
+    return ([raw_mod("DPS", "MORE", -100.0 * lost, skill=WILD_PROTECTOR, minion=True, tag=BEAR_ROAR_TAG)],
+            f". Its Roar stands it still {BEAR_ROAR_CAST:.2f} s every {every:.3g} s: its Maul x{1 - lost:.3f} (in PoB's number)")
 
 
 def bear_slam_model(slam: dict, maul_dps: float, counted: bool, alive: float = 1.0) -> tuple[float, list[dict], list[dict]]:

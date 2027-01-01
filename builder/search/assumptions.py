@@ -36281,6 +36281,9 @@ class Assumptions:
                                                group["index"], 1.0))
                 _, mods, notes = models.fit_added(*models.bear_slam_model(slam, number(slam.get("baseDPS")), counted,
                                                                           alive), time_scales(build))
+                if counted:  # (U516: the Roar's time is no Maul's)
+                    roar, how = models.bear_roar_maul(slam)
+                    mods, notes = mods + roar, [{**n, "basis": n["basis"] + how} for n in notes]
                 return mods, notes
         return [], []
 

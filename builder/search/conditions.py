@@ -22117,6 +22117,11 @@ class Conditions:
         # (MECH76: MECHB30's Shattering Roar, routed) the Skeletal Brutes' Intimidate, one more Intimidated source
         roar = self.shattering_roar(texts) if any(SKELETAL_BRUTE in n for n in names) else None
         intimidated = [roar] if roar and roar[0] > 0 else []
+        if models.WILD_PROTECTOR in names:  # (U516: the bear's own Roar)
+            alive = getattr(self.build, "minion_alive", None) or {}
+            bear = models.bear_roar_intimidate(max((number(v) for k, v in alive.items() if (k[0] if isinstance(k, tuple) else k)
+                                                    == models.WILD_PROTECTOR), default=1.0))
+            intimidated += [bear] if bear[0] > 0 else []
         # (R10 MECHAB1, 1.0.0 line 1715: Ice-Armoured minions count as Frozen; FOR MECH-B2's Shattering Roar burst)
         self.build.ice_armour_frozen = (mecha2.ice_armour_frozen(*self._minion_inputs())
                                         if any(mecha2.FROST_MAGE in n for n in names) else (0.0, 0.0, ""))
