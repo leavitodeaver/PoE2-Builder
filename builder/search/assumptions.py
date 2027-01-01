@@ -10906,6 +10906,7 @@ def impale(build: Build, main: models.Skill | None, texts: list[str],
     # PoB's cooldown rate: POE2T31330 counted its Impales with no Heavy Stun; bloodforged_triggers' rate, a round behind)
     gemr19_over = {gemr19_im.BF_IMPALING_ID: number((getattr(build, "bf_rates", None) or {}).get(gemr19_im.BF_IMPALING_ID))}
     impale_rates = build.call("useRates", indices=indices)["rates"] if indices else []
+    impale_rates = impale_rates + conditions_mod.fired_rows(build, indices)  # (U851)
     # (GEMR25: r10_gemr1.unpaid_press_copies' note; PoB's Default Attack copy of a pressed skill was counted at the press)
     unpaid = gemr19_im.unpaid_press_copies(impale_rates, choices, groups)
     for rate in impale_rates:
@@ -11059,6 +11060,7 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
     choices = models.press_choices(build)
     side = sorted({s.group for s in carriers if s.group is not None and (main is None or s is not main)})
     rates = {r["index"]: r for r in build.call("useRates", indices=side)["rates"]} if side else {}
+    fired = conditions_mod.fired_rows(build, side)  # (U851)
     rows = []
     speed, speed_how = number(stats.get("Speed")), "PoB's use rate as the main skill"
     stood = getattr(build, "life_stand", None) if mana_curve.STANDS else None
@@ -11075,7 +11077,8 @@ def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill |
                         (skill.name, pact[2], pct, "its casts, the supports' part, at the Life you stand at", pact[0]))
             build.sacrifice_main += rows[-1][1] * pct / 100 * pact[0] if pact else 0.0
             continue
-        rate = rates.get(skill.group) or {}
+        rate = (next((r for r in fired if r["index"] == skill.group and conditions_mod.named(r, skill.name)), None)
+                or rates.get(skill.group) or {})
         if rate.get("triggered"):
             uses, why = number(rate.get("speed")), "its trigger rate"
         else:
@@ -22584,7 +22587,7 @@ class Assumptions:
             return 0.0, ""
         choices = models.press_choices(self.build)
         total, parts = 0.0, []
-        for row in self.build.call("useRates", indices=groups)["rates"]:
+        for row in self.build.call("useRates", indices=groups)["rates"] + conditions_mod.fired_rows(self.build, groups):  # (U851)
             name = str(row.get("name") or "")
             if not any(name.startswith(h) for h in hitters):
                 continue
@@ -22619,7 +22622,7 @@ class Assumptions:
         choices = models.press_choices(build) if groups else {}
         hits, switch, parts, moves = 0.0, 0.0, [], []
         names = {s.name for s in found}
-        for row in (build.call("useRates", indices=groups)["rates"] if groups else []):
+        for row in (build.call("useRates", indices=groups)["rates"] + conditions_mod.fired_rows(build, groups) if groups else []):  # (U851)
             label = str(row.get("name") or "")
             skill = next((n for n in sorted(names, key=len, reverse=True) if label.startswith(n)), None)
             if not skill or skill == models.SAVAGE_FURY:
@@ -29199,7 +29202,7 @@ class Assumptions:
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index]
         choices = models.press_choices(build)
         applied, parts = 0.0, []
-        for row in (build.call("useRates", indices=indices)["rates"] if indices else []):
+        for row in (build.call("useRates", indices=indices)["rates"] + conditions_mod.fired_rows(build, indices) if indices else []):  # (U851)
             # (PoB writes Shock's chance per hit as ShockChance (CalcOffence 5117, calcAilmentDamage); "<Ailment>ChancePerHit"
             # only for the damaging ailments (calcDamagingAilmentOutputs, 5196-5226): probe POE2T3426 found no
             # ShockChancePerHit even at 100%. MECH86 (train 76) makes the bridge write ShockChancePerHit: read either)

@@ -11754,6 +11754,25 @@ def named(row: dict, name: str) -> bool:
     return str(row.get("name") or "").startswith(name)
 
 
+# (FIX6, U851, 31 Dec 2026; U821's neighbours) The same fault in five readers that ask useRates for whole groups: a trigger gem's group
+# answers with the gem's own row (no hit, speed 0), so what its spells do was read as nothing. TOO HIGH: a spell with Extraction or the
+# like in a trigger gem Sacrificed no Life, which then stood whole as protection (assumptions.sacrifice_life; its feeds read 0 too).
+# TOO LOW: their Shocks (other_shocks), hits (other_group_hits), Attacks of another form (savage_fury_sources) and Impales (impale).
+# The rows come from SIDE_ACTIVES' spots of the last round, so the rates are the trigger models' own. POE2_META_FIRED=0: as before
+META_FIRED = os.environ.get("POE2_META_FIRED", "1") != "0"
+
+
+def fired_rows(build, indices) -> list[dict]:
+    """(U851) The useRates rows of the skills that the trigger gems in groups `indices` cast, each at the rate a model gives it."""
+    spots = getattr(build, "fired_spots", None) or {}
+    wanted = set(indices)
+    order = [spot for spot in spots if spot[0] in wanted] if META_FIRED else []
+    if not order:
+        return []
+    got = build.call("useRates", indices=[i for i, _ in order], actives=[n for _, n in order])["rates"]
+    return [{**row, "triggered": True} for spot, row in zip(order, got) if row.get("index") == spot[0] and named(row, spots[spot])]
+
+
 def side_consumes(build, main_skill: str, groups: dict | None = None,
                   caps: dict | None = None, companions: bool = True) -> dict[str, tuple[float, str, str]]:
     """{ailment: (consumptions per second, how, confidence)} from skills beside the main one that consume it. `groups`:
@@ -18614,6 +18633,7 @@ class Conditions:
         spots, gaps = side_active_spots(groups, skills, getattr(self.build, "triggered_now", None) or {}, main_index,
                                         self.main_skill, models.press_choices(self.build),
                                         getattr(self.build, "press_actives", None))
+        self.build.fired_spots = {spot: name for spot, (name, triggered) in spots.items() if triggered}  # (U851: fired_rows)
         if not spots:
             return {}, [], "; ".join(gaps)
         order = list(spots)
