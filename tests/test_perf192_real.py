@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import faulthandler
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,37 @@ def test_every_answer_is_the_same_with_the_unread_passes_put_off(engine):
     print("what-if base passes put off", owed, "made", made, "what-ifs without one", plain, "answers compared", pair(engine).compared)
     assert pair(engine).compared >= 30
     assert owed >= 10 and made == 2 and plain >= 4  # (made: gemDeltas alone, once each time round)
+
+
+WAND = "\n".join(["Rarity: Rare", "Test Wand", "Volatile Wand", "Item Level: 82", "Implicits: 1", "Grants Skill: Level 20 Firebolt"])
+
+
+def granted(engine):
+    """(the granted gem's level in the gem list, in the saved code)"""
+    listed = [gem["level"] for group in engine.call("groups")["groups"] for gem in group["gems"] if group.get("fromItem") and gem["name"] == "Firebolt"]
+    saved = re.findall(r'<Skill\b[^>]*\bsource="[^"]*"[^>]*>\s*<Gem\b[^>]*?\blevel="(\d+)"[^>]*?\bnameSpec="Firebolt"', engine.call("exportXml")["xml"])
+    assert len(listed) == len(saved) == 1, (listed, saved)
+    return listed[0], int(saved[0])
+
+
+def test_a_what_if_leaves_an_item_granted_gems_level_as_the_build_has_it(engine):
+    engine.call("loadXml", xml=codes.decode(json.loads(BUILD.read_text(encoding="utf-8"))["rows"][0]["code"]))
+    engine.call("equip", slot="Weapon 2", fields=FIELDS)
+    engine.call("equip", slot="Weapon 1", raw=WAND, fields=FIELDS)
+    clever = AMULET.replace("+100 to maximum Life", "+400 to Intelligence")
+    engine.call("equip", slot="Amulet", raw=AMULET, fields=FIELDS)
+    low = granted(engine)
+    engine.call("itemDeltas", cases=[{"slot": "Amulet", "raw": clever}], fields=FIELDS)
+    assert granted(engine) == low
+    engine.call("itemDeltas", cases=[{"slot": "Amulet", "raw": clever}], fields=FIELDS)
+    with pytest.raises(Exception, match="No Such Base"):  # (a call that fails after its first what-if leaves it too)
+        engine.call("itemDeltas", cases=[{"slot": "Amulet", "raw": clever}, {"slot": "Amulet", "raw": clever.replace("Gold Amulet", "No Such Base")}], fields=FIELDS)
+    assert granted(engine) == low
+    engine.call("equip", slot="Amulet", raw=clever, fields=FIELDS)
+    high = granted(engine)
+    assert high[0] == high[1] > low[0] == low[1]  # (the attributes do decide it: the test would see a level left behind)
+    engine.call("itemDeltas", cases=[{"slot": "Amulet", "raw": AMULET}], fields=FIELDS)
+    assert granted(engine) == high
 
 
 def test_the_cost_loop_shares_one_environment_and_answers_the_same(engine):
