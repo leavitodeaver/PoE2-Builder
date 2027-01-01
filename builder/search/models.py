@@ -56832,11 +56832,40 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
 # them at the effect itself).
 POB_COOLDOWN_AT_USE = True
 COOLDOWN_AT_EFFECT_TAG = "CooldownAtEffect10"
+# (FIX5, U502, AUD1's find; an UNDERCOUNT of a slow skill with a cooldown whose player rolls, is stunned or presses other
+# buttons: x1.37 to x1.6 uses in the two recorded builds it shows most in) PoB's CastRate holds every line that takes
+# your TIME (the boss's forced moves, Light Stuns, the presses of your other skills, a walk, a wait for Rage): each
+# slows the skill as if its own use lasted longer. As the seconds ADDED to the cooldown that is wrong: the rolls and
+# presses are no part of this skill's use, and its cooldown runs on meanwhile (1.0.0 line 854 puts the skill "on
+# cooldown when [its] effect begins": nothing else is added). So the added seconds are the use's own, 1 / CastRate with
+# those lines taken out; PoB's min(CastRate, 1 / Cooldown) still holds the rate to the time left over, so lost time
+# that doesn't fit into the cooldown costs uses as before. The boss's Chill and every real speed line stay in: they do
+# slow the use. Row: the lost time all inside the use (the reading before). POE2_COOLDOWN_LOST_TIME=0: as before.
+COOLDOWN_LOST_TIME = os.environ.get("POE2_COOLDOWN_LOST_TIME", "1") != "0"
+LOST_TIME_TAGS = frozenset({"RedFlashMoves", "LightStunned", "TimeFreezePress", "BreachWalk", "TargetRemnantWalk",
+                            RAGE_WAIT_TAG})  # (your_time's tags, assumptions' TARGET_WALK_TAG and rage_cost_wait)
 
 
-def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None) -> tuple[list[dict], list[dict]]:
+def time_left_for(mods: list[dict] | None, skill: str) -> float:
+    """(U502) The share of its own speed the installed `mods` leave `skill` only because your time goes elsewhere: the
+    product of LOST_TIME_TAGS' Speed MORE lines and of its own negative TIME_LINE lines (time_cuts' form), as PoB
+    multiplies them into its CastRate. 1.0 with none (or with the switch off)."""
+    left = 1.0
+    if not COOLDOWN_LOST_TIME:
+        return left
+    for m in mods or []:
+        if (m.get("kind") == "Raw" and m.get("name") == "Speed" and m.get("type") == "MORE"
+                and m.get("tag") in LOST_TIME_TAGS and m.get("skill") in (None, skill)):
+            left *= max(1.0 + number(m.get("value")) / 100, 0.0)
+        elif m.get("kind") == "Line" and m.get("line") == TIME_LINE and time_cuts([m], skill):
+            left *= max(1.0 + number(m.get("scale")) / 100, 0.0)
+    return left
+
+
+def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None, left: float = 1.0) -> tuple[list[dict], list[dict]]:
     """1.0's cooldown-at-the-effect cycle for a single-use cooldown `skill` (the comment above) from its useRates `row`:
-    its group's CooldownRecovery BASE (use time x the recovery multiplier) and a note."""
+    its group's CooldownRecovery BASE (use time x the recovery multiplier) and a note. `left`: time_left_for's share of
+    the row's CastRate (U502: lost time isn't use time)."""
     if (skill is None or not row or not rules10.on() or not POB_COOLDOWN_AT_USE or skill.triggered or skill.by_totem
             or row.get("cooldownTriggered") or row.get("cooldownChannel") or row.get("cooldownNoLimit")
             or row.get("warcry")):
@@ -56845,9 +56874,14 @@ def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None) -> tuple[list[
     recovery = number(row.get("cooldownRecoveryMod"))
     if cooldown <= 0 or cast_rate <= 0 or recovery <= 0 or number(row.get("storedUses")) > 1:
         return [], []
-    use, repeats = 1.0 / cast_rate, number(row.get("repeats")) or 1.0  # (a Repeat's time; the cooldown from the first)
+    pace, repeats = 1.0 / cast_rate, number(row.get("repeats")) or 1.0  # (a Repeat's time; the cooldown from the first)
+    use = pace * left if 0 < left < 1 else pace  # (U502: `pace` has your other time in it, `use` is the skill's own)
     own = max(cooldown - number(row.get("cooldownAdded10")) / recovery, 0.0)  # (PoB's cooldown without this model)
-    old_cycle, new_cycle = max(repeats * use, own), max(repeats * use, own + use)
+    old_cycle, new_cycle = max(repeats * pace, own), max(repeats * pace, own + use)
+    lost = ("" if use == pace else
+            f". Your other time ({1 - left:.0%} of the fight: rolls, Light Stuns, other presses, waits) runs beside the "
+            f"cooldown, not inside the use; row, all of it inside the use: a use every "
+            f"{max(repeats * pace, own + pace):.2f} s")
     return in_group([raw_mod("CooldownRecovery", "BASE", use * recovery, skill.name, tag=COOLDOWN_AT_EFFECT_TAG)],
                     skill.group, {skill.name}), [{
         "label": f"{skill.name}: its cooldown starts when its effect begins (1.0)*",
@@ -56857,13 +56891,15 @@ def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None) -> tuple[list[
                   f"use comes every use time + cooldown ({use:.2f} s + {own:.2f} s), not every max of the two; the use "
                   "time up to the effect read as the whole use (1 / its rate before the cooldown cap: an upper bound for "
                   "an attack, whose hit lands inside the use); which skills the note's 'most' leaves out isn't said "
-                  "(RE-CHECK at 1.0). Row '0.5 timing': " + f"a use every {old_cycle:.2f} s")}]
+                  "(RE-CHECK at 1.0). Row '0.5 timing': " + f"a use every {old_cycle:.2f} s" + lost)}]
 
 
-def cooldown_at_effect_mods(call, skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+def cooldown_at_effect_mods(call, skills: list[Skill], installed: list[dict] | None = None
+                            ) -> tuple[list[dict], list[dict]]:
     """cooldown_at_effect_1_0 for every single-use, untriggered cooldown skill of `skills` (Assumptions' found list),
     each from its own useRates row (ONE call, `call` the build's bridge call; the row's group and active skill position
-    from the groups read). Nothing is asked of PoB when 1.0 rules are off or no such skill is in the build."""
+    from the groups read). Nothing is asked of PoB when 1.0 rules are off or no such skill is in the build. `installed`:
+    the lines PoB holds as the rows are read (the round before's), for time_left_for (U502)."""
     if not rules10.on() or not POB_COOLDOWN_AT_USE:
         return [], []
     wanted = {(s.name, s.group): s for s in skills
@@ -56885,7 +56921,7 @@ def cooldown_at_effect_mods(call, skills: list[Skill]) -> tuple[list[dict], list
     notes: list[dict] = []
     for (name, group), n in order:
         row = by.get((group, n)) or next((r for r in rows if r.get("index") == group and r.get("name") == name), None)
-        got_mods, got_notes = cooldown_at_effect_1_0(wanted[(name, group)], row)
+        got_mods, got_notes = cooldown_at_effect_1_0(wanted[(name, group)], row, time_left_for(installed, name))
         mods, notes = mods + got_mods, notes + got_notes
     return mods, notes
 
@@ -56926,8 +56962,8 @@ def cooldown_skip_more(chance: float, k: float, a: float, free: float) -> float:
     return min(max(k / (gap - a) - 1.0, 0.0) * 100, COOLDOWN_SKIP_MAX)
 
 
-def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, buffs: set[str]
-                       ) -> tuple[list[dict], list[dict], dict]:
+def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, buffs: set[str],
+                       installed: list[dict] | None = None) -> tuple[list[dict], list[dict], dict]:
     """(mods, notes, {skill name: the % more given}) for COOLDOWN_SKIP_LINE's `chance` (0..1) on every cooldown skill of
     `skills` (Assumptions' found list), each from its own useRates row (one call, as cooldown_at_effect_mods). `prior`:
     the % more this model gave each skill the round before; `buffs`: the names of Buff skills (re-used as they end)."""
@@ -56957,7 +56993,9 @@ def cooldown_skip_mods(call, skills: list[Skill], chance: float, prior: dict, bu
                 or row.get("cooldownNoLimit") or cooldown <= 0 or cast_rate <= 0):
             parts.append(f"{name}: not counted (triggered, channelled, a totem's or no own use time: 0)")
             continue
-        use = 1.0 / cast_rate
+        use = time_left_for(installed, name) / cast_rate  # (U502: its own use, without your other time)
+        if use <= 0:
+            use = 1.0 / cast_rate
         recovery = number(row.get("cooldownRecoveryMod")) or 1.0
         in_pob = number(row.get("cooldownAdded10")) / recovery  # (1.0's use time, CooldownAtEffect10, not divided)
         # (MECHR54 row 3, MECHR53's B2; an UNDERCOUNT of the skill, an OVERCOUNT of the main's time) a skill whose

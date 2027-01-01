@@ -15981,7 +15981,8 @@ class Assumptions:
             gr_mods, gr_notes = models.galvanic_rounds_1_0(timed)
             hand_mods, hand_notes = hand_mods + gr_mods, hand_notes + gr_notes
         # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
-        cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found)
+        # (U502: PoB holds the round before's lines here, so your lost time in its CastRate is self.mods')
+        cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found, self.mods)
         hand_mods, hand_notes = hand_mods + cae_mods, hand_notes + cae_notes
         # (ITEMS14, A67-250: Hinekora's Will's chance not to expend Cooldowns, per skill from its own use time)
         skip_m = next((m for t in line_texts if (m := models.COOLDOWN_SKIP_LINE.match((t or "").strip()))), None)
@@ -15992,7 +15993,7 @@ class Assumptions:
             buffs = {s.name for s in found if "Buff" in ((known_gems.get(s.name) or {}).get("skillTypes") or [])}
             cs_mods, cs_notes, build.cooldown_skip = models.cooldown_skip_mods(
                 build.call, found, float(skip_m.group(1)) / 100,
-                prior_skip if isinstance(prior_skip, dict) else {}, buffs)
+                prior_skip if isinstance(prior_skip, dict) else {}, buffs, self.mods)
             hand_mods, hand_notes = hand_mods + cs_mods, hand_notes + cs_notes
         # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
         bgr_mods, bgr_notes = background_reload(build, found, main, line_texts)
