@@ -293,7 +293,7 @@ def test_time_of_need_blessings_recover_life_at_their_interval():
 
 def test_charged_staff_stacks_scale_with_its_skill_effect_duration_and_pob_does_not(engine):
     """(MECHC51; R44-5) +50% Skill Effect Duration: PoB's DPS at 3 Power Charges held doesn't move (its stacks follow the
-    held count only), and the model's stacks go x1.5 (0.5 charges/s x 6 s x 1.5 = 4.5)."""
+    held count only), and the model's stacks go x1.5 (0.5 charges/s x 6 s x 1.5 = 4.5), up to the maximum Power Charges (U613)."""
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
@@ -320,7 +320,9 @@ def test_charged_staff_stacks_scale_with_its_skill_effect_duration_and_pob_does_
     skill = next(s for s in found if s.group == main["index"])
     mods, notes = search.assumptions.charged_staff(skills, skill)
     print("PROBE charged staff duration", plain, mods, notes[0]["value"], notes[0]["basis"])
-    assert "4.5 stacks" in notes[0]["value"] and "flat 6 s (LOW): 3.0" in notes[0]["basis"]
+    # (U613: one buff of at most your maximum Power Charges, 3 here: 4.5 by the duration, 3.0 counted)
+    assert "3.0 stacks" in notes[0]["value"] and "0.50/s x 9.00 s = 4.5" in notes[0]["basis"]
+    assert "flat 6 s (LOW): 3.0" in notes[0]["basis"]
 
 
 def test_surge_rate_is_the_supply_or_the_uses_whichever_is_lower():

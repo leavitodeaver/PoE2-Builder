@@ -109,7 +109,12 @@ def test_skyfall_takes_the_builds_verisium_infusions_first(engine):
                                        - assumptions.infusion_cap(texts, "Fire"))
     # (MECHD26, R60-7 "only uncovered uses compete with Skyfall", MEDIUM: Fireball has no Fire Infusion source here, so
     # its casts take Verisium ones too; before, Skyfall had them all: share == alone)
-    assert share < alone and "Fireball" in how and "R60-7" in how
+    # (U445: its four Infusions come at once, 0.5 times a second, so here there are enough for both: share == alone == 1)
+    assert share <= alone and "Fireball" in how and "R60-7" in how
+    build.ward_sustain = {assumptions.VERISIUM: (1.0, 0.05)}  # (few: 0.2 Infusions a second, and Fireball takes its part)
+    scarce, how = a.skyfall_infused(0.1, texts)
+    print(scarce, how)
+    assert 0 < scarce < 0.9 and "shared with Fireball" in how
 
 
 def test_the_cost_cap_scales_the_main_skill_and_its_feeders_together():

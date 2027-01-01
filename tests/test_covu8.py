@@ -80,23 +80,23 @@ def test_whispers_needs_the_node():
 
 def test_whispers_pool_and_mean():
     pool = models.whispers_pool()
-    assert len(pool) == 67 and len(models.whispers_pool(every=True)) == 91
+    assert len(pool) == 68 and len(models.whispers_pool(every=True)) == 119  # (1.0 added "Always Impale" to the pool, U325)
     mean = models.whispers_average(pool, {"stat", "ally_aura"})
-    # four "gain 40% as extra" mods, Increased Speed (30%) + Haste Aura (R99-2: the twin's 25%), +300% crit chance, over 67
-    assert mean[("DamageGainAsFire", "BASE")] == pytest.approx(40 / 67)
-    assert mean[("Speed", "INC")] == pytest.approx((30 + 25) / 67)
-    assert mean[("CritChance", "INC")] == pytest.approx(300 / 67)
-    assert mean[("PhysicalDamage", "INC")] == pytest.approx(40 / 67)  # the aura buffs its owner (R99-2)
-    assert mean[("LifeGainAsEnergyShield", "BASE")] == pytest.approx((25 + 30) / 67)
+    # four "gain 40% as extra" mods, Increased Speed (30%) + Haste Aura (R99-2: the twin's 25%), +300% crit chance, over 68
+    assert mean[("DamageGainAsFire", "BASE")] == pytest.approx(40 / 68)
+    assert mean[("Speed", "INC")] == pytest.approx((30 + 25) / 68)
+    assert mean[("CritChance", "INC")] == pytest.approx(300 / 68)
+    assert mean[("PhysicalDamage", "INC")] == pytest.approx(40 / 68)  # the aura buffs its owner (R99-2)
+    assert mean[("LifeGainAsEnergyShield", "BASE")] == pytest.approx((25 + 30) / 68)
     lower = models.whispers_average(pool, {"stat", "ally_aura"}, twin=False)
-    assert lower[("Speed", "INC")] == pytest.approx((30 + 20) / 67)  # the keyword text's 20%: the lower row
+    assert lower[("Speed", "INC")] == pytest.approx((30 + 20) / 68)  # the keyword text's 20%: the lower row
 
 
 @pytest.mark.parametrize("duration,fight,uptime", [(82, 60, 1.0), (82, 164, 0.5), (0, 60, 0.0)])
 def test_whispers_uptime_from_the_build(duration, fight, uptime):
     mods, notes = models.whispers_modifier_model(WHISPERS, duration, 5, fight)
     speed = sum(m["value"] for m in mods if m["name"] == "Speed")
-    assert speed == pytest.approx(round(55 / 67 * uptime, 5), abs=1e-4)
+    assert speed == pytest.approx(round(55 / 68 * uptime, 5), abs=1e-4)
     assert notes[0]["entry"] == models.WHISPERS_ENTRY and "without it 0" in notes[0]["play"]
 
 
@@ -106,9 +106,9 @@ def test_every_stab_in_the_fight_renews_the_modifier():
         mods, notes = models.whispers_modifier_model(WHISPERS, 82, 5, 328, **kw)
         return sum(m["value"] for m in mods if m["name"] == "Speed"), notes[0]["basis"]
     once, words = speed()
-    assert once == pytest.approx(55 / 67 * 0.25, abs=1e-4) and "renew it" not in words
+    assert once == pytest.approx(55 / 68 * 0.25, abs=1e-4) and "renew it" not in words
     kept, words = speed(again=1 / 82 - 1 / 328)  # (three stabs in the fight after the one before it)
-    assert kept == pytest.approx(55 / 67, abs=1e-4) and "20% of your maximum Life" in words
+    assert kept == pytest.approx(55 / 68, abs=1e-4) and "20% of your maximum Life" in words
     assert speed(again=2.0)[0] == pytest.approx(kept)  # (more only replace it)
 
 
