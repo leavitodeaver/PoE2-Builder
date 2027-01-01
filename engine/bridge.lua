@@ -11307,7 +11307,7 @@ end
 -- if the output moves an output-derived input (beyond rounding), once more with its own. Adds
 -- LedgerAddedDPS (the sum of the ADDED_DPS sources: Melting Maelstrom's pulses, models.added_input's) to the picked
 -- stats when a model reports one.
-local function derivedCalc(run, fields)
+function bridge.derivedOnce(run, fields)
 	local own = bridge.own
 	local committed = own.committed
 	bridge.ownBegin()  -- (MISSING11, U182: the readings of the skills whose damage a model adds, in this what-if)
@@ -11347,6 +11347,34 @@ local function derivedCalc(run, fields)
 			picked.LedgerAddedDPS = (picked.LedgerAddedDPS or 0)
 				+ (found and found[input.name] or derivedValues[input.name] or 0) / 100
 		end
+	end
+	return picked
+end
+
+-- (SPD2, 31 Dec 2026) A what-if leaves the gems that items grant as the build has them. PoB's setup works such a gem's level out
+-- from the attributes, a what-if's setup from the what-if's (CalcSetup.lua 1949-1952 and 2167-2179), and writes it into the
+-- build's own gem. So after a try with more or fewer attributes the gem list (describeGroup) and the saved code held the TRY's
+-- level until the next recalculation: POE2T40632, a Spellslinger of level 3 saved with level 7. Every what-if comes through
+-- here (checked: every calcFunc( in this file).
+local function derivedCalc(run, fields)
+	local held
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		local gem = group.gemList[1]
+		if gem and gem.fromItem and gem.sourceLevel then
+			held = held or { }
+			held[#held + 1] = { gem, gem.level, gem.sourceLevel, gem.reqLevel, gem.reqStr, gem.reqDex, gem.reqInt }
+		end
+	end
+	if not held then
+		return bridge.derivedOnce(run, fields)
+	end
+	local ok, picked = xpcall(bridge.derivedOnce, debug.traceback, run, fields)
+	for _, was in ipairs(held) do
+		local gem = was[1]
+		gem.level, gem.sourceLevel, gem.reqLevel, gem.reqStr, gem.reqDex, gem.reqInt = was[2], was[3], was[4], was[5], was[6], was[7]
+	end
+	if not ok then
+		error(picked, 0)
 	end
 	return picked
 end
@@ -21921,7 +21949,7 @@ end
 -- writes state that lasts: its setup (calcs.initEnv "CALCS") clamps the Calcs tab's selection fields, which the
 -- code saves, and the rest writes a reserving Spectre's / Companion's names from the Calcs tab's minion
 -- (Modules/CalcDefence.lua 205-216), which this bridge and the next pass read.
--- BRIDGE_CALCS_PASS = "late" (POE2_CALCS_PASS, builder/pob/engine.py): the setup still runs at once; the rest runs
+-- BRIDGE_CALCS_PASS = "late" (the default, POE2_CALCS_PASS: builder/pob/engine.py says it): the setup still runs at once; the rest runs
 -- when Build:Save is next called, before it reads the result. The guard: whenever a gem's or group's Calcs-tab
 -- choice differs from its main one after the setup, the whole pass runs at once, as before. "now": PoB untouched.
 BRIDGE_CALCS_PASS = BRIDGE_CALCS_PASS or "now"

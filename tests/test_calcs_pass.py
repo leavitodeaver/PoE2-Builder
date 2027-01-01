@@ -8,12 +8,12 @@ from builder.pob.engine import PobError, _Checked, calcs_pass_mode
 from builder.pob.lua import LuaError
 
 
-def test_the_second_pass_runs_at_once_unless_the_variable_says_otherwise(monkeypatch):
-    for text, mode in (("", "now"), ("0", "now"), ("now", "now"), (" Late ", "late"), ("check", "check")):
+def test_the_second_pass_is_put_off_unless_the_variable_says_otherwise(monkeypatch):
+    for text, mode in (("", "late"), ("0", "now"), ("now", "now"), (" Late ", "late"), ("check", "check")):
         monkeypatch.setenv(engine_module.CALCS_PASS_VARIABLE, text)
         assert calcs_pass_mode() == mode
     monkeypatch.delenv(engine_module.CALCS_PASS_VARIABLE)
-    assert calcs_pass_mode() == "now"
+    assert calcs_pass_mode() == "late"
     monkeypatch.setenv(engine_module.CALCS_PASS_VARIABLE, "skip")
     with pytest.raises(PobError, match="POE2_CALCS_PASS"):
         calcs_pass_mode()
