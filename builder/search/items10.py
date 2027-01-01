@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import re
 from pathlib import Path
 
@@ -1757,12 +1758,23 @@ BASE_MOVES_10 = {
     "Midnight Braid": ({"Rawhide Belt": "Linen Belt"}, None),
     # (ITEMS2, line 356) "It is now found on the Rawhide Belt base item type" (its other lines: tool_uniques.json raw_1_0)
     "Umbilicus Immortalis": ({"Linen Belt": "Rawhide Belt"}, None),
+    # (FIX5, U704; RCK1's find of 31 Dec 2026, an OVERCOUNT of Arcane Surge's effect and an UNDERCOUNT of Infusions held) the base that
+    # PoB's text names, Enlightened Robe, is the other one of two that swapped names in 1.0: every live Silks is an Arcane Raiment ("+1 to
+    # maximum number of Elemental Infusions"; checked: poe.ninja 31 Dec, 2,585 plus 13 Runemastered, none on Enlightened Robe; second
+    # source: the trade site's own item list, scratch/items22/trade4.json). No other unique with a card on poe.ninja stands on another
+    # base there than in our data (checked: all of ours against the cards of 31 Dec, 1.0's renamed bases included). The level is the
+    # base's (67): None. POE2_SILKS_BASE=0: as before
+    "Silks of Veneration": ({"Enlightened Robe": "Arcane Raiment"}, None),
 }
 # A moved unique's old base implicit lines -> the new base's (0.5 text; BASE_IMPLICITS_10 then gives the 1.0 numbers)
 BASE_MOVE_IMPLICITS_10 = {
     "Midnight Braid": [("(20-30)% increased Life Recovery from Flasks", "(20-30)% increased Mana Recovery from Flasks")],
     "Umbilicus Immortalis": [("(20-30)% increased Mana Recovery from Flasks", "(20-30)% increased Life Recovery from Flasks")],
+    # (FIX5, U704: PoB's 1.0 text has the 1.0 line of the base it names)
+    "Silks of Veneration": [("(25-35)% increased effect of Arcane Surge on you", "+1 to maximum number of Elemental Infusions")],
 }
+if os.environ.get("POE2_SILKS_BASE", "1") == "0":
+    del BASE_MOVES_10["Silks of Veneration"], BASE_MOVE_IMPLICITS_10["Silks of Veneration"]
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
 # (GAP4) The 1.0 files rename the base Zerphi's Serape moves to (1.0.0 line 65 "Torment Jacket"): BaseItemTypes
