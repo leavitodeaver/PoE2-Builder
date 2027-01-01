@@ -110,7 +110,7 @@ def test_the_bridge_tells_spell_minions_from_attackers_and_pob_reads_the_archon_
     for name in ("Skeletal Storm Mage", "Skeletal Arsonist"):  # (the gems; activeSkills names their Minion skills)
         build.call("setGroup", gems=[{"name": name, "support": False, "level": 20, "quality": 0, "enabled": True}])
     summons = {s["name"]: s.get("summon") or {} for s in build.call("activeSkills")["skills"]}
-    assert summons[models.STORM_MAGE].get("spellTypes") == {"spell": True, "elemental": True}, summons
+    assert summons[models.STORM_MAGE].get("spellTypes") == {"spell": True, "melee": False, "elemental": True}, summons
     assert (summons[models.ARSONIST].get("spellTypes") or {}).get("spell") is False, summons
     index = next(g["index"] for g in build.groups() if any(s["name"] == models.STORM_MAGE for s in g["skills"]))
 
