@@ -54399,6 +54399,23 @@ DELAYED_LANDING["Falling Blade"] = 0.3
 # 200 ms at 20%. The table's value stays the fallback (no stat read). Conductive Runes joins DELAYED_LANDING with
 # MECH-A's c07a2cd1 (on master); until then this reads nothing for it.
 DELAYED_LANDING_STAT = {"Conductive Runes": "rune_hazard_detonate_time_ms"}
+# (U515, an OVERCOUNT of 5% on Siege Cascade and of the whole cut on Siege Ballista) Which circle the boss has to stay in. PoB's
+# AreaOfEffectRadius is the blast for most of the table, but Siege Cascade's is "Target acquisition radius" ("Fires Bolts at every Enemy
+# within a 4 metre radius", siege_cascade.csd of 27643583) and Siege Ballista's bolt (Artillery) has none in 1.0, so it took no cut. Both
+# name the other one: "Bolt explosion radius is 0.4 / 0.5 metre" (active_skill_base_secondary_area_of_effect_radius 4 / 5; checked: the
+# .csd and act_str.lua of both, and the other skills of DELAYED_LANDING, whose first radius is the blast's or the impact's). Siege
+# Cascade's "explode after a short delay" has no number in the files: the fall alone is counted, each further second would take about 7%.
+# POE2_LANDING_BLAST=0: PoB's first radius, as before.
+LANDING_BLAST_ON = os.environ.get("POE2_LANDING_BLAST", "1") != "0"
+LANDING_BLAST = {"Siege Cascade": 0.4, "Artillery": 0.5}  # {skill: its bolt's base explosion radius in m, where PoB's wasn't read}
+
+
+def landing_radius(name: str, row: dict) -> float:
+    """(U515) metres of the area that lands, from a skill's PoB row ("AreaOfEffectRadius", and "AreaOfEffectRadiusSecondary" for a
+    LANDING_BLAST skill, both with the build's area)."""
+    if LANDING_BLAST_ON and name in LANDING_BLAST:
+        return number(row.get("AreaOfEffectRadiusSecondary")) / 10 or LANDING_BLAST[name]
+    return number(row.get("AreaOfEffectRadius")) / 10
 
 
 def delayed_landing_model(main: Skill | None, stats: dict, radius: float,

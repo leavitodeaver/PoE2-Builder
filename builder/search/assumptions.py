@@ -17635,9 +17635,9 @@ class Assumptions:
             fall_stats = (next((x for x in build.call("activeSkills", levelStats=[main.name])["skills"]
                                 if x["name"] == main.name and x.get("group") == group["index"]), {}).get("levelStats")
                           if group and main.name in models.DELAYED_LANDING_STAT else None)  # (MECHB115: quality)
-            fall_mods, fall_notes = models.delayed_landing_model(main, stats,
-                                                                 number(stats.get("AreaOfEffectRadius")) / 10,
-                                                                 fall_stats)
+            fall_row = (build.call("stats", fields=["AreaOfEffectRadius", "AreaOfEffectRadiusSecondary"])
+                        if main.name in models.LANDING_BLAST else stats)  # (U515: the bolt's blast, not its search for targets)
+            fall_mods, fall_notes = models.delayed_landing_model(main, stats, models.landing_radius(main.name, fall_row), fall_stats)
             hand_mods, hand_notes = hand_mods + fall_mods, hand_notes + fall_notes
         if main is not None and main.name == models.TOXIC_GROWTH:  # (JEWEL19, A62-30: its impacts a use on the boss)
             tg_hits, tg_notes = models.toxic_impacts_model(
@@ -33930,7 +33930,7 @@ class Assumptions:
                     continue
                 done.add(name)
                 sets = build.call("setRates", index=g["index"], active=n).get("sets") or []
-                radius = max((number(s.get("AreaOfEffectRadius")) for s in sets), default=0.0) / 10
+                radius = max((models.landing_radius(name, s) for s in sets), default=0.0)  # (U515)
                 side_stats = (next((x for x in build.call("activeSkills", levelStats=[name])["skills"]
                                     if x["name"] == name and x.get("group") == g["index"]), {}).get("levelStats")
                               if name in models.DELAYED_LANDING_STAT else None)  # (MECHB115: quality)
