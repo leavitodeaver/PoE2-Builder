@@ -17741,6 +17741,28 @@ def hit_and_damage_mods(skill: str, factor: float, hits: float, per_use: float |
 # alone). Not counted (labelled): the second hit's own ailment and stun chances. The main skill only.
 BOTH_PARTS_SETS = {"Shield Charge": (("Area of Effect", "Collision"), "model-gem33-shield-charge-both-parts"),
                    "Liberator's Chariot": (("Charge", "Explosion"), "model-gemr17-liberators-chariot-charge")}
+# (FIX5, U604; AUD2's find of 31 Dec 2026, an UNDERCOUNT) Four more skills whose one use hits the boss twice, each part a stat set of its
+# own, of which PoB scores one (game 27643583, the gems' own texts; multipliers at gem level 20; second source: poe2db lists both parts):
+# - Siege Cascade: "drops a bolt near every enemy in the target area. These bolts lodge in the ground and explode after a short delay":
+#   Impact 145 %, Explosion 543 %, both within 0.4 m. Its fall is delayed_landing_model's; the short delay has no number in the files.
+# - Explosive Spear: "pierces through enemies and lodges in terrain where it lands", then explodes: Spear 156 %, Explosion 489 % within 2.8 m.
+#   Explosive Spear's Limit model cuts the whole, the Spear's own hit with it (a small undercount, said). Its Frenzy-Charged set: not added.
+# - Phantasmal Arrow 62 % and 374 %, Stormcaller Arrow 62 % and 367 %: "an arrow that embeds where it lands for a short duration", then the
+#   blast within 2.4 m. The arrow that hits the boss stays in him (a player's words: official forum thread 3604613, "attaches to a target",
+#   and loses that with Pierce), so the blast finds him; row: an arrow in the ground, the boss still there 1.5 s later (bosses.still_there).
+# Coiling Bolts "Simultaneously fires a Physical Projectile and a Chaos Projectile at the target": a ROW only. KeywordPopups Projectile:
+# "When a group of multiple Projectiles is fired from the same source at the same time, only one Projectile in the group can hit each target
+# unless otherwise specified", and nothing found says otherwise for this pair (the lower reading). POE2_TWO_HITS=0: PoB's one set, as before.
+TWO_HITS = os.environ.get("POE2_TWO_HITS", "1") != "0"
+TWO_HIT_SETS = {"Siege Cascade": (("Impact", "Explosion"), "model-u604-siege-cascade-both-hits"),
+                "Explosive Spear": (("Spear", "Explosion"), "model-u604-explosive-spear-both-hits"),
+                "Phantasmal Arrow": (("Arrow", "Explosion"), "model-u604-phantasmal-arrow-both-hits"),
+                "Stormcaller Arrow": (("Arrow", "Bolt"), "model-u604-stormcaller-arrow-both-hits"),
+                "Coiling Bolts": (("Physical", "Chaos"), "model-u604-coiling-bolts-both-hits")}
+if TWO_HITS:
+    BOTH_PARTS_SETS.update(TWO_HIT_SETS)
+BOTH_PARTS_ROW = frozenset({"Coiling Bolts"})  # (named, not counted)
+EMBEDDED_ARROWS = {"Phantasmal Arrow": (1.5, 2.4), "Stormcaller Arrow": (1.5, 2.4)}  # (s before the blast, its radius in m: gem level 20)
 # Liberator's Chariot as the main skill (GEMR17 round 2, the manager 16 Dec; an UNDERCOUNT, MEDIUM-LOW): MountedChargePlayer
 # has three sets: Charge (the charge's hit on enemies in its path), Explosion (MountedChargeExplosionPlayer: "Explodes when
 # Charge ends near Enemies or Terrain", poe2db read 16 Dec) and Banners (no damage, unread). PoB scores one set (screen
@@ -17756,13 +17778,36 @@ BOTH_PARTS_TEXT = {"Liberator's Chariot": (
     "({parts} DPS, each set calculated by PoB). The cautious reading (UNVERIFIED, RESEARCH): ONE Charge hit a use, as the "
     "Knight's granted charge is counted. Rows: the Explosion only (PoB's score) x{only:.3f}; more Charge hits a use not "
     "counted. Not counted: the second hit's own ailment / stun chances; the Banner (no damage)",
-    "{name} into the boss: its charge hits it and the charge's end explodes beside it ({parts} DPS).")}
+    "{name} into the boss: its charge hits it and the charge's end explodes beside it ({parts} DPS)."),
+    "Siege Cascade": (
+    "MEDIUM", "PoB scores the {scored} set alone ({own:,.1f} DPS); each bolt hits where it lands beside the boss and explodes there after a "
+    "short delay (the gem's text: U604), so a use deals both ({parts} DPS, each set calculated by PoB). Row: the Explosion only x{only:.3f}. "
+    "Not counted: the second hit's own ailment / stun chances",
+    "{name} at the boss: the bolt's impact and its explosion both hit him ({parts} DPS)."),
+    "Explosive Spear": (
+    "MEDIUM", "PoB scores the {scored} set alone ({own:,.1f} DPS); the thrown Spear pierces the boss and explodes where it lodges behind him "
+    "(the gem's text: U604), so a throw deals both ({parts} DPS, each set calculated by PoB). Row: the Explosion only x{only:.3f}. Where the "
+    "Limit of lodged Spears cuts the explosions, the Spear's own hit is cut with them here (a small undercount). Not counted: the second "
+    "hit's own ailment / stun chances",
+    "{name} through the boss: the Spear hits him and explodes beside him ({parts} DPS)."),
+    "Phantasmal Arrow": (
+    "MEDIUM", "PoB scores the {scored} set alone ({own:,.1f} DPS); the arrow hits the boss, stays in him and explodes 1.5 s later (the gem's "
+    "text; players: it attaches to its target: U604), so a shot deals both ({parts} DPS, each set calculated by PoB). Rows: the blast only "
+    "x{only:.3f}{left}. Not counted: the second hit's own ailment / stun chances",
+    "{name} into the boss: the arrow hits him, then its blast ({parts} DPS). Without Pierce it stays in him."),
+    "Stormcaller Arrow": (
+    "MEDIUM", "PoB scores the {scored} set alone ({own:,.1f} DPS); the arrow hits the boss, stays in him and calls down a Lightning Bolt 1.5 s "
+    "later (the gem's text; players: it attaches to its target: U604), so a shot deals both ({parts} DPS, each set calculated by PoB). Rows: "
+    "the Bolt only x{only:.3f}{left}. Not counted: the second hit's own ailment / stun chances",
+    "{name} into the boss: the arrow hits him, then its Bolt ({parts} DPS). Without Pierce it stays in him.")}
 PART_STEER = 0.99  # (a weaker part scored: the use's total x this, so the search keeps the strongest part's set)
 
 
 def both_parts_model(main: Skill | None, scored: str | None, sets: list[dict],
-                     forbidden: set[str] = frozenset(), previous: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
-    """A BOTH_PARTS_SETS main skill: one use hits the boss with every listed part, PoB scoring one (comment above)."""
+                     forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
+                     stats: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """A BOTH_PARTS_SETS main skill: one use hits the boss with every listed part, PoB scoring one (comment above). `stats`: for the row of
+    an arrow left in the ground (EMBEDDED_ARROWS)."""
     if main is None or main.name not in BOTH_PARTS_SETS:
         return [], []
     labels, entry = BOTH_PARTS_SETS[main.name]
@@ -17772,6 +17817,14 @@ def both_parts_model(main: Skill | None, scored: str | None, sets: list[dict],
     if any(dps.get(label, 0.0) <= 0 for label in labels):
         return [], []
     factor = sum(dps[label] for label in labels) / dps[scored]
+    if main.name in BOTH_PARTS_ROW:  # (U604)
+        return [], [{
+            "label": f"{main.name}: its {' and '.join(labels)} Projectiles, one of which hits the boss*", "value": "x1", "confidence": "MEDIUM-LOW",
+            "entry": entry, "basis": (
+                f"PoB scores the {scored} Projectile ({dps[scored]:,.1f} DPS). Of Projectiles fired together only one can hit each target "
+                f"unless otherwise specified (the game's word Projectile); nothing found says otherwise for this pair. Row: both hit the boss "
+                f"x{factor:.3f} (UNVERIFIED)"),
+            "play": f"{main.name}: in the game, look whether both bolts hit a lone target; if so the build deals x{factor:.2f} of this."}]
     if dps[scored] < max(dps[label] for label in labels):
         factor *= PART_STEER  # (the search keeps the strongest part, whose hits set the ailments: probe POE2T5845)
     parts = " + ".join(f"{label} {dps[label]:,.1f}" for label in labels)
@@ -17779,10 +17832,14 @@ def both_parts_model(main: Skill | None, scored: str | None, sets: list[dict],
     if main.name in BOTH_PARTS_TEXT:  # (GEMR17: a skill with its own reading and confidence)
         confidence, basis, play = BOTH_PARTS_TEXT[main.name]
         only = dps[labels[-1]] / dps[scored]
+        left = ""
+        if main.name in EMBEDDED_ARROWS and stats is not None:  # (U604: the other reading)
+            share = bosses.still_there(stats, *reversed(EMBEDDED_ARROWS[main.name]))[0]
+            left = f"; an arrow in the ground, {share:.0%} of its blasts on the boss x{(dps[labels[0]] + share * dps[labels[-1]]) / dps[scored]:.3f}"
         return mods, [{
             "label": f"{main.name}: one use hits the boss with {' and '.join(labels)}*", "value": f"x{factor:.3f}",
             "confidence": confidence, "entry": entry,
-            "basis": basis.format(scored=scored, own=dps[scored], parts=parts, only=only),
+            "basis": basis.format(scored=scored, own=dps[scored], parts=parts, only=only, left=left),
             "play": play.format(name=main.name, parts=parts)}]
     return mods, [{
         "label": f"{main.name}: one use hits the boss with {' and '.join(labels)}*", "value": f"x{factor:.3f}",

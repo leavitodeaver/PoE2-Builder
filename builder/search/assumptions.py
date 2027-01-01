@@ -17200,7 +17200,7 @@ class Assumptions:
         if main is not None and group and main.name in models.BOTH_PARTS_SETS:  # (GEM33: Shield Charge, R44-10)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.BOTH_PARTS_SETS[main.name][1]))["sets"]
-            both_mods, both_notes = models.both_parts_model(main, main.stat_set, sets, forbidden, previous=self.mods)
+            both_mods, both_notes = models.both_parts_model(main, main.stat_set, sets, forbidden, previous=self.mods, stats=stats)
             hand_mods, hand_notes = hand_mods + both_mods, hand_notes + both_notes
             hit_cut(build, both_mods, main.name)  # (GEM33: Shield Charge's two parts a use, hit_cut_per_use)
         if main is not None and main.name == models.CROSS_SLASH:  # (JEWEL15: both gouges at the centre of the cross)
