@@ -40320,7 +40320,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         extra = []
         gain_events = 0.0  # (MECHC57: the skill's own gains a second, for Glory's decay)
         if glory_row(name, main) is not None:  # (R10 GEMR18: GLORY_MAIN_ONLY's Chariot as the main)
-            from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, banners 100 Glory, 5 a hit on a boss)
+            from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, banners 100 Glory, 10 a hit on a boss)
             cost, gains = r10_mechc2.glory_skill(name, glory_row(name, main))
             if name == "Shock and Awe" and "shock" in gains:  # (MISSING6, U96: its own Glory a Shock, alternate quality in it)
                 gains = {**gains, "shock": max([gains["shock"], *(
@@ -40342,6 +40342,8 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             how = " + ".join(f"{own[e]:.2f} {e}s/s x {g:g}" for e, g in gains.items()) or "no source counted"
             if side_how:
                 how += f" ({side_how})"
+            if name in r10_mechc2.BANNER_NAMES and rules10.on() and r10_mechc2.BANNER_GLORY_FILES:  # (FIX5, U605: the other reading)
+                how += " (the game files' 100% of its Power, 50% less from a Unique; row: the 1.0.0 notes' half again, 5 each)"
             hit_rate = lines["hit_rate"] if lines["hit_each"] > 0 else 0.0  # (PARSE17: GLORY_WHEN_HIT's note (2))
             hit_glory = 0.0
             if rate + hit_rate > 0:  # one gain per 0.5 s per monster
