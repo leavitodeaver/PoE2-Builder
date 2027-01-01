@@ -54033,13 +54033,34 @@ FISSURE_OWN_HIT = {"Starborn Onslaught": 1.0}  # (R39-5: the impact's own area h
 # hit the same enemy (MEDIUM: no text forbids it). Glacial Cascade's final spike (its own set) stays as the Fissure model
 # had it. Vivid Stampede's 4 landings a Stag: not a Fissure skill (named in the report).
 FISSURE_ALONG = {"Glacial Cascade": (6.0, (5.0, 7.0), "of its 8 bursts"), "Sunder": (2.5, (1.0, 4.0), "of its 5 areas")}
+# (U511, an OVERCOUNT: the flat 6 needs a boss about 1.5 m in radius; ours are 0.3 to 1.0 m, bosses.HIT_RADIUS) Glacial
+# Cascade's bursts counted from where each lands: 8 of them (upheaval_number_of_spikes) over 4.8 m from 0.6 m out, eased
+# by 1.25 (so closer together at the start), each 0.6 m in radius and 0.03 m more a burst, all grown with your area of
+# effect (the act_int GlacialCascadePlayer stats; RESEARCH42 R42-5, MEDIUM-LOW on the easing). A burst hits where it
+# touches the boss at your distance. At 2 m: 3 of 8 on a 0.3 m boss, 4 on 0.4 to 0.6 m, more with more area.
+# POE2_CASCADE_BURSTS=0: the flat 6 again.
+CASCADE_BURSTS = os.environ.get("POE2_CASCADE_BURSTS", "1") != "0"
+CASCADE_COUNT, CASCADE_FIRST, CASCADE_LENGTH, CASCADE_EASE = 8, 0.6, 4.8, 1.25
+CASCADE_RADIUS, CASCADE_GROWS = 0.6, 0.03
+CASCADE_STANDS = tuple(d / 20 for d in range(20, 51))  # (1 to 2.5 m: where a melee player can stand, for the row)
+
+
+def cascade_bursts(boss_radius: float, distance: float | None = None, radius: float = 0.0) -> int:
+    """How many of Glacial Cascade's 8 bursts touch a boss of `boss_radius` whose centre is `distance` metres away (None:
+    2 m), aimed straight at it. `radius`: the first burst's radius with your area of effect (PoB's for the Wave), or 0."""
+    at = distance if distance is not None and distance > 0 else 2.0
+    grown = radius / CASCADE_RADIUS if radius > 0 else 1.0
+    return sum(abs(CASCADE_FIRST + CASCADE_LENGTH * (i / (CASCADE_COUNT - 1)) ** CASCADE_EASE - at)
+               <= (CASCADE_RADIUS + CASCADE_GROWS * i) * grown + boss_radius + 1e-9 for i in range(CASCADE_COUNT))
+
+
 # (GEMR17, the manager 16 Dec 21:58; an UNDERCOUNT where the spike play wins) Glacial Cascade's final spike: "an icy
 # fissure which deals damage in a series of bursts culminating in a large spike. Frozen enemies hit by the final spike are
 # dealt heavy damage but the Freeze is Consumed" (1.0 overlay act_int GlacialCascadePlayer; its "Final Burst" set:
 # baseMultiplier 3.74 at 20 against the Wave's 1.25, glacial_cascade_attack_final_spike_rect_length 20, a 0.3 m radius;
 # its Frozen bonus is PoB's own ActorCondition Frozen MORE, read through the Frozen box). The spike stands at the end of
-# the 4.8 m cascade, so it and the boss-beside-you bursts (FISSURE_ALONG's 6) are two different plays: the boss beside
-# you takes 6 bursts and no spike; the cascade's end aimed at the boss takes the spike and the bursts at the end (the
+# the 4.8 m cascade, so it and the boss-beside-you bursts (cascade_bursts) are two different plays: the boss beside
+# you takes its bursts and no spike; the cascade's end aimed at the boss takes the spike and the bursts at the end (the
 # cautious 1, the last; rows 2 / 3: the bursts there grow +30% a stage, cascade_attack_radius_per_stage_+1_per_100, and
 # how many reach is UNVERIFIED). A player plays the better one: the headline is the higher of the two (on a Frozen boss
 # the spike's bonus can tip it), the other a row. (Before, the spike was never counted beside the Wave: R42-5's note.)
@@ -54732,6 +54753,16 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     own_hit = FISSURE_OWN_HIT.get(main.name, 0.0)
     count = min(cap, base + extra + rage + chance) + own_hit
     along, along_rows, along_what = FISSURE_ALONG.get(main.name, (1.0, (), ""))
+    along_how = "RESEARCH42 R42-5, MEDIUM-LOW geometry"
+    if main.name == "Glacial Cascade" and CASCADE_BURSTS:  # (U511: from the boss's size and your distance, no flat 6)
+        wave = number(next((x for x in sets if x.get("label") == labels[0]), {}).get("AreaOfEffectRadius")) / 10
+        # (a wave that reaches nothing from there still counts PoB's one: you walk up to it)
+        along = float(max(1, cascade_bursts(boss_radius, distance, wave)))
+        best = float(max(cascade_bursts(boss_radius, d, wave) for d in CASCADE_STANDS))
+        along_how = (f"U511: where each burst lands, 0.6 to 5.4 m out, {wave or CASCADE_RADIUS:.2g} m in radius and "
+                     f"growing, against a boss of {boss_radius:g} m at {distance or 2.0:g} m; RESEARCH42 R42-5, "
+                     f"MEDIUM-LOW on their spacing; from the best place to stand, {best:g}")
+        along_rows = tuple(sorted({best, 6.0} - {along}))
     per_fissure, branch_hit = fissure_branches(layout, level_stats, support_stats)  # (MECHB113, R93-8)
     if layout in ("line", "slam", "nova"):  # (MECHR1: 1.0's 'Fissures Branch an additional time' lines)
         per_fissure += fissure_branch_extra(texts)
@@ -54875,7 +54906,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                    f"x{scale(min(cap, b + extra + rage + chance) * share * along):.3f}"
                    for b in FISSURE_BASE_ROWS.get(main.name, ()))
     if along != 1.0:  # (R42-5: the areas along each wave)
-        parts.append(f"each hitting the boss with {along:g} {along_what} (RESEARCH42 R42-5, MEDIUM-LOW geometry; "
+        parts.append(f"each hitting the boss with {along:g} {along_what} ({along_how}; "
                      "PoB scores one a wave)")
         rows += "".join(f"; {a:g} {along_what} a wave: x{scale(count * share * a):.3f}" for a in along_rows)
     if spike_play is not None:  # (GEMR17: the final spike's play beside the bursts')
