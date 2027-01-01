@@ -2811,6 +2811,34 @@ def wake_metres(build) -> float:
     return parse7_lines.MOUNTAIN_METRES
 
 
+# (U507, AUD1, 31 Dec; an OVERCOUNT up to half of a build's DPS) Spiralling Conspiracy's ravens "circle you, dealing damage over time in
+# an area" (its gem text; its aura: "The Flock damages enemies around you"), 2 m round you and 5% more area a raven (ApplyTangmazuSwarmAura
+# Player: active_skill_base_area_of_effect_radius 20, flock_area_of_effect_+%_final_per_tangmazu_raven_in_owners_flock 5, 27643583): 3.2 m
+# with 30. It was counted from any distance; assumptions.raven_flock now takes it off where the boss is out of its reach, and the search
+# tries standing within it. Command: Mad Flight's Hits stay (you aim its mirrors at the boss). POE2_FLOCK_REACH=0: before.
+FLOCK_REACH = os.environ.get("POE2_FLOCK_REACH", "1") != "0"
+FLOCK_METRES, FLOCK_AREA = 2.0, 0.05
+FLOCK_AURA = "ApplyTangmazuSwarmAuraPlayer"
+
+
+def flock_groups(build) -> list[tuple[int, int]]:
+    """(U507) [(socket group, the skill's place in it)] of the enabled Spiralling Conspiracies."""
+    return [(g["index"], n) for g in build.groups() if g.get("enabled", True)
+            for n, s in enumerate(g.get("skills") or [], 1) if s.get("name") in models.RAVEN_SKILLS and not s.get("disabled")]
+
+
+def flock_metres(build, group: int, place: int, ravens: float | None = None) -> float:
+    """(U507) The flock's radius in metres with the build's area on Minions, at `ravens` (None: those Path of Building counts now)."""
+    try:
+        got = build.call("minionSkillHit", index=group, active=place, skill=FLOCK_AURA)
+    except Exception:  # (a stand-in build)
+        got = None
+    got = got if isinstance(got, dict) else {}
+    now = number(got.get("ravens"))
+    metres = number(got.get("AreaOfEffectRadius")) / 10 or FLOCK_METRES * math.sqrt(1 + FLOCK_AREA * now)
+    return metres if ravens is None else metres * math.sqrt((1 + FLOCK_AREA * ravens) / (1 + FLOCK_AREA * now))
+
+
 def around_places(build, natural: float) -> dict[float, str]:
     """(U416) {a distance nearer than `natural` worth a trial: what reaches the boss from there} for choose_distance."""
     if not AROUND_YOU:
@@ -2823,6 +2851,9 @@ def around_places(build, natural: float) -> dict[float, str]:
         found.setdefault(nova_stand(natural, around_reach(build, GALE_FORCE_METRES)[0]), "within reach of Gale Force")
     if any(s.get("name") == "Mountain's Wake" for g in groups for s in g.get("skills") or []):  # (U426: Kaom's Roots)
         found.setdefault(nova_stand(natural, around_reach(build, wake_metres(build))[0]), "within reach of Mountain's Wake")
+    for index, place in flock_groups(build) if FLOCK_REACH else []:  # (U507)
+        found.setdefault(nova_stand(natural, around_reach(build, flock_metres(build, index, place))[0]),
+                         "within reach of Spiralling Conspiracy's flock")
     try:
         nodes = {p.get("name") for p in (build.call("facts", fields=[]) or {}).get("passives") or []}
     except Exception:  # (a stand-in build)

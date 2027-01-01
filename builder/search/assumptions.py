@@ -5555,7 +5555,31 @@ def raven_flock(build: Build, main: models.Skill | None = None) -> tuple[float, 
     build.mad_flight_rate = number((flight or {}).get("rate")) if flight_dps > 0 else 0.0  # (MECHB114: command_uses)
     mods, notes = models.raven_flock_model(interval, inside, presence.get("_boss_presence_how", ""), seconds,
                                            seconds_how, commands, carry, kills, per_power, flight)
+    if notes and conditions_mod.AROUND_YOU and conditions_mod.FLOCK_REACH:
+        far_mods, notes[0] = flock_out_of_reach(build, main, number(mods[0]["value"]) if mods else 0.0, notes[0])
+        mods = mods + far_mods
     return flight_dps, mods + flight_mods, notes + flight_notes
+
+
+def flock_out_of_reach(build: Build, main: models.Skill | None, ravens: float, note: dict) -> tuple[list[dict], dict]:
+    """(U507, conditions.FLOCK_REACH) (the lines that take the flock's damage over time off where the boss stands out of its reach, the
+    note with the reach said) for the flock at `ravens`."""
+    metres = missing6.boss_metres(build, main)
+    mods, said = [], ""
+    for index, place in conditions_mod.flock_groups(build):
+        radius = conditions_mod.flock_metres(build, index, place, ravens)
+        reach, _ = conditions_mod.around_reach(build, radius)
+        if metres > reach + 1e-9:
+            mods.append({**models.raw_mod("Damage", "MORE", -100, tag=models.RAVEN_ENTRY, minion=True, mod_flags=["Dot"]), "group": index})
+            said = (f"The flock hurts what stands within {radius:.1f} m of you, so it reaches the boss from {reach:.1f} m; this build fights "
+                    f"from {metres:g} m: its damage over time counts 0. ")
+        elif not said:
+            said = (f"The flock hurts what stands within {radius:.1f} m of you: it reaches the boss from {reach:.1f} m and this build "
+                    f"fights from {metres:g} m. ")
+    if not mods:
+        return mods, {**note, "basis": said + str(note.get("basis"))}
+    return mods, {**note, "value": "0 damage over time on the boss (out of its reach)", "basis": said + str(note.get("basis")),
+                  "play": "The flock circles you: from this distance it doesn't reach the boss. " + str(note.get("play"))}
 
 
 def mad_flight(build: Build, main: models.Skill | None, joins: float, seconds: float, seconds_how: str,

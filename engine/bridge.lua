@@ -17233,6 +17233,9 @@ function bridge.minionSkillHit(args)
 	if ok and env and pcall(calcs.perform, env, true) and env.minion then
 		result.reason = nil
 		local output = env.minion.output or { }
+		if args.skill == "ApplyTangmazuSwarmAuraPlayer" then  -- (U507: the ravens this radius counts, conditions.flock_metres)
+			result.ravens = env.modDB:Sum("BASE", nil, "Multiplier:MistRavenCount")
+		end
 		-- (MECH104: CastRate is the use rate BEFORE the cooldown cap, CalcOffence 2983-3010; Speed is after it)
 		for _, field in ipairs({ "AverageHit", "AverageDamage", "Speed", "CastRate", "Cooldown", "TotalDPS", "HitChance",
 				"CritChance",  -- (MECH107: CritChance, read by a probe of the Commands' Critical Weakness)
