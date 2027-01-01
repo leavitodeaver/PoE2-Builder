@@ -14099,6 +14099,9 @@ class Assumptions:
         # damage taken per second (recovery sees it); build.ignite_self_damage = (per second, Ignites per second)
         burn, ignites, burn_notes = models.ignite_self_damage([e["text"] for e in source_lines],
                                                               models.at_cost_cut(stats, main_use_cut(build)))  # (MODEL17)
+        # (FIX5, U444: the same burn is a Hit on you: Gloomform's explosion while you Sprint, missing6.sprint_blast)
+        build.fireflower_feeds = models.fireflower_feeds([e["text"] for e in source_lines], getattr(build, "ground_life_ignite", None) or (),
+                                                         number(stats.get("IgniteDuration")))
         # (MECHC51, plans/un-pyromantic-pact.md (a), for SEARCH's objective.sustain: "Gain Infernal Flame instead of
         # spending Mana for Skill costs": the Mana pool pays no cost, so its sustain share shouldn't hold the build back.
         # build.cost_pools_replaced = {pool: why}; SEARCH's floor reads it (routed as a LOW item, the manager 12:05))

@@ -3000,14 +3000,25 @@ SWARM_METRES = 3.5
 
 
 def sprint_blast(build: Any) -> tuple[float, tuple]:
-    """(Gloomform's explosion, the Minion deaths that go on while you sprint, where Heartbound Loop turns each into a Hit on you that sets
-    it off: models.minion_died_alone's)."""
+    """(Gloomform's explosion, the Hits you deal to yourself that go on while you sprint and set it off: the Minion deaths Heartbound Loop
+    turns into one each, models.minion_died_alone's, and Fireflower's burns, models.fireflower_feeds')."""
     from builder.search.models import number
 
     got = getattr(build, "sprint_blast", None)
     if not got:
         return 0.0, ()
-    return got[0], tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
+    loop = tuple(getattr(build, "minion_died_alone", None) or ()) if number(getattr(build, "self_damage", 0.0)) > 0 else ()
+    return got[0], (*loop, *(getattr(build, "fireflower_feeds", None) or ()))  # (U444)
+
+
+def self_hits(build: Any, how: str) -> str:
+    """(U444) The words for the Hits you deal to yourself in a Sprint (sprint_blast's), `how` their sources."""
+    feeds = getattr(build, "fireflower_feeds", None) or ()
+    return " ".join(x for x in (
+        f"({how})" if how else "",
+        "(Heartbound Loop as your Minions die: the deaths that need a button stop)" if "minions" in how.lower() or "Witchtoads" in how else "",
+        "(each explosion that Ignites burns you again and sets off one more: not counted, no source says how many a second the game allows)"
+        if feeds else "") if x)
 
 
 def own_damage(build: Any, group: dict) -> dict | None:
@@ -3148,7 +3159,7 @@ def sprint_alone(build: Any, texts: list[str]) -> tuple[float, list[dict]]:
     copies = number(getattr(build, "roll_worth", 0.0)) * (1 - away)  # (A67-664: a roll ends the Sprint; their own row carries it)
     added = total - main - lost if immune and total - main - lost - copies > 0 else 0.0
     what = " and ".join(x for x in (f"{landed:.2f} landed boss hits a second" if landed > 0 else "",
-                                    f"{deaths:.2f} from Heartbound Loop as your Minions die ({how}; the deaths that need a button stop)"
+                                    f"{deaths:.2f} you deal to yourself {self_hits(build, how)}"
                                     if deaths > 0 else "") if x)
     return added, [{
         "label": "Gloomform: sprint through the boss and let yourself be hit*", "value": f"{added:,.1f} DPS", "confidence": "LOW",

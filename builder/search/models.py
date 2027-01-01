@@ -50623,6 +50623,29 @@ def heartbound_damage(texts: list[str], died: tuple[float, str], armour: float =
 FIREFLOWER = re.compile(r"^Take (\d+(?:\.\d+)?) Fire Damage when you Ignite (?:an Enemy|a Target)$", re.I)
 
 
+# (FIX5, U444; LOOP1's card N70, an UNDERCOUNT: 0 before) Fireflower's burn is a Hit on YOU (KeywordPopups Hit: "Any damage that
+# isn't damage over time is Hit damage"), so while you Sprint each one sets off Gloomform's explosion, as Heartbound Loop's do
+# (GGG, 1.0.1's notes, lines 222 / 223). What Ignites a lone boss while you Sprint without a button: Radiance's aura and the
+# trail of Flamewalker ("drops Ignited Ground while moving"), each as often as an Ignite of theirs runs out (the share of the
+# fight they hold him Ignited / your Ignite's duration: the build's own numbers), one burn each. A guide of UncleJay's (a Titan
+# with Birth of Fury, Fireflower and Gloomform) plays exactly this. NOT counted, a row: the explosions' own Ignites, which burn
+# you again ("an endless ignite cycle", the same guide): no source says how many a second the game allows; the swarm's and your
+# other grounds' Ignites. POE2_FIREFLOWER_SPRINT=0: as before.
+FIREFLOWER_SPRINT = os.environ.get("POE2_FIREFLOWER_SPRINT", "1") != "0"
+SPRINT_IGNITERS = ("Radiance", "Flamewalker's trail")
+
+
+def fireflower_feeds(texts: list[str], grounds: Iterable[tuple], seconds: float) -> tuple[tuple[float, float, str], ...]:
+    """(U444) ((burns a second, how long they go on without you, what), ...) in minion_died_alone's form: Fireflower's Hits on you
+    while you Sprint. `grounds`: build.ground_life_ignite's (label, the share of the fight it holds the boss Ignited, ...);
+    `seconds`: your Ignite's duration on the boss."""
+    if not FIREFLOWER_SPRINT or not any(FIREFLOWER.match(t.strip()) for t in texts):
+        return ()
+    seconds = seconds if seconds > 0 else 4.0  # (an Ignite's base duration, as conditions.AILMENT_DURATION)
+    return tuple((min(number(g[1]), 1.0) / seconds, math.inf, f"Fireflower's burn as {g[0].split(' (')[0]} Ignites the boss again")
+                 for g in grounds or () if str(g[0]).startswith(SPRINT_IGNITERS) and number(g[1]) > 0)
+
+
 def ignite_self_damage(texts: list[str], stats: dict) -> tuple[float, float, list[dict]]:
     """(Fire damage taken per second, Ignites per second, notes) for "Take N Fire Damage when you Ignite an Enemy"
     lines at the main skill's own Ignite rate; (0, 0, []) without such a line."""
