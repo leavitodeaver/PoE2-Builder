@@ -139,7 +139,7 @@ def test_own_model_commands_take_the_read_rate_and_ice_armour_is_charged(engine)
         assert models.SNIPER in state["trials"]
         line["on"] = False
         # (the round just chose 0 presses for the Frost Mages and the Brute, each a button: here each Command at its cooldown again)
-        for choice in ("rates", "memo"):
+        for choice in ("rates", "memo", "kept"):  # (kept: U350 carries a chosen pace over)
             (state.get(choice) or {}).clear()
         search.settle()
         search.settle()
