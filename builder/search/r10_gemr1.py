@@ -2799,10 +2799,23 @@ def dismember_kill_share(boss_name: str, reach: float, near=None) -> tuple[float
     return share, (f"{before:.0%} of the add kills die within {top:g} m of the boss ({how or 'no placement data: 0'})")
 
 
+# (FIX5, U607; AUD2's find of 31 Dec 2026, an OVERCOUNT up to x2.6 of II's chunks) One throw's 4 chunks fly together, and "If
+# multiple Fragments are fired at the same time, only one of them can damage a single enemy" (game 27643583, KeywordPopups
+# Fragment; TriggeredSupportDismemberPlayer has the type Fragment). So a throw Hits the boss once, where at least one of its
+# chunks lands within reach: 1 - (1 - reach)^4, not 4 x reach. POE2_DISMEMBER_ONE_HIT=0: each chunk by itself, as before.
+DISMEMBER_ONE_HIT = os.environ.get("POE2_DISMEMBER_ONE_HIT", "1") != "0"
+
+
+def dismember_throw(reach: float) -> float:
+    """The Hits one Wind Blade throw (1 + DISMEMBER_UNIQUE_EXTRA chunks) deals the boss, each landing within reach at `reach`."""
+    reach, chunks = min(max(number(reach), 0.0), 1.0), 1 + DISMEMBER_UNIQUE_EXTRA
+    return 1 - (1 - reach) ** chunks if DISMEMBER_ONE_HIT else chunks * reach
+
+
 def dismember_model(activations: float, chance_pct: float, hit: float, reach: float) -> tuple[float, float]:
-    """(DPS, chunks a second on the boss) from `activations` Wind Blade activations a second at `chance_pct`."""
-    chunks = max(number(activations), 0.0) * max(number(chance_pct), 0.0) / 100 * (1 + DISMEMBER_UNIQUE_EXTRA)
-    return chunks * max(number(hit), 0.0) * min(max(number(reach), 0.0), 1.0), chunks
+    """(DPS, chunks a second thrown at the boss) from `activations` Wind Blade activations a second at `chance_pct`."""
+    throws = max(number(activations), 0.0) * max(number(chance_pct), 0.0) / 100
+    return throws * max(number(hit), 0.0) * dismember_throw(reach), throws * (1 + DISMEMBER_UNIQUE_EXTRA)
 
 
 def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
@@ -2848,7 +2861,9 @@ def dismember(build, stats: dict) -> tuple[float, list[dict], list[str]]:
     dps += kill_dps
     wind = (f"{acts:.3f} Wind Blade activations/s on the boss (build.wind_blades_activated"
             + ("" if acts > 0 else ": none in this build, 0") + f") x {DISMEMBER_WIND_10.get(name, 0.0):g}% x "
-            f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s" if name == "Dismember II"
+            f"{1 + DISMEMBER_UNIQUE_EXTRA} chunks (a Unique) = {chunks:.3f} chunks/s"
+            + (f", of each {1 + DISMEMBER_UNIQUE_EXTRA} thrown together one can hit the boss ({dismember_throw(reach):.0%} of the "
+               "throws; 'only one of them can damage a single enemy')" if DISMEMBER_ONE_HIT else "") if name == "Dismember II"
             else "Dismember I makes chunks only on a Dismember, which needs a kill")
     killed = ("Kills: none against this preset (0)" if kill_rate <= 0 else
               f"Kills: {kill_rate:.3f} add kills/s ({kills[2] or 'no kills'}) x {kill_share:.1%} whose chunk lands "
