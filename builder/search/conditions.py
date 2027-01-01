@@ -11742,6 +11742,18 @@ def consumed_ignite_scale(potential: float, hits: float, chance: float, duration
 # With the share u the boss would carry it, consumed at r a second, reapplied after the 1 s immunity plus w:
 # u / (1 + u x r x (1 s + w)) (a renewal: each consumption adds 1 s + w off). Not when the main skill consumes it itself
 # (its own next hit ends it first: consumed_share).
+# An OVERCOUNT (31 Dec 2026): a META group's useRates row is its meta gem's (SIDE_ACTIVES' note: no hit, speed 0), so a Snap cast by Cast
+# on Critical ended nothing: a Stormweaver whose only ailment is Shock read it up 88% of the fight, and every Snap Consumes one. Its rate
+# is the one its damage is counted at (build.triggered_now, every trigger model's); a skill that no model rates: 0, as before.
+# POE2_META_CONSUMES=0: as before
+META_CONSUMES = os.environ.get("POE2_META_CONSUMES", "1") != "0"
+
+
+def named(row: dict, name: str) -> bool:
+    """Is that useRates row the skill's own ("<name>", "<name>: <part>")?"""
+    return str(row.get("name") or "").startswith(name)
+
+
 def side_consumes(build, main_skill: str, groups: dict | None = None,
                   caps: dict | None = None, companions: bool = True) -> dict[str, tuple[float, str, str]]:
     """{ailment: (consumptions per second, how, confidence)} from skills beside the main one that consume it. `groups`:
@@ -11807,6 +11819,9 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
                 uses, how, conf = his_uses[group].get(name, 0.0), f"your {his[group].removeprefix('Summon ')}'s own pace", "MEDIUM"
             elif triggered == "minion":
                 uses, how, conf = number(row.get("minionSpeed")), "PoB's rate for the minion's skill", "MEDIUM"
+            elif triggered and META_CONSUMES and not named(row, name):  # (the row is its trigger gem's)
+                fired = getattr(build, "triggered_now", None) or {}
+                uses, how, conf = number(fired.get((name, group), fired.get((name, None)))), "its trigger gem's rate", "MEDIUM"
             elif triggered:
                 uses, how, conf = number(row.get("speed")), "PoB's trigger rate", "MEDIUM"
             else:
