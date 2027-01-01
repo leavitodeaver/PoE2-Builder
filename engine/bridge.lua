@@ -2092,6 +2092,16 @@ do
 				end
 			end
 		end
+		-- (U862; E6B's find, an OVERCOUNT: used with bare hands) Detonate and Contingency Plan throw no trap, but need one in hand too: their
+		-- ActiveSkills rows (detonate, contingency_plan) carry the same WeaponRequirements 61 (checked: every row of 27643583 with it: the
+		-- eight traps' two halves, Weaver's Trap and these two). POE2_DETONATE_NEEDS_TRAP=0: with any weapon, as before.
+		for _, id in ipairs(os.getenv("POE2_DETONATE_NEEDS_TRAP") ~= "0" and { "DetonatePlayer", "ContingencyPlanPlayer" } or { }) do
+			local effect = data.skills[id]
+			if effect and not effect.weaponTypes then
+				effect.weaponTypes = { ["TrapTool"] = true }
+				trapTool[effect] = id
+			end
+		end
 		BRIDGE_DATA10.trapWeapon = trapTool
 		-- (PBEXPORT6, AUDIT88 A80-47; the manager 13 Dec 07:44) Rearm I / II ("Hazards created by Supported Skills have
 		-- a chance to be rearmed", hazard_rearm_surpassing_%_chance 25 / 35) require SkillType.Hazard, which in the 1.0
@@ -6132,6 +6142,11 @@ end
 -- the first counts as another Chill Slow of the same size, multiplied with the rest (KeywordPopups Slow: "always
 -- multiplicative"; the line's own "affected by two of your Chills" overrides the Debuff rule that same-type Debuffs
 -- don't stack; MEDIUM).
+-- (U864; E6B's find, an OVERCOUNT of the boss's Slow: 0.7 x 0.7 where 0.85 x 0.85 is right, search 43.5 at two Shocks) PoB's own
+-- stacked row, "Chill Stacks", multiplies one Chill by the boss's ShockStacks (CalcPerform 3284, a slip for ChillStacks), and it was
+-- taken for the strongest Chill here, each further Chill counted once more on top. That row is left out now: one Chill is what PoB
+-- wrote beside it, CurrentChill over the Chills held (the same number that its plain row has without the line). Two Chills are two
+-- Slows ("Slows are always multiplicative with each other", KeywordPopups Slow). POE2_CHILL_BY_SHOCKS=0: as before.
 -- Slow Magnitude (MECH94; models.SLOW_MAGNITUDE's note): "Debuffs you inflict have N% increased Slow Magnitude"
 -- reaches the player's modDB as MECH_SLOW_MAGNITUDE INC (PoB parses none of it); each Slow the build puts on the
 -- boss (the Chill, held at its maximum; Temporal Chains, before its cap; the other negative ActionSpeed rows; not
@@ -6282,10 +6297,18 @@ local function installBossSlow()
 			potency = potency * math.max(0, 1 + player.modDB:Sum("INC", nil, "MECH_MADNESS_POTENCY") / 100)
 		end
 		local freezeShare = tonumber(build and build.configTab and build.configTab.input[FREEZE_SHARE_INPUT])
+		local ownChill  -- (U864) one Chill where they stack
+		if os.getenv("POE2_CHILL_BY_SHOCKS") ~= "0" and player and player.modDB and player.modDB:Flag(nil, "ChillCanStack") then
+			local held = math.min(modDB:Sum("BASE", nil, "Multiplier:ChillStacks"),
+				player.modDB:Override(nil, "ChillStacksMax") or player.modDB:Sum("BASE", nil, "ChillStacksMax"))
+			ownChill = (tonumber(player.output and player.output.CurrentChill) or 0) / math.max(1, held)
+		end
 		for _, row in ipairs(modDB:Tabulate("INC", nil, "ActionSpeed")) do
 			local value = row.value or 0
 			local source = row.mod and row.mod.source or ""
-			if value < 0 and source:match("^Chill") then
+			if value < 0 and source == "Chill Stacks" and ownChill then
+				chill = math.min(chill, -ownChill)  -- (U864: one Chill of it; the row itself is times the Shocks)
+			elseif value < 0 and source:match("^Chill") then
 				chill = math.min(chill, value)  -- one Chill on a target, the strongest (PoB adds a configured Chill twice)
 			elseif value >= 0 then
 				positive = positive + value
@@ -7943,6 +7966,9 @@ function bridge.installSupportBuffDurations()
 	end
 end
 
+-- (U866; E6B's find, an OVERCOUNT with "increased Area Damage") The rune of Fist of Kalguur has an area, so its flag comes here, after
+-- U266's rule went by: the game doesn't mark it is_area_damage (27643583, its one stat set; poe2db's page of the gem doesn't either, where
+-- Earthquake's does), so its hit takes no Area Damage lines. Its size stays (installAreaDamageSize). POE2_FIST_AREA_DAMAGE=0: as before.
 local ATTACK_SET_FLAGS = { TriggeredFistOfKalguurPlayer = { attack = true, area = true, melee = true } }
 local function installAttackSetFlags()
 	if not (data and data.skills) then
@@ -7953,6 +7979,12 @@ local function installAttackSetFlags()
 			set.baseFlags = set.baseFlags or { }
 			for flag, on in pairs(flags) do
 				set.baseFlags[flag] = on
+			end
+			if os.getenv("POE2_FIST_AREA_DAMAGE") ~= "0" and rules10_on() and not set.baseFlags.ledgerNoAreaDamage
+				and bridge.hitsNoArea(data.skills[id], set) then  -- (U866)
+				set.baseFlags.ledgerNoAreaDamage = true
+				data.ledgerNoAreaParts = data.ledgerNoAreaParts or { }
+				table.insert(data.ledgerNoAreaParts, tostring(id) .. ": " .. tostring(set.label))
 			end
 		end
 	end
