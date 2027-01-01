@@ -5070,6 +5070,14 @@ local function installSpiritVessel()
 		end
 	end
 	-- Its hidden support makes the socketed skills unusable for you (skill_unusable, which PoB doesn't read)
+	local function vesselTakes(effect)
+		for _, kind in ipairs(SPIRIT_VESSEL_TYPES) do
+			if effect.id ~= "SpiritVesselPlayer" and effect.skillTypes and effect.skillTypes[SkillType[kind]] then
+				return true
+			end
+		end
+		return false
+	end
 	local buildModList = calcs.buildActiveSkillModList
 	calcs.buildActiveSkillModList = function(env, activeSkill)
 		buildModList(env, activeSkill)
@@ -5085,8 +5093,9 @@ local function installSpiritVessel()
 		if not vessel then
 			return
 		end
+		local partOf = bridge.gemTaken(activeSkill, vesselTakes)  -- (U865)
 		for _, kind in ipairs(SPIRIT_VESSEL_TYPES) do
-			if activeSkill.skillTypes[SkillType[kind]] then
+			if partOf or activeSkill.skillTypes[SkillType[kind]] then
 				local flags = env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs.skillFlags
 					or activeSkill.activeEffect.statSet.skillFlags
 				flags.disable = true
@@ -5485,6 +5494,19 @@ function bridge.companionPaid(env)
 	return mana * math.max(1 + (kind.costMore or 0) / 100, 0), math.max(num(out.CombinedDPS), num(out.TotalDPS))
 end
 
+-- (U865; E6B's find, an OVERCOUNT: a made build's Demon Magus left 1,022 DPS of its gem's second skill with you) A skill in a companion's gem
+-- can't be used by you (skill_unusable), so what follows from your use of it doesn't come either: a gem's other skills (gemData's
+-- additionalGrantedEffects, 30 gems; most are triggered by the first, and have none of the types that the companion asks for) go off with the
+-- first. Whether HIS use brings them is in no data (UNVERIFIED; then it is his damage, and missing: the lower reading).
+-- `judge(effect)`: does he take that skill over? POE2_COMPANION_GEM_PARTS=0: each skill by its own types, as before.
+function bridge.gemTaken(activeSkill, judge)
+	local active = activeSkill.activeEffect or { }
+	local gem = active.srcInstance and active.srcInstance.gemData
+	local first = gem and gem.grantedEffect
+	return os.getenv("POE2_COMPANION_GEM_PARTS") ~= "0" and first ~= nil and not first.support and first ~= active.grantedEffect
+		and judge(first) or false
+end
+
 function bridge.installSocketCompanions()
 	if bridge.socketCompanions or not (data and data.skills and data.minions) then
 		return
@@ -5786,7 +5808,7 @@ function bridge.installSocketCompanions()
 		end
 		local kind = companionOf(activeSkill.socketGroup)
 		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
-		if kind and takes(kind, effect) then  -- (MISSING12: also one he can't use with what he holds; it was counted as yours)
+		if kind and (takes(kind, effect) or bridge.gemTaken(activeSkill, function(first) return takes(kind, first) end)) then  -- (U865; MISSING12: also one he can't use with what he holds; it was counted as yours)
 			local flags = env.mode == "CALCS" and activeSkill.activeEffect.statSetCalcs.skillFlags
 				or activeSkill.activeEffect.statSet.skillFlags
 			flags.disable = true

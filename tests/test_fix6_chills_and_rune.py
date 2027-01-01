@@ -79,3 +79,34 @@ def test_the_rune_has_an_area_and_deals_no_area_damage(run):
     assert run[1]("no", "1") == "true true true"
     assert run[1]("yes", "1") == "true true false"  # (if a patch marks it, it takes them again)
     assert run[1]("no", "0") == "true true false"
+
+
+PARTS = r"""
+local block, mended = ...
+local saved = os.getenv
+os.getenv = function(name) return name == "POE2_COMPANION_GEM_PARTS" and mended or saved(name) end
+bridge = { }
+assert(loadstring(block, "=parts"))()
+local spell, second, support = { spell = true }, { }, { support = true, spell = true }
+local function judge(effect) return effect.spell == true end
+local function ask(effect, first) return tostring(bridge.gemTaken({ activeEffect = { grantedEffect = effect, srcInstance = { gemData = { grantedEffect = first } } } }, judge)) end
+local out = ask(second, spell) .. " " .. ask(spell, spell) .. " " .. ask(second, { }) .. " " .. ask(second, support)
+    .. " " .. tostring(bridge.gemTaken({ activeEffect = { grantedEffect = second } }, judge))
+os.getenv = saved
+return out
+"""
+
+
+def test_a_companions_gem_goes_to_him_with_all_its_skills():
+    """(U865) The second skill of a gem goes off with the first; a support's own skill and a gem he doesn't take stay."""
+    if not (POB_DIR / "runtime").exists():
+        pytest.skip("no Path of Building here")
+    bridge = (ENGINE_DIR / "bridge.lua").read_text(encoding="utf-8")
+    at = bridge.index("function bridge.gemTaken(activeSkill, judge)")
+    lua = LuaState(POB_DIR / "runtime")
+    try:
+        block = bridge[at:bridge.index("\nend\n", at) + 5]
+        assert lua.run(PARTS, "parts", block, "1")[0].decode() == "true false false false false"
+        assert lua.run(PARTS, "parts", block, "0")[0].decode() == "false false false false false"
+    finally:
+        lua.close()
