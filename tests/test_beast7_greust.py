@@ -41,7 +41,9 @@ def test_tamed_beast_reads_the_minion_rows_r90_3():
     assert haste["twin_stats"] == {"attack_and_cast_speed_+%": 20, "base_movement_velocity_+%": 10}
     assert haste["player_twin_stats"] == {"attack_and_cast_speed_+%": 25, "base_movement_velocity_+%": 25}
     assert es["twin_stats"] == {"base_maximum_life_%_to_gain_as_total_energy_shield": 20}
-    assert bubble["twin_stats"]["action_speed_-%"] == 12 and bubble["twin_stats"]["base_cooldown_speed_+%"] == -20
+    slow = "action_speed_-%_final_from_temporal_bubble"  # (MON1: 1.0's id; 0.5's was action_speed_-%)
+    assert "slows the boss 12%, 6% on a Unique" in models.beast_enemy_gap(slow, 12)
+    assert bubble["twin_stats"][slow] == 12 and bubble["twin_stats"]["base_cooldown_speed_+%"] == -20
     assert bubble["twin_stats"]["debuff_time_passed_+%"] == -40
     lines, how = models.beast_mod_lines("MonsterIncreasedSpeedAura1", "C", 3, {("C", 3): True}, True)
     assert any(m.get("line") == "Minions have 1% increased Attack and Cast Speed" and m["scale"] == 20 for m in lines)

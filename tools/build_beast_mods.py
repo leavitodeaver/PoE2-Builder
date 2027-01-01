@@ -37,6 +37,8 @@ variety carries it). A mod's first spawn tag that the monster has decides (weigh
 matches every monster. All weights are 0 or 1 (R79-3 (a), HIGH), so every eligible mod is equally likely.
 
 Run: python tools/build_beast_mods.py [MonsterVarieties dir] [MonsterTypes dir] [BuffTemplates dir] [--game data/game-<build>]
+[--out <file>]. With each game build: --game data/snapshot-<build>, which holds every table it reads, the monster packs too
+(MON1: the monsters' campaign areas come from them; without them from RESEARCH80's list of 0.5).
 (R10 REL1) --game defaults to the newest data/game-* export (the first build used 26650308). The three table folders
 default to that export's own tables when it holds MonsterVarieties / MonsterTypes / BuffTemplates, else to the scratch
 exports below.
@@ -46,6 +48,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -168,6 +171,9 @@ HUNT_STATS = {
     "map_number_of_rare_packs_+%": "packs", "map_additional_rare_in_rare_pack_chance_+%": "extra_rare",
     "map_number_of_magic_and_rare_packs_+%_and_rare_monster_modifiers_chance_%": "rarity",
     "map_forest_additional_rogue_exiles_and_extra_rare_beasts_chance_%": "extra_beasts"}
+
+# (MON1) a tablet modifier of every build: its Domain is the tablets' (34 in 0.5, 36 since 1.0, where 34 is another's)
+TABLET_MOD = "TowerRarePackIncrease1"
 
 CATEGORY_NAMES = ("Beast", "Undead")
 # Stats that only drive an object-file or AI behaviour (no player-side reading): their mods are "object".
@@ -530,20 +536,27 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                              "tags": sorted(set(own) | set(type_tags) | ({category_tag[cat]} if cat in category_tag else set())),
                              "boss_bar": str(v.get("BossHealthBar")) == "True",
                              "speed": (_int(v.get("MovementSpeed")) or 0) / 10}
-    areas = {x["id"]: x.get("areas") or [] for x in json.loads(AREAS.read_text(encoding="utf-8"))["species"]}         if AREAS.exists() else {}
+    areas = pack_areas(GAME)
+    if areas is None:  # (an export without the packs: RESEARCH80's list of 1 Dec, 0.5's areas)
+        areas = {x["id"]: x.get("areas") or [] for x in json.loads(AREAS.read_text(encoding="utf-8"))["species"]} \
+            if AREAS.exists() else {}
     for mid, m in monsters.items():
         places = areas.get(mid, [])
         m["campaign_areas"] = sorted({a[1] for a in places if (a[2] or 0) < MAP_LEVEL})  # ([id, name, level])
     hunting: dict[str, list] = {k: [] for k in HUNT_STATS.values()}
+    tablet = next((_int(m.get("Domain")) for m in mods if m["Id"] == TABLET_MOD), 34)
     for m in mods:
-        if _int(m.get("Domain")) == 34 and any(_v(m.get("SpawnWeight_Values") or "[]")):
+        if _int(m.get("Domain")) == tablet and any(_v(m.get("SpawnWeight_Values") or "[]")):
             for sid, value in _stats(m, stats).items():
                 if sid in HUNT_STATS:
                     hunting[HUNT_STATS[sid]].append({"name": m["Name"], "value": value, "kind": "tablet", "count": 1})
+    graph = atlas_graph(GAME)
     for p in _load(GAME / "PassiveSkills.json"):
+        if graph is not None and struct.pack("<I", _int(p.get("PassiveSkillGraphId")) or 0) not in graph:
+            continue  # (MON1: not on the atlas tree the game draws: 1.0 keeps the old tree's rows in the table)
         for k, sid in enumerate(_v(p.get("Stats") or "[]"), 1):
             key = HUNT_STATS.get(stats[sid]["Id"])
-            if key and not (p.get("Name") or "").startswith("[DNT]"):
+            if key and not (p.get("Name") or "").startswith("[DNT"):  # ("[DNT]", "[DNT-UNUSED]")
                 value = p.get(f"Stat{k}Value")
                 same = next((x for x in hunting[key] if x["kind"] == "atlas" and x["name"] == p["Name"]
                              and x["value"] == value), None)
@@ -556,9 +569,50 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
             "mods": catalog, "not_kept": unkept, "monsters": monsters}
 
 
+def atlas_graph(tables: Path) -> bytes | None:
+    """(MON1) The atlas tree the game draws (PassiveSkillTrees "Atlas": AtlasSkillGraph.psg, its nodes' PassiveSkillGraphId as
+    4-byte numbers) from the build's saved files; None when they hold none (0.5's export: every row of the table counts)."""
+    build = tables.parent.name.split("-", 1)[-1]
+    for folder in (tables.parent / "files", tables.parent / "raw", ROOT / "data" / f"game-{build}" / "files",
+                   ROOT / "data" / f"game-{build}" / "raw"):
+        for path in folder.rglob("*.psg") if folder.is_dir() else ():
+            if path.name.lower() == "atlasskillgraph.psg":
+                return path.read_bytes()
+    return None
+
+
+def pack_areas(tables: Path) -> dict[str, list] | None:
+    """(MON1) {monster id: [[area id, name, level], ...]} from the export's own MonsterPacks (its entries, bosses and
+    added monsters), so a new build's monsters have their areas; None when the export lacks a table."""
+    names = ("WorldAreas", "MonsterPacks", "MonsterPackEntries", "MonsterVarieties")
+    if not all((tables / f"{n}.json").exists() for n in names):
+        return None
+    areas, packs, entries, varieties = (_load(tables / f"{n}.json") for n in names)
+    held: dict[int, set] = {}
+    for k, p in enumerate(packs):
+        held.setdefault(k, set()).update(_int(x) for part in ("BossMonsters", "AdditionalMonsters") for x in _v(p.get(part) or "[]"))
+    for e in entries:
+        pack, monster = _int(e.get("MonsterPacksKey")), _int(e.get("MonsterVarietiesKey"))
+        if pack is not None and monster is not None:
+            held.setdefault(pack, set()).add(monster)
+    out: dict[str, list] = {}
+    for k, p in enumerate(packs):
+        for a in (areas[_int(x)] for x in _v(p.get("WorldAreas") or "[]")):
+            if a.get("Name") in (None, "", "NULL") or "DNT" in a["Name"] or str(a.get("IsTown")) == "True":
+                continue  # (no real place; the endgame town stands for "any map" in the map packs)
+            for monster in held.get(k, ()):
+                row = [a["Id"], a["Name"], _int(a.get("AreaLevel")) or 0]
+                mine = out.setdefault(varieties[monster]["Id"], [])
+                if row not in mine:
+                    mine.append(row)
+    return out
+
+
 def main(argv: list[str]) -> None:
-    global GAME
+    global GAME, OUT
     argv = list(argv)
+    if out := take_flag(argv, "--out"):
+        OUT = Path(out)
     GAME = game_tables(take_flag(argv, "--game"))
     dirs = [Path(a) for a in argv[1:4]]
     for i, (table, fallback) in enumerate((("MonsterVarieties", VARIETIES), ("MonsterTypes", TYPES),

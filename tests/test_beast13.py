@@ -138,7 +138,7 @@ def test_choose_monsters_shortlists_within_the_spirit_room(monkeypatch):
     assert a.choose_monsters() is True
     assert ("setMonster", {"index": 1, "active": 1, "id": "cheap", "skill": 1}) in calls
     skilled = [kw["ids"] for m, kw in calls if m == "monsterRates" and kw.get("skills")]
-    assert skilled == [["cheap"]]  # (only the candidates within the room are re-rated)
+    assert skilled == [list(pool), ["cheap"]]  # (all rated once; only the candidates within the room are re-rated)
 
 
 # --- AUDIT66 A66-60 / A66-61 = AUDIT67 A67-48: the 1.0 swap counts once (bridge's replacement, COV80's 0.5 rows off) ---

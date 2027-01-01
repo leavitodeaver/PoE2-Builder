@@ -30197,6 +30197,32 @@ def monster_skill_lists(text: str | None = None) -> dict[str, tuple[list[str], f
     return out
 
 
+# The files PoB fills data.skills from (Modules/Data.lua, skillTypes)
+POB_SKILL_FILES = ("act_str", "act_dex", "act_int", "other", "minion", "spectre", "sup_str", "sup_dex", "sup_int")
+
+
+@functools.lru_cache(maxsize=4)
+def pob_skill_ids(text: str | None = None) -> frozenset[str]:
+    """The ids of every skill PoB holds a block for (Data/Skills/*.lua, or a test's `text`)."""
+    if text is None:
+        from builder.pob import data10  # (the 1.0 overlay's copy when active, as PoB reads it)
+        text = "\n".join(data10.pob_data_file(f"Skills/{name}.lua").read_text(encoding="utf-8") for name in POB_SKILL_FILES)
+    return frozenset(re.findall(r'^skills\["([^"]+)"\]', text, re.M))
+
+
+def monster_skill_order(mid: str, lists: dict | None = None, known: frozenset[str] | None = None) -> list[str]:
+    """(MON1) The skills of monster `mid` as PoB numbers them (a gem's skillMinionSkill, bridge.monsterRates' index): its
+    skillList WITHOUT the skills PoB holds no block for (CalcActiveSkill.createMinionSkills), or its stand-in attack when
+    none is left. monster_skill_lists holds the game's full list; numbering by that one named another skill wherever an
+    unknown skill stands before the chosen one (104 of the 611 monsters of game-27643583's list), so its animation, spread
+    and own stats went on the wrong skill."""
+    lists = monster_skill_lists() if lists is None else lists
+    known = pob_skill_ids() if known is None else known
+    if mid not in lists:
+        return []
+    return [sid for sid in lists[mid][0] if sid in known] or ["MeleeAtAnimationSpeed"]
+
+
 def spectre_groups(groups: list[dict]) -> list[tuple[int, str, str, str, float]]:
     """[(group index, gem name, monster id, its chosen skill id, its attack range m)] for each enabled group's Spectre /
     Tamed Companion gem with a monster (MONSTER_GEM_KINDS; the skill: bridge groups' minionSkill, else the first)."""
@@ -30209,7 +30235,7 @@ def spectre_groups(groups: list[dict]) -> list[tuple[int, str, str, str, float]]
             mid = s.get("minion")
             if s.get("id") not in MONSTER_GEM_KINDS or not mid or mid not in lists:
                 continue
-            skills, reach = lists[mid]
+            skills, reach = monster_skill_order(mid), lists[mid][1]
             at = int(number(s.get("minionSkill")) or 1)
             if 1 <= at <= len(skills):
                 out.append((g["index"], s.get("name") or "", mid, skills[at - 1], reach))
@@ -30222,10 +30248,95 @@ def spectre_far_factor(metres: float) -> float:
     return 1.0 if metres <= near else 0.0 if metres >= far else (far - metres) / (far - near)
 
 
+# (MON1, an OVERCOUNT) A monster's Detonate Dead (Azak Shaman, Blood Priest, the Azmeri Cultist Warriors) blows up a corpse, as the
+# player's does, and PoB scores it with a corpse every use. Which skills: the game's ActiveSkills row monster_detonate_dead_area
+# (anim_lengths.json's "corpse_skills" with their cooldowns). That it needs a dead target: the name; second source, patch 0.1.1:
+# "Fixed a bug where enemies could cast detonate dead on players minions when the player was using the Sacrifice Gem" (its undead
+# minions count as corpses). Its uses count at the build's own corpses a second (corpse_supply: Sacrifice, the boss's killed
+# adds) over the uses it could make, none without them. Not split with the build's other corpse users (LOW, said).
+def spectre_corpse_mods(groups: list[dict], forbidden: set[str] = frozenset(), corpses: float = 0.0,
+                        data: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(a Damage MORE on each group's minion whose chosen skill blows up corpses, notes): see the note above."""
+    if SPECTRE_ENTRY in forbidden:
+        return [], []
+    data = data if data is not None else anim_lengths()
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        if sid not in (data.get("corpse_skills") or {}):
+            continue
+        row = ((data.get("monsters") or {}).get(mid) or {}).get(sid) or {}
+        seconds = max(number(row.get("ms")) or 1000.0, number(data["corpse_skills"][sid])) / 1000
+        share = min(max(number(corpses), 0.0) * seconds, 1.0)
+        if share < 1.0:
+            mods.append({**raw_mod("Damage", "MORE", -100.0 * (1.0 - share), tag=SPECTRE_ENTRY, minion=True), "group": index})
+        notes.append({"label": f"{gem}: {sid} needs a corpse each use*", "value": f"x{share:.2f} of its uses",
+                      "confidence": "MEDIUM-LOW", "entry": SPECTRE_ENTRY,
+                      "basis": f"{mid.split('/')[-1]}'s {sid} is a monster's Detonate Dead: it blows up a corpse. Your build has "
+                               f"{number(corpses):.3g} corpses a second (Sacrifice's undead minions, the boss's adds you kill), it "
+                               f"could use one every {seconds:.2f} s. Path of Building scores every use with one",
+                      "rows": ["without a corpse: 0", "with a corpse for each use: x1 (Path of Building's reading)"]})
+    return mods, notes
+
+
+# (MON1, an OVERCOUNT) A monster skill's own damage over time (a pool of venom, a Soulrend) stood in every number as if it never
+# stopped: PoB sets TotalDot = TotalDotInstance for a skill without DotCanStack, however rarely it is used (OWN_DOT_ENTRY's note,
+# the player's own skills). It is up for its base_skill_effect_duration out of the time between two uses: 16 of the 52 such skills
+# on offer (27643583) end before the next use, 10 of them in under half of it (The Rabid King's vomit 0.17, Blood Priestess'
+# Soulrend 0.14); 8 say no duration and stay whole. The uses: PoB's own time x the monster models' Speed lines, or the skill's
+# cooldown where longer. MEDIUM-LOW: the block's duration taken as the damage's; more Attack / Cast Speed or duration on the minion isn't read (an UNDERCOUNT). The
+# line has ModFlag.Dot, so an ailment of the skill's own hits is cut with it (an UNDERCOUNT for the few that hit too).
+@functools.lru_cache(maxsize=4)
+def spectre_dot_info(text: str | None = None) -> dict[str, dict]:
+    """{monster skill id: {"seconds": how long its own damage over time lasts, "cast": its use time s (None: the monster's own
+    attack time), "cooldown": s or 0}} from the blocks that deal some and say how long (Data/Skills, or a test's `text`)."""
+    if text is None:
+        from builder.pob import data10
+        text = "\n".join(data10.pob_data_file(f"Skills/{name}.lua").read_text(encoding="utf-8") for name in ("spectre", "minion", "other"))
+    out: dict[str, dict] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        lasts = re.search(r'\{ "base_skill_effect_duration", ([\d.]+) \}', body)
+        if sid in out or not lasts or float(lasts.group(1)) <= 0 or not re.search(r'"base_[a-z]+_damage_to_deal_per_minute"', body):
+            continue
+        cast, cooldown = re.search(r"\bcastTime = ([\d.]+)", body), re.search(r"\bcooldown = ([\d.]+)", body)
+        out[sid] = {"seconds": float(lasts.group(1)) / 1000, "cooldown": float(cooldown.group(1)) if cooldown else 0.0,
+                    "cast": float(cast.group(1)) if cast and "[SkillType.Attack] = true" not in body else None}
+    return out
+
+
+def spectre_dot_mods(groups: list[dict], forbidden: set[str] = frozenset(), pace: dict[int, float] | None = None,
+                     data: dict | None = None, info: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(a Damage-over-Time MORE on each group's minion whose skill's own damage over time ends before its next use, notes): the
+    note above. `pace`: {group: the product of the other monster models' Speed lines}."""
+    if ANIM_ENTRY in forbidden:
+        return [], []
+    data, info = data if data is not None else anim_lengths(), info if info is not None else spectre_dot_info()
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        dot = info.get(sid)
+        row = next((r for k in ("monsters", "triggered") if (r := ((data.get(k) or {}).get(mid) or {}).get(sid))), {})
+        base = number(row.get("table_ms")) / 1000 or number((dot or {}).get("cast"))
+        every = max(base / max((pace or {}).get(index, 1.0), 1e-6), (dot or {}).get("cooldown", 0.0))
+        if not dot or every <= 0 or row.get("how") == "death":
+            continue
+        share = min(dot["seconds"] / every, 1.0)
+        if share > 0.995:
+            continue
+        mods.append({**raw_mod("Damage", "MORE", -100.0 * (1.0 - share), tag=ANIM_ENTRY, minion=True, mod_flags=["Dot"]),
+                     "group": index})
+        notes.append({"label": f"{gem}: {sid}'s damage over time at its uptime*", "value": f"x{share:.2f}",
+                      "confidence": "MEDIUM-LOW", "entry": ANIM_ENTRY,
+                      "basis": f"{mid.split('/')[-1]}'s {sid} lasts {dot['seconds']:.2f} s and is used once every {every:.2f} s, so "
+                               f"the boss takes its damage over time {share:.0%} of the fight. Path of Building counts it as never "
+                               "stopping",
+                      "rows": ["as Path of Building counts it: x1"]})
+    return mods, notes
+
+
 def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                       curse_slots=None, boss_radius: float | None = None,
-                      boss: str | None = None) -> tuple[list[dict], list[dict]]:
+                      boss: str | None = None, corpses: float = 0.0) -> tuple[list[dict], list[dict]]:
     """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above).
+    `corpses`: the build's own corpses a second (corpse_supply), for a monster's Detonate Dead.
     `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
     curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
@@ -30305,8 +30416,11 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
     spread_mods, spread_notes = spread_mods + far_mods, spread_notes + far_notes
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
     anim_mods, anim_notes = spectre_animation_mods(groups, forbidden)  # (COV84: the animation's length)
-    return (mods + spread_mods + trig_mods + anim_mods,
-            notes + spread_notes + trig_notes + anim_notes + spectre_summon_notes(groups))
+    dead_mods, dead_notes = spectre_corpse_mods(groups, forbidden, corpses)  # (MON1: its Detonate Dead's corpses)
+    paced = {g: x["Speed"] for g, x in monster_multipliers(mods + trig_mods + anim_mods).items()}
+    dot_mods, dot_notes = spectre_dot_mods(groups, forbidden, paced)  # (MON1: its damage over time's share of the fight)
+    return (mods + spread_mods + trig_mods + anim_mods + dead_mods + dot_mods,
+            notes + spread_notes + trig_notes + anim_notes + dead_notes + dot_notes + spectre_summon_notes(groups))
 
 
 # (COV77, coverage list B: projectile_spread_radius on 34 spectre skills, 4.72; an OVERCOUNT before) A monster
@@ -30557,6 +30671,13 @@ def spectre_trigger_info(text: str | None = None) -> dict[str, dict]:
     return out
 
 
+def spectre_trigger_pair(mid: str, sid: str) -> bool:
+    """(MON1) Does spectre_trigger_mods time this skill (a GS whose TB is in the data, so its rate is the TB's)?"""
+    info = spectre_trigger_info()
+    k = info.get(sid, {}).get("fired_by", -1)
+    return k >= 0 and any(s != sid and info.get(s, {}).get("fires") == k for s in monster_skill_lists().get(mid, ([], 0))[0])
+
+
 def spectre_trigger_mods(groups: list[dict], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods on each group's minion, notes) for a chosen TB or GS skill of a TB -> GS pair (see the note above)."""
     if SPECTRE_TRIGGER_ENTRY in forbidden:
@@ -30685,8 +30806,12 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # reversal of the A67-112 x1 ruling); a non-default stance block LOW-MEDIUM (R105-16: MonsterVarieties.Stance read as
 # the starting stance; a row gives the .act's default block); an .act list ("attack_01, attack_02") at its mean, LOW.
 # Each note's row: with PoB's table time, x1.
-# Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
-# whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
+# (MON1, an OVERCOUNT) Triggered sub-skills with no Animation of their own (an Impact, an explosion) stood at PoB's stand-in of
+# one use a second, and topped the chooser's list so (Tombshrieker's projectile: its skill has an 8 s cooldown). The file's
+# "triggered" gives the time of the skill that sets each off, by the ids' stems (tools/build_anim_lengths.py's note at KIND:
+# MEDIUM-LOW), or the monster's quickest special move as the most it can do (LOW); one that goes off on the monster's own
+# death counts 0 (nothing says how often it dies: an UNDERCOUNT, said). A TB -> GS pair of spectre_trigger_mods keeps its own.
+# Left at PoB's time, said: the few sub-skills of a monster with no timed skill at all, skills whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
 # (U308, an OVERCOUNT) Five Spectres have no attack time in the game's table (0: PoB gave them 30.3 attacks a second). The
 # bridge gives them the length of their basic attack's animation (installAttackTimes), so their table_ms is that already: x1,
 # said in a note. One whose files gave no length would go by the middle attack time of the others (LOW, said). And the guard:
@@ -30719,6 +30844,28 @@ def anim_confidence(row: dict) -> str:
     return "MEDIUM-HIGH" if row.get("basic") else "MEDIUM"  # (R105-14: basic attacks take their animation's length)
 
 
+def spectre_triggered_time(gem: str, mid: str, sid: str, row: dict) -> tuple[dict, dict]:
+    """(MON1: the note above) (the mod without its group, the note) for a triggered sub-skill's row of anim_lengths()["triggered"]."""
+    name, table = mid.split("/")[-1], float(row.get("table_ms") or 0) / 1000
+    label = f"{gem}: {sid}, set off by another skill*"
+    if row["how"] == "death":
+        return (raw_mod("Damage", "MORE", -100.0, tag=ANIM_ENTRY, minion=True),
+                {"label": label, "value": "0 (only when it dies)", "confidence": "MEDIUM", "entry": ANIM_ENTRY,
+                 "basis": f"{name}'s {sid} goes off when the monster itself dies (its id; Path of Building's name for the kind: "
+                          "\"Death Explosion\"); PoB scores it once a second. How often it dies isn't modelled: an UNDERCOUNT",
+                 "rows": ["as PoB scores it: x1"]})
+    seconds = float(row["ms"]) / 1000
+    ratio = table / seconds
+    how = (f"it goes off when the monster uses {row['by']}, by their names (no table holds the link)" if row["how"] == "by" else
+           f"no skill's name says what sets it off; the monster's quickest special move, {row['by']}, is the most it can do")
+    return (raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True),
+            {"label": label, "value": f"x{ratio:.2f} uses", "confidence": "MEDIUM-LOW" if row["how"] == "by" else "LOW", "entry": ANIM_ENTRY,
+             "basis": f"{name}'s {sid} has no animation of its own: {how}: once every {seconds:.2f} s (that skill's animation, or its "
+                      f"cooldown where longer), not PoB's stand-in of {table:.2f} s. Several projectiles set off several: not counted "
+                      "(an UNDERCOUNT)",
+             "rows": ["with PoB's stand-in time: x1"]})
+
+
 def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                            data: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(a Speed MORE on each group's minion, notes): its chosen monster skill's use time is its animation's length, not
@@ -30744,6 +30891,11 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
                                        "R104-18; U308)")})
         if not row:
             why = (missing.get(mid) or {}).get(sid)
+            if (set_off := ((data.get("triggered") or {}).get(mid) or {}).get(sid)) and not spectre_trigger_pair(mid, sid):
+                mod, note = spectre_triggered_time(gem, mid, sid, set_off)
+                mods.append({**mod, "group": index})
+                notes.append(note)
+                continue
             if slow := (too_fast.get(mid) or {}).get(sid):  # (the guard: no faster than its shortest animation)
                 ratio = float(slow["table_ms"]) / float(slow["ms"])
                 mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
@@ -57102,11 +57254,21 @@ IGNORED_BY_ENTRY = "model-mechb51-ignored-by-staff-buffs"
 # scratch/mechb50/unique_beasts.py: Mighty Silverfist, Anundr, the Sandworm, ...; MEDIUM: the twin is the boss form).
 # Their minion varieties are the tamed forms, so Summon Spectre doesn't offer them either (Bind Spectre takes a
 # defeated monster; the boss form has the bar: MEDIUM-LOW, labelled).
+# (MON1, U325) PoB's hand-kept list ends before 1.0. tools/pbexport/stub_new_monsters.lua adds the monsters the game's own
+# tables allow to the overlay's Spectres.lua (248 on game 27643583, with the reasons in its monsters.tsv), and those with a
+# place are offered as the rest. The ones no pack places have their evidence in tools/pbexport/monster_places.txt: the two
+# Unique beasts 1.0.0 added (Siro; The Vermin Lord, whose tamed form is named The Rabid King) and Siro's map-boss form, the
+# Crimson Wildwood's Sanguar monsters (1.0.1) and Ulvang (1.0.0c names him as a Spectre).
 MONSTER_GEM_KINDS = {"SummonSpectrePlayer": "spectreList", "SummonBeastPlayer": "beastList"}  # (bridge MONSTER_GEMS)
 MONSTER_GEM_NAMES = ("Summon Spectre", "Tamed Companion")
 MONSTER_CORE = (("Expedition", r"LeagueExpedition|Expedition2", "MEDIUM"),
                 ("Fate of the Vaal", r"LeagueIncursion", "MEDIUM"), ("Delirium", r"Delirium", "LOW"),
                 ("Trial of Chaos", r"Ultimatium", "MEDIUM"), ("Ritual", r"LeagueRitual", "MEDIUM"))
+MONSTER_NOTED = (("the Crimson Wildwood", r"/Conquerors/Vampire/[A-Za-z]+WILDWOOD$", "MEDIUM"),
+                 ("a landmark of the Atlas", r"/WerewolfProwlerLANDMARK$", "MEDIUM"),  # (MON1: monster_places.txt)
+                 ("Infested Barrens", r"/AntCarrierLANDMARK__$", "HIGH"),  # (The Carnivorous Queen, 1.0.0c's notes)
+                 # (0.3.0b's notes: one-time Rares of the campaign are "used as tamed beasts, or spectres"; the id is the game's mark)
+                 ("a one-time Rare", r"(?:LANDMARK|RARE|Landmark\d?|[a-z]Rare|RareEncounter|RashidaLM)_*$", "MEDIUM"))
 MONSTER_DEV_PLACES = frozenset({"Design (Lite) (Act 3)"})
 NATURAL_ORDER = "The Natural Order"
 MONSTER_ENTRY = "model-mechb50-monster-choice"
@@ -57133,7 +57295,15 @@ UNIQUE_BEASTS = frozenset({
     "Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion2",
     "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariDuoMinion",
     "Metadata/Monsters/Goblins/Beast/ArenaBeastBossMinion2",
-    "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHeadMinion"})
+    "Metadata/Monsters/MudBurrower/DevourerDuo/DevourerBossDuoHeadMinion",
+    # (MON1) 1.0.0: "Added two new Unique Tamed Beast companions": Siro (and Netor, his map-boss form), The Vermin Lord
+    "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion2", "Metadata/Monsters/GemlingPetMiniboss/GemlingBossMinion",
+    "Metadata/Monsters/RatKing/RatKingMinion"})
+
+# PoB's list names a monster the game bans (MON1): the Abyssal Strangler of the Strongboxes. MonsterVarieties.NotSpectre is set
+# on it, and 0.2.0's notes: "Monsters spawned from Strongboxes can no longer be Spectred". Its plain form stays on offer
+# (KulemaksClutchSpectre). tests/test_mon1_monsters.py holds this against every flagged monster of PoB's list (monsters.tsv).
+MONSTER_BANNED = frozenset({"Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker3/KulemaksClutch_Strongbox_"})
 
 
 def monster_catalog(text: str | None = None) -> dict[str, dict]:
@@ -57154,11 +57324,20 @@ def monster_catalog(text: str | None = None) -> dict[str, dict]:
         places = re.search(r"\bspawnLocation = \{(.*?)\}", body, re.S)
         places = [p for p in re.findall(r'"([^"]+)"', places.group(1)) if p not in MONSTER_DEV_PLACES] if places else []
         source, confidence = "placed", "HIGH"
-        if not places:
-            source, confidence = next(((n, c) for n, pat, c in MONSTER_CORE if re.search(pat, mid)),
+        if mid in MONSTER_BANNED:
+            source = "banned"
+        elif not places:
+            source, confidence = next(((n, c) for n, pat, c in MONSTER_CORE + MONSTER_NOTED if re.search(pat, mid)),
                                       ("unknown", "UNVERIFIED"))
         found[mid] = {"name": name.group(1) if name else mid, "category": cat.group(1) if cat else "",
                       "source": source, "confidence": confidence, "unique": mid in UNIQUE_BEASTS}
+    # (MON1) PoB's places go by the monster's NAME (Export/Scripts/minions.lua): a Rare that shares its name with an ordinary
+    # form got that form's places, where the player finds the weaker one (Infested Octopus: 145% damage, the Rare 200%)
+    names = [m["name"] for m in found.values()]
+    for mid, m in found.items():
+        noted = next(((n, c) for n, pat, c in MONSTER_NOTED if re.search(pat, mid)), None)
+        if m["source"] == "placed" and noted and names.count(m["name"]) > 1:
+            m["source"], m["confidence"] = noted
     return found
 
 
@@ -57174,7 +57353,7 @@ def monster_candidates(kind: str, natural_order: bool = False, catalog: dict | N
             if kind == "beastList" and natural_order:
                 out.append(mid)
             continue
-        if m["source"] == "unknown" or (kind == "beastList" and m["category"] != "Beast"):
+        if m["source"] in ("unknown", "banned") or (kind == "beastList" and m["category"] != "Beast"):
             continue
         if kind == "undead" and m["category"] != "Undead":  # (BEAST4: a Soul Crystal's Bound Undead)
             continue
@@ -57246,10 +57425,15 @@ def monster_source_label(mid: str, catalog: dict | None = None) -> tuple[str, st
     if m["unique"]:
         return ("a Unique beast, tamed from its boss form with The Natural Order (RESEARCH38 R38-11; Unique by its "
                 "boss-bar twin, MEDIUM)"), "MEDIUM"
+    if m["source"] == "banned":
+        return ("a form the game no longer lets a player raise or tame (its NotSpectre flag; 0.2.0's notes on monsters from "
+                "Strongboxes): kept from the imported build, never offered"), "HIGH"
     if m["source"] == "unknown":
         return "spawn place unknown (UNVERIFIED): kept from the imported build, never offered", "UNVERIFIED"
     if m["source"] == "placed":
         return "found in the campaign / maps (PoB's spawn places, all current: RESEARCH38 R38-9)", "HIGH"
+    if m["source"] in {n for n, _, _ in MONSTER_NOTED}:
+        return f"from {m['source']} (the patch notes; no monster pack of the game's files places it)", m["confidence"]
     return f"from {m['source']} (a core mechanic, RESEARCH38 R38-9)", m["confidence"]
 
 
@@ -57275,28 +57459,60 @@ MONSTER_MODEL_TAGS = frozenset({SPECTRE_ENTRY, SPECTRE_SPREAD_ENTRY, SPECTRE_MIN
 
 
 def monster_multipliers(mods: list[dict]) -> dict[int, dict[str, float]]:
-    """{group index: {"Speed": x, "Damage": x}} of the monster models' MORE lines on each group's minion."""
+    """{group index: {"Speed": x, "Damage": x, "Dot": x}} of the monster models' MORE lines on each group's minion ("Dot": those
+    on damage over time alone, spectre_dot_mods)."""
     out: dict[int, dict[str, float]] = {}
     for m in mods or []:
         if (m.get("tag") in MONSTER_MODEL_TAGS and m.get("minion") and m.get("type") == "MORE"
                 and m.get("name") in ("Speed", "Damage") and m.get("group") is not None):
-            mine = out.setdefault(m["group"], {"Speed": 1.0, "Damage": 1.0})
-            mine[m["name"]] *= max(1.0 + number(m.get("value")) / 100.0, 0.0)
+            mine = out.setdefault(m["group"], {"Speed": 1.0, "Damage": 1.0, "Dot": 1.0})
+            mine["Dot" if m.get("modFlags") == ["Dot"] else m["name"]] *= max(1.0 + number(m.get("value")) / 100.0, 0.0)
+    return out
+
+
+# The skills Path of Building rates once more with their lines in: those whose estimate reaches this share of the best one's. The
+# estimate errs by 0 to 20 % (the boss's armour) and reads an ailment of a slowed skill too high, so one below it can't win.
+MONSTER_CONTENDER = 0.5
+
+
+def monster_lines(rates: list[dict], gem_id: str, index: int, forbidden: set[str] = frozenset(), boss_radius: float | None = None,
+                  boss: str | None = None, corpses: float = 0.0, share: float = MONSTER_CONTENDER) -> dict[str, dict[str, list[dict]]]:
+    """(MON1) {monster id: {skill index: the monster models' lines group `index` would get with that skill chosen}} of the skills
+    that reach `share` of the best estimate (monster_rates_in_game's `rates`), for bridge.monsterRates' `lines`: Path of Building
+    itself then says what each is worth."""
+    at, groups = [], []
+    out: dict[str, dict[str, list[dict]]] = {}
+    least = max((monster_top(r) for r in rates), default=0.0) * share
+    for r in rates:
+        for s in r.get("skills") or []:
+            if monster_skill_dps(s) < least:
+                continue
+            k = int(number(s.get("index")) or 1)
+            groups.append({"index": len(at), "skills": [{"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": k}]})
+            at.append((r["id"], str(k)))
+            out.setdefault(r["id"], {})[str(k)] = []
+    for m in spectre_stat_mods(groups, forbidden, None, boss_radius, boss, corpses)[0]:
+        if m.get("group") is not None and m.get("tag") in MONSTER_MODEL_TAGS:
+            mid, k = at[m["group"]]
+            out[mid][k].append({**m, "group": index})
     return out
 
 
 def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = frozenset(),
                           boss_radius: float | None = None, boss: str | None = None,
-                          installed: dict[str, float] | None = None) -> list[dict]:
+                          installed: dict[str, float] | None = None, corpses: float = 0.0) -> list[dict]:
     """(FIX2, U326) bridge.monsterRates' answer with each skill's own monster models in it (the note above): new rows with
-    TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone) as the build would get them,
+    TotalDPS, Speed and CombinedDPS (its hits; damage over time takes the Damage part alone, the skill's own, OwnDot, its share of
+    the fight too) as the build would get them,
     "pob" the bare TotalDPS. A cooldown still holds the uses (CastRate: the uses a second without it). `installed`: the
     multipliers of the group's present monster, already in every rated number (they sit on the group), taken out again.
     A Damage multiplier x is taken as it stands, but a bigger physical hit loses a smaller share to the boss's armour
     (armour / (armour + 10 x the hit)), so the build gets between x and x^2 of it: 1.80 for x1.5 (Serpent Shaman), 1.40 for
     x1.3 (Drudge Osseodon), POE2T40302. The ranking reads such a monster 0 to 20 % low there (one with x < 1 high); the
-    build's own number is Path of Building's, with the line in. Exact: rate it with its lines installed (OPEN)."""
-    was = {"Speed": 1.0, "Damage": 1.0, **(installed or {})}
+    build's own number is Path of Building's, with the line in. (MON1) An ailment of a slowed skill's hits is read too high (PoB:
+    fewer hits, fewer of them). So this picks the shortlist; the last choice has each skill rated with its lines in
+    (monster_lines, monster_rates_exact)."""
+    was = {"Speed": 1.0, "Damage": 1.0, "Dot": 1.0, **(installed or {})}
     rows, groups = [], []
     out = [{**r, **({"skills": [dict(s) for s in r["skills"]]} if r.get("skills") else {})} for r in rates]
     for r in out:
@@ -57304,24 +57520,60 @@ def monster_rates_in_game(rates: list[dict], gem_id: str, forbidden: set[str] = 
             groups.append({"index": len(rows), "skills": [
                 {"id": gem_id, "name": "", "minion": r.get("id"), "minionSkill": int(number(at) or 1)}]})
             rows.append(row)
-    own = monster_multipliers(spectre_stat_mods(groups, forbidden, None, boss_radius, boss)[0])
+    own = monster_multipliers(spectre_stat_mods(groups, forbidden, None, boss_radius, boss, corpses)[0])
     for k, row in enumerate(rows):
-        x = own.get(k) or {"Speed": 1.0, "Damage": 1.0}
+        x = own.get(k) or {"Speed": 1.0, "Damage": 1.0, "Dot": 1.0}
+        lasting = number(row.get("OwnDot"))
+        up = x["Dot"] / was["Dot"] if lasting > 0 and was["Dot"] > 0 else 1.0
         total, speed = number(row.get("TotalDPS")), number(row.get("Speed"))
         damage = x["Damage"] / was["Damage"] if was["Damage"] > 0 else 1.0
         pace = x["Speed"] / was["Speed"] if was["Speed"] > 0 else 1.0
         cooldown, free = number(row.get("Cooldown")), max(number(row.get("CastRate")), speed)
         if speed > 0 and cooldown > 0 and speed <= 1.0 / cooldown * (1 + 1e-6):  # (held to its cooldown, or could be)
             pace = min(free * pace, 1.0 / cooldown) / speed
-        if abs(pace * damage - 1.0) < 1e-9 and abs(damage - 1.0) < 1e-9:
+        if abs(pace * damage - 1.0) < 1e-9 and abs(damage - 1.0) < 1e-9 and abs(up - 1.0) < 1e-9:
             continue
         row["pob"] = total
+        if row.get("CombinedDPS") is not None:
+            row["pobCombined"] = number(row["CombinedDPS"]) - number(row.get("HeldDPS"))
+        if row.get("HeldDPS") is not None:  # (a weaker ailment: less of it is held)
+            row["HeldDPS"] = number(row["HeldDPS"]) * min(damage * up, 1.0)
         row["TotalDPS"] = total * pace * damage
         if speed > 0:
             row["Speed"] = speed * pace
         if row.get("CombinedDPS") is not None:
-            row["CombinedDPS"] = max(number(row["CombinedDPS"]) - total, 0.0) * damage + row["TotalDPS"]
+            rest = max(number(row["CombinedDPS"]) - total, 0.0)
+            row["CombinedDPS"] = (rest - min(lasting, rest) * (1.0 - up)) * damage + row["TotalDPS"]
+            if lasting > 0:
+                row["OwnDot"] = lasting * damage * up
     return out
+
+
+def monster_rates_exact(rates: list[dict], exact: list[dict]) -> list[dict]:
+    """(MON1) monster_rates_in_game's `rates` with the numbers Path of Building gave each contending skill with its lines in
+    (`exact`); the others keep their estimate."""
+    found = {(r.get("id"), s.get("index")): s for r in exact for s in r.get("skills") or []}
+    for r in rates:
+        for s in r.get("skills") or []:
+            own = found.get((r.get("id"), s.get("index"))) or {}
+            if own.get("CombinedDPS") is not None or own.get("TotalDPS") is not None:
+                for field in ("TotalDPS", "CombinedDPS", "HeldDPS", "OwnDot", "Speed"):
+                    s.pop(field, None)
+                    if own.get(field) is not None:
+                        s[field] = own[field]
+    return rates
+
+
+def monster_skill_dps(row: dict) -> float:
+    """(MON1, an UNDERCOUNT) What a rated skill adds to the build a second: its hits and its damage over time (CombinedDPS), less
+    the Bleed, Ignite or Poison that another skill's stronger one covers already (HeldDPS: Full DPS keeps the strongest of each);
+    TotalDPS, its hits alone, where the row holds no more."""
+    return max(number(row.get("CombinedDPS")) - number(row.get("HeldDPS")), number(row.get("TotalDPS")))
+
+
+def monster_top(rate: dict) -> float:
+    """(MON1) A rated monster's best skill's damage; its first skill's where the skills weren't rated."""
+    return max((monster_skill_dps(s) for s in rate.get("skills") or [rate]), default=0.0)
 
 
 def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
@@ -57333,12 +57585,12 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
         if monster_spirit(r, total_spirit) > room + 1e-6:
             continue
         for s in r.get("skills") or []:
-            if number(s.get("TotalDPS")) > 0 and (best is None or number(s["TotalDPS"]) > best[2]):
-                best = (r, s, number(s["TotalDPS"]))
+            if (dealt := monster_skill_dps(s)) > 0 and (best is None or dealt > best[2]):
+                best = (r, s, dealt)
     if best is None:
         return None
     r, s, dps = best
-    basic = next((number(x.get("TotalDPS")) for x in r.get("skills") or [] if x.get("name") == "Basic Attack"), None)
+    basic = next((monster_skill_dps(x) for x in r.get("skills") or [] if x.get("name") == "Basic Attack"), None)
     label, confidence = monster_source_label(r["id"], catalog)
     kind_beast = kind == "beastList"
     rows = (f"; with its basic attack only: {basic:,.1f} DPS" if basic is not None and s.get("name") != "Basic Attack"
@@ -57346,7 +57598,7 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
     extra = ("; a tamed Rare keeps up to 4 monster modifiers: counted in its own note (BEAST1)" if kind_beast else "")
     if s.get("pob") is not None:  # (FIX2, U326)
         extra += (f"; ranked with its animation's length and the other monster models (Path of Building alone: "
-                  f"{number(s['pob']):,.1f} DPS)")
+                  f"{number(s.get('pobCombined', s['pob'])):,.1f} DPS)")
     return r["id"], int(s.get("index") or 1), {
         "label": f"{r.get('name')}'s {s.get('name') or 'skill'} chosen*", "value": f"{dps:,.1f} DPS",
         "confidence": "LOW", "entry": MONSTER_ENTRY,
@@ -57360,8 +57612,9 @@ def monster_best(rates: list[dict], total_spirit: float, room: float, kind: str,
 # research R79-3 / R79-4; THE USER's rulings of 1 Dec 2026). Tame Beast's companion "retains up to four monster modifiers
 # when summoned" (tame_beast.csd 74, HIGH), His Grave Command's Bound Undead the same (grave_command.csd 74); Bind
 # Spectre keeps none (R79-3 (f), MEDIUM-HIGH). PoB reads none of them (its import keeps the species only: R79-3 (e)).
-# THE CATALOG (builder/data/beast_mods.json, GENERATED by tools/build_beast_mods.py from the game files, never typed):
-# the 91 monster prefixes / suffixes with a PlayerMonster twin (the keepable ones, MEDIUM-HIGH), each with its spawn
+# THE CATALOG (builder/data/beast_mods.json, GENERATED by tools/build_beast_mods.py from the game files, never typed; since
+# MON1 from 1.0.1's, 27643583, before that from 0.5's 26650308):
+# the 119 monster prefixes / suffixes with a PlayerMonster twin (the keepable ones, MEDIUM-HIGH), each with its spawn
 # tags, area levels, the twin's stats / buff / object file, and its KIND:
 # - "stat": the twin's stats on the beast itself -> minion lines on that companion's skill (BEAST_STAT_LINES), PoB's
 #   minion math doing the rest; a stat PoB has no line for is a labelled GAP (BEAST_GAPS);
@@ -57498,12 +57751,21 @@ BEAST_STAT_RAWS: dict[str, tuple[list[tuple[str, str, float]], str]] = {
     "all_damage_can_chill": ([(f"{t}CanChill", "FLAG", 1) for t in ("Physical", "Fire", "Lightning", "Chaos")], "defence"),
 }
 # Stats PoB has no line for (probe POE2T0050: the minion forms of these didn't parse), each a GAP: (what it misses, side).
-BEAST_GAPS: dict[str, tuple[str, str]] = {}
+# (MON1) 1.0's "of Impaling" (MonsterImpaleChance1, the one modifier 1.0 added that a Rare rolls by itself: the others' spawn
+# weights are 0): its twin inflicts one Impale a hit and can't Extract. minion_impale_row counts a monster's own such chance in
+# impale_others' pool; a KEPT modifier's isn't handed to it, and the choice (beast_score) has no worth for it: an UNDERCOUNT
+# for a build whose own Attack hits Extract (none otherwise: "Hits that can inflict Impale cannot Extract", KeywordPopups).
+BEAST_GAPS: dict[str, tuple[str, str]] = {
+    "inflict_impale_X_times_on_hit": ("its hits Impale the boss for your Attack hits to Extract: not counted (an UNDERCOUNT)",
+                                      "damage")}  # (the second word: ledger.coverage.MECHANIC_WEIGHT's)
 # (COV77, coverage list B: the six BEAST_GAPS stats, 1.5 each) Ruled to move no number the tool calculates, each checked;
 # stat -> (what, side, why). The audit lists them closed under BEAST_NO_EFFECT_ENTRY (ledger.coverage). If a model ever
 # charges what a "why" says nothing charges, the stat goes back to BEAST_GAPS (or to a reader).
 BEAST_NO_EFFECT_ENTRY = "cov77-beast-gap-stats-no-effect"
 BEAST_NO_EFFECT: dict[str, tuple[str, str, str]] = {
+    "cannot_extract_impale": (
+        "its own hits never Extract an Impale", "damage",
+        "no model lets a minion's hits Extract (minion_impale_row reads the flag on the monster itself)"),
     "chill_minimum_slow_%": (
         "Chill at least 10% (Always Chill)", "defence",
         "a 10% Chill is under the game's 30% floor (KeywordPopups Chill: 'Chills smaller than 30% will be ignored', "
@@ -57633,8 +57895,8 @@ BEAST_BUBBLE_READ = ("PoB stretches your skill debuffs' and Ailments' durations 
                      "limit; Shock / Chill uptimes read PoB's own durations, once); Stuns, Pin and Knockback untouched "
                      "(UNVERIFIED in the game); curse / Mark / Exposure seconds our models hold themselves don't read it "
                      "(GAP: an UNDERCOUNT, Hexblast's detonations an OVERCOUNT)")
-BEAST_ENEMY_GAPS = {"action_speed_-%": "slows the boss {v:g}%, {half:g}% on a Unique (KeywordPopups Slow: 50% less; "
-                                       "survival, not scored)",
+_BUBBLE_SLOW = "slows the boss {v:g}%, {half:g}% on a Unique (KeywordPopups Slow: 50% less; survival, not scored)"
+BEAST_ENEMY_GAPS = {"action_speed_-%": _BUBBLE_SLOW, "action_speed_-%_final_from_temporal_bubble": _BUBBLE_SLOW,  # (1.0's id)
                     "base_cooldown_speed_+%": "its cooldowns recover {a:g}% slower (survival, not scored)",
                     "cannot_be_damaged_by_things_outside_radius": "0 on the twin"}  # (BEAST7: from the row's value; was
 # a fixed 25% / 12.5% / 60%, the plain player row's, before R90-3's Minion row (12% / 6% / 20%))
@@ -58323,7 +58585,7 @@ def monster_runners_up(rates: list[dict], total_spirit: float, room: float, kind
     for r in rates:
         if r.get("id") == chosen or monster_spirit(r, total_spirit) > room + 1e-6:
             continue
-        top = max((number(s.get("TotalDPS")) for s in r.get("skills") or []), default=0.0)
+        top = monster_top(r)  # (MON1: damage over time too, as monster_best)
         if top > 0:
             best_of.append((top, r))
     best_of.sort(key=lambda t: -t[0])

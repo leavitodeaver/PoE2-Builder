@@ -11,22 +11,25 @@ SCUTTLER = "Metadata/Monsters/DeepDwellerBoss/SpikedDweller"
 MORVAK = "Metadata/Monsters/Goblins/Beast/FireBeastBoss/FireBeastBossMinion2"
 
 
-def test_the_catalog_holds_the_91_keepable_mods_and_their_kinds():
-    """R79-3 (b): 91 of the 95 monster prefixes / suffixes have a PlayerMonster twin; the 4 without are listed as not
-    kept. Kinds: 32 on the beast, 4 ally auras (Physical Damage, Haste, Energy Shield, Resistance), 6 reported not to
-    work (forum 3868463), the rest object-file effects."""
+def test_the_catalog_holds_the_119_keepable_mods_and_their_kinds():
+    """R79-3 (b): 119 of the 126 monster prefixes / suffixes have a PlayerMonster twin (91 of 95 in 0.5); the 7 without are
+    listed as not kept. Kinds: 33 on the beast, 4 ally auras (Physical Damage, Haste, Energy Shield, Resistance), 6 reported
+    not to work (forum 3868463), the rest object-file effects. (MON1) From 27643583; of 1.0's 28 new ones a Rare rolls one by
+    itself, "of Impaling"."""
     cat = models.beast_catalog()
-    assert len(cat["mods"]) == 91 and len(cat["not_kept"]) == 4
+    assert len(cat["mods"]) == 119 and len(cat["not_kept"]) == 7
+    assert cat["source"]["game"] == "27643583" and cat["mods"]["MonsterImpaleChance1"]["spawn"][-1] == ["default", 1]
     kinds = {}
     for m in cat["mods"].values():
         kinds[m["kind"]] = kinds.get(m["kind"], 0) + 1
         assert m["twin"] and m["affix"] in ("prefix", "suffix")
-    assert kinds == {"stat": 32, "ally_aura": 4, "object": 28, "reported": 6, "ground": 6, "enemy_aura": 1,
-                     "self_buff": 2, "burst": 12}  # (BEAST12: Volatile Crag x3; BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons; BEAST9: 4 object hits; BEAST11: Volatile Plants 1 / 2)
+    assert kinds == {"stat": 33, "ally_aura": 4, "object": 54, "reported": 6, "ground": 6, "enemy_aura": 1,
+                     "self_buff": 2, "burst": 13}  # (MON1: Prismatic Beacons; BEAST12: Volatile Crag x3; BEAST2; BEAST3: Frosted / Heated / the trails, the Beacons; BEAST9: 4 object hits; BEAST11: Volatile Plants 1 / 2)
     assert {k for k, m in cat["mods"].items() if m["kind"] == "ally_aura"} == {
         "MonsterPhysicalDamageAura1", "MonsterIncreasedSpeedAura1", "MonsterEnergyShieldAura1", "MonsterResistanceAura1"}
-    assert {m["id"] for m in cat["not_kept"]} == {"MonsterImmuneAuraMinion2", "MonsterAbyssLeechAura",
-                                                  "MonsterAbyssApparitionMirage1", "MonsterProximalTangibilityHidden1"}
+    assert {m["id"] for m in cat["not_kept"]} == {
+        "MonsterImmuneAuraMinion2", "MonsterAbyssLeechAura", "MonsterAbyssApparitionMirage1", "MonsterProximalTangibilityHidden1",
+        "ConquerorsVeteran1", "ConquerorsElite1", "MonsterSpecialBloodbound"}
     assert cat["mods"]["MonsterPhysicalDamageAura1"]["buff"]["radius"] == 50
 
 
@@ -48,7 +51,7 @@ def test_eligibility_reads_the_species_tags_and_the_area_level():
     (fast_movement:0), Giants allowed (allows_inc_aoe:1), Splintering not (allows_additional_projectiles only), Venom
     and Bloodletting allowed (physical_affinity); Hydra only from area level 65."""
     keep, pool = models.beast_eligible(QUADRILLA, 83)
-    assert pool == 65 and len(keep) == 64
+    assert pool == 66 and len(keep) == 65 and "MonsterImpaleChance1" in keep  # (MON1: 65 / 64 in 0.5)
     assert "MonsterIncreasedSpeed1" not in keep and "MonsterIncreasedSpeedAura1" not in keep
     assert "MonsterAreaOfEffect1" in keep and "MonsterAdditionalProjectiles1" not in keep
     assert "MonsterAlwaysPoison1" in keep and "MonsterAlwaysBleed1" in keep
@@ -243,9 +246,12 @@ def test_the_hunting_setup_names_the_tablets_and_notables_from_the_game_files():
     assert {x["name"] for x in h["maximum"]} == {"Adaptive Biology", "Mutating Monsters"}
     assert [(x["name"], x["value"]) for x in h["packs"] if x["kind"] == "tablet"] == [("Brimming", [25, 35])]
     assert [(x["name"], x["value"]) for x in h["rarity"]] == [("Abounding", [15, 20])]
-    assert [x["name"] for x in h["minimum"]] == ["No Simple Battles"]
+    # (MON1) only what the atlas tree the game draws holds (AtlasSkillGraph.psg): 1.0's tree has new versions of these, and none
+    # of the old tree's Lethal Variants or No Simple Battles, whose rows the table keeps
+    assert {(x["name"], x["value"]) for x in h["chance"]} == {("Adaptive Biology", 65), ("Mutating Monsters", 65)}
+    assert h["minimum"] == [] and all(x["count"] == 1 for rows in h.values() for x in rows)
     note = _tip("Quadrilla", QUADRILLA)
-    for name in ("Brimming", "Abounding", "Adaptive Biology", "Mutating Monsters", "Lethal Variants", "No Simple Battles"):
+    for name in ("Brimming", "Abounding", "Adaptive Biology", "Mutating Monsters", "Eons of Escalation", "Forest Adept"):
         assert name in note["play"], name
     assert "rows, no setup" in note["basis"] and "2 mods" in note["basis"] and "6 mods, a random 4 kept" in note["basis"]
     pool = models.beast_pool_ids(QUADRILLA, 83)

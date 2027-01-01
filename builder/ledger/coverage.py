@@ -2541,6 +2541,19 @@ BEAST_MOD_MECHANIC = {
     "Healing Aura": "recovery", "Mana Siphon Aura": "recovery",
     "Revives Minions": "behaviour", "Shroud Walker": "behaviour", "Final Gasp": "behaviour",
     "Prevent Recovery Aura": "behaviour", "Remove Flask Charge Aura": "behaviour",
+    # (MON1, U325) the modifiers 1.0 added (game 27643583): "damage" where a skill of theirs hits (GSMonsterModVolatileBramble-
+    # ExplodePlayer, GAGhostCannonDaemonImpactPlayer, GAInfestationHit, GSDivineRelicPulse, GSWatcherMonsterModBeam,
+    # GSSmokeCloneExplode, the Vampire daemons' hits; Corpse Revenge's mortar and the Corrupted Blood aura by their object
+    # files), "defence" / "recovery" by their buff (monster_bone_armour "Take no Hit Damage until broken", ivory_legion_immunity,
+    # vampiric_enrage_leech). "unclassified": no skill, stat or buff text found that says what it does
+    "Bramble Volatiles": "damage", "Blood Pustules": "damage", "Ghost Cannon": "damage", "Infestation": "damage",
+    "Divine Relic": "damage", "Spawning Watchers": "damage", "Smoke Clone": "damage", "Vampire Bat Swarms": "damage",
+    "Vampire Bat Walker": "damage", "Vampire Blood Fusillade": "damage", "Vampire Blood Moon": "damage",
+    "Vampire Spinning Scythes": "damage", "Vampire Corpse Revenge": "damage", "Vampire Corrupted Blood Aura": "damage",
+    "Bone Armour": "defence", "Ivory Legion Immunity Aura": "defence", "Blind Aura": "defence",
+    "Vampire Enraged Leech": "recovery",
+    "Ice Prison": "behaviour", "Smoke Split": "behaviour", "Vampire Hypnotic Gaze": "behaviour",
+    "Jade Shards": "unclassified", "Twilight Order Chains": "unclassified", "Vampire Revengeance": "unclassified",
 }
 
 

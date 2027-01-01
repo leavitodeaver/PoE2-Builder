@@ -19312,6 +19312,7 @@ class Assumptions:
         if bell_targets:
             stats = {**stats, models.CORPSE_EXTRA_TARGETS_STAT: bell_targets}
         build.corpses_of_its_own = (models.sacrifice_rate(stats) if any(s.name == models.SACRIFICE for s in found) else 0.0)
+        self.monster_corpses = models.corpse_supply({s.name for s in found}, stats)  # (MON1: models.spectre_corpse_mods)
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
         if any("Deatheater" in names for names in supports.values()):  # (MISSING4: Life and Mana a Corpse on entering Stealth)
             m4_pools = build.call("stats", fields=["Life", "Mana"])
@@ -19908,7 +19909,9 @@ class Assumptions:
         """(MECHB61, R58-4; models.RAGE_SUPPORT_STAT's note) {minion skill: (Rage a melee hit from the Rage I-III
         supporting it, its minions' hits a second, Rage III's Attack Speed while not at maximum Rage)}: the main group's
         Minion.Speed x hit chance, another group's useRates minionSpeed. (FIX1, U327) A companion's come from the supports on
-        its copies of its socketed skills (the bridge's copySupportStats)."""
+        its copies of its socketed skills (the bridge's copySupportStats). (MON1, U327: an OVERCOUNT) The stat is Rage on
+        MELEE Hit, and a Spectre / Tamed Companion gem takes Rage I-III whatever its monster does (the gem's own list of
+        minion skill types names Melee): a minion whose counted skill isn't of the Melee type gains none."""
         build = self.build
         asked = [models.RAGE_SUPPORT_STAT, models.RAGE_SUPPORT_SPEED]
 
@@ -19917,7 +19920,8 @@ class Assumptions:
 
         raw = [s for s in build.call("activeSkills", supportStats=asked)["skills"]
                if not s.get("disabled") and s.get("summon") and s.get("group") is not None
-               and stat(s, models.RAGE_SUPPORT_STAT) > 0]
+               and stat(s, models.RAGE_SUPPORT_STAT) > 0
+               and ((s["summon"].get("spellTypes") or {}).get("melee") is not False or s.get("copySupportStats"))]
         if not raw:
             return {}
         index = (build.main_group() or {}).get("index")
@@ -22631,7 +22635,8 @@ class Assumptions:
                                              "forbid_ledger_entries", None) or ()),
             curse_slots=lambda: self.build.call("cursesInflicted") or {},  # (MECH140: the curse-slot check)
             boss_radius=self.spread_boss_radius(),  # (COV77: models.spectre_spread_mods)
-            boss=getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None))  # (COV77)
+            boss=getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None),  # (COV77)
+            corpses=getattr(self, "monster_corpses", 0.0))  # (MON1: set by models above)
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
@@ -34615,7 +34620,7 @@ class Assumptions:
         """(MECHB50's draft, MECHB51; Spectre / Tamed Companion step 3; the manager's R38-9..11) Each enabled group's
         Summon Spectre / Tamed Companion gem gets a monster: the best of the candidates the search may offer
         (models.monster_candidates) by PoB's monster DPS, its best skill, within the Spirit left. The candidates are
-        rated once a search (all of them, ~3 ms each, probe POE2T4728), the best MONSTER_SHORTLIST re-rated with each
+        rated once a search (all of them, ~3 ms a skill, probe POE2T4728), the best MONSTER_SHORTLIST re-rated with each
         skill whenever the group's supports change. A monster the build already has that this didn't choose (an imported
         build's) is kept and labelled. PoB scores the chosen skill as used nonstop at its attack rate (held to its
         cooldown where it has one): no data gives a monster's AI skill use (R38-10, a game-decided rate: LOW), the basic
@@ -34672,11 +34677,12 @@ class Assumptions:
             # (monster_rated: each one's DPS and Spirit); the room is read each call (it moves with the build).
             rated = self.monster_rated.get((pool, bool(natural)))
             if rated is None:
-                rates = self.monster_rates(group["index"], skill["id"], build.call(
-                    "monsterRates", index=group["index"], active=active,
-                    ids=models.monster_candidates(pool, bool(natural)))["rates"])
-                rated = sorted((r for r in rates if number(r.get("CombinedDPS")) > 0),
-                               key=lambda r: -number(r.get("CombinedDPS")))
+                # (MON1, an UNDERCOUNT) by each one's BEST skill. Before, by its first alone (PoB's default), so a monster whose
+                # strong skill stands further down its list was held out of the shortlist by its weak one: the best skill isn't
+                # the first of 145 of 748 Spectres and 44 of 176 beasts, the strongest of both among them (Yseld, whose first
+                # deals nothing; Chained Chimera); of the 611 from before 1.0 59 of 503 and 23 of 137 (31 Dec 2026).
+                rates = self.rate_monsters(group["index"], active, skill["id"], models.monster_candidates(pool, bool(natural)))
+                rated = sorted((r for r in rates if models.monster_top(r) > 0), key=lambda r: -models.monster_top(r))
                 self.monster_rated[(pool, bool(natural))] = rated
                 self.monster_short[(pool, bool(natural))] = [r["id"] for r in rated[:self.MONSTER_SHORTLIST]]
             if not rated:
@@ -34693,9 +34699,8 @@ class Assumptions:
                      and models.monster_spirit(r, total) <= room + 1e-6][:self.MONSTER_SHORTLIST]
             if not short:
                 continue
-            rates = build.call("monsterRates", index=group["index"], active=active, ids=short
-                               + ([default] if default and default not in short else []), skills=True)["rates"]
-            rates = self.monster_rates(group["index"], skill["id"], rates)
+            rates = self.rate_monsters(group["index"], active, skill["id"],
+                                       short + ([default] if default and default not in short else []), exact=True)
             own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), own)
             rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
             room = float("inf") if soul else free + own
@@ -34727,11 +34732,42 @@ class Assumptions:
         return (set(getattr(request, "forbid_ledger_entries", None) or ()), self.spread_boss_radius(),
                 getattr(request, "boss", None))
 
+    def rate_monsters(self, index: int, active: int, gem_id: str, ids: list[str], exact: bool = False) -> list[dict]:
+        """(MON1) `ids` rated in the group with each of their skills, as the build would get them (monster_rates). `exact`: Path of
+        Building calculates each contender (models.monster_lines) once more with its own monster models' lines on the group
+        (bridge.monsterRates' `lines`), in place of our estimate of what they do to its bare number."""
+        rates = self.rate_monsters_bare(index, active, gem_id, ids)
+        lines = exact and models.monster_lines(rates, gem_id, index, *self.monster_model_args(),
+                                               corpses=getattr(self, "monster_corpses", 0.0))
+        if not lines or not (any(rows for by in lines.values() for rows in by.values())
+                             or index in models.monster_multipliers(getattr(self, "mods", None) or [])):
+            return rates  # (no line on any of them: the bare number is the exact one)
+        answer = self.build.call("monsterRates", index=index, active=active, ids=[i for i in ids if i in lines], skills=True,
+                                 lines=lines, tags=sorted(models.MONSTER_MODEL_TAGS))
+        return models.monster_rates_exact(rates, answer["rates"]) if answer.get("lined") else rates
+
+    def rate_monsters_bare(self, index: int, active: int, gem_id: str, ids: list[str]) -> list[dict]:
+        """(MON1) The rating by our estimate. The present monster's own lines sit on the group, in every number: divided out again,
+        but a Damage line of -100 % (a skill that goes off on its death, a Detonate Dead without corpses) can't be: then they are
+        off while the rating runs."""
+        ask = lambda: self.build.call("monsterRates", index=index, active=active, ids=ids, skills=True)["rates"]  # noqa: E731
+        mods = getattr(self, "mods", None) or []
+        if models.monster_multipliers(mods).get(index, {}).get("Damage", 1.0) > 0:
+            return self.monster_rates(index, gem_id, ask())
+        self.build.call("setAssumptions", fields=[], mods=[
+            m for m in mods if not (m.get("group") == index and m.get("tag") in models.MONSTER_MODEL_TAGS)])
+        try:
+            rates = ask()
+        finally:
+            self.build.call("setAssumptions", mods=mods, fields=[])  # (back to what PoB held)
+        return models.monster_rates_in_game(rates, gem_id, *self.monster_model_args(), corpses=getattr(self, "monster_corpses", 0.0))
+
     def monster_rates(self, index: int, gem_id: str, rates: list[dict]) -> list[dict]:
         """(FIX2, U326) The rated monsters as the build would get them: each skill with its own animation's length and the
         other monster models (models.monster_rates_in_game), the present monster's lines on the group taken out."""
         return models.monster_rates_in_game(rates, gem_id, *self.monster_model_args(),
-                                            installed=models.monster_multipliers(getattr(self, "mods", None) or []).get(index))
+                                            installed=models.monster_multipliers(getattr(self, "mods", None) or []).get(index),
+                                            corpses=getattr(self, "monster_corpses", 0.0))
 
     def read_beast_lines(self, index: int) -> None:
         """(FIX2, U326) The monster models' lines of the monster group `index` holds NOW, for beast_base: a species under
@@ -34739,7 +34775,8 @@ class Assumptions:
         group = [g for g in self.build.groups() if g.get("index") == index]
         forbidden, radius, boss = self.monster_model_args()
         self.__dict__.setdefault("beast_lines", {})[index] = [
-            m for m in models.spectre_stat_mods(group, forbidden, None, radius, boss)[0] if m.get("group") == index]
+            m for m in models.spectre_stat_mods(group, forbidden, None, radius, boss, getattr(self, "monster_corpses", 0.0))[0]
+            if m.get("group") == index]
 
     def beast_base(self, index: int) -> list[dict]:
         """(BEAST1; FIX2, U326) self.mods with the other companions' kept mods and without group `index`'s own, its

@@ -13,7 +13,8 @@ In <work> (never in the shared vendor checkout; the game folder is only read):
               file, spec_from_schema.py rebuilds those from dat-schema with PoB's column names
               (spec_align_0_5.json), and the export uses <work>/spec_fixed.lua;
  4. stubs     unless --no-stubs: tools/pbexport/stub_new_skills.lua adds skill blocks for gems PoB's templates don't
-              name (list: <work>/pbexport1_stubs.tsv);
+              name (list: <work>/pbexport1_stubs.tsv), stub_new_monsters.lua the monsters a player can raise or tame that
+              PoB's list doesn't name, with their skills (list with reasons: <work>/monsters.tsv; MON1, U325);
  5. export    PoB's scripts (default: all), then the files they asked for and couldn't find (monster .ot files)
               are extracted and the export repeated, up to --rounds times;
  6. publish   unless --no-publish: builder.pob.data10.publish(): the files that differ from PoB's own src/Data
@@ -1059,18 +1060,20 @@ def main() -> int:
     print(f"PBEXPORT9 bases.lua damage sum: {bases_sum}" + (" WARNING: PoB's bases.lua changed, the fix wasn't applied"
                                                            if bases_sum == "NOT FOUND" else ""), flush=True)
 
-    pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
+    # (MON1, U325) the monsters after the skills: a monster skill the other templates name by then needs no block of its own
+    pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix(), (TOOLS / "stub_new_monsters.lua").as_posix()]
     # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
     # (PBEXPORT2) PoB's hand blocks carried to the ids a build renamed (stub_new_skills.lua reads it)
     env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"),
-               PBEXPORT2_SKILL_RENAMES=str(TOOLS / "skill_renames.txt"))
+               PBEXPORT2_SKILL_RENAMES=str(TOOLS / "skill_renames.txt"),
+               MON1_LEAGUE_PLACES=str(TOOLS / "monster_places.txt"))
     env.pop("PBEXPORT1_STUB_BORROW", None)
     if not a.no_stubs:
         # (PBEXPORT2) stub_new_skills.lua rewrites the work copy's skill templates in place (its stub section, the blocks
         # it drops or carries): start each run from PoB's own (the work copy's first commit is vendor's src), so a reused
-        # --work still holds the blocks skill_renames.txt carries
-        subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Export/Skills"], creationflags=NO_WINDOW,
-                       capture_output=True, check=True)
+        # --work still holds the blocks skill_renames.txt carries. (MON1) stub_new_monsters.lua the monster list too
+        subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Export/Skills", "src/Export/Minions"],
+                       creationflags=NO_WINDOW, capture_output=True, check=True)
     # (PBEXPORT4) no export script writes Data/SkillStatMap.lua: start from PoB's own (the work copy's first commit), so
     # a reused --work gets the renames below once
     subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Data/SkillStatMap.lua"],
@@ -1113,7 +1116,7 @@ def main() -> int:
             result = 3 if rc else 0
             break
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
+        if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1", "MON1")):
             print(line)
 
     # (PBEXPORT3, the 27331740 regen in a fresh --work) Run All's order puts uModsToText BEFORE bases, so each round's
@@ -1156,7 +1159,7 @@ def main() -> int:
             rc = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, *pre, "skills"],
                      log, env)
             for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-                if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
+                if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1", "MON1")):
                     print(line)
             if rc:
                 result = 3

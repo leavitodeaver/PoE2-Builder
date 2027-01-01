@@ -18,9 +18,8 @@ def live_rules(monkeypatch):
 def timed_skill(slower: bool) -> tuple[str, int, float]:
     """(monster id, its skill's number, x uses) of a monster skill whose animation lasts longer (or less long) than the
     table says, with no other model on it."""
-    lists = models.monster_skill_lists()
     for mid, rows in sorted(models.anim_lengths()["monsters"].items()):
-        for at, sid in enumerate((lists.get(mid) or [[]])[0], 1):
+        for at, sid in enumerate(models.monster_skill_order(mid), 1):
             row = rows.get(sid)
             if not row or not row.get("table_ms") or not row.get("ms"):
                 continue
@@ -89,7 +88,7 @@ def test_the_present_monsters_own_lines_dont_count_for_the_others():
 def test_the_other_monster_models_count_too():
     """A lobbed throw that scatters round the boss lands rarely: x0.04 and up. Damage over time takes the Damage part."""
     lists, facts = models.monster_skill_lists(), models.spectre_spread_facts()
-    mid, at = next((mid, at) for mid, (skills, _) in sorted(lists.items()) for at, sid in enumerate(skills, 1)
+    mid, at = next((mid, at) for mid in sorted(lists) for at, sid in enumerate(models.monster_skill_order(mid), 1)
                    if sid in facts and models.spectre_spread_share(facts[sid], 0.3) < 0.5)
     lines = models.monster_multipliers(models.spectre_stat_mods([group(mid, at)], boss_radius=0.3)[0])[1]
     row = {**rate(mid, at, 1000.0), "CombinedDPS": 1500.0}

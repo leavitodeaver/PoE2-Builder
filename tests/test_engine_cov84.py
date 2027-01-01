@@ -52,7 +52,7 @@ def test_a_spectres_animation_moves_its_rate_basic_attacks_included(engine):
     base = list(search.assumptions.mods or [])
     build.call("setAssumptions", mods=base, fields=[])
     data = models.anim_lengths()["monsters"]
-    rows = {mid: data[mid][models.monster_skill_lists()[mid][0][0]] for mid in OWN}
+    rows = {mid: data[mid][models.monster_skill_order(mid)[0]] for mid in OWN}
     before = {mid: _speed(build, index, mid) for mid in OWN}
     print("PROBE before", {m: (r["table_ms"], r["ms"]) for m, r in rows.items()}, before, flush=True)
     after = {}
@@ -81,8 +81,9 @@ def test_a_monster_without_an_attack_time_attacks_as_fast_as_its_animation_lasts
     search.setup(quests=False)
     build = search.build
     index = build.set_group(gems=[{"name": "Summon Spectre"}], fullDPS=True)["index"]
-    times = models.anim_lengths()["attack_times"]
-    assert len(times) == 5
+    held = models.monster_catalog()  # (MON1: the table also names those of 1.0's monsters, which older data lacks)
+    times = {mid: row for mid, row in models.anim_lengths()["attack_times"].items() if mid in held}
+    assert len(times) >= 5
     wolf = _speed(build, index, WOLF)[0] * 2.250 / 0.9
     got = {mid: _speed(build, index, mid)[0] for mid in times}
     print("PROBE U308", wolf, {mid.split("/")[-1]: (row["ms"], got[mid]) for mid, row in times.items()}, flush=True)

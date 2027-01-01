@@ -176,7 +176,7 @@ def test_a_spectre_skill_that_cant_be_evaded_sets_cannot_be_evaded_on_its_minion
     # data/game-27464856), so the reader correctly sets nothing there; the model's path is pinned by the sample below)
     flagged = stats["GAQuadrillaBossRectSlam"].get(models.SPECTRE_EVADE_STAT) == 1.0
     assert models.SPECTRE_EVADE_STAT not in stats.get("MASKelpDregCrossbow", {})
-    slam = models.monster_skill_lists()[SILVERFIST][0].index("GAQuadrillaBossRectSlam") + 1
+    slam = models.monster_skill_order(SILVERFIST).index("GAQuadrillaBossRectSlam") + 1
     group = {"index": 5, "enabled": True, "skills": [{"id": "SummonBeastPlayer", "name": "Tamed Companion",
                                                        "minion": SILVERFIST, "minionSkill": slam}]}
     mods, notes = models.spectre_stat_mods([group])
