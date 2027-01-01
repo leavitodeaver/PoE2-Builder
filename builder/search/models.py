@@ -19741,8 +19741,22 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
 # the maximum) / (s T + 0.2344 T), T PoB's attack time (output.Time), Arrow(s) / Arrow(p) taken as (1 + 1.2 s) / (1 +
 # 1.2 p) for the choice (PoB computes the hit at s itself once the stage line is in), the Explosion / Arrow ratio from
 # PoB's two sets; Multiplier:DetonatingArrowStage BASE (s - 1) and a DPS MORE from PoB's X / (s T) to that. MEDIUM.
+# (U863; E6B's find, an OVERCOUNT of the Explosion) "The same speed" isn't so: the Explosion's set leaves the number of stages out (its
+# IgnoredStats in 27643583), so PoB gives it no channelling time at all and a DPS at its own rate, once a cooldown or up to 30 times a second.
+# One release makes one Explosion at most ("At maximum stages, the arrow will create a Detonating explosion at the end of its flight"), so the
+# ratio is hit against hit (each set's AverageDamage x its DPS multiplier) and the scored Explosion's DPS is undone at its own rate. Whether
+# the Explosion also gains 120% as Fire a stage: UNVERIFIED (its set holds the stat, poe2db names it under the Arrow alone), PoB's reading
+# kept. POE2_DETONATING_RATE=0: the two DPS against each other, as before.
+DETONATING_RATE = os.environ.get("POE2_DETONATING_RATE", "1") != "0"
 DETONATING, DETONATING_ENTRY = "Detonating Arrow", "model-gem19-detonating-arrow-stages"
 DETONATING_GAIN, DETONATING_MAX, DETONATING_END = 1.2, 4, 0.2344  # (the game's values)
+
+
+def release_damage(row: dict) -> tuple[float, float]:
+    """(U863) (a set's damage a release, its releases a second in PoB) of a setRates row; (its DPS, 0) where the hit wasn't read."""
+    hit = number(row.get("AverageDamage")) * (number(row.get("DpsMultiplier")) or 1.0)
+    dps = number(row.get("TotalDPS"))
+    return (hit, dps / hit) if DETONATING_RATE and hit > 0 and dps > 0 else (dps, 0.0)
 
 
 def detonating_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], stats: dict, pob_stage: int,
@@ -19762,7 +19776,9 @@ def detonating_arrow_model(main: Skill | None, scored: str | None, sets: list[di
     per = number(stats.get("Time"))
     if arrow <= 0 or per <= 0 or pob_stage < 1:
         return [], []
-    ratio = blast / arrow  # (the Explosion's hit over the Arrow's at PoB's stage now: the same speed and lines)
+    rows = {s.get("label"): release_damage(s) for s in sets}
+    read = all(rows.get(x, (0, 0))[1] > 0 for x in ("Arrow", "Explosion"))
+    ratio = rows["Explosion"][0] / rows["Arrow"][0] if read else blast / arrow  # (the Explosion's hit over the Arrow's at PoB's stage now)
     end = end_share * per
 
     def hit(s: int) -> float:  # (the release's damage over PoB's Arrow hit now)
@@ -19774,7 +19790,9 @@ def detonating_arrow_model(main: Skill | None, scored: str | None, sets: list[di
     stages = max(range(1, top + 1), key=lambda s: (value(s), s))
     arrow_s = (1 + gain * stages) / (1 + gain * pob_stage)  # (PoB's Arrow at s, in the same units)
     scored_hit = arrow_s if scored == "Arrow" else ratio
-    factor = (hit(stages) / scored_hit) * (stages * per) / (stages * per + end) if scored_hit > 0 else 1.0
+    # (U863: PoB's Explosion comes at its own rate, whatever the stages; the Arrow's at a release every `stages` x `per`)
+    pob_time = 1 / rows["Explosion"][1] if read and scored == "Explosion" else stages * per
+    factor = (hit(stages) / scored_hit) * pob_time / (stages * per + end) if scored_hit > 0 else 1.0
     steer = scored == "Explosion" and stages != top  # (no explosion played: the Arrow set kept, as the other sets' steers)
     if steer:
         factor *= FIRESTORM_BOLTS_MARGIN
@@ -19782,7 +19800,7 @@ def detonating_arrow_model(main: Skill | None, scored: str | None, sets: list[di
     if stages != 1:
         mods.append(raw_mod(f"Multiplier:{DETONATING.replace(' ', '')}Stage", "BASE", stages - 1, main.name))
     mods += set_mix_mods("Damage" if steer else "DPS", factor, main.name, None)  # (GEM62: Armour as though)
-    pob_now = (1.0 if scored == "Arrow" else ratio) / (pob_stage * per)
+    pob_now = (1.0 if scored == "Arrow" else ratio) / (pob_stage * per if scored == "Arrow" or not read else pob_time)
     return mods, [{
         "label": f"{main.name}: {stages} stage{'s' if stages != 1 else ''} a channel"
                  + (", with its Detonating explosion*" if stages == top else ", no explosion*"),
