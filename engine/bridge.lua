@@ -2766,6 +2766,41 @@ if rules10_on() and data and data.skills and os.getenv("POE2_ACUTE_NO_DURATION")
 	bridge.acuteAfflictionRow(data.skills)
 end
 
+-- (FIX5, U606; AUD2's find of 31 Dec 2026, an OVERCOUNT of defence and of Exposure) The Banner supports. Refraction I and II (game
+-- 27643583, GemEffects RefractionSupport / Two): "causing those affected by Auras of Banners you place to gain Refractive Plating".
+-- PoB's rows wait for ValourStacks at or above RefractionMinimumValour instead, two numbers nobody sets (checked: PoB's Modules, the
+-- 1.0 data's SkillStatMap and sup_str, this file; Banners have no Valour since 0.3.0: conditions.BANNERS' note), so 0 is at or above
+-- 0 and the buff was always on. Now PoB's own condition for a placed Banner, whose box goes at the Banner's share of the fight
+-- (Conditions.banner_placements). A Banner in Enduring Legacy is never placed but has its Aura around you: the box is on for it, so
+-- the buff is too (UNVERIFIED for "Banners you place"). Subjugation (1.0.0.md:1329): "2% Elemental Exposure per 1000 player Armour, up
+-- to a maximum of 50%"; PoB's row still has 0.5's limit of 80. POE2_BANNER_SUPPORTS=0: as before.
+function bridge.bannerSupportRows(skills)
+	local mended = 0
+	for _, id in ipairs({ "SupportRefractionPlayer", "SupportRefractionPlayerTwo", "SupportRefractionPlayerThree" }) do
+		for _, set in ipairs(skills[id] and skills[id].statSets or { }) do
+			for _, stat in ipairs({ "support_tempered_valour_%_armour_to_apply_to_elemental_damage",
+					"support_tempered_valour_deflection_rating_%_of_evasion_rating",
+					"support_tempered_valour_banner_applies_%_elemental_exposure_per_1000_armour" }) do
+				for _, m in ipairs(set.statMap and rawget(set.statMap, stat) or { }) do
+					for k, tag in ipairs(m) do
+						if tag.type == "MultiplierThreshold" and tag.var == "ValourStacks" then
+							m[k] = { type = "Condition", var = "BannerPlanted" }
+							mended = mended + 1
+						elseif tag.type == "PerStat" and tag.stat == "Armour" and tag.limit == 80 then
+							tag.limit = 50
+							mended = mended + 1
+						end
+					end
+				end
+			end
+		end
+	end
+	return mended
+end
+if rules10_on() and data and data.skills and os.getenv("POE2_BANNER_SUPPORTS") ~= "0" then
+	bridge.bannerSupportRows(data.skills)
+end
+
 -- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
 -- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
 -- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or
