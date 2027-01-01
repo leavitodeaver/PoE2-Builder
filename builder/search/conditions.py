@@ -4412,9 +4412,25 @@ def worst_pause() -> tuple[tuple[float, str], str] | None:
     return best
 
 
+def _harmonic(n: int) -> float:
+    """1 + 1/2 + ... + 1/n."""
+    if n < 64:
+        return sum(1 / k for k in range(1, n + 1))
+    return math.log(n) + 0.5772156649015329 + 1 / (2 * n) - 1 / (12 * n ** 2) + 1 / (120 * n ** 4)
+
+
+EVENTS_COUNTED = 64  # (up to so many events each is counted by itself, past it by the formula: the same number, in no time)
+
+
 def events_by(fight: float, every: tuple[float, float]) -> float:
-    """The events expected in `fight` s when the k-th comes between every[0] x k and every[1] x k s, uniformly."""
+    """The events expected in `fight` s when the k-th comes between every[0] x k and every[1] x k s, uniformly. (FIX6) A build that deals
+    next to nothing makes the fight as good as endless: recorded build 1384 never came to the end of its events one by one. Those
+    before fight / high are sure, and the k-th up to fight / low has the chance (fight / k - low) / (high - low)."""
     low, high = every
+    fight = min(fight, 1e15)
+    if high > low > 0 and fight > EVENTS_COUNTED * high:
+        sure, last = int(fight // high), int(fight // low)
+        return sure + (fight * (_harmonic(last) - _harmonic(sure)) - low * (last - sure)) / (high - low)
     total, k = 0.0, 1
     while low * k <= fight:
         total += min(1.0, (fight - low * k) / ((high - low) * k))
@@ -13981,13 +13997,15 @@ def _element_gain(var: str, element: str) -> Callable[[list[str], dict], tuple[o
 # the current game (checked: Stats ids holding nearby_enem / close_range + enem, 93, and their Mods / PassiveSkills /
 # GrantedEffectStatSets users: only Viciousness counts enemies (Predator's Mark's per_nearby_enemy stat is PoB's
 # MinionPresenceCount); PoB ModCache, uniques and the 0.5 tree: Viciousness's line only; poe2db not checked).
-NEARBY_ENEMY_LINE = re.compile(r"\bper (?:nearby )?(?:enemy|target) in close range\b|\b(?:per|for each) nearby (?:enemy|target)\b", re.I)
+# (FIX3, U617) 1.0 writes "per Enemy within 2 metres": the ledger (tree10-c.yaml) turns it into PoB's old words, but this rule reads the
+# node's own and still waited for the old ones, so Viciousness counted no enemy.
+NEARBY_ENEMY_LINE = re.compile(r"\bper (?:nearby )?(?:enemy|target) (?:in close range|within [\d.]+ met(?:re|er)s?)\b|\b(?:per|for each) nearby (?:enemy|target)\b", re.I)
 
 
 def _nearby_enemies(lines: list[str], stats: dict) -> tuple[object, str]:
     if not any(NEARBY_ENEMY_LINE.search(line) for line in lines):
         return 0, ""
-    return 1, "the fight is one boss, in Close Range for a melee skill (adds near you not counted)"
+    return 1, "the fight is one boss; the line counts while you fight that near (adds near you not counted)"
 
 
 # Poisons inflicted Recently (PATCH_CHECK MB-12; MECH78): "10% increased Poison Duration for each Poison you have inflicted
