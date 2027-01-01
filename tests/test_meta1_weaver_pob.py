@@ -72,8 +72,8 @@ def _full(engine, *texts):
     engine.call("addItem", raw="Rarity: Normal\nSpike Trap\n")
     for k, text in enumerate(texts):
         engine.call("addSkillGroup", text=text, main=k == len(texts) - 1)
-    for g in engine.call("groups")["groups"]:
-        engine.call("setGroup", index=g["index"], fullDPS=not g.get("fromItem"), fields=[])  # (U358: not the trap weapon's own throw)
+    for g in engine.call("groups")["groups"]:  # (the weapon's own free Shrapnel Trap, U358, stays out of the sums)
+        engine.call("setGroup", index=g["index"], fullDPS=not g.get("fromItem"), fields=[])
     return engine.call("stats", fields=["FullDPS"])["FullDPS"]
 
 
@@ -92,7 +92,7 @@ def test_two_trap_groups_merged_into_one_weaver_group_keep_both_traps_in_full_dp
     engine10.call("setGroup", index=main["index"], gems=gems, main=True, fullDPS=True, fields=[])
     other = next(g for g in engine10.call("groups")["groups"] if [x["name"] for x in g["gems"]] == ["Poison Trap"])
     engine10.call("removeGroup", index=other["index"], fields=[])
-    groups = [g for g in engine10.call("groups")["groups"] if not g.get("fromItem")]  # (U358: the trap weapon's own throw is there too)
+    groups = [g for g in engine10.call("groups")["groups"] if not g.get("fromItem")]
     assert len(groups) == 1 and groups[0].get("main") and groups[0]["gems"][0]["name"] == "Weaver's Trap"
     merged = engine10.call("stats", fields=["FullDPS"])["FullDPS"]
     assert apart > 0 and merged > apart and merged == pytest.approx(fire + poison, rel=0.01)
